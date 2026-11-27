@@ -26,8 +26,20 @@ Each is a recipe; record its output in tasks.md, not here.
   but fails the dictionary parse (the `UnparseableFrameDisposition.LateSite_*` filler), then call `fixpp_session_close` and
   `fixpp_session_send` and read `fixpp_session_is_established`; compare against the same session ended by a parseable
   too-low Logout on `b93b8a28`. Run it twice: with no ending wait armed, and with the session's own ending wait armed (R5
-  adds a parse on that branch, OR-7). Equal results keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
+  adds a parse on that branch, OR-7). *(Widened by ruling R7:)* run it also on LogoutSent (a C session's
+  `fixpp_session_close`, the peer's confirming Logout the one that fails the parse) and on LogonSent (a C initiator
+  whose Logon the peer refuses with such a Logout), where `fromAdmin`'s parse is new. Equal results keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
   BREAKING-behaviour for that edge, with its `version.h` entry.
+- **The closed enumeration's recipe (ruling R7):** `git grep -n '"5"' -- src include`,
+  `git grep -n claim_peer_logout_none_ -- src include` and `git grep -n 'enter_ending_write_(' -- src`; map every hit to
+  a row of research's enumeration. A hit no row covers is a missed row, reported (research Risk R7), not a scope change.
+- **The class's cells:** `git grep -n -E 'LogonSentLogout_|Answered_|NotConnectedLogout|TooHighLogout_|ClaimedBy|H_LogoutResentInSequence|MsgSeqNumZero|PossDupLogout|from_admin_count\("5"\)|from_admin_logouts' -- tests`;
+  for every hit, read its row in the enumeration and whether it asserts the store, a `fromAdmin` count, a Reject after
+  a Logout, or the mTLS gate's event; research D8's class table is the floor.
+- **Callback-order cells (ruling R7, row A7):** `git grep -n -E 'CloseExpect|order = \{' -- tests/session`; each cell
+  whose `close(graceful)` the peer answers in LogoutSent gains a `fromAdmin` entry before `onLogout`.
+- **Reject-after-Logout cells (ruling R8):** `git grep -n -E 'fromAdmin_rejects|on_logout_from_admin::reject|logout_from_admin' -- tests`;
+  for each, read whether fixpp's own Logout was the response (the Reject stays) or the initiator's (the Reject goes).
 - **Prove the census can see a hit:** run the cells grep against `b93b8a28` and confirm it reports
   `LogoutWait105.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce`.
 
@@ -43,6 +55,8 @@ its rig does not reach the route.
 1. The re-pinned 105 cells (research D8's table): edited to the new expectations, RED on the base.
 2. `session_107_tests`: the new cells, ctest label as the 105 binaries' (re-derive from `tests/session/CMakeLists.txt`).
 3. The controls of research D8, unmodified.
+4. *(Ruling R7:)* the class re-pins and new cells of research D8, one cell per enumeration row that changes, and the
+   parity cells of SC-002, one per frame class of research D9. Each re-pin RED on the base first.
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
 
@@ -59,12 +73,23 @@ its rig does not reach the route.
 | M9: the deadline site keeps `send_ending_logout_` for the frame | `AtTheGapDeadline_DeadlineLogoutThenReset` |
 | M10: reset on a `toAdmin` throw or failed assign (ignore the leaf's error) | `ReplyEndings_ToAdminThrow`, `ReplyEndings_AssignFailure` |
 | M11: delete the armed branch's `fromAdmin` call (OR-7) | `LogoutWait105.TooLow_PeerLogoutBelowNextNumIn_EndsWaitAndResets`, `Armed_TooLow_*`, `ArmedAndUnarmed_SameNumbers` |
-| M12: widen `fromAdmin` to a too-high Logout (drop the below-NextNumIn term at the deadline site or the armed branch) | `LogoutWait105.PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce`, `LogoutWait105.GapDeadline_PeerLogoutAboveNextNumIn_EndsWaitAndResets` |
+| M12 *(re-aimed by ruling R7, which gives a too-high Logout `fromAdmin`)*: drop the PossDup-below-NextNumIn exclusion at the deadline site | `Deadline107.PossDupBelow_ResetsNoFromAdmin` |
 | M13: the deadline site keeps `send_ending_logout_` for a too-high Logout (OR-6) | `LogoutWait105.PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce`, `AboveAtTheGapDeadline_*` |
 | M14: drop the 43=Y term on the armed branch | `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` |
 | M15: reset on the armed branch despite a reject | `Armed_TooLow_FromAdminRejects_NoReset` |
 | M16: route the deadline site's PossDup Logout to the sub-arm (drop its 43=Y term) | `LogoutWait105.PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait` |
 | M17: drop the armed branch's "MsgSeqNum(34) not 0" term | `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` |
+| M18 *(R7)*: drop `fromAdmin` from LogoutSent | `LogoutSent107.FromAdminOnce_ThenDisconnected_ThenReset`, the A7 parity cell |
+| M19 *(R7)*: run arm S's branch only under `reset_on_logout` (today's gate) | `LogonSent107.KnobOff_FromAdminOnce_NoReset`, `ResetOnLogout104.LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged` (re-pinned) |
+| M20 *(R7)*: drop `fromAdmin` from the too-high Logout's immediate acknowledgement | `TooHighLogout107.ImmediateAck_FromAdminAfterReply` |
+| M21 *(R7)*: drop the reset at a claim of a pending mark (each claim site in turn) | `TooHighLogout107.ClaimedByLaterEnding_Resets`, `TooHighLogout107.ClaimedByGracefulClose_Resets`, `TooHighLogout107.ClaimedByGiveUp_Resets` |
+| M22 *(R7)*: reset at a terminal close, an engine stop or the transport's end while a mark is pending | `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset`, `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout` (read for the store) |
+| M23 *(R7, P-1)*: keep the armed route's reset for a MsgSeqNum(34) of 0 | `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent` |
+| M24 *(R7, P-3)*: give the Arm-D Logout `fromAdmin`, or drop its reset | `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin` |
+| M25 *(R8)*: write the best-effort Reject on the armed in-sequence route | `Armed107.AtNextNumIn_FromAdminRejects_NoReject_NoReset` |
+| M26 *(R8)*: write the Reject in LogoutSent | `LogoutSent107.FromAdminRejects_NoReject_NoReset` |
+| M27 *(R8)*: key the Reject suppression on the armed wait only (not the give-up's or close's Logout in flight) | `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`, `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject`, `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject` |
+| M28 *(R8)*: suppress the Reject where fixpp's Logout is the response | `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset`, `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset` |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).
