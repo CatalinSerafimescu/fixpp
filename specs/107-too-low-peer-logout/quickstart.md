@@ -28,7 +28,9 @@ Each is a recipe; record its output in tasks.md, not here.
   too-low Logout on `b93b8a28`. Run it twice: with no ending wait armed, and with the session's own ending wait armed (R5
   adds a parse on that branch, OR-7). *(Widened by ruling R7:)* run it also on LogoutSent (a C session's
   `fixpp_session_close`, the peer's confirming Logout the one that fails the parse) and on LogonSent (a C initiator
-  whose Logon the peer refuses with such a Logout), where `fromAdmin`'s parse is new. Equal results keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
+  whose Logon the peer refuses with such a Logout), where `fromAdmin`'s parse is new. *(Widened by ruling R9, U-7:)*
+  run it also on the 103 mark route (a C session with `logout_disconnect_timeout_ms` above 0 and a clock, the peer's
+  too-high Logout the one that fails the parse at receipt). Equal results keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
   BREAKING-behaviour for that edge, with its `version.h` entry.
 - **The closed enumeration's recipe (ruling R7):** `git grep -n '"5"' -- src include`,
   `git grep -n claim_peer_logout_none_ -- src include` and `git grep -n 'enter_ending_write_(' -- src`; map every hit to
@@ -40,6 +42,20 @@ Each is a recipe; record its output in tasks.md, not here.
   whose `close(graceful)` the peer answers in LogoutSent gains a `fromAdmin` entry before `onLogout`.
 - **Reject-after-Logout cells (ruling R8):** `git grep -n -E 'fromAdmin_rejects|on_logout_from_admin::reject|logout_from_admin' -- tests`;
   for each, read whether fixpp's own Logout was the response (the Reject stays) or the initiator's (the Reject goes).
+- **Ruling R9's cells:** `git grep -n -E 'from_admin_count|from_admin_types|from_admin_logouts' -- tests/session/test_103_* tests/session/test_104_*`;
+  every cell that sets a too-high Logout's mark and reads a `fromAdmin` count changes by one for the receipt (U-7), and
+  research D8's re-pins are the floor. For U-11: `git grep -n -E 'validate_sequence_numbers *= *false' -- tests`, and
+  for each hit whether it feeds a readable Logout off NextNumIn.
+- **No C reach for U-11:** `git grep -n -i validate_sequence -- include/fix src/capi bindings` must print nothing; run
+  `git grep -n reset_on_logon -- include/fix/c_api` first, which must print its setter, so the search can report a hit.
+- **The size pins (ruling R9: the `Session` layout change):** `git grep -n -E 'sizeof\((fixpp::session::)?Session\b|static_assert\(sizeof' -- include src tests`;
+  each pin that covers `Session` or the mark is re-read after the change, and a full `-k 0` build runs before the first
+  labelled push.
+- **The owed claim reset's consumers (U-8):** `git grep -n 'logout_in_flight_ = true' -- src/session`; every site that
+  sets the Logout owner is an ending whose tail must consume or clear the owed reset (research D11), or a D11d reset
+  is dropped silently; each is mapped to its consumer in tasks.md.
+- **U-13's silent endings:** `git grep -n -E 'end_session_silently_\(|record_state_transition_\(fsm_state::Disconnected\)' -- src/session/session.cpp`;
+  each site that can run while a mark is pending is a route of plan U-13 (no reset, nothing owed), recorded in tasks.md.
 - **Prove the census can see a hit:** run the cells grep against `b93b8a28` and confirm it reports
   `LogoutWait105.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce`.
 
@@ -57,6 +73,9 @@ its rig does not reach the route.
 3. The controls of research D8, unmodified.
 4. *(Ruling R7:)* the class re-pins and new cells of research D8, one cell per enumeration row that changes, and the
    parity cells of SC-002, one per frame class of research D9. Each re-pin RED on the base first.
+5. *(Ruling R9:)* research D8's R9 cells: the mark's receipt (D10, D12), the claim sites with their vetoed twins
+   (D11a to D11d, D11f), LogonSent's throw and late parse failure, and the validation-off Logout (E1, with E2's
+   control); the two U-7 re-pins edited first, RED on the base.
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
 
@@ -90,6 +109,17 @@ its rig does not reach the route.
 | M26 *(R8)*: write the Reject in LogoutSent | `LogoutSent107.FromAdminRejects_NoReject_NoReset` |
 | M27 *(R8)*: key the Reject suppression on the armed wait only (not the give-up's or close's Logout in flight) | `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`, `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject`, `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject` |
 | M28 *(R8)*: suppress the Reject where fixpp's Logout is the response | `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset`, `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset` |
+| M29 *(R9, U-7)*: call the mark route's `fromAdmin` before the mark is set | `TooHighLogout107.Mark_SendFromFromAdmin_Refused` |
+| M30 *(R9, U-7)*: spawn the bound before `fromAdmin` | `TooHighLogout107.Mark_FromAdminThrows_AppCallbackThrew_NothingWritten` |
+| M31 *(R9, U-7)*: call `fromAdmin` outside the mark-setting branch | `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin` |
+| M32 *(R9, U-7)*: call `fromAdmin` again at the bound's acknowledgement | `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` (re-pinned), `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest` |
+| M33 *(R9, U-8)*: keep the owed reset across `close(terminal)` or the transport reinstall | `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater` |
+| M34 *(R9, U-8, I-3)*: ignore the mark's veto at a claim (each site in turn) | the `TooHighLogout107.Claimed*_Vetoed_*` and `BoundClaimRefused_Vetoed_*` cells, `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset` |
+| M35 *(R9, U-8)*: no receipt marker at `send_ending_logout_`'s owed reset | `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset` |
+| M36 *(R9, U-11)*: keep the knob-off arm's delivery for a Logout (the session stays) | `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets`, `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept` |
+| M37 *(R9, U-11)*: advance NextNumIn on the validation-off Logout, or write the too-low Text | `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets` |
+| M38 *(R9, U-11)*: route a PossDup Logout with validation off to the sub-arm | `ValidationOff107.PossDupLogout_Ignored_StaysActive` |
+| M39 *(R9, U-9)*: write a Reject in LogonSent | `LogonSent107.FromAdminRejects_NoReject_NoReset` |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).
@@ -99,7 +129,8 @@ timestamp).
 Owner scope (as 106): targeted runs by label or binary on each lane, plus ONE full `ctest` on `linux-clang-debug`.
 - Targeted: `session_107_tests`, `session_105_tests`, `session_104_tests`, `session_103_tests`, `session_537_gap_deadline`,
   `capi_recovery_liveness`, `interop_thorny_recovery_us2_tests`, `session_inbound_poss_dup_tolerance`,
-  `session_unparseable_frame_disposition` (re-derive the exact ctest names from the CMake files).
+  `session_unparseable_frame_disposition`, and since ruling R9 the binaries of `test_validation_compat_toggles.cpp` and
+  `test_099_dispatch_sites.cpp` (re-derive the exact ctest names from the CMake files).
 - ASan, UBSan, TSan: the same targeted binaries.
 - The whole pytest suite (the C ABI binding is unchanged; this proves it).
 - MSVC: the new test target and the touched ones built with `-k 0` before the first labelled push.

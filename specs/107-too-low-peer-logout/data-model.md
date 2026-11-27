@@ -48,7 +48,7 @@ exit in every case (105, `release_connection_end_`).
 |---|---|---|
 | 0 | ending in progress (W-8) | absorbed, as today: nothing written, no receipt, no callback |
 | 1 | receipt owner constructed; the pending too-high mark claimed (`claim_peer_logout_none_`) | — |
-| 2 | the Logout through `inbound_logout_leaf_`, kind `ending_kind::reply`: the too-low Text, or the deadline's (E-4) | `toAdmin` throws: Disconnected, return `app_callback_threw`, no reset. The number cannot be assigned: Disconnected, return the error, no reset. Does not fit, store failure, write failure: no frame or a frame not sent; go on |
+| 2 | the Logout through `inbound_logout_leaf_`, kind `ending_kind::reply`: the too-low Text, or the deadline's (E-4), or *(ruling R9)* the plain reply for E-12's frame | `toAdmin` throws: Disconnected, return `app_callback_threw`, no reset. The number cannot be assigned: Disconnected, return the error, no reset. Does not fit, store failure, write failure: no frame or a frame not sent; go on |
 | 3 | `session_event_sequence_numbers_reset{by_peer_request = false}`, in Active, with or without the knob | — |
 | 4 | `fromAdmin` through `parse_and_dispatch_`, when an Application is installed and the frame's class gets it (E-8; since ruling R7 E-1b's frame too) | late parse failure: release the receipt, `close_on_late_parse_failure_`, no reset. Throw: Disconnected, return `app_callback_threw`, no reset. Reject: mark rejected, `inbound_reject_best_effort_leaf_` (RefSeqNum(45) = the frame's 34) unless E-11 applies (no Reject), go on |
 | 5 | no inbound persist (NextNumIn not advanced) | — |
@@ -59,9 +59,9 @@ exit in every case (105, `release_connection_end_`).
 **Invariants.**
 - INV-107-1: `onLogout` follows `fromAdmin` and precedes the reset (steps 4, 6, 7).
 - INV-107-2: the too-low Logout's owner is set before `fromAdmin` runs, so a send from `fromAdmin` is refused (B-103-14).
-  *(Ruling R7:)* on every route where fixpp writes a Logout for the frame, except the 103 mark route (E-10), where
-  plan U-7 decides whether `fromAdmin` runs at receipt (B-103-7's refusal of sends while the mark is pending then
-  holds instead).
+  *(Ruling R7:)* on every route where fixpp writes a Logout for the frame, except the 103 mark route (E-10).
+  *(Ruling R9, U-7:)* there `fromAdmin` runs at receipt, after the mark is set, so B-103-7's refusal of a send while the
+  mark is pending holds instead; no route calls `fromAdmin` while neither a Logout owner nor a pending mark is set.
 - INV-107-3: NextNumIn is never advanced on the route; the only number change is the reset unit's.
 - INV-107-4: at most one Logout is written for the frame (the leaf's owner test), and at most one Reject (step 4).
 - INV-107-5: the peer reads EOF only after step 7 has run or been skipped (the close is released at the frame's exit).
@@ -86,7 +86,7 @@ meeting the deadline takes E-3 too, without step 4 (E-8: the reset, no `fromAdmi
 | Knob | Surface | Effect here |
 |---|---|---|
 | `reset_on_logout` | C++ `SessionConfig`, TOML (no C setter, research F-7) | step 7 runs |
-| `validate_sequence_numbers` | C++, TOML | off, no wait armed: the frame takes the knob-off arm, not this route (outside the class); off, wait armed: E-7 with `fromAdmin` (ruling R7) |
+| `validate_sequence_numbers` | C++, TOML (no C setter) | off, no wait armed: *(ruling R9, U-11)* a Logout without 43=Y takes E-3 with the plain reply (E-12); a PossDup one stays ignored (plan U-14); off, wait armed: E-7 with `fromAdmin` (ruling R7) |
 | `logout_disconnect_timeout_ms` | C++, TOML, C | limits step 2's write (105 D-e); no wait follows (kind reply) |
 
 ## E-6. Surfaces (research D6)
@@ -94,7 +94,7 @@ meeting the deadline takes E-3 too, without step 4 (E-8: the reset, no `fromAdmi
 | Surface | Change |
 |---|---|
 | C ABI | none: version stays 1.19 |
-| C++ public API, layout | none; one private member function of `Session` |
+| C++ public API, layout | no public change; *(ruling R9)* `Session`'s layout changes: the too-high mark gains the veto and `Session` the owed claim reset (E-10, E-13), with the private member functions of research D11 |
 | TOML | none |
 | Python | none |
 | Log records | none new; the reset unit's existing failure records |
@@ -138,7 +138,7 @@ route reads its row here; research's closed enumeration names the routes of each
 |---|---|---|
 | 1 | the receipt owner (today's) | the branch runs whatever `reset_on_logout` (today: only with it); the receipt owner |
 | 2 | — | the mTLS gate (`logon_identity_admitted_`): refused → Disconnected, the gate's event, return (no `fromAdmin`, no reset) |
-| 3 | **new:** `fromAdmin` through `parse_and_dispatch_`, with E-3 step 4's endings; a reject writes no Reject (E-11) | **new:** the same; a reject writes no Reject (plan U-9) |
+| 3 | **new:** `fromAdmin` through `parse_and_dispatch_`, with E-3 step 4's endings; a reject writes no Reject (E-11) | **new:** the same; a reject writes no Reject and makes no reset (plan U-9, ruling R9: the session never became Active); a throw: `app_callback_threw`, no reset |
 | 4 | Disconnected (today's) | Disconnected (today's) |
 | 5 | unless rejected, under the knob: the reset point (today's) | the same (today's, now skipped after a reject) |
 | 6 | phase 1 woken (today's) | — |
@@ -149,11 +149,23 @@ Neither writes a Logout or emits the event; neither reads MsgSeqNum(34) (104 DQ-
 
 - Acknowledged at once (`acknowledge_peer_logout_`, frame in hand): the reply (none when a Logout is in flight), the
   event, **`fromAdmin`** with E-3 step 4's endings, Disconnected, the reset unless rejected or thrown.
-- The 103 mark: `fromAdmin` at the point plan U-7 settles; its reject or throw is carried to the acknowledgement as
-  "no reset".
+- The 103 mark *(ruling R9, U-7; research D11)*: in `on_inbound_active_too_high_logout_`'s mark-setting branch only,
+  the order is: the mark set; `fromAdmin`; the bound spawned; back in the caller, fixpp's ResendRequest (route (a)) or
+  none (route (b)).
+
+  | `fromAdmin` | The mark | Written | Later |
+  |---|---|---|---|
+  | accepts | pending, no veto | as today | the acknowledgement or claim resets under the knob |
+  | rejects | pending, **veto** set | as today | no reset at the acknowledgement or claim; the best-effort Reject (RefSeqNum(45) = S) after the acknowledging or claiming Logout, by R2: the peer's Logout came first on every mark route (plan I-3) |
+  | throws | cleared before the spawn; no bound | nothing (no ResendRequest, no Logout) | Disconnected; `app_callback_threw` returned |
+  | late parse failure | cleared | nothing | `close_on_late_parse_failure_` |
+
+  A second too-high Logout while the mark is set reaches no `fromAdmin`. The bound's acknowledgement calls none (it has
+  no frame); it reads the veto.
 - Claimed by an ending of fixpp's (a later frame's `send_ending_logout_`, `close(graceful)`, the liveness give-up, the
-  bound's refused claim): that ending's Disconnected, then under the knob the reset (plan U-8 for the mechanism).
-- Ended by `close(terminal)`, `Engine::stop()` or the transport while pending: no reset (outside the class).
+  bound's refused claim): that ending's Disconnected, then under the knob, unless vetoed, the reset (E-13).
+- Ended by `close(terminal)`, `Engine::stop()` or the transport while pending: no reset, nothing owed (outside the class;
+  `fromAdmin` ran at receipt).
 
 ## E-11. No Reject after fixpp's own Logout (ruling R8; research D10)
 
@@ -161,3 +173,38 @@ The predicate: fixpp is the logout initiator, its own Logout on the wire or bein
 Active, LogoutSent, the liveness give-up's Logout in flight, `close(graceful)`'s Logout in flight. Under it a rejecting
 `fromAdmin` writes no Reject; the receipt is marked rejected (no reset) and the session ends. Otherwise (fixpp's Logout
 is the response to the frame) the best-effort Reject after that Logout stays (ruling R2).
+
+## E-12. The validation-off Logout (ruling R9, U-11; research D11)
+
+The predicate: MsgType(35) 5; `check_inbound` refused it (off NextNumIn); PossDupFlag(43) not `Y`;
+`validate_sequence_numbers` off; no ending wait armed. Read in the knob-off arm of
+`on_inbound_active_out_of_sequence_`, which hands such a frame to E-3 instead of delivering it and staying Active.
+
+| E-3 step | For this frame |
+|---|---|
+| 0 | not applied: the knob-off arm has no W-8 absorption today; during the give-up's write the frame takes this route with the leaf writing none (as enumeration D14 (i), (ii)) |
+| 1 | as E-3 |
+| 2 | the plain reply Logout (no Text), kind reply; none written while fixpp's own Logout is in flight |
+| 3 | the event, as E-3 |
+| 4 | `fromAdmin`, as E-3; a reject draws the best-effort Reject after the reply, unless E-11 applies |
+| 5 | no persist: NextNumIn not advanced (028 S4) |
+| 6 to 8 | as E-3 |
+
+A PossDup Logout with validation off keeps the PossDup arm's ignore (plan U-14). Every other frame keeps the knob-off
+arm's deliver-without-advance.
+
+## E-13. The owed claim reset (ruling R9, plan U-8; research D11)
+
+| Field | Where | Written by | Read by |
+|---|---|---|---|
+| the veto | the too-high mark (`peer_logout_mark`) | the receipt's rejecting `fromAdmin` (E-10) | the bound's acknowledgement; each claiming site |
+| the owed reset | `Session`, session strand only | an acknowledging claim of a pending, unvetoed mark under the knob: `send_ending_logout_`, `close(graceful)`, the liveness give-up, and the bound's refused claim (for the Logout in flight) | the claiming or in-flight ending's tail, after its Disconnected |
+
+| Event | Effect on the owed reset |
+|---|---|
+| the consuming ending's Disconnected | the reset-point sequence (shared with `acknowledge_peer_logout_`), then cleared |
+| `close(terminal)`, `Engine::stop()`, the transport reinstall, an exception exit that clears the mark | cleared, no reset |
+| `close()` begun while an inbound pump frame owes it | waits: that frame holds the receipt `pending` (E-2) from its claim to its reset point (B-104-2) |
+| `close(graceful)` owes it itself | run in close's body after its Disconnected; no marker, so close never waits on itself |
+
+Invariant INV-107-10: no owed reset outlives the connection whose mark it came from (104 RR-2).
