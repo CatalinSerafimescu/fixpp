@@ -1,0 +1,80 @@
+# Quickstart: validating 107
+
+Commands run from the library root of the tree that owns the feature (the main checkout for 107). Build trees per the
+parent's build-placement rules; one build or ctest at a time.
+
+## 1. Censuses (before the first code change)
+
+Each is a recipe; record its output in tasks.md, not here.
+- **The Logout sites that may see a 35=5 frame:** `git grep -n 'send_ending_logout_(' -- src` and
+  `git grep -n 'resend_gap_deadline_(' -- src`; for each, the MsgType and PossDupFlag the frame can have there (research F-6).
+- **The cells that pin today's behaviour of a too-low peer Logout:**
+  `git grep -n -E 'BelowNextNumIn|TooLow.*Logout|Logout.*TooLow|Qfj750' -- tests bindings`; for every hit, read which frame
+  is too low (its MsgType) and whether it asserts the store, `from_admin_logouts`, the event or `onLogout`. The table in
+  research D8 is the floor, not the census.
+- **Comments that state the old behaviour:** `git grep -n -E 'fromAdmin is not called|no receipt reset|no reset' -- src/session tests/session`,
+  each read for whether it describes this route (they are superseded, research "Supersession").
+- **The knob-off arm's admin delivery cell:** `git grep -n -E 'KnobOff|validate_sequence_numbers = false' -- tests/session`;
+  find one that feeds an out-of-sequence admin frame with the knob off, else add the control cell of research D8.
+- **No C reach:** `git grep -n reset_on_logout -- include/fix src/capi bindings` must print nothing, and `CapiApplication`
+  in `src/capi/capi_internal.hpp` must not override `fromAdmin`. If either changes, research D6 is reopened.
+- **The C-reachable edge of research D6:** on a C session with inbound validation off, feed a too-low Logout that frames
+  but fails the dictionary parse (the `UnparseableFrameDisposition.LateSite_*` filler), then call `fixpp_session_close` and
+  `fixpp_session_send` and read `fixpp_session_is_established`; compare against the same session ended by a parseable
+  too-low Logout on `b93b8a28`. Equal results keep OR-5; a difference reopens it.
+- **Prove the census can see a hit:** run the cells grep against `b93b8a28` and confirm it reports
+  `LogoutWait105.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce`.
+
+## 2. RED on the base
+
+Every new cell of research D8 is first built and run against `b93b8a28`'s `src/` (the cell file alone added), and its
+failing assertion recorded: the store reading for the knob-on cells, `from_admin_logouts` and the event for every cell,
+the Reject for the reject cell. A new cell that passes on the base is not a witness: either it is a control (say so) or
+its rig does not reach the route.
+
+## 3. Cells, by step
+
+1. The re-pinned 105 cells (research D8's table): edited to the new expectations, RED on the base.
+2. `session_107_tests`: the new cells, ctest label as the 105 binaries' (re-derive from `tests/session/CMakeLists.txt`).
+3. The controls of research D8, unmodified.
+
+## 4. Mutants (in a scratch copy, never in the PR's worktree)
+
+| Mutant | Cell that must go RED |
+|---|---|
+| M1: delete the route's reset point | `KnobOn_ResetsAtTheReceipt`, `ArmedAndUnarmed_SameNumbers` |
+| M2: delete the route's `fromAdmin` call | `KnobOn_*`, `KnobOff_*`, `FromAdmin*` |
+| M3: reset despite a reject (drop the rejected guard) | `FromAdminRejects_RejectAfterTheLogout_NoReset` |
+| M4: record Disconnected before `fromAdmin` (route through `send_ending_logout_` unchanged) | `Order_LogoutThenFromAdminThenOnLogoutThenReset` |
+| M5: call `fromAdmin` before the Logout's leaf | `SendFromFromAdmin_Refused`, `Order_*` |
+| M6: no receipt owner at the entry | `CloseDuringTheReceipt_WaitsForTheReset` (and the Debug assertion) |
+| M7: widen the predicate (drop the PossDupFlag or the too-low term) | the FR-006 controls of research D8 |
+| M8: drop the event | `KnobOn_*`, `KnobOff_*` |
+| M9: the deadline site keeps `send_ending_logout_` for the frame | `AtTheGapDeadline_DeadlineLogoutThenReset` |
+| M10: reset on a `toAdmin` throw or failed assign (ignore the leaf's error) | `ReplyEndings_ToAdminThrow`, `ReplyEndings_AssignFailure` |
+
+Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
+timestamp).
+
+## 5. Test scope, sanitizers and the one full run
+
+Owner scope (as 106): targeted runs by label or binary on each lane, plus ONE full `ctest` on `linux-clang-debug`.
+- Targeted: `session_107_tests`, `session_105_tests`, `session_104_tests`, `session_103_tests`, `session_537_gap_deadline`,
+  `capi_recovery_liveness`, `interop_thorny_recovery_us2_tests`, `session_inbound_poss_dup_tolerance`,
+  `session_unparseable_frame_disposition` (re-derive the exact ctest names from the CMake files).
+- ASan, UBSan, TSan: the same targeted binaries.
+- The whole pytest suite (the C ABI binding is unchanged; this proves it).
+- MSVC: the new test target and the touched ones built with `-k 0` before the first labelled push.
+
+## 6. Benchmarks
+
+None owed: the route is an ending path, run once per connection at most, not the send or parse hot path (plan,
+Constitution Check, VIII).
+
+## 7. Close-out checks
+
+- `python3 tools/check_line_citations.py --range origin/main..HEAD` clean.
+- `.claude/scripts/check-comment-claims.py --root <tree> --base origin/main` (parent repository's script) on the added
+  comments.
+- The B&L delta of research D7 applied to the LIVE file; `B&L delta` recorded for Gate B.
+- `closingIssuesReferences` on the PR lists fixpp#719 only.
