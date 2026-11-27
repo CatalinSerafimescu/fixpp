@@ -8,8 +8,11 @@ parent's build-placement rules; one build or ctest at a time.
 Each is a recipe; record its output in tasks.md, not here.
 - **The Logout sites that may see a 35=5 frame:** `git grep -n 'send_ending_logout_(' -- src` and
   `git grep -n 'resend_gap_deadline_(' -- src`; for each, the MsgType and PossDupFlag the frame can have there (research F-6).
+- **The armed route's branch (ruling R5, OR-7):** `git grep -n 'on_inbound_ending_response_' -- src`; confirm its
+  off-NextNumIn branch is the only place an armed wait's peer Logout off NextNumIn is handled.
 - **The cells that pin today's behaviour of a too-low peer Logout:**
-  `git grep -n -E 'BelowNextNumIn|TooLow.*Logout|Logout.*TooLow|Qfj750' -- tests bindings`; for every hit, read which frame
+  `git grep -n -E 'BelowNextNumIn|TooLow.*Logout|Logout.*TooLow|Qfj750' -- tests bindings`; and, for ruling R5's routes,
+  `git grep -n -E 'AtGapDeadline|EndsWait|expect_response|expect_gap_deadline_logout_no_wait' -- tests bindings`; for every hit, read which frame
   is too low (its MsgType) and whether it asserts the store, `from_admin_logouts`, the event or `onLogout`. The table in
   research D8 is the floor, not the census.
 - **Comments that state the old behaviour:** `git grep -n -E 'fromAdmin is not called|no receipt reset|no reset' -- src/session tests/session`,
@@ -18,10 +21,13 @@ Each is a recipe; record its output in tasks.md, not here.
   find one that feeds an out-of-sequence admin frame with the knob off, else add the control cell of research D8.
 - **No C reach:** `git grep -n reset_on_logout -- include/fix src/capi bindings` must print nothing, and `CapiApplication`
   in `src/capi/capi_internal.hpp` must not override `fromAdmin`. If either changes, research D6 is reopened.
-- **The C-reachable edge of research D6:** on a C session with inbound validation off, feed a too-low Logout that frames
+- **The C-reachable edge of research D6 (MANDATORY, ruling R4; its outcome decides C-ABI 1.20):** on a C session with
+  inbound validation off, feed a too-low Logout that frames
   but fails the dictionary parse (the `UnparseableFrameDisposition.LateSite_*` filler), then call `fixpp_session_close` and
   `fixpp_session_send` and read `fixpp_session_is_established`; compare against the same session ended by a parseable
-  too-low Logout on `b93b8a28`. Equal results keep OR-5; a difference reopens it.
+  too-low Logout on `b93b8a28`. Run it twice: with no ending wait armed, and with the session's own ending wait armed (R5
+  adds a parse on that branch, OR-7). Equal results keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
+  BREAKING-behaviour for that edge, with its `version.h` entry.
 - **Prove the census can see a hit:** run the cells grep against `b93b8a28` and confirm it reports
   `LogoutWait105.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce`.
 
@@ -52,6 +58,13 @@ its rig does not reach the route.
 | M8: drop the event | `KnobOn_*`, `KnobOff_*` |
 | M9: the deadline site keeps `send_ending_logout_` for the frame | `AtTheGapDeadline_DeadlineLogoutThenReset` |
 | M10: reset on a `toAdmin` throw or failed assign (ignore the leaf's error) | `ReplyEndings_ToAdminThrow`, `ReplyEndings_AssignFailure` |
+| M11: delete the armed branch's `fromAdmin` call (OR-7) | `LogoutWait105.TooLow_PeerLogoutBelowNextNumIn_EndsWaitAndResets`, `Armed_TooLow_*`, `ArmedAndUnarmed_SameNumbers` |
+| M12: widen `fromAdmin` to a too-high Logout (drop the below-NextNumIn term at the deadline site or the armed branch) | `LogoutWait105.PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce`, `LogoutWait105.GapDeadline_PeerLogoutAboveNextNumIn_EndsWaitAndResets` |
+| M13: the deadline site keeps `send_ending_logout_` for a too-high Logout (OR-6) | `LogoutWait105.PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce`, `AboveAtTheGapDeadline_*` |
+| M14: drop the 43=Y term on the armed branch | `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` |
+| M15: reset on the armed branch despite a reject | `Armed_TooLow_FromAdminRejects_NoReset` |
+| M16: route the deadline site's PossDup Logout to the sub-arm (drop its 43=Y term) | `LogoutWait105.PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait` |
+| M17: drop the armed branch's "MsgSeqNum(34) not 0" term | `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).

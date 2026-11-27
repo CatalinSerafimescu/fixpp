@@ -1,7 +1,9 @@
 # Contract: 107 — what a peer, an operator and a caller observe
 
 Scope: a peer Logout (35=5) received after Active with MsgSeqNum(34) below NextNumIn, PossDupFlag(43) not `Y`, sequence
-validation on, and no ending wait of fixpp's armed (data-model E-1). "The route" below means that frame's handling.
+validation on, and no ending wait of fixpp's armed (data-model E-1). "The route" below means that frame's handling. Ruling
+R5 (2026-11-27) adds neighbours, stated in C-9: the too-high Logout at the gap deadline (E-1b) and E-1's frame with
+fixpp's own ending wait armed (E-7).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 
 ## C-1. The wire is unchanged (FR-001, SC-003)
@@ -23,7 +25,8 @@ QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v
 - C-2.2 Without the knob the numbers are those after the Logout's number was consumed: NextNumIn unchanged, NextNumOut
   one past the Logout (and past the Reject of C-3.2, when written).
 - C-2.3 NextNumIn is never advanced by the frame.
-- C-2.4 The same frame gives the same stored numbers whether or not an ending wait was armed (SC-002).
+- C-2.4 The same frame gives the same stored numbers, and the same `fromAdmin` count, whether or not an ending wait was
+  armed or the gap deadline had passed (SC-002, ruling R5).
 - C-2.5 A `close()` begun between the frame's receipt and its reset point waits for the reset, bounded as B-104-2 states.
 
 ## C-3. The callbacks (FR-004)
@@ -41,9 +44,11 @@ QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v
 
 - C-4.1 A Logout with PossDupFlag(43)=Y: the PossDup stage's dispositions.
 - C-4.2 `validate_sequence_numbers` off: `fromAdmin`, the session stays established.
-- C-4.3 An ending wait armed: the wait ends, the reset under the knob, no `fromAdmin` (disclosed, C-8).
+- C-4.3 An ending wait armed: the wait ends, the reset under the knob; `fromAdmin` only at NextNumIn and for E-1's frame
+  (C-9.2); a frame above NextNumIn, with 43=Y or with validation off draws none, as today.
 - C-4.4 LogoutSent and LogonSent: as B-104-1.
-- C-4.5 A too-high Logout, at the gap deadline or not; a Logout failing the SendingTime, CompID or validate checks.
+- C-4.5 A too-high Logout before the gap deadline (103's mark or acknowledgement); a PossDup Logout at the gap deadline; a
+  Logout failing the SendingTime, CompID or validate checks.
 
 ## C-5. Surfaces (D6)
 
@@ -68,6 +73,8 @@ No new error code and no new log record. The reset unit's failure records are th
 | NextNumIn | not advanced | advanced | advanced only when in sequence (QFJ-750) | not advanced |
 | ResetOnLogout | reset | reset | reset | reset |
 | Connection | closed after the write, no wait | closed | closed | closed |
+| A too-high Logout at the gap deadline (C-9.1) | the deadline's Logout with its Text; reset under the knob; no `fromAdmin` (103 Risk R8) | no gap deadline; plain reply, `fromAdmin` before it, reset | the same | the same |
+| E-1's frame with the engine's own Logout already sent (C-9.2) | `fromAdmin` after fixpp's Logout; no reply; reset under the knob | `fromAdmin` (`verify` before the `sentLogout` test); no reply; reset | the same (`isLogoutSent`) | the same (`logoutState` delegates to `inSession`) |
 
 Notes on the rows:
 - The reply and the termination after a rejecting `fromAdmin` are the FIX documents' (owner rule, step 1).
@@ -76,5 +83,23 @@ Notes on the rows:
 
 ## C-8. Disclosed
 
-- C-8.1 With an ending wait armed, the too-low Logout reaches no `fromAdmin` (C-4.3; research OR-7).
-- C-8.2 A too-high peer Logout at the gap deadline does not reset under the knob (research OR-6).
+- C-8.1 *(withdrawn by ruling R5: the armed route's `fromAdmin` is C-9.2.)*
+- C-8.2 *(withdrawn by ruling R5: the too-high Logout at the gap deadline resets, C-9.1.)*
+- C-8.3 A too-high peer Logout reaches no `fromAdmin` on any route (B-103-7, 103 Risk R8), where all three engines call
+  it (plan U-5).
+- C-8.4 A PossDup Logout at the gap deadline, the Arm-D Logout after an OrigSendingTime Reject, and a too-high Logout whose
+  mark another ending claims end the session with no reset (FR-006; 105 contract C-2.8; plan U-4).
+
+## C-9. The routes ruling R5 adds (FR-008, FR-009)
+
+- C-9.1 A peer Logout above NextNumIn, no 43=Y, validation on, meeting the gap deadline: the deadline's Logout (its
+  Text(58), no Reject, no wait, the close after the write), the sequence-reset event with or without the knob,
+  Disconnected with `onLogout` on the pre-reset numbers, and under `reset_on_logout` the reset before the peer reads EOF;
+  NextNumIn not advanced; no `fromAdmin`. Its reply endings are C-2.1's.
+- C-9.2 With fixpp's own ending wait armed after Active, E-1's frame (its MsgSeqNum(34) parses, is not 0, and is below
+  NextNumIn): the wait ends, no reply is written, the event,
+  `fromAdmin` once (after fixpp's own Logout, which is already on the wire), Disconnected, and under the knob the reset;
+  NextNumIn not advanced. A rejecting `fromAdmin`: the armed in-sequence route's Reject disposition, no reset. A throw:
+  `app_callback_threw`, no reset. A late parse failure: the close, no reset.
+- C-9.3 The C ABI: C-9.1 is unobservable beyond C-1 (no `reset_on_logout` setter, the default `fromAdmin`); C-9.2 adds a
+  parse, so ruling R4's check covers the armed route too (plan U-3).
