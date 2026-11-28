@@ -1007,18 +1007,18 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
 
 ### Implementation
 
-- [ ] T079 [US4] `src/session/session.cpp`: `on_inbound_logout_sent_` calls `fromAdmin` once, through
+- [X] T079 [US4] `src/session/session.cpp`: `on_inbound_logout_sent_` calls `fromAdmin` once, through
   `parse_and_dispatch_`, before Disconnected. Its endings: a reject writes no Reject (R8, I-1) and no reset; a throw
   gives `app_callback_threw` and no reset; a late parse failure closes with no reset. No CompID or SendingTime check
   is added (104 DQ-14 keeps that half). Phase 1 is woken on every ending of the arm, the reject, the throw and the late
   parse failure included (data-model E-9; step 9 audit, accepted by ruling R14 for Gate A), and every frame class of
   T080a. The comment "no fromAdmin/fromApp dispatch" (104 RU-2, O19, W10) is
   superseded, naming "107, ruling R7".
-- [ ] T080 [US4] `src/session/session.cpp`: arm S of `on_inbound_logon_sent_` runs its Logout branch whatever
+- [X] T080 [US4] `src/session/session.cpp`: arm S of `on_inbound_logon_sent_` runs its Logout branch whatever
   `reset_on_logout` (A3). Order: the mTLS gate first, then `fromAdmin`, then Disconnected, then the reset under the
   knob unless it rejected or threw. A reject writes no Reject (U-9). The comments "runs no fromAdmin" and "with the
   knob off the branch does not run" are superseded, naming "107, rulings R7 and R9".
-- [ ] T080a [US4] `src/session/session.cpp` (ruling R13; data-model E-9 step 2a): `on_inbound_logout_sent_`'s Logout
+- [X] T080a [US4] `src/session/session.cpp` (ruling R13; data-model E-9 step 2a): `on_inbound_logout_sent_`'s Logout
   branch and arm S's Logout branch of `on_inbound_logon_sent_` (after its mTLS gate) classify the frame by MsgSeqNum(34)
   and PossDupFlag(43) before `fromAdmin`, with the predicate the armed route uses (data-model E-7, T065 and T095):
   a 34 missing, unparseable or 0 skips `fromAdmin` and the reset; a 43=Y frame below NextNumIn, with any 122, skips
@@ -1027,7 +1027,7 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
   DQ-14). The classification never reads OrigSendingTime(122): a 43=Y frame at or above NextNumIn is a readable Logout
   whatever its 122 (ruling R15(1); T075c). `on_inbound_logout_sent_`'s comment "The frame's MsgSeqNum is not read" is superseded, naming "107 (B126,
   fixpp#719), ruling R13" (research Supersession).
-- [ ] T081 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `session_563_564_callback_send` and the
+- [X] T081 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `session_563_564_callback_send` and the
   `application_lifecycle_019_test` ctest are GREEN. Commit `H3`, then `codegraph sync`.
   *(Ruling R33:)* the gate also runs `session_101_tests`, and its re-pins are GREEN at the head, each by its
   `--gtest_filter`: `UnaskedResetAck104.Mtls_Unauthorised_NoReset` (`session_104_tests`), whose authorised twin counts
@@ -1038,20 +1038,20 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
 
 ### Mutant arms (in `$M` at `H3`)
 
-- [ ] T082 [US4] In `$M`'s `src/session/session.cpp`: M18: drop `fromAdmin` from LogoutSent. RED: `LogoutSent107.FromAdminOnce_ThenDisconnected_ThenReset`
+- [X] T082 [US4] In `$M`'s `src/session/session.cpp`: M18: drop `fromAdmin` from LogoutSent. RED: `LogoutSent107.FromAdminOnce_ThenDisconnected_ThenReset`
   (and, after T144, the A7 parity cell).
-- [ ] T083 [US4] In `$M`'s `src/session/session.cpp`: M19: run arm S's branch only under `reset_on_logout`. RED: `LogonSent107.KnobOff_FromAdminOnce_NoReset`
+- [X] T083 [US4] In `$M`'s `src/session/session.cpp`: M19: run arm S's branch only under `reset_on_logout`. RED: `LogonSent107.KnobOff_FromAdminOnce_NoReset`
   and the re-pinned `ResetOnLogout104.LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged`.
-- [ ] T084 [US4] In `$M`'s `src/session/session.cpp`: M26 (R8): write the Reject in LogoutSent. RED: `LogoutSent107.FromAdminRejects_NoReject_NoReset`.
-- [ ] T085 [US4] In `$M`'s `src/session/session.cpp`: M39 (U-9): write a Reject in LogonSent. RED: `LogonSent107.FromAdminRejects_NoReject_NoReset`.
-- [ ] T085a [US4] In `$M`'s `src/session/session.cpp`: M44 *(proposed; R13)*: skip the classification of T080a, in two
+- [X] T084 [US4] In `$M`'s `src/session/session.cpp`: M26 (R8): write the Reject in LogoutSent. RED: `LogoutSent107.FromAdminRejects_NoReject_NoReset`.
+- [X] T085 [US4] In `$M`'s `src/session/session.cpp`: M39 (U-9): write a Reject in LogonSent. RED: `LogonSent107.FromAdminRejects_NoReject_NoReset`.
+- [X] T085a [US4] In `$M`'s `src/session/session.cpp`: M44 *(proposed; R13)*: skip the classification of T080a, in two
   arms: (a) in LogoutSent's Logout branch; (b) in arm S's Logout branch. RED under arm (a):
   `LogoutSent107.MsgSeqNumZero_WaitEnds_NoFromAdmin_NoReset` and `LogoutSent107.PossDupBelowNextNumIn_WaitEnds_NoFromAdmin_Reset`
   (fA 1); under arm (b): the four cells of T075b (fA 1; and R reset for `KnobOn_MsgSeqNumZero`). After T144, also the A2,
   A3 and A7 instances of `Parity107.PossDupBelow_*` and `Parity107.MsgSeqNumInvalid_*`. Each MsgSeqNum(34) cell's
   reading is recorded per variant (34 = 0, missing, unparseable); a variant that reads GREEN under M44 is vacuous for
   that variant only, and goes to the orchestrator.
-- [ ] T085b [US4] In `$M`'s `src/session/session.cpp`: M45 *(proposed; ruling R15(1); Gate A round 1, F-3)*: the
+- [X] T085b [US4] In `$M`'s `src/session/session.cpp`: M45 *(proposed; ruling R15(1); Gate A round 1, F-3)*: the
   wrong "fix" US4 scenario 4 used to invite. The cold arms read OrigSendingTime(122) and treat a 43=Y Logout at or
   above NextNumIn whose 122 is missing, unparseable or later than 52 as stage-1-refused (no `fromAdmin`), in two
   arms: (a) LogoutSent's Logout branch; (b) arm S's Logout branch. RED under arm (a):
