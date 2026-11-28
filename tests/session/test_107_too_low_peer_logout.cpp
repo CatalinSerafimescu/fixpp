@@ -2214,8 +2214,8 @@ TEST(LogoutSent107, MsgSeqNumZero_WaitEnds_NoFromAdmin_NoReset) {
     }
 }
 
-// [guard: M44] 43=Y at 3, below NextNumIn 5, no OrigSendingTime(122): no stage 1 runs here, so
-// the class is "43=Y below NextNumIn" (data-model E-8).
+// [guard: M44] 43=Y at 3, below NextNumIn 5, no OrigSendingTime(122): stage 1 does not run in
+// LogoutSent, so the class is "43=Y below NextNumIn" (data-model E-8).
 TEST(LogoutSent107, PossDupBelowNextNumIn_WaitEnds_NoFromAdmin_Reset) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));
