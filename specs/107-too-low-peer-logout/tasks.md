@@ -1207,8 +1207,8 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T106d [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R24; data-model E-13's exit rule.)* The
   knob on. Each cell is RED on the base on fA only (today: no receipt delivery); R and Rj are the same on the base and
   at the head, so those readings are guarded by M51 alone (T122d).
-  *(R24 (1).)* Row D11b with phase 1's Logout failing in its writer, on `ClaimedByGracefulClose_Resets`'s rig (T025's
-  `Rol104` with `AdminCountingApp104`), the mark unvetoed. `run_logout_phase1` calls `toAdmin` before `assign_outbound`
+  *(R24 (1).)* Row D11b with phase 1's Logout failing in its writer, on T025's `Rol104` rig (as T106b's reading (i)),
+  whose `spawn_close(close_mode::graceful)` starts the close, with `AdminCountingApp104`; the mark unvetoed. `run_logout_phase1` calls `toAdmin` before `assign_outbound`
   and `store_then_emit` and records Disconnected on either error, so the Logout is neither written nor stored. Each
   cell reads W none from close, R unchanged at `close()`'s return, Rj 0, fA 1 (the receipt), ev 0 (C-9.6), End phase
   1's Disconnected with `onLogout` 1:
