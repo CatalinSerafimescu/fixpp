@@ -6656,9 +6656,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
 // supersedes "no fromAdmin" off NextNumIn (research decision D5, OR-7; data-model E-7): fromAdmin
 // runs between the event and Disconnected for a frame whose MsgSeqNum(34) parses and is not 0, at
 // any number off NextNumIn and with sequence validation on or off, except a PossDupFlag(43)=Y
-// frame below NextNumIn (data-model E-8). A reject writes no Reject (data-model E-11: fixpp's own Logout is on
-// the wire) and suppresses the reset; a throw returns app_callback_threw with no reset; a late
-// parse failure closes the session with no reset.
+// frame below NextNumIn (data-model E-8). A reject writes no Reject (data-model E-11: fixpp's own
+// Logout is on the wire) and suppresses the reset; a throw returns app_callback_threw with no
+// reset; a late parse failure closes the session with no reset.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_ending_response_(
     bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
     inbound_route const& route) noexcept {
