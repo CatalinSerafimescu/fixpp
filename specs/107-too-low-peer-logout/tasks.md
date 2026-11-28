@@ -1244,7 +1244,8 @@ RED, or a recorded ruling.
     - NextNumIn;
     - no SessionStatus(1409) (FR-005, fixpp#734);
     - no `fromAdmin` for a PossDup Logout below NextNumIn, and none processed before the deadline; the row names
-      LogoutSent and LogonSent (ruling R13: QuickFIX C++ classifies neither field for a Logout in any state);
+      LogoutSent and LogonSent (ruling R13: QuickFIX C++ classifies neither field for a Logout in any state; in LogonSent
+      the departure is from C++ and J only, since QuickFIX/Go calls no `fromAdmin` there);
     - Arm D's reset with no `fromAdmin` (row D4; P-3; QuickFIX/J resets nothing). Widened by ruling R11 to "at or
       below NextNumIn, or above it with validation off or a resend outstanding", and naming the half with 122 missing
       or unparseable above NextNumIn with validation off (row D7: fixpp Rejects with 373=1 and stays Active, where

@@ -554,7 +554,8 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
   - no SessionStatus(1409) (FR-005, fixpp#734); ground: the owner's clarification (option B), a departure from the
     document's "should", recorded as such;
   - no `fromAdmin` for a PossDup Logout below NextNumIn (C5, D8d and, by ruling R13, LogoutSent and LogonSent, rows A7,
-    A2 and A3; all three call it; QuickFIX C++ classifies neither field for a Logout in any state), and no processing of
+    A2 and A3; all three call it, except QuickFIX/Go in LogonSent, which calls none there (row A2); QuickFIX C++ classifies
+    neither field for a Logout in any state), and no processing of
     one before the deadline (D6; all three process it); ground: FIX-SL §4.8.7 (p. 39), a possible duplicate;
   - Arm D's Logout resets and reaches no `fromAdmin` (row D4; QuickFIX C++ and Go process it, QuickFIX/J resets
     nothing). *(Widened by ruling R11:)* the row covers a 43=Y Logout whose 122 is later than 52 at or below NextNumIn,
@@ -567,7 +568,8 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
     are processed as a Logout and reach `fromAdmin` (rows C4, D9, D10), while with validation off stage 1 refuses
     them; ruling R11 chose the FIX-TC 2(g) reading (stage 1 first) for the validation-off ordering;
   - a Logout with MsgSeqNum(34) of 0 ends with no `fromAdmin` and no reset (C6, D3 and, by ruling R13, LogoutSent and
-    LogonSent, rows A7, A2 and A3; all three engines process it and reset; reasons: FIX 4.4 Vol. 1's positive SeqNum and fixpp's MsgSeqNum-0 ending); one with 34 missing ends the
+    LogonSent, rows A7, A2 and A3; all three engines process it and reset, except QuickFIX/Go in LogonSent, which refuses
+    any non-Logon there with no `fromAdmin` and no reset (row A2); reasons: FIX 4.4 Vol. 1's positive SeqNum and fixpp's MsgSeqNum-0 ending); one with 34 missing ends the
     session (the three Reject it and stay logged on, FIX-SL §4.5.3 asks for the termination);
   - a Logout whose BeginString differs ends silently (B1; QuickFIX C++ and J process it); ground: correctness, B-106-1's
     rule (a frame failing the session's identity checks is not this peer's Logout). The silent ending itself is a
