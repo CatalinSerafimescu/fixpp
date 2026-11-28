@@ -994,11 +994,16 @@ TEST(TooLowPeerLogout107, Toml_ResetOnLogout_Resets) {
 
 // Row F1 (Gate A round 1, F-5): the setup of
 // ResetOnLogout104.LogonReceivedLogoutWhileClosing_ResetOnceByTheArm, the acceptor's Logon arm
-// superseded with the state LogonReceived and close(graceful) held in its flush, before phase 1;
-// then the peer's Logout at 1, below NextNumIn 2, without 43=Y. inbound_logout_leaf_ writes in
-// Active only, the event is emitted in Active only, and onLogout fires only on an edge out of
-// Active. R is read at close()'s return (ruling R17).
-TEST(TooLowPeerLogout107, LogonReceived_TooLowLogout_FromAdminOnce_Resets) {
+// superseded with the state LogonReceived and close(graceful) held in its flush; then the peer's
+// Logout at 1, below NextNumIn 2, without 43=Y. inbound_logout_leaf_ writes in Active only, the
+// event is emitted in Active only, and onLogout fires only on an edge out of Active. R is read at
+// close()'s return (ruling R17). Two windows: the frame arrives with close() held in its flush,
+// before phase 1; or, with phase_one_in_flight, after the flush is released with close()'s
+// phase-1 Logout held in its store call and the state still LogonReceived (row D15's window).
+// W is what the frame drew, read when its handling returned; in the second window close()'s own
+// Logout completes after the release and is not the frame's.
+void logon_received_too_low(bool const phase_one_in_flight) {
+    SCOPED_TRACE(phase_one_in_flight ? "phase 1's Logout in flight" : "close() in its flush");
     bool flush_released = false;  // declared before the session: the flush hook reads it
     t104::Rol104 r{session_role::acceptor};
     r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
@@ -1026,31 +1031,45 @@ TEST(TooLowPeerLogout107, LogonReceived_TooLowLogout_FromAdminOnce_Resets) {
     ASSERT_EQ(s.state(), fsm_state::LogonReceived)
         << "setup: the Logon arm's superseded exit left " << rgs::state_name(s.state());
     ASSERT_EQ(s.next_in(), 2U) << "setup: NextNumIn";
+    if (phase_one_in_flight) {
+        auto const stores_before = r.log().store_events.size();
+        r.ctl.released = false;
+        r.ctl.hold_next_store = true;
+        flush_released = true;
+        ASSERT_TRUE(
+            s.pump_until([&] { return r.log().store_events.size() > stores_before; }, kHoldWindow))
+            << "setup: close()'s phase-1 Logout was not held in its store call";
+        ASSERT_EQ(s.state(), fsm_state::LogonReceived)
+            << "setup: phase 1's Logout in flight left " << rgs::state_name(s.state());
+        ASSERT_TRUE(session_test_access::logout_in_flight(*s.session))
+            << "setup: no Logout of the session's in flight";
+    }
     auto const mark = s.sent.size();
     auto const ev = t107::mark_reset_events(*s.session);
     int const fa_before = r.app->from_admin_count("5");
     auto lo_fut = s.feed_spawn(s.logout(1));
     bool const frame_returned =
         s.pump_until([&] { return rgs::Scene::ready(lo_fut); }, kHoldWindow);
-    bool const close_before_flush = r.close_run.done;
+    t107::O5 got;
+    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+    bool const close_before_release = r.close_run.done;
     flush_released = true;
+    r.ctl.released = true;
     bool const close_returned = r.close_returned_within(t104::kReleaseBudget);
     auto const at_return = out_in(r.store_numbers(t104::store_kind::hooked));
 
     EXPECT_TRUE(frame_returned) << "the Logout's frame did not return";
-    EXPECT_FALSE(close_before_flush) << "close() returned while its flush was held";
-    EXPECT_TRUE(close_returned) << "close() did not return after the flush";
+    EXPECT_FALSE(close_before_release) << "close() returned while it was held";
+    EXPECT_TRUE(close_returned) << "close() did not return after the release";
     bool finished_before_return = false;
     for (auto const& w : r.close_run.writes_at_return) {
         finished_before_return = finished_before_return || w.op == "reset_to 1 1";
     }
     EXPECT_TRUE(finished_before_return) << "no reset_to(1, 1) had finished when close() returned";
-    t107::O5 got;
     got.R = at_return;
     got.ev = t107::reset_events_since(*s.session, ev);
     got.fA = r.app->from_admin_count("5") - fa_before;
     got.on_logout = r.app->on_logout_calls;
-    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
     got.end = s.state() == fsm_state::Disconnected && close_returned
                   ? t107::ending::close_after_wait
                   : t107::ending::stays_active;
@@ -1067,4 +1086,8 @@ TEST(TooLowPeerLogout107, LogonReceived_TooLowLogout_FromAdminOnce_Resets) {
                     "LogonReceived");
 }
 
+TEST(TooLowPeerLogout107, LogonReceived_TooLowLogout_FromAdminOnce_Resets) {
+    logon_received_too_low(false);
+    logon_received_too_low(true);
+}
 }  // namespace
