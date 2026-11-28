@@ -57,6 +57,20 @@
 #include "fix/c_api/session.h"
 #include "recovery_liveness_capi_support.hpp"
 
+// 107 (tasks.md T029): the reach witness's internal-access seam and the cap seam.
+#include <asio/any_io_executor.hpp>
+#include <asio/awaitable.hpp>
+#include <asio/co_spawn.hpp>
+#include <asio/use_future.hpp>
+#include <future>
+#include <iostream>
+#include <memory>
+
+#include "capi_internal.hpp"
+#include "fixpp/session/session.hpp"
+#include "fixpp/wire/offset_table.hpp"
+#include "support/session_test_access.hpp"
+
 using namespace std::chrono_literals;
 using namespace fixpp::capi_test::rl;
 
@@ -1515,6 +1529,566 @@ TEST(Capi105Wait, PeersLogoutAtTheGapDeadline_DeadlineLogoutThenEofAtOnce) {
         << "the peer's connection did not end at once after its Logout (times in ms)";
     EXPECT_FALSE(scene.session().established())
         << "fixpp_session_is_established is true after the deadline's Logout";
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════
+// 107-too-low-peer-logout (B126, fixpp#719), ruling R4: the C-reachable edge of research  claim-ok: a ruling id
+// decision D6 (tasks.md T029, the base half; T146 reads the same cells at the head; contract
+// C-9.3, C-9.10, C-9.13; quickstart §1).
+//
+// A C session, inbound validation off (the C config's default), is fed a peer Logout that frames
+// but fails its parse: more fields than the session's inbound entry cap, which the cell lowers to
+// the offset table's default through session_test_access, as the late-site cells of
+// unparseable_frame_disposition_test.cpp lower it (with the cap open() derives, N(L) = L / 3 + 1,
+// no frame within L fails on its field count). The cell then reads, in this order,
+// fixpp_session_garbled_frame_count (a control), fixpp_session_close, fixpp_session_send and
+// fixpp_session_is_established, and pins the values the same scene returns on the base, where
+// these routes parse no Logout. "Returns differently" at T146 is a different value of close,
+// send or is_established. A twin of each scene, fed a parseable Logout, records the same
+// returns; on the base it must read the same as the unparseable scene.
+//
+// The reach witness: the cell reads the C session's underlying Session through the engine's
+// registry (capi_internal.hpp; lookup() as inbound_frame_dispositions_capi_test.cpp does), on
+// the session's executor, once the peer's connection has ended: whether the Session is still
+// open (a late-parse close is a terminal close, which leaves it closed) and its state history.
+// Its known positive is Capi107Edge.Witness_InSequenceUnparseableHeartbeat_LateParseCloses with
+// its parseable twin: an in-sequence Heartbeat's fromAdmin parse runs on the base. On a Logout
+// route the ending closes the Session whether or not the parse failed, so the witness shows the
+// route reached (its state history) and not, by itself, the parse's failure there.
+//
+// ImmediateAck (row D9 with logout_disconnect_timeout_ms 0) has no cell: the C ABI has no setter
+// for that timeout and an Engine requires a clock, so no C session reaches it.
+// ══════════════════════════════════════════════════════════════════════════════════════════
+
+// More fields than the offset table's default entry cap, with distinct user-defined tags, as
+// the late-site cells' filler.
+std::string edge_filler() {
+    std::string out;
+    for (std::size_t i = 0; i < fixpp::wire::default_max_offset_entries + 100; ++i) {
+        out += std::to_string(5000 + i) + "=v\x01";
+    }
+    return out;
+}
+
+enum class EdgeFrame : std::uint8_t { unparseable, parseable };
+
+// The peer's Heartbeat at seq, with the filler when unparseable: the witness's known positive.
+std::string edge_heartbeat(Wire const& w, std::uint32_t seq, EdgeFrame kind) {
+    return frame44("35=0" + w.header(seq) +
+                   (kind == EdgeFrame::unparseable ? edge_filler() : std::string{}));
+}
+
+// The peer's Logout at seq, with the filler when unparseable.
+std::string edge_logout(Wire const& w, std::uint32_t seq, EdgeFrame kind) {
+    return frame44("35=5\x01" + w.header(seq) +
+                   (kind == EdgeFrame::unparseable ? edge_filler() : std::string{}));
+}
+
+// The Session behind a C handle, or null before its connection has built it. The returned
+// pointer holds an Engine::lookup lease; drop it before the engine is destroyed.
+std::shared_ptr<fixpp::session::Session> edge_session_of(CSession& s) {
+    auto* h = reinterpret_cast<fixpp_session*>(s.handle);
+    auto* e = h->engine;
+    if (e == nullptr || e->state_ == nullptr || !e->state_->engine_.has_value()) return nullptr;
+    return e->state_->engine_->lookup(h->id);
+}
+
+// Runs fn on the session's executor and waits for it; false when there is no Session, or the
+// call did not return within kStepBudget. The lease is dropped on return.
+template <class Fn>
+bool edge_on_strand(CSession& s, Fn fn) {
+    // The lease is held until the call has returned: the weak pointer below shares its control
+    // block, so it expires with the lease.
+    auto const p = edge_session_of(s);
+    if (!p) return false;
+    std::weak_ptr<fixpp::session::Session> const weak = p;
+    auto fut = asio::co_spawn(
+        p->executor().underlying(),
+        [weak, fn]() -> asio::awaitable<bool> {
+            if (auto q = weak.lock()) {
+                fn(*q);
+                co_return true;
+            }
+            co_return false;
+        },
+        asio::use_future);
+    if (fut.wait_for(kStepBudget) != std::future_status::ready) return false;
+    return fut.get();
+}
+
+bool edge_lower_cap(CSession& s) {
+    return edge_on_strand(s, [](fixpp::session::Session& q) {
+        fixpp::session::session_test_access::lower_inbound_entry_cap(
+            q, fixpp::wire::default_max_offset_entries);
+    });
+}
+
+// The reach witness, read after the peer's connection ended.
+struct EdgeReach {
+    bool read = false;             // the Session was found and the read returned
+    bool open = false;             // Session::is_open()
+    std::size_t disconnected = 0;  // Disconnected entries in the state history
+    std::size_t logout_sent = 0;   // LogoutSent entries
+};
+
+EdgeReach edge_reach(CSession& s) {
+    EdgeReach r;
+    auto const history_count = [](fixpp::session::Session const& q, fixpp::session::fsm_state st) {
+        auto const h = q.fsm_visit_history();
+        return static_cast<std::size_t>(std::count(h.begin(), h.end(), st));
+    };
+    r.read = edge_on_strand(s, [&](fixpp::session::Session& q) {
+        r.open = q.is_open();
+        r.disconnected = history_count(q, fixpp::session::fsm_state::Disconnected);
+        r.logout_sent = history_count(q, fixpp::session::fsm_state::LogoutSent);
+    });
+    return r;
+}
+
+// What a C caller reads after the ending, in the order the cell makes the calls.
+struct EdgeReturns {
+    fixpp_error_t garbled_rc = -1;
+    std::uint64_t garbled = 0;
+    fixpp_error_t close_rc = -1;
+    fixpp_error_t send_rc = -1;
+    fixpp_error_t established_rc = -1;
+    bool established = false;
+};
+
+// close_rc: a close the scene already made (LogoutSent's), else the close made here.
+EdgeReturns edge_returns(CSession& s, std::optional<fixpp_error_t> close_rc = std::nullopt) {
+    EdgeReturns r;
+    r.garbled_rc = fixpp_session_garbled_frame_count(s.handle, &r.garbled);
+    r.close_rc = close_rc ? *close_rc : fixpp_session_close(s.handle);
+    r.send_rc = s.send_order("AFTER-EDGE");
+    r.established_rc = fixpp_session_is_established(s.handle, &r.established);
+    return r;
+}
+
+// One scene's readings.
+struct EdgeRun {
+    std::string setup;  // empty, or the setup step that failed
+    std::size_t logouts_after = 0;
+    std::size_t rejects_after = 0;
+    std::size_t resend_requests_after = 0;
+    bool eof = false;
+    std::string first_logout_text;  // Text(58) of the first Logout the peer read after the mark
+    EdgeReach reach;
+    EdgeReturns returns;
+};
+
+std::string edge_describe(EdgeRun const& r) {
+    return "logouts=" + std::to_string(r.logouts_after) + " text='" + r.first_logout_text + "'" +
+           " rejects=" + std::to_string(r.rejects_after) +
+           " resend_requests=" + std::to_string(r.resend_requests_after) +
+           " eof=" + std::to_string(static_cast<int>(r.eof)) +
+           " reach{read=" + std::to_string(static_cast<int>(r.reach.read)) +
+           " open=" + std::to_string(static_cast<int>(r.reach.open)) +
+           " disconnected=" + std::to_string(r.reach.disconnected) +
+           " logout_sent=" + std::to_string(r.reach.logout_sent) +
+
+           "} garbled_rc=" + std::to_string(r.returns.garbled_rc) +
+           " garbled=" + std::to_string(r.returns.garbled) +
+           " close_rc=" + std::to_string(r.returns.close_rc) +
+           " send_rc=" + std::to_string(r.returns.send_rc) +
+           " established_rc=" + std::to_string(r.returns.established_rc) +
+           " established=" + std::to_string(static_cast<int>(r.returns.established));
+}
+
+// Reads the peer's line until its connection ends or the deadline, then counts what the peer
+// read from index mark of line.seen on.
+void edge_read_to_end(PeerLine& line, time_point until, std::size_t mark, EdgeRun& out) {
+    while (!line.ended() && steady::now() < until) {
+        (void)line.read_next(std::min(until, steady::now() + kSlice));
+    }
+    out.eof = line.sock.eof();
+    for (std::size_t i = mark; i < line.seen.size(); ++i) {
+        auto const& f = line.seen[i].frame;
+        if (is_type(f, "5") && out.logouts_after == 0) out.first_logout_text = field(f, 58);
+        out.logouts_after += static_cast<std::size_t>(is_type(f, "5"));
+        out.rejects_after += static_cast<std::size_t>(is_type(f, "3"));
+        out.resend_requests_after += static_cast<std::size_t>(is_type(f, "2"));
+    }
+}
+
+// How long a scene reads after its stimulus: the session's logout timeout (the longest timer a
+// route here can run before the connection ends) plus a step.
+constexpr std::chrono::milliseconds kEdgeReadBound = kLogoutTimeout + kStepBudget;
+
+// One session on a quiet interval, established, with the peer's order at 2 delivered, so
+// NextNumIn is 3, and the inbound entry cap lowered.
+struct EdgeScene {
+    Dictionary dict;
+    PeerLine line{one_session()};
+    CEngine engine;
+
+    EdgeScene() : engine{dict, {line.spec(kQuietHeartBtInt)}} {}
+
+    [[nodiscard]] CSession& session() { return engine.session(0); }
+
+    [[nodiscard]] std::string open_active() {
+        if (!engine.start()) return "the engine did not start";
+        if (!answer_logon(session(), line, kQuietHeartBtInt)) return "the session did not establish";
+        if (!line.write(line.wire.order(line.next_seq++, "BEFORE-EDGE"))) {
+            return "the peer could not write its order";
+        }
+        auto const until = steady::now() + kStepBudget;
+        while (!session().rec.received_id("BEFORE-EDGE")) {
+            if (steady::now() >= until) return "the receive callback did not see the peer's order";
+            std::this_thread::sleep_for(kSlice);
+        }
+        if (!edge_lower_cap(session())) return "the inbound entry cap could not be lowered";
+        return {};
+    }
+};
+
+// Unarmed (row D5), and the witness's known positive (row D1, seq 0 meaning NextNumIn): the
+// peer's Logout at seq, no ending wait armed.
+EdgeRun edge_unarmed(EdgeFrame kind, std::uint32_t seq_or_zero_for_next) {
+    EdgeScene scene;
+    EdgeRun out;
+    out.setup = scene.open_active();
+    if (!out.setup.empty()) return out;
+    std::uint32_t const seq =
+        seq_or_zero_for_next == 0 ? scene.line.next_seq++ : seq_or_zero_for_next;
+    auto const mark = scene.line.seen.size();
+    if (!scene.line.write(edge_logout(scene.line.wire, seq, kind))) {
+        out.setup = "the peer could not write its Logout";
+        return out;
+    }
+    edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
+    out.reach = edge_reach(scene.session());
+    out.returns = edge_returns(scene.session());
+    return out;
+}
+
+// The mechanism's known positive: the peer's in-sequence Heartbeat, whose fromAdmin parse runs
+// on the base. Unparseable, its late-parse close ends the connection; parseable, the session
+// stays established. The cell reads until the connection ends or kStepBudget.
+EdgeRun edge_heartbeat_witness(EdgeFrame kind) {
+    EdgeScene scene;
+    EdgeRun out;
+    out.setup = scene.open_active();
+    if (!out.setup.empty()) return out;
+    auto const mark = scene.line.seen.size();
+    if (!scene.line.write(edge_heartbeat(scene.line.wire, scene.line.next_seq++, kind))) {
+        out.setup = "the peer could not write its Heartbeat";
+        return out;
+    }
+    edge_read_to_end(scene.line, steady::now() + kStepBudget, mark, out);
+    out.reach = edge_reach(scene.session());
+    out.returns = edge_returns(scene.session());
+    return out;
+}
+
+// Armed (rows C3, C4): the session's own ending wait armed by a stale-SendingTime Heartbeat's
+// Reject and Logout, then the peer's Logout below or above NextNumIn.
+enum class EdgeSide : std::uint8_t { below, above };
+
+EdgeRun edge_armed(EdgeFrame kind, EdgeSide side) {
+    EdgeScene scene;
+    EdgeRun out;
+    out.setup = scene.open_active();
+    if (!out.setup.empty()) return out;
+    if (!scene.line.write(stale_heartbeat(scene.line.wire, scene.line.next_seq++))) {
+        out.setup = "the peer could not write the stale Heartbeat";
+        return out;
+    }
+    auto const until = steady::now() + kStepBudget;
+    if (!scene.line.read_until([](std::string const& f) { return is_type(f, "3"); }, until) ||
+        !scene.line.read_until([](std::string const& f) { return is_type(f, "5"); }, until)) {
+        out.setup = "the stale Heartbeat drew no Reject and Logout";
+        return out;
+    }
+    // NextNumIn is the peer's next number now: the stale Heartbeat's number was consumed.
+    std::uint32_t const seq = side == EdgeSide::below ? 2U : scene.line.next_seq + 3U;
+    auto const mark = scene.line.seen.size();
+    if (!scene.line.write(edge_logout(scene.line.wire, seq, kind))) {
+        out.setup = "the peer could not write its Logout";
+        return out;
+    }
+    edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
+    out.reach = edge_reach(scene.session());
+    out.returns = edge_returns(scene.session());
+    return out;
+}
+
+// LogoutSent (row A7): fixpp_session_close on a second thread; the peer reads the session's
+// Logout and answers with its own.
+EdgeRun edge_logout_sent(EdgeFrame kind) {
+    EdgeScene scene;
+    EdgeRun out;
+    out.setup = scene.open_active();
+    if (!out.setup.empty()) return out;
+    BlockedClose close;
+    close.start(scene.session());
+    if (!scene.line.read_until([](std::string const& f) { return is_type(f, "5"); },
+                               steady::now() + kStepBudget)) {
+        out.setup = "the peer read no Logout after fixpp_session_close";
+        return out;
+    }
+    auto const mark = scene.line.seen.size();
+    if (!scene.line.write(edge_logout(scene.line.wire, scene.line.next_seq++, kind))) {
+        out.setup = "the peer could not write its Logout";
+        return out;
+    }
+    edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
+    out.reach = edge_reach(scene.session());
+    auto const close_until = steady::now() + kEdgeReadBound;
+    while (!close.done() && steady::now() < close_until) std::this_thread::sleep_for(kSlice);
+    if (!close.done()) {
+        out.setup = "fixpp_session_close did not return";
+        return out;
+    }
+    out.returns = edge_returns(scene.session(), close.rc());
+    return out;
+}
+
+// LogonSent (rows A2, A3): the peer accepts, reads the session's Logon and refuses it with its
+// Logout (MsgSeqNum 1).
+EdgeRun edge_logon_sent(EdgeFrame kind) {
+    EdgeScene scene;
+    EdgeRun out;
+    if (!scene.engine.start()) {
+        out.setup = "the engine did not start";
+        return out;
+    }
+    if (!scene.line.sock.accept() || !scene.line.sock.read_logon()) {
+        out.setup = "the peer read no Logon";
+        return out;
+    }
+    if (!edge_lower_cap(scene.session())) {
+        out.setup = "the inbound entry cap could not be lowered";
+        return out;
+    }
+    auto const mark = scene.line.seen.size();
+    if (!scene.line.write(edge_logout(scene.line.wire, 1, kind))) {
+        out.setup = "the peer could not write its Logout";
+        return out;
+    }
+    edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
+    out.reach = edge_reach(scene.session());
+    out.returns = edge_returns(scene.session());
+    return out;
+}
+
+// Mark (row D10): the peer's Logout above NextNumIn with no resend outstanding; the session's
+// logout timeout (above 0) and its clock set the 103 mark at the receipt.
+EdgeRun edge_mark(EdgeFrame kind) {
+    EdgeScene scene;
+    EdgeRun out;
+    out.setup = scene.open_active();
+    if (!out.setup.empty()) return out;
+    auto const mark = scene.line.seen.size();
+    if (!scene.line.write(edge_logout(scene.line.wire, scene.line.next_seq + 3U, kind))) {
+        out.setup = "the peer could not write its Logout";
+        return out;
+    }
+    edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
+    out.reach = edge_reach(scene.session());
+    out.returns = edge_returns(scene.session());
+    return out;
+}
+
+// Deadline (rows D8a, D8b): a resend outstanding past its deadline; the peer's Logout below
+// NextNumIn or above it is the frame that meets the deadline.
+EdgeRun edge_deadline(EdgeFrame kind, EdgeSide side) {
+    GapScene scene;
+    EdgeRun out;
+    out.setup = scene.open();
+    if (!out.setup.empty()) return out;
+    if (!edge_lower_cap(scene.session())) {
+        out.setup = "the inbound entry cap could not be lowered";
+        return out;
+    }
+    EstablishedWatch watch{scene.session()};
+    auto const due = scene.gap->at.hi + (2 * kHb);
+    auto const mark = scene.line.seen.size();
+    bool logout_written = false;
+    (void)run_gap_traffic(scene.line, watch, *scene.gap, [&](std::uint32_t seq) {
+        if (steady::now() < due) return scene.line.wire.heartbeat(seq);
+        logout_written = true;
+        return edge_logout(scene.line.wire, side == EdgeSide::below ? 1U : seq, kind);
+    });
+    if (!logout_written) {
+        out.setup = "the peer wrote no Logout at the deadline";
+        return out;
+    }
+    edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
+    out.reach = edge_reach(scene.session());
+    out.returns = edge_returns(scene.session());
+    return out;
+}
+
+// The pinned base reading of one route: what a C caller and its peer read on the base.
+struct EdgeBase {
+    std::size_t logouts_after;
+    std::string_view first_logout_text;
+    std::size_t rejects_after;
+    std::size_t resend_requests_after;
+    bool eof;
+    bool open;
+    fixpp_error_t close_rc;
+    fixpp_error_t send_rc;
+    fixpp_error_t established_rc;
+    bool established;
+    fixpp_error_t garbled_rc;
+    std::uint64_t garbled;
+};
+
+void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site) {
+    std::cout << "[ EDGE107  ] " << site << ": " << edge_describe(r) << '\n';
+    ASSERT_EQ(r.setup, "") << site << ": setup";
+    EXPECT_TRUE(r.reach.read) << site << ": the reach witness could not read the Session";
+    EXPECT_GE(r.reach.disconnected, 1U) << site << ": the route did not end the session";
+    EXPECT_EQ(r.logouts_after, base.logouts_after) << site << ": Logouts the peer read";
+    EXPECT_EQ(r.first_logout_text, base.first_logout_text) << site << ": the first Logout's Text(58)";
+    EXPECT_EQ(r.rejects_after, base.rejects_after) << site << ": Rejects the peer read";
+    EXPECT_EQ(r.resend_requests_after, base.resend_requests_after)
+        << site << ": ResendRequests the peer read";
+    EXPECT_EQ(r.eof, base.eof) << site << ": the peer's connection ended by end-of-stream";
+    EXPECT_EQ(r.reach.open, base.open) << site << ": the reach witness's Session::is_open()";
+    EXPECT_EQ(r.returns.close_rc, base.close_rc) << site << ": fixpp_session_close";
+    EXPECT_EQ(r.returns.send_rc, base.send_rc) << site << ": fixpp_session_send";
+    EXPECT_EQ(r.returns.established_rc, base.established_rc)
+        << site << ": fixpp_session_is_established's return";
+    EXPECT_EQ(r.returns.established, base.established) << site << ": fixpp_session_is_established";
+    EXPECT_EQ(r.returns.garbled_rc, base.garbled_rc) << site << ": fixpp_session_garbled_frame_count";
+    EXPECT_EQ(r.returns.garbled, base.garbled) << site << ": the garbled-frame count (a control)";
+}
+
+// The values each scene reads on the base (tasks.md T029), pinned, so that a different value at
+// the head (T146) fails its cell. A route's parseable twin pins the same values as the route.
+constexpr EdgeBase kInSequenceBase{.logouts_after = 1, .first_logout_text = "",
+                                   .rejects_after = 0, .resend_requests_after = 0, .eof = true,
+                                   .open = false, .close_rc = FIXPP_ERR_OK,
+                                   .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                                   .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                                   .established = false, .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+constexpr EdgeBase kUnarmedBase{.logouts_after = 1,
+                                .first_logout_text = "MsgSeqNum too low, expecting 3 but received 2",
+                                .rejects_after = 0, .resend_requests_after = 0, .eof = true,
+                                .open = false, .close_rc = FIXPP_ERR_OK,
+                                .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                                .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
+                                .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+constexpr EdgeBase kArmedBase{.logouts_after = 0, .first_logout_text = "", .rejects_after = 0,
+                              .resend_requests_after = 0, .eof = true, .open = false,
+                              .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                              .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
+                              .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+// fixpp_session_close returned before the reads, so the handle is already invalid for them.
+constexpr EdgeBase kLogoutSentBase{.logouts_after = 0, .first_logout_text = "",
+                                   .rejects_after = 0, .resend_requests_after = 0, .eof = true,
+                                   .open = false, .close_rc = FIXPP_ERR_OK,
+                                   .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                                   .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                                   .established = false, .garbled_rc = FIXPP_ERR_INVALID_HANDLE,
+                                   .garbled = 0};
+constexpr EdgeBase kLogonSentBase{.logouts_after = 0, .first_logout_text = "", .rejects_after = 0,
+                                  .resend_requests_after = 0, .eof = true, .open = false,
+                                  .close_rc = FIXPP_ERR_THREAD_SESSION_LIFECYCLE,
+                                  .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                                  .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                                  .established = false, .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+constexpr EdgeBase kMarkBase{.logouts_after = 1, .first_logout_text = "", .rejects_after = 0,
+                             .resend_requests_after = 1, .eof = true, .open = false,
+                             .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                             .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
+                             .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+constexpr EdgeBase kDeadlineBase{
+    .logouts_after = 1, .first_logout_text = "ResendRequest unanswered, expecting MsgSeqNum 2",
+    .rejects_after = 0, .resend_requests_after = 0, .eof = true, .open = false,
+    .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
+    .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
+    .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+
+// The reach witness's known positive: the same cap and filler on an in-sequence Heartbeat, whose
+// fromAdmin parse runs on the base, end the session by the late-parse close; the parseable twin
+// stays established. It shows the instrument (cap, filler, witness) reports a parse failure.
+TEST(Capi107Edge, Witness_InSequenceUnparseableHeartbeat_LateParseCloses) {
+    auto const r = edge_heartbeat_witness(EdgeFrame::unparseable);
+    std::cout << "[ EDGE107  ] WitnessHeartbeat/unparseable: " << edge_describe(r) << '\n';
+    ASSERT_EQ(r.setup, "") << "setup";
+    EXPECT_TRUE(r.eof) << "the late-parse close did not end the peer's connection";
+    EXPECT_TRUE(r.reach.read) << "the reach witness could not read the Session";
+    EXPECT_FALSE(r.reach.open) << "the Session is open after the Heartbeat that fails its parse";
+    EXPECT_EQ(r.reach.disconnected, 1U) << "Disconnected entries";
+}
+TEST(Capi107Edge, Witness_InSequenceParseableHeartbeat_StaysEstablished) {
+    auto const r = edge_heartbeat_witness(EdgeFrame::parseable);
+    std::cout << "[ EDGE107  ] WitnessHeartbeat/parseable: " << edge_describe(r) << '\n';
+    ASSERT_EQ(r.setup, "") << "setup";
+    EXPECT_FALSE(r.eof) << "the parseable Heartbeat ended the peer's connection";
+    EXPECT_TRUE(r.reach.read) << "the reach witness could not read the Session";
+    EXPECT_TRUE(r.reach.open) << "the Session is not open after a parseable Heartbeat";
+    EXPECT_EQ(r.reach.disconnected, 0U) << "Disconnected entries";
+}
+
+// Row D1, which parses its Logout on the base: the unparseable Logout's late-parse close and the
+// parseable Logout's ending read the same through the C ABI.
+TEST(Capi107Edge, InSequence_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_unarmed(EdgeFrame::unparseable, 0), kInSequenceBase, "InSequence/unparseable");
+}
+TEST(Capi107Edge, InSequence_ParseableLogout_Control) {
+    edge_expect(edge_unarmed(EdgeFrame::parseable, 0), kInSequenceBase, "InSequence/parseable");
+}
+TEST(Capi107Edge, Unarmed_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_unarmed(EdgeFrame::unparseable, 2), kUnarmedBase, "Unarmed/unparseable");
+}
+TEST(Capi107Edge, Unarmed_ParseableLogout_Control) {
+    edge_expect(edge_unarmed(EdgeFrame::parseable, 2), kUnarmedBase, "Unarmed/parseable");
+}
+TEST(Capi107Edge, ArmedBelow_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_armed(EdgeFrame::unparseable, EdgeSide::below), kArmedBase,
+                "ArmedBelow/unparseable");
+}
+TEST(Capi107Edge, ArmedBelow_ParseableLogout_Control) {
+    edge_expect(edge_armed(EdgeFrame::parseable, EdgeSide::below), kArmedBase,
+                "ArmedBelow/parseable");
+}
+TEST(Capi107Edge, ArmedAbove_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_armed(EdgeFrame::unparseable, EdgeSide::above), kArmedBase,
+                "ArmedAbove/unparseable");
+}
+TEST(Capi107Edge, ArmedAbove_ParseableLogout_Control) {
+    edge_expect(edge_armed(EdgeFrame::parseable, EdgeSide::above), kArmedBase,
+                "ArmedAbove/parseable");
+}
+TEST(Capi107Edge, LogoutSent_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_logout_sent(EdgeFrame::unparseable), kLogoutSentBase,
+                "LogoutSent/unparseable");
+}
+TEST(Capi107Edge, LogoutSent_ParseableLogout_Control) {
+    edge_expect(edge_logout_sent(EdgeFrame::parseable), kLogoutSentBase, "LogoutSent/parseable");
+}
+TEST(Capi107Edge, LogonSent_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_logon_sent(EdgeFrame::unparseable), kLogonSentBase, "LogonSent/unparseable");
+}
+TEST(Capi107Edge, LogonSent_ParseableLogout_Control) {
+    edge_expect(edge_logon_sent(EdgeFrame::parseable), kLogonSentBase, "LogonSent/parseable");
+}
+TEST(Capi107Edge, Mark_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_mark(EdgeFrame::unparseable), kMarkBase, "Mark/unparseable");
+}
+TEST(Capi107Edge, Mark_ParseableLogout_Control) {
+    edge_expect(edge_mark(EdgeFrame::parseable), kMarkBase, "Mark/parseable");
+}
+TEST(Capi107Edge, DeadlineBelow_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_deadline(EdgeFrame::unparseable, EdgeSide::below), kDeadlineBase,
+                "DeadlineBelow/unparseable");
+}
+TEST(Capi107Edge, DeadlineBelow_ParseableLogout_Control) {
+    edge_expect(edge_deadline(EdgeFrame::parseable, EdgeSide::below), kDeadlineBase,
+                "DeadlineBelow/parseable");
+}
+TEST(Capi107Edge, DeadlineAbove_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_deadline(EdgeFrame::unparseable, EdgeSide::above), kDeadlineBase,
+                "DeadlineAbove/unparseable");
+}
+TEST(Capi107Edge, DeadlineAbove_ParseableLogout_Control) {
+    edge_expect(edge_deadline(EdgeFrame::parseable, EdgeSide::above), kDeadlineBase,
+                "DeadlineAbove/parseable");
 }
 
 }  // namespace
