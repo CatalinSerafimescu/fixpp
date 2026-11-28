@@ -6949,7 +6949,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     // the peer's bytes are not echoed. A Logout that does not fit the leaf's buffer is not
     // sent, and the session still ends. 105-transport-liveness (R-2, contract C-2) supersedes
     // "ends the session" for a Logout that is transmitted: the session stays Active through the
-    // wait and ends at the peer's Logout or the bound.
+    // wait and ends at the peer's Logout or the bound. 107 (B126, fixpp#719) supersedes 103
+    // research D9's ending here for the peer's own Logout, and B-103-10's "no fromAdmin and no
+    // event" for it: is_receipt_too_low_logout_'s frame is a receipt, which
+    // on_inbound_active_too_low_logout_ handles.
     if (chk_error == fixpp::core::error::session_seqnum_too_low) {
         // 104: the shared builder above refuse_logon_with_logout_.
         too_low_text_buffer text_buf{};
@@ -6959,13 +6962,21 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         const auto st52 = effective_clock_
                               ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                               : SendingTimeStamp{};
-        // 105 (research D2 item 1): an R-2 ending through send_ending_logout_, which claims a
-        // pending mark (103 research D4.6) and records Disconnected unless the wait was armed.
         // 105 T143b, T143c (spec.md Clarifications, the Phase 9 implementation session; contract
         // C-2 "Which Logouts"): the peer's own Logout below NextNumIn draws the Logout the base
         // writes for it and arms no wait, as QuickFIX C++ and QuickFIX/J (nextLogout) and
-        // QuickFIX/Go (handleLogout) skip the too-low check for a Logout; send_ending_logout_
-        // makes that decision from the frame.
+        // QuickFIX/Go (handleLogout) skip the too-low check for a Logout. 107 (B126, fixpp#719):
+        // that frame takes the receipt sub-arm, which writes the same Logout with no wait, then
+        // the event, fromAdmin, Disconnected and the reset under the knob.
+        if (is_receipt_too_low_logout_(hdr)) {
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                lo, tic,
+                on_inbound_active_too_low_logout_(tic, frame, hdr, route, st52.value, text));
+            co_return lo;
+        }
+        // 105 (research D2 item 1): every other frame's R-2 ending through send_ending_logout_,
+        // which claims a pending mark (103 research D4.6) and records Disconnected unless the
+        // wait was armed.
         FIXPP_INBOUND_SPLIT_AWAIT(r, tic, send_ending_logout_(tic, hdr, st52.value, text));
         co_return r;
     }
@@ -7025,6 +7036,92 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_gap_fi
     }
     co_return co_await apply_inbound_sequence_reset(parse_seqnum(hdr.new_seqno),
                                                     parse_seqnum(hdr.msg_seq_num));
+}
+
+// 107 (B126, fixpp#719; data-model E-1): see session.hpp.
+bool Session::is_receipt_too_low_logout_(
+    fixpp::session::detail::FrameHeader const& hdr) const noexcept {
+    if (hdr.msg_type != "5" || hdr.poss_dup_flag == "Y" || !cfg_.validate_sequence_numbers) {
+        return false;
+    }
+    const seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
+    return seq != 0 && seq < seqnum_mgr_.next_inbound_unsafe();
+}
+
+// 107 (B126, fixpp#719; research decisions D1 to D4; data-model E-1 to E-3): see session.hpp.
+asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_low_logout_(
+    bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+    inbound_route const& route, std::string_view sending_time, std::string_view text) noexcept {
+    FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // Step 0, W-8: a further ending during an ending in progress is absorbed, as
+    // send_ending_logout_ absorbs it.
+    if (ending_in_progress_()) {
+        co_return fixpp::core::expected_t<void>{};
+    }
+    // Step 1 (E-2): the receipt is pending from here under reset_on_logout, owned by this frame,
+    // so a close() begun before the reset point waits for it (B-104-2). The frame claims a
+    // pending too-high mark; its own Logout is the one, and a claimed mark arms no wait.
+    pending_receipt_owner const receipt_owner{*this};
+    bool const claimed = peer_logout_.phase == peer_logout_mark::phase_t::pending;
+    claim_peer_logout_none_();
+    // Step 3's state test reads the state before the leaf: a leaf whose store or write fails can
+    // leave Active inside it, and the event is still owed (E-3, the reply endings).
+    bool const active = fsm_state_ == fsm_state::Active;
+    // Step 2: the Logout, the leaf's reply kind (no wait). It writes in Active only; a throwing
+    // toAdmin or a failed assign records Disconnected and returns the error, with no reset.
+    {
+        FIXPP_INBOUND_SPLIT_AWAIT(
+            r, tic,
+            inbound_logout_leaf_(tic, sending_time, text, ending_kind::reply, nullptr, claimed));
+        if (!r) {
+            co_return r;
+        }
+    }
+    // Step 3: the event, in Active, with or without the knob.
+    if (active) {
+        emit_event(fixpp::session::session_event_sequence_numbers_reset{.by_peer_request = false});
+    }
+    // Step 4 (ruling R1): fromAdmin after the Logout's leaf has returned, while the state is
+    // still the frame's. Step 5: no persist, NextNumIn not advanced.
+    bool from_admin_rejected = false;
+    if (engine_.application != nullptr) {
+        auto cb_r = parse_and_dispatch_(
+            frame, inbound_parse_buffer, route,
+            [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+        // 092 contract C-6: a late parse failure closes the session. The receipt ends first, so
+        // that close() does not wait for its own caller.
+        if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+            release_pending_receipt_();
+            co_return co_await close_on_late_parse_failure_();
+        }
+        if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
+            record_state_transition_(fsm_state::Disconnected);
+            co_return std::unexpected(cb_r.error());
+        }
+        // Ruling R2: a reject writes the in-sequence path's best-effort Reject after the Logout,
+        // RefSeqNum(45) the frame's MsgSeqNum, and suppresses the reset.
+        if (!cb_r) {
+            from_admin_rejected = true;
+            const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
+                                                                       cfg_.sending_time_precision)
+                                                  : SendingTimeStamp{};
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                r, tic,
+                inbound_reject_best_effort_leaf_(tic, parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
+                                                 rj_st52.value));
+            if (!r) {
+                co_return r;
+            }
+        }
+    }
+    // Step 6: onLogout, on the pre-reset numbers.
+    record_disconnected_unless_already_();
+    // Step 7: the reset point, unless fromAdmin rejected.
+    if (!from_admin_rejected && cfg_.reset_on_logout) {
+        FIXPP_RECEIVED_LOGOUT_RESET_POINT();
+    }
+    // Step 8: the connection closes at the frame's exit.
+    co_return fixpp::core::expected_t<void>{};
 }
 
 // Inbound Logout(35=5) in Active/LogonReceived.
