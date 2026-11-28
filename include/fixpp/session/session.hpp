@@ -2003,7 +2003,11 @@ private:
         engine_stop_requested_ = true;
         replay_gate_.wake_all();
         // 103 (research D4.4, D4.6): engine stop claims a pending mark and wakes the bound.
-        claim_peer_logout_none_();
+        // 107 (B126, fixpp#719), ruling R20 (claim-ok: a ruling id; data-model E-13's row): this
+        // claim reads no veto and records nothing; a record no Logout in flight can still act on
+        // is dropped.
+        (void)claim_peer_logout_none_();
+        drop_owed_claim_unless_in_flight_();
         // 106 (data-model E-3, the wakers): Engine::stop()'s step 1 wakes the connection bound,
         // which leaves on the closing_or_stopped_() term.
         wake_connection_bound_();
@@ -2024,6 +2028,81 @@ private:
         bool vetoed = false;
     };
     peer_logout_mark peer_logout_;
+    // 107 (B126, fixpp#719), rulings R26 to R28 and R30 (1) (claim-ok: ruling ids; data-model
+    // E-13): the owed claim record, one field for both owed kinds. A claim that moved a pending
+    // mark records what its claiming Logout owes: `reset` for an unvetoed mark under
+    // reset_on_logout, `reject` for a vetoed one (its Reject's RefSeqNum(45) is `ref`). The record
+    // is actionable once the session's Logout in flight has its MsgSeqNum: `numbered` is cleared
+    // where a writer takes the Logout owner and set at that writer's assignment point (the success
+    // of its assign_outbound), so a claim made after the number is actionable at once. A consumer
+    // takes the record with take_owed_claim_(), which clears it, and acts on an actionable one
+    // only. Re-derive the writers and consumers: `git grep -n 'owed_claim_' -- src include`.
+    // Session strand only.
+    struct owed_claim_record {
+        enum class kind_t : std::uint8_t { none, reset, reject };
+        kind_t kind = kind_t::none;
+        bool numbered = false;
+        seqnum_t ref = 0;
+    };
+    owed_claim_record owed_claim_;
+    // What a claim of the mark did: whether it moved a pending mark to `none`, and the mark's veto
+    // only when it did (ruling R20, claim-ok: a ruling id; the veto outlives the phase, so a claim
+    // that moved no mark reports none).
+    struct mark_claim {
+        bool moved = false;
+        bool vetoed = false;
+    };
+    // Records the owed outcome of an acknowledging claim (data-model E-13's field row).
+    void record_owed_claim_(mark_claim const c) noexcept {
+        if (!c.moved) {
+            return;
+        }
+        if (c.vetoed) {
+            owed_claim_.kind = owed_claim_record::kind_t::reject;
+            owed_claim_.ref = peer_logout_.seq;
+        } else if (cfg_.reset_on_logout) {
+            owed_claim_.kind = owed_claim_record::kind_t::reset;
+        }
+    }
+    // The consumer's read and clear, with no suspension between: the record when it is
+    // actionable, otherwise kind `none`; the field is left `none` either way.
+    [[nodiscard]] owed_claim_record take_owed_claim_() noexcept {
+        owed_claim_record r = owed_claim_;
+        owed_claim_.kind = owed_claim_record::kind_t::none;
+        if (!r.numbered) {
+            r.kind = owed_claim_record::kind_t::none;
+        }
+        return r;
+    }
+    // The endings that owe nothing (close(terminal), Engine::stop(), a silent ending, an exception
+    // exit that clears the mark) drop a leftover record, except while a Logout is in flight: that
+    // Logout's writer, or the consumer that joins it, takes it (ruling R28 (3), claim-ok: a ruling
+    // id; E-13's last row: an owed reset already outstanding runs once).
+    void drop_owed_claim_unless_in_flight_() noexcept {
+        if (!logout_in_flight_) {
+            owed_claim_.kind = owed_claim_record::kind_t::none;
+        }
+    }
+    // The Logout owner's set (research D4.6), with the record's number cleared for the new writer.
+    void take_logout_owner_() noexcept {
+        logout_in_flight_ = true;
+        owed_claim_.numbered = false;
+    }
+    // The writer's assignment point (data-model E-13): its Logout has its MsgSeqNum.
+    void note_claiming_logout_numbered_() noexcept { owed_claim_.numbered = true; }
+    // 107 (rulings R26, R27; claim-ok: ruling ids): the reset point of an owed claim reset whose
+    // consumer holds no
+    // receipt marker (close's body, the give-up's tail). A receipt reset point already reached on
+    // this connection (the marker `reached`) runs no second unit; otherwise the marker moves to
+    // `reached` and the caller runs the unit, so a receipt arm that reaches its own reset point
+    // later runs none.
+    [[nodiscard]] bool enter_owed_reset_point_() noexcept {
+        if (logout_seen_ == receipt_marker::reached) {
+            return false;
+        }
+        mark_reset_point_reached_();
+        return true;
+    }
     // The bound's wake (research D4.4): published by the bound and cleared in its body
     // when its race ends; on an exception exit before that clear, a frame-local clearer
     // clears it while the exception unwinds the frame (data-model "Pending-Logout mark").
@@ -2087,12 +2166,17 @@ private:
         inbound_route const* route = nullptr) noexcept;
     // Research D4.3: close_filled_resend_gap_(), then the bound's wake when N passes S.
     void note_inbound_advance_() noexcept;
-    // Research D4.6's `pending → none` claim, with the bound's wake.
-    void claim_peer_logout_none_() noexcept {
+    // Research D4.6's `pending → none` claim, with the bound's wake. 107 (B126, fixpp#719), ruling
+    // R20 (claim-ok: a ruling id; tasks T112): it reports whether it moved a pending mark, and the
+    // mark's veto only when it did.
+    mark_claim claim_peer_logout_none_() noexcept {
+        mark_claim c;
         if (peer_logout_.phase == peer_logout_mark::phase_t::pending) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
+            c = mark_claim{.moved = true, .vetoed = peer_logout_.vetoed};
         }
         wake_peer_logout_bound_();
+        return c;
     }
     void wake_peer_logout_bound_() noexcept {
         if (peer_logout_wake_) {
@@ -2335,6 +2419,9 @@ private:
             return;
         }
         record_state_transition_(fsm_state::Disconnected);
+        // 107 (B126, fixpp#719), ruling R10 (U-13; claim-ok: a ruling id; data-model E-13): a
+        // silent ending owes nothing.
+        drop_owed_claim_unless_in_flight_();
     }
     // 107 (B126, fixpp#719; data-model E-11): fixpp's own Logout is on the wire or being
     // written, so fixpp is the logout initiator and a rejecting fromAdmin writes no Reject after

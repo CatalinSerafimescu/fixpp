@@ -968,6 +968,10 @@ bool Session::install_reconnected_transport(std::unique_ptr<fixpp::transport::Tr
     // 103 (data-model, the mark's "new transport installed" row): no bound of the old
     // connection exists (the drain waited for its counter), so the mark is cleared here.
     peer_logout_.phase = peer_logout_mark::phase_t::none;
+    // 107 (B126, fixpp#719), ruling R23 (2) (claim-ok: a ruling id; data-model E-13): no owed
+    // claim record survives into the new connection; every flag-setting ending's consumer has
+    // taken its record before this point, so this clear is defensive.
+    owed_claim_ = owed_claim_record{};
     ++conn_gen_;
     // 104 (contract RR-2 item 6, RR-6 item 2): a received Logout never resets a later
     // connection, and ruling W's hold ends with the connection it was set on.
@@ -2652,7 +2656,19 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     replay_gate_.wake_all();
     // 103 (research D4.4, D4.6): close() claims a pending mark and wakes the bound,
     // unconditionally, at the same position.
-    claim_peer_logout_none_();
+    // 107 (B126, fixpp#719), rulings R20, R26 and R27 (claim-ok: ruling ids; data-model E-13, rows
+    // D11b and D11f): keyed on the mode at this commit. A graceful close records its claim's owed
+    // outcome, which its body acts on once a claiming Logout got its number; a terminal close's
+    // claim reads no veto and records nothing, and drops a leftover record no Logout in flight can
+    // still act on.
+    {
+        auto const claim = claim_peer_logout_none_();
+        if (mode == close_mode::graceful) {
+            record_owed_claim_(claim);
+        } else {
+            drop_owed_claim_unless_in_flight_();
+        }
+    }
     // 105 (data-model E-3, the bound's wake sources): the ending Logout's bound re-tests here.
     wake_ending_logout_bound_();
     // 106 (data-model E-3, the wakers): so does the connection bound, which leaves on closing.
@@ -2676,6 +2692,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     // phase-1's child timeout (the real child timeout for Logout is 005-owned;
     // this plain co_await runs without a child cancellation_state). terminal
     // skips this block entirely per the mode guard above.
+    bool leave_owed_claim = false;
     if (mode == close_mode::graceful) {
         // A1 dispatch: the factory-type-tag typed thunk (non-null for FileStore;
         // null for MemoryStore / user impls without flush_for_session_close).
@@ -2724,6 +2741,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
             // and R-9), so no terminal close ends the timer's wait there.
             close_grace_wake_ = [&close_grace] { close_grace.cancel(); };
             bool timer_arm_won = false;
+            // 107 (ruling R28 (3), claim-ok: a ruling id; data-model E-13): set when this close
+            // poll-joined another
+            // writer's Logout and the grace ended the join first, read before close's own
+            // Disconnected (which clears the owner): that writer may still be short of its
+            // number, so close's body leaves the record to it.
+            bool joined_writer_unresolved = false;
             if (logout_in_flight_) {
                 // 103 (research D4.6, the poll-join): a Logout of the session is in flight, so
                 // phase 1 sends none. The poll by post, as the liveness join polls, races the
@@ -2740,6 +2763,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                     co_await (in_flight_ended() ||
                               close_grace.async_wait(asio::as_tuple(asio::use_awaitable)));
                 timer_arm_won = joined_or_timeout.index() != 0;
+                joined_writer_unresolved = timer_arm_won;
             } else {
                 auto phase1_or_timeout =
                     co_await (run_logout_phase1() ||
@@ -2748,6 +2772,23 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                 if (!timer_arm_won) {
                     auto phase1_r = std::get<0>(std::move(phase1_or_timeout));
                     (void)phase1_r;  // timeout is logged-then-proceed (I-07; force-disconnect)
+                    // 107 (B126, fixpp#719), ruling R30 (1) (claim-ok: a ruling id; data-model
+                    // E-13): phase 1 returned at its owner test, another writer's Logout in
+                    // flight (every other exit of phase 1 records Disconnected, which clears the
+                    // owner). Close poll-joins that writer as its own, against the same grace.
+                    if (logout_in_flight_ && fsm_state_ != fsm_state::Disconnected) {
+                        auto const ex2 = co_await asio::this_coro::executor;
+                        auto writer_ended = [this, ex2]() -> asio::awaitable<void> {
+                            while (logout_in_flight_) {
+                                co_await asio::post(ex2, asio::use_awaitable);
+                            }
+                        };
+                        auto joined =
+                            co_await (writer_ended() ||
+                                      close_grace.async_wait(asio::as_tuple(asio::use_awaitable)));
+                        timer_arm_won = joined.index() != 0;
+                        joined_writer_unresolved = timer_arm_won;
+                    }
                 }
             }
             close_grace_wake_ = nullptr;
@@ -2773,6 +2814,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                     (void)live->close();
                 }
             }
+            leave_owed_claim = joined_writer_unresolved;
         }
     }
 
@@ -2783,6 +2825,33 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     // Disconnected per the matrix close(terminal)/fatal column.
     if (fsm_state_ != fsm_state::Disconnected) {
         record_state_transition_(fsm_state::Disconnected);
+    }
+
+    // 107 (B126, fixpp#719), rulings R26 to R28 and R30 (1) (claim-ok: ruling ids; data-model
+    // E-13's D11b row): close(graceful)'s consumer of the owed claim record, after close's
+    // Disconnected and before the root emission and the transport's close. It acts on an
+    // actionable record whoever recorded it, and clears one that is not; with no marker, since
+    // close() waits for itself. It leaves the record when its poll-join's grace won, so the writer
+    // that joined resolves it.
+    if (mode == close_mode::graceful && !leave_owed_claim) {
+        auto const owed = take_owed_claim_();
+        if (owed.kind == owed_claim_record::kind_t::reset) {
+            // No cancellation-state statements: close() runs under its own cancellation state,
+            // which the root slot does not reach (`root_cancel_`), and the macro's restore would
+            // enable total cancellation on it.
+            if (enter_owed_reset_point_()) {
+                co_await run_receipt_reset_unit_();
+            }
+        } else if (owed.kind == owed_claim_record::kind_t::reject && effective_clock_) {
+            // The public stamp (sending_time.hpp): this TU's SendingTimeStamp helper is defined
+            // below close().
+            std::array<char, 32> rj_buf{};
+            auto const rj_st = fixpp::session::stamp_sending_time(
+                effective_clock_->now(), cfg_.sending_time_precision, std::span<char>{rj_buf});
+            std::string_view const rj_st52 =
+                rj_st ? std::string_view{rj_st->data(), rj_st->size()} : std::string_view{};
+            (void)co_await inbound_reject_best_effort_leaf_(true, owed.ref, "5", rj_st52);
+        }
     }
 
     // T037/T039 phase 2 — fire root cancellation_type::total ONLY after
@@ -4086,6 +4155,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::dispose_unparseable_(
         co_await run_receipt_reset_unit_();                 \
     }                                                       \
     co_await ::asio::this_coro::reset_cancellation_state(::asio::enable_total_cancellation{})
+// 107 (B126, fixpp#719), rulings R26 and R27 (claim-ok: ruling ids; data-model E-13): the same
+// sequence for an owed claim reset whose consumer holds no receipt marker (the give-up's tail),
+// entered through enter_owed_reset_point_.
+#define FIXPP_OWED_CLAIM_RESET_POINT()                      \
+    co_await ::asio::this_coro::reset_cancellation_state(); \
+    if (enter_owed_reset_point_()) {                        \
+        co_await run_receipt_reset_unit_();                 \
+    }                                                       \
+    co_await ::asio::this_coro::reset_cancellation_state(::asio::enable_total_cancellation{})
 // NOLINTEND(cppcoreguidelines-macro-usage,bugprone-macro-parentheses)
 
 // fixpp#544 §2.2 class 2: reply leaves. Each owns the buffer its frame is built in, because
@@ -4182,7 +4260,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_logout_leaf_(
         kind != ending_kind::reply) {
         co_return fixpp::core::expected_t<void>{};
     }
-    logout_in_flight_ = true;
+    take_logout_owner_();
     // 105 (research D2 item 11): the write starts at the owner claim; R-1's started at its
     // decision. A bound that cannot be spawned, and a write the limit cut while R-1 waited for
     // the replay gate, leave the Logout unwritten.
@@ -4218,6 +4296,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_logout_leaf_(
             record_disconnected_unless_already_();
             co_return std::unexpected(assign_r.error());
         }
+        // 107 (B126, fixpp#719), ruling R27 (claim-ok: a ruling id; data-model E-13): the
+        // assignment point; an owed claim record keyed to this Logout is actionable from here.
+        note_claiming_logout_numbered_();
         auto emit_r =
             co_await store_then_emit(lo_seq, *lo_result, std::nullopt, true,
                                      wire_reset_exemption::none, &transmitted, write_class::logout);
@@ -6119,12 +6200,17 @@ Session::on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte>
             auto cb_r = parse_and_dispatch_(
                 frame, inbound_parse_buffer, route,
                 [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+            // 107 (ruling R20, claim-ok: a ruling id; data-model E-13's exception row): each exit
+            // that clears the mark
+            // owes nothing.
             if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
                 peer_logout_.phase = peer_logout_mark::phase_t::none;
+                drop_owed_claim_unless_in_flight_();
                 co_return co_await close_on_late_parse_failure_();
             }
             if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
                 peer_logout_.phase = peer_logout_mark::phase_t::none;
+                drop_owed_claim_unless_in_flight_();
                 record_state_transition_(fsm_state::Disconnected);
                 co_return std::unexpected(cb_r.error());
             }
@@ -6140,6 +6226,7 @@ Session::on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte>
                            run_peer_logout_bound_(std::move(join), conn_gen_), asio::detached);
         } catch (...) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
+            drop_owed_claim_unless_in_flight_();
             throw;
         }
     }
@@ -6304,8 +6391,12 @@ asio::awaitable<void> Session::run_peer_logout_bound_body_(std::uint32_t gen) no
             }
         }
         // The claim (research D4.6), synchronously, before the first suspension.
+        // 107 (B126, fixpp#719), rulings R27 and R28 (1) (claim-ok: ruling ids; data-model E-13,
+        // row D11d): a refused claim hands its owed outcome to the Logout in flight, whose ending
+        // consumes it; it is actionable at once when that Logout already has its number.
         if (logout_in_flight_) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
+            record_owed_claim_(mark_claim{.moved = true, .vetoed = peer_logout_.vetoed});
             co_return;
         }
         peer_logout_.phase = peer_logout_mark::phase_t::acking;
@@ -6328,6 +6419,7 @@ asio::awaitable<void> Session::run_peer_logout_bound_body_(std::uint32_t gen) no
         if (fsm_state_ != fsm_state::Disconnected) {
             record_state_transition_(fsm_state::Disconnected);
         }
+        drop_owed_claim_unless_in_flight_();
     }
 }
 
@@ -6685,7 +6777,7 @@ bool Session::decide_give_up_(std::chrono::milliseconds threshold,
     give_up_.text_len = static_cast<std::size_t>(out - begin);
     give_up_.owner_claimed = !logout_in_flight_;
     if (give_up_.owner_claimed) {
-        logout_in_flight_ = true;
+        take_logout_owner_();
         if (enter_ending_write_(ending_kind::r1, ex) == ending_entry::refused) {
             give_up_.closed = true;
             end_connection_now_();
@@ -6713,16 +6805,44 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     auto const kind = hdr.msg_type == "5" ? ending_kind::reply : ending_kind::r2;
     // 103 (research D4.6): the ending claims a pending mark; its own Logout is the one, and a
     // claimed mark arms no wait (C-2.8).
-    bool const claimed = peer_logout_.phase == peer_logout_mark::phase_t::pending;
-    claim_peer_logout_none_();
+    // 107 (B126, fixpp#719), rulings R26 to R28 (claim-ok: ruling ids; data-model E-13, row D11a)
+    // supersedes 105 C-2.8's "a claimed pending too-high mark's receipt does not reset" and 104
+    // DQ-12 for this claim: the claim records its owed outcome, and this frame's tail acts on it
+    // once its leaf numbered the Logout. Under reset_on_logout an unvetoed claim's reset is a
+    // receipt this frame holds `pending` from the claim to its reset point, so a close() begun
+    // in between waits for it (B-104-2). The leaf's error returns at once and leaves the record,
+    // not actionable, to the next consumer. A Logout already in flight when the leaf is called is
+    // another writer's, which takes the record.
+    bool const other_writer = logout_in_flight_;
+    auto const claim = claim_peer_logout_none_();
+    record_owed_claim_(claim);
+    std::optional<pending_receipt_owner> receipt_owner;
+    if (claim.moved && !claim.vetoed && cfg_.reset_on_logout) {
+        receipt_owner.emplace(*this);
+    }
     bool armed = false;
-    FIXPP_INBOUND_SPLIT_AWAIT(r, tic,
-                              inbound_logout_leaf_(tic, sending_time, text, kind, &armed, claimed));
+    FIXPP_INBOUND_SPLIT_AWAIT(
+        r, tic, inbound_logout_leaf_(tic, sending_time, text, kind, &armed, claim.moved));
     if (!r) {
         co_return r;
     }
     if (!armed) {
         record_disconnected_unless_already_();
+    }
+    if (!other_writer) {
+        auto const owed = take_owed_claim_();
+        if (owed.kind == owed_claim_record::kind_t::reset) {
+            FIXPP_RECEIVED_LOGOUT_RESET_POINT();
+        } else if (owed.kind == owed_claim_record::kind_t::reject) {
+            const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
+                                                                       cfg_.sending_time_precision)
+                                                  : SendingTimeStamp{};
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                rj, tic, inbound_reject_best_effort_leaf_(tic, owed.ref, "5", rj_st52.value));
+            if (!rj) {
+                co_return rj;
+            }
+        }
     }
     co_return fixpp::core::expected_t<void>{};
 }
@@ -7236,8 +7356,23 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     // so a close() begun before the reset point waits for it (B-104-2). The frame claims a
     // pending too-high mark; its own Logout is the one, and a claimed mark arms no wait.
     pending_receipt_owner const receipt_owner{*this};
-    bool const claimed = peer_logout_.phase == peer_logout_mark::phase_t::pending;
-    claim_peer_logout_none_();
+    // 107 (B126, fixpp#719), rulings R19, R26 and R27 (claim-ok: ruling ids; data-model E-13's
+    // sub-arm row): the claim reads the mark's veto. A vetoed claim records `reject`, written
+    // after the leaf's Logout only when that Logout got its number, and suppresses step 7's reset;
+    // an unvetoed claim records nothing (step 7's reset point is the sub-arm's own). A too-high
+    // frame that claims a pending mark here (row D8b) reaches no fromAdmin (row D12's rule). A
+    // Logout already in flight when the leaf is called is another writer's, which takes the
+    // record.
+    bool const other_writer = logout_in_flight_;
+    auto const claim = claim_peer_logout_none_();
+    bool const claimed = claim.moved;
+    bool const mark_vetoed = claim.moved && claim.vetoed;
+    if (mark_vetoed) {
+        record_owed_claim_(claim);
+    }
+    if (claimed && parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
+        from_admin = false;
+    }
     // Step 3's state test reads the state before the leaf: a leaf whose store or write fails can
     // leave Active inside it, and the event is still owed (E-3, the reply endings).
     bool const active = fsm_state_ == fsm_state::Active;
@@ -7249,6 +7384,19 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
             inbound_logout_leaf_(tic, sending_time, text, ending_kind::reply, nullptr, claimed));
         if (!r) {
             co_return r;
+        }
+    }
+    if (mark_vetoed && !other_writer) {
+        auto const owed = take_owed_claim_();
+        if (owed.kind == owed_claim_record::kind_t::reject) {
+            const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
+                                                                       cfg_.sending_time_precision)
+                                                  : SendingTimeStamp{};
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                rj, tic, inbound_reject_best_effort_leaf_(tic, owed.ref, "5", rj_st52.value));
+            if (!rj) {
+                co_return rj;
+            }
         }
     }
     // Step 3: the event, in Active, with or without the knob.
@@ -7291,8 +7439,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     }
     // Step 6: onLogout, on the pre-reset numbers.
     record_disconnected_unless_already_();
-    // Step 7: the reset point, unless fromAdmin rejected.
-    if (!from_admin_rejected && cfg_.reset_on_logout) {
+    // Step 7: the reset point, unless fromAdmin rejected or the claimed mark was vetoed.
+    if (!from_admin_rejected && !mark_vetoed && cfg_.reset_on_logout) {
         FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     // Step 8: the connection closes at the frame's exit.
@@ -7320,10 +7468,19 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
         resolve_ending_wait_();
     }
 
+    // 107 (B126, fixpp#719), ruling R16 (claim-ok: a ruling id; data-model E-13's row D11e): the
+    // claim reads the mark's veto, only after moving a pending mark. A vetoed mark suppresses this
+    // arm's reset point and writes its Reject (RefSeqNum(45) = the mark's MsgSeqNum) after the
+    // confirming Logout; this frame's own rejecting fromAdmin writes no second Reject for that
+    // MsgSeqNum. No owed claim record is set.
+    bool mark_vetoed = false;
+    seqnum_t mark_seq = 0;
     if (fsm_state_ == fsm_state::Active) {
         // 103 (research D4.6): the in-sequence Logout claims a pending mark; its own
         // acknowledgement is the one.
-        claim_peer_logout_none_();
+        auto const claim = claim_peer_logout_none_();
+        mark_vetoed = claim.moved && claim.vetoed;
+        mark_seq = peer_logout_.seq;
         // Active → emit confirming Logout → Disconnected.
         // Emit a confirming Logout via store_then_emit.
         // Use a stack buffer (I-7: no heap on inbound-dispatch path).
@@ -7377,7 +7534,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
             // 104 (contract RR-1): a fromAdmin reject ends the receipt before its reset point.
             from_admin_rejected = true;
         }
-        if (!cb_r && !own_logout) {
+        if (!cb_r && !own_logout && !(mark_vetoed && parse_seqnum(hdr.msg_seq_num) == mark_seq)) {
             const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)
@@ -7391,6 +7548,19 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
                 }
             }
         }
+    }
+    if (mark_vetoed && !own_logout) {
+        const auto rj_st52 =
+            effective_clock_ ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                             : SendingTimeStamp{};
+        FIXPP_INBOUND_SPLIT_AWAIT(
+            r, tic, inbound_reject_best_effort_leaf_(tic, mark_seq, "5", rj_st52.value));
+        if (!r) {
+            co_return r;
+        }
+    }
+    if (mark_vetoed) {
+        from_admin_rejected = true;
     }
     // 029 T010 — PERSIST: inbound Logout (35=5) in Active state.
     // check_inbound advanced next_inbound (the Logout is in-sequence).
@@ -9123,6 +9293,28 @@ asio::awaitable<void> Session::run_liveness_loop() noexcept {
     release_connection_end_();
 }
 
+// 107 (B126, fixpp#719), rulings R26 to R28 (claim-ok: ruling ids; data-model E-13, rows D11c
+// and D11d): the give-up's consumer of the owed claim record, on every exit of its write half once
+// its Disconnected is recorded (the post-leaf tail, the early return while the walk holds the gate,
+// and the block after the catch). It acts only when the give-up's leaf was the writer (`writer`):
+// a give-up that found the owner taken leaves the record to the Logout in flight's writer. An
+// actionable `reset` runs the marker-less reset point; an actionable `reject` writes the vetoed
+// mark's Reject after the give-up's Logout.
+// NOLINTBEGIN(cppcoreguidelines-macro-usage): statements with co_await, as the reset-point macros
+#define FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(writer)                                         \
+    if (writer) {                                                                         \
+        auto const owed_ = take_owed_claim_();                                            \
+        if (owed_.kind == owed_claim_record::kind_t::reset) {                             \
+            FIXPP_OWED_CLAIM_RESET_POINT();                                               \
+        } else if (owed_.kind == owed_claim_record::kind_t::reject && effective_clock_) { \
+            const auto owed_st52_ =                                                       \
+                stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);       \
+            (void)co_await inbound_reject_best_effort_leaf_(true, owed_.ref, "5",         \
+                                                            owed_st52_.value);            \
+        }                                                                                 \
+    }
+// NOLINTEND(cppcoreguidelines-macro-usage)
+
 asio::awaitable<void> Session::run_liveness_loop_body_(bool& adopted_bound) noexcept {
     using namespace std::chrono_literals;
 
@@ -9494,11 +9686,12 @@ asio::awaitable<void> Session::run_liveness_loop_body_(bool& adopted_bound) noex
                     (void)leave_ending_write_(false, false);
                 }
                 record_disconnected_unless_already_();
+                FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(owner_claimed);
                 co_return;
             }
             {
                 const detail::replay_gate::shared_hold lo_hold{replay_gate_};
-                claim_peer_logout_none_();
+                record_owed_claim_(claim_peer_logout_none_());
                 const auto st52 =
                     stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);
                 // What the leaf writes or refuses is its own; the ending is recorded
@@ -9509,6 +9702,7 @@ asio::awaitable<void> Session::run_liveness_loop_body_(bool& adopted_bound) noex
                 }
             }
             record_disconnected_unless_already_();
+            FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(owner_claimed);
             co_return;
         }
     } catch (const std::system_error& e) {
@@ -9526,6 +9720,7 @@ asio::awaitable<void> Session::run_liveness_loop_body_(bool& adopted_bound) noex
         ending_wait_.kind == ending_kind::r1) {
         (void)leave_ending_write_(false, false);
     }
+    FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(write_give_up && give_up_.owner_claimed);
 }
 
 // ── US4 T046: store_then_emit ─────────────────────────────────────────────────
@@ -9929,7 +10124,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::run_logout_phase1() noex
     if (logout_in_flight_) {
         co_return fixpp::core::expected_t<void>{};
     }
-    logout_in_flight_ = true;
+    take_logout_owner_();
     // The shared hold: from here, before the stamp and the peek, until store_then_emit returns.
     std::optional<detail::replay_gate::shared_hold> gate_hold;
     gate_hold.emplace(replay_gate_);
@@ -10000,6 +10195,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::run_logout_phase1() noex
             }
             co_return std::unexpected(assign_r.error());
         }
+        // 107 (B126, fixpp#719), ruling R27 (claim-ok: a ruling id; data-model E-13): phase 1's
+        // assignment point, the cut route's included; close's owed claim record is actionable
+        // from here.
+        note_claiming_logout_numbered_();
         // The handler takes any exception out of the emit: store_then_emit's, for a
         // cancelled store call, among them. `sent` then keeps dispatch_aborted. Nothing
         // is awaited in the handler, nor after it on the path that leaves early.
