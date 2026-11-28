@@ -404,7 +404,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 | B2 | `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut` (`session_101_tests`; T091) |
 | C2 | `LogoutWait105Direct.PeerLogoutAtNextNumIn_CheckInboundRefuses_NotDelivered` (T091) |
 | D2 | `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` *(proposed; T091a)* |
-| D3 | the MsgSeqNum-0 silent ending's existing cells that T017 lists (T091) |
+| D3 | the MsgSeqNum-0 silent ending's existing cells that T017 lists (T091): `ConnectionClose105.PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce` (`session_105_tests`, both roles; a Heartbeat at 34=0) and `ValidationCompatToggles.Seq_KnobOff_SeqZeroStillFatal` (`session_validation_compat_toggles`; an order at 34=0, sequence validation off). Neither feeds a Logout (T017) |
 | D6 | `Outside107.PossDupLogoutBelow_ValidOrigSendingTime_IgnoredStaysActive` *(proposed; T091a)* |
 | D7 | validation on: `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)*; validation off, above NextNumIn (R11): `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` (T134); validation on, above NextNumIn with a resend outstanding: `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)* |
 | D11f, U-13 | T107's cells and controls; T107a's vetoed and unvetoed pairs at `close(terminal)`, `Engine::stop()` and a silent ending with an in-place reconnect (ruling R20) |

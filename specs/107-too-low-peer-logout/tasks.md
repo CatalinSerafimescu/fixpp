@@ -304,27 +304,27 @@ A cell that stays GREEN under its mutant is reported as vacuous, is not counted,
 **Purpose**: the trees, the evidence file, the test registration, and every census the stories assert over. Each census
 first shows its known positive. **Blocks every later phase.**
 
-- [ ] T006 Check that `git -C $T rev-parse --abbrev-ref HEAD` is `107-too-low-peer-logout` and that the branch's commits
+- [X] T006 Check that `git -C $T rev-parse --abbrev-ref HEAD` is `107-too-low-peer-logout` and that the branch's commits
   since `b93b8a28` touch only `specs/107-too-low-peer-logout/`. Run the base-equivalence recipe of the Execution rules
   and record its output. Then:
   1. `df -h /mnt/wsl/fixppbuild`.
   2. Create `$B` and `$M` with `git worktree add --detach`.
   3. Run `codegraph sync` in `$T`, and confirm that `codegraph status --json` names `$T` with a nonzero `fileCount`.
-- [ ] T007 Create `.specify/decisions/107-too-low-peer-logout-evidence.md` with one section for each of:
+- [X] T007 Create `.specify/decisions/107-too-low-peer-logout-evidence.md` with one section for each of:
   - every census below;
   - the enumeration map (T016);
   - every RED reading (C1 to C10);
   - every mutant task;
   - the R4 check (T029, T146);
   - every lane run of Phase 13.
-- [ ] T008 `tests/session/CMakeLists.txt`: register ctest `session_107_tests` (labels `session;107`) through
+- [X] T008 `tests/session/CMakeLists.txt`: register ctest `session_107_tests` (labels `session;107`) through
   `add_session_105_bucket`, over `tests/session/test_107_too_low_peer_logout.cpp` (a compiling stub), so that `ctest
   -L 107 --no-tests=error` selects it. The bucket defines `FIXPP_DICT_DATA_DIR` and `FIXPP_TLS_FIXTURE_DIR`.
   - Find every list a new entry or label must join: `git grep -nE 'session_106_tests|add_session_105_bucket' -- ci tools .github tests`. Its known positive is the 106 CMakeLists entries.
   - Read `ci/pump-census.sh` against `ci/expected-pump-sites.txt`: the new file uses readiness-checked pumps only.
   - Read `ci/expected-preset-conditional-tests.txt` and `ci/expected-eligible-tests.txt`. A per-lane count that the entry moves is left to the PR's first CI reading, as 105 and 106 did, and recorded.
   - The stub configures and builds on `$T` and on `$B`.
-- [ ] T009 Write `tests/session/test_107_support.hpp`. It compiles on `$B` and names no production symbol that 107
+- [X] T009 Write `tests/session/test_107_support.hpp`. It compiles on `$B` and names no production symbol that 107
   adds. It reuses `t105::DirectRig` (`tests/session/test_105_direct_rig.hpp`), `t105::GateStoreFactory`
   (`tests/session/test_105_support.hpp`) and the rigs that T031 lifts. It adds:
   - an `Application` whose `fromAdmin` mode for 35=5 is settable to accept, reject or throw, and which counts `fromAdmin` per MsgType;
@@ -332,28 +332,28 @@ first shows its known positive. **Blocks every later phase.**
   - a peer-side reader of the frames after the peer's Logout: the Logout and its Text(58), the Reject count with RefSeqNum(45), a ResendRequest, and EOF;
   - a counter of the `sequence_numbers_reset{by_peer_request = false}` event;
   - an O5 matcher that compares one cell's readings with a row's "After 107" column.
-- [ ] T010 [P] `src/session/session.cpp`: Logout sites (research F-6): `git grep -n 'send_ending_logout_(' -- src` and
+- [X] T010 [P] `src/session/session.cpp`: Logout sites (research F-6): `git grep -n 'send_ending_logout_(' -- src` and
   `git grep -n 'resend_gap_deadline_(' -- src`. The known positive is Arm B in `on_inbound_active_out_of_sequence_`.
   For each site, record the MsgType and the PossDupFlag that the frame can have there.
-- [ ] T011 [P] `src/session/session.cpp`: The armed branch (R5, OR-7): `git grep -n 'on_inbound_ending_response_' -- src`. Confirm that its
+- [X] T011 [P] `src/session/session.cpp`: The armed branch (R5, OR-7): `git grep -n 'on_inbound_ending_response_' -- src`. Confirm that its
   off-NextNumIn branch is the only place where an armed wait's peer Logout off NextNumIn is handled. Also confirm that
   the armed in-sequence route (C1) reaches `on_inbound_active_logout_` after `resolve_ending_wait_`. The known positive
   is `on_inbound_ending_response_`'s definition in `src/session/session.cpp`.
-- [ ] T012 [P] `tests/` and `bindings/`: Too-low pins (quickstart §1): `git grep -n -E 'BelowNextNumIn|TooLow.*Logout|Logout.*TooLow|Qfj750' -- tests bindings`
+- [X] T012 [P] `tests/` and `bindings/`: Too-low pins (quickstart §1): `git grep -n -E 'BelowNextNumIn|TooLow.*Logout|Logout.*TooLow|Qfj750' -- tests bindings`
   and `git grep -n -E 'AtGapDeadline|EndsWait|expect_response|expect_gap_deadline_logout_no_wait' -- tests bindings`.
   - **Prove the census can see a hit:** run it on `$B` first. It must report `LogoutWait105.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce`.
   - For every hit, record which frame is too low (its MsgType) and whether the cell asserts the store, `from_admin_logouts`, the event or `onLogout`.
   - Confirm the MsgType of each of B-103-10's cells (research decision D8's last control row). Each frame must not be a Logout.
   - Research decision D8's table is the floor. A pin missing from it gets a re-pin task by orchestrator ruling.
-- [ ] T013 [P] Old-behaviour comments: `git grep -n -E 'fromAdmin is not called|no receipt reset|no reset|no fromAdmin|runs no fromAdmin|MsgSeqNum is not read' -- src/session tests/session`.
+- [X] T013 [P] Old-behaviour comments: `git grep -n -E 'fromAdmin is not called|no receipt reset|no reset|no fromAdmin|runs no fromAdmin|MsgSeqNum is not read' -- src/session tests/session`.
   Read each hit for the route it describes and map it to a Supersession row or "not this route". The known positive is
   `on_inbound_ending_response_`'s comment ("… no persist and no fromAdmin"), a Supersession row.
-- [ ] T014 [P] Knob-off cells (U-11, U-14): `git grep -n -E 'KnobOff|validate_sequence_numbers *= *false' -- tests`.
+- [X] T014 [P] Knob-off cells (U-11, U-14): `git grep -n -E 'KnobOff|validate_sequence_numbers *= *false' -- tests`.
   The known positives are `W7Admin.D5_SequenceChecksOff` (`tests/session/test_099_dispatch_sites.cpp`) and
   `ValidationCompatToggles.D5_KnobOff_FaultyLogout_CounterAdvances` (`tests/session/test_validation_compat_toggles.cpp`).
   For each hit, record whether it feeds a readable Logout off NextNumIn, with or without 43=Y. None is expected: the
   bundle says no cell pins E1 or E2 today.
-- [ ] T015 [P] No C reach (research decision D6; quickstart §1):
+- [X] T015 [P] No C reach (research decision D6; quickstart §1):
   1. Run `git grep -n reset_on_logon -- include/fix/c_api` first. It must print its setter (the known positive).
   2. Then `git grep -n reset_on_logout -- include/fix src/capi bindings` and `git grep -n -i validate_sequence -- include/fix src/capi bindings` must print nothing.
   3. `CapiApplication` in `src/capi/capi_internal.hpp` must not override `fromAdmin`.
@@ -361,36 +361,36 @@ first shows its known positive. **Blocks every later phase.**
      the same pattern over `src` (the known positive) reports the loader's includes.
 
   A hit reopens research decision D6 and goes to the orchestrator.
-- [ ] T016 `src/session/` and `include/fixpp/session/`: The closed enumeration's recipe (ruling R7; research Risk R7): `git grep -n '"5"' -- src include`,
+- [X] T016 `src/session/` and `include/fixpp/session/`: The closed enumeration's recipe (ruling R7; research Risk R7): `git grep -n '"5"' -- src include`,
   `git grep -n claim_peer_logout_none_ -- src include` and `git grep -n 'enter_ending_write_(' -- src`.
   - Map every hit to one or more rows of research's closed enumeration (every row, A1 to F1, with E2 split by R10), in the evidence file's **enumeration map** (hit, enclosing function, rows).
   - A hit that no row covers is a missed row. Report it to the orchestrator as a defect of the table, not as a scope change.
   - The known positive is the MsgType-5 test of `on_inbound_active_logout_`'s caller.
-- [ ] T017 [P] `tests/session/`: The class's cells, from a script file (the pattern holds `\(`): `git grep -n -E 'LogonSentLogout_|Answered_|NotConnectedLogout|TooHighLogout_|ClaimedBy|H_LogoutResentInSequence|MsgSeqNumZero|PossDupLogout|from_admin_count\("5"\)|from_admin_logouts' -- tests`.
+- [X] T017 [P] `tests/session/`: The class's cells, from a script file (the pattern holds `\(`): `git grep -n -E 'LogonSentLogout_|Answered_|NotConnectedLogout|TooHighLogout_|ClaimedBy|H_LogoutResentInSequence|MsgSeqNumZero|PossDupLogout|from_admin_count\("5"\)|from_admin_logouts' -- tests`.
   For every hit, record its enumeration row and whether it asserts the store, a `fromAdmin` count, a Reject after a
   Logout, or the mTLS gate's event. Research decision D8's class table is the floor. A hit that asserts a `fromAdmin` count on a
   row that changes, and is not in research decision D8, is added to its story's re-pin task by orchestrator ruling.
   Write the names of the MsgSeqNum-0 silent ending's cells (row D3) back into plan.md's FR-006 pinning table, row D3.
   The known positive is `ResetOnLogout104.LogonSentLogout_Resets` (`tests/session/test_104_reset_on_logout.cpp`).
-- [ ] T018 [P] Callback-order cells (R7, row A7): `git grep -n -E 'CloseExpect|order = \{' -- tests/session`. The known positive is
+- [X] T018 [P] Callback-order cells (R7, row A7): `git grep -n -E 'CloseExpect|order = \{' -- tests/session`. The known positive is
   `tests/session/test_563_564_callback_send.cpp`. List each cell whose `close(graceful)` is answered by the peer in
   LogoutSent. Such a cell gains a `fromAdmin` entry after `onLogout` (T077): `onLogout` fires at fixpp's own
   Active→LogoutSent edge, before the peer's Logout arrives (data-model E-9). Research decision D8 expects none, in
   `CallbackSend.*StartsClose_Graceful*` and in `ApplicationLifecycle` test 4.
-- [ ] T019 [P] `tests/`: Reject-after-Logout cells (R8): `git grep -n -E 'fromAdmin_rejects|on_logout_from_admin::reject|logout_from_admin' -- tests`.
+- [X] T019 [P] `tests/`: Reject-after-Logout cells (R8): `git grep -n -E 'fromAdmin_rejects|on_logout_from_admin::reject|logout_from_admin' -- tests`.
   The known positive is `on_logout_from_admin` in `tests/session/test_104_reset_on_logout.cpp`.
   For each, record whether fixpp's own Logout was the response (the Reject stays; a control for T126) or the
   initiator's (the Reject goes; a re-pin in T062, T074 or T125).
-- [ ] T020 [P] Ruling R9's cells: `git grep -n -E 'from_admin_count|from_admin_types|from_admin_logouts' -- tests/session/test_103_* tests/session/test_104_*`.
+- [X] T020 [P] Ruling R9's cells: `git grep -n -E 'from_admin_count|from_admin_types|from_admin_logouts' -- tests/session/test_103_* tests/session/test_104_*`.
   Every cell that sets a too-high Logout's mark and reads a `fromAdmin` count changes by one, for the receipt (U-7).
   The known positive is `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminOnce`. List them for T104.
-- [ ] T021 [P] Size pins (R9: the `Session` layout change):
+- [X] T021 [P] Size pins (R9: the `Session` layout change):
   1. Run the seed `git grep -n -F 'static_assert(sizeof(' -- tests`. It must report `tests/capi/capi_099_fixt_live_test.cpp`.
   2. From a script file, run `git grep -nE 'sizeof\((fixpp::)?(session::)?Session\)|peer_logout_mark' -- include src tests bench bindings`
      (`peer_logout_mark` is nested in `Session`; its hits other than the declaration and its uses in `src/session/` are pins).
 
   List every hit for T112 and T151. None is expected. The full `-k 0` builds of T168 and T170 are the backstop.
-- [ ] T022 [P] The owed claim reset's consumers (U-8): `git grep -n 'logout_in_flight_ = true' -- src/session`. Map
+- [X] T022 [P] The owed claim reset's consumers (U-8): `git grep -n 'logout_in_flight_ = true' -- src/session`. Map
   every site that sets the Logout owner to its consumer (an ending whose tail must consume or clear the owed reset) in
   the evidence file's **owed-reset table**. Its seeds are `send_ending_logout_` (via `inbound_logout_leaf_`),
   `run_logout_phase1` (`close(graceful)`) and `run_liveness_loop_body_`'s give-up. A site with no consumer drops a D11d
@@ -473,15 +473,15 @@ first shows its known positive. **Blocks every later phase.**
   `ending_in_progress_()` holds, because the give-up enters writing at its decision. So with validation on, step 0's
   W-8 absorption takes the Logout before the sub-arm's claim (L-107-1), and with validation off no mark can be
   pending (T113a). Expected: unreachable. A reachable path goes to the orchestrator.
-- [ ] T023 [P] U-13's silent endings (R10): from a script file,
+- [X] T023 [P] U-13's silent endings (R10): from a script file,
   `git grep -n -E 'end_session_silently_\(|record_state_transition_\(fsm_state::Disconnected\)' -- src/session/session.cpp`.
   Its known positive is `end_session_silently_`'s definition. Record each site that can run while a mark is pending,
   and whether it can run between an acknowledging claim and that claim's consumer (the owed flag set). Each such site
   clears the flag with no reset (T112; cell T107).
-- [ ] T024 [P] `DirectRig`'s knob: read `tests/session/test_105_direct_rig.hpp` for `reset_on_logout`. Record
+- [X] T024 [P] `DirectRig`'s knob: read `tests/session/test_105_direct_rig.hpp` for `reset_on_logout`. Record
   whether the direct 105 T143b cell (T035) and the direct Arm-D twin (T086) gain a reset assertion (knob set) or whether the
   new direct cells carry it (knob not set). Research decision D8 defers this to tasks.
-- [ ] T025 [P] Rig locations. `WaitApp`, `WaitCell` and the `ResponseReading`/`PeerLogoutEnding` readings are
+- [X] T025 [P] Rig locations. `WaitApp`, `WaitCell` and the `ResponseReading`/`PeerLogoutEnding` readings are
   file-local in `tests/session/test_105_logout_wait.cpp`. `Rol104`, `Live104`, `AdminCountingApp104`, the store
   doubles and the `HookedStore` hold are file-local in `tests/session/test_104_reset_on_logout.cpp`.
   `AdminCountingApp` is file-local in `tests/session/test_103_too_high_logout_state.cpp`. The late-parse filler is in
@@ -502,16 +502,16 @@ first shows its known positive. **Blocks every later phase.**
 
   T106b's rigs: reading (i) uses the same `Rol104` flush hold with a pending mark, so it follows this rig's lift or
   place; reading (ii) uses `t106::GiveUpRig`, already in `tests/session/test_106_support.hpp`.
-- [ ] T026 [P] B&L census (research decision D7), on the LIVE file before any edit:
+- [X] T026 [P] B&L census (research decision D7), on the LIVE file before any edit:
   `grep -n -E 'B-104-1|B-103-7|B-103-10|B-103-14|B-103-15|B-105-2|B-537-2|Risk R8|C-2\.8|DQ-12|DQ-14' spec/behaviors-and-limitations.md`.
   Its known positive is B-104-1's line. Rule each hit as amended (T152 to T155), unaffected (with the reason) or
   retired. Then confirm that none of those rows sits in `spec/behaviors-and-limitations-closed.md`: read the live
   file; never grep across the pair. Locate 104's DQ-12, DQ-12a and DQ-14 rows in
   `specs/104-sequence-reset-fidelity/spec.md` (known positive: the DQ-14 row of its Departures table) and 105's
   Departures table in `specs/105-transport-liveness/spec.md` and in the live B&L "## 105" section.
-- [ ] T027 [P] `src/session/session.cpp` and `tests/session/`: Supersession sources (research "Supersession"): for each row, locate by symbol the code or comment
+- [X] T027 [P] `src/session/session.cpp` and `tests/session/`: Supersession sources (research "Supersession"): for each row, locate by symbol the code or comment
   that the change touches at HEAD, and list the task that writes its "107 …" comment. T161 checks it again.
-- [ ] T028 [P] The targeted set: derive the exact ctest names from the CMake files for every binary of the
+- [X] T028 [P] The targeted set: derive the exact ctest names from the CMake files for every binary of the
   Execution rules' Test scope. The known positives are:
   - `session_105_tests`, `session_105_seam_tests`, `session_104_tests` and `session_103_tests`;
   - `session_537_gap_deadline` and `session_inbound_poss_dup_tolerance`;
@@ -558,7 +558,7 @@ first shows its known positive. **Blocks every later phase.**
     cannot show its reach is recorded "not reached", never "equal".
   - **Recording.** Run the cells on `$B` (commit `C0` overlaid) and record every return value. They are GREEN on the
     base by construction. T146 reads them at the head.
-- [ ] T030 [P] `src/session/session.cpp`: Hot path (Article VIII §2; plan: "no bench owed"). Record the names of the hot-path functions:
+- [X] T030 [P] `src/session/session.cpp`: Hot path (Article VIII §2; plan: "no bench owed"). Record the names of the hot-path functions:
   `Session::send`'s body, `on_inbound_frame`'s and `on_inbound_active_`'s in-sequence path up to the dispatch, and
   `parse_and_dispatch_`. T163 reads the diff against this list.
 
