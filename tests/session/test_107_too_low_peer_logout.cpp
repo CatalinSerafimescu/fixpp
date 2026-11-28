@@ -275,7 +275,7 @@ struct Engine107 {
     }
     // The peer's read ends in EOF within t105::kWallCap with the mock clock still; the store is
     // read at the first pass that sees the read ended.
-    [[nodiscard]] bool eof_at_once(const char* site, t107::StoreReading* at_eof) {
+    [[nodiscard]] bool peer_eof_at_once(const char* site, t107::StoreReading* at_eof) {
         bool const ended = t105::pump_until_peer_read_ends(
             rig.ioc,
             [&] {
@@ -322,7 +322,7 @@ struct EngineRun {
     int const lo_before = c.app->logouts;
     auto const ev = t107::mark_reset_events(*c.sess);
     c.rig.peer.send(c.rig.msg("5", 3));
-    bool const eof = c.eof_at_once("TooLowPeerLogout107", &o.got.R);
+    bool const eof = c.peer_eof_at_once("TooLowPeerLogout107", &o.got.R);
     o.got.ev = t107::reset_events_since(*c.sess, ev);
     o.wire = c.wire_since(c.mark);
     o.after.assign(c.app->order.begin() + static_cast<std::ptrdiff_t>(cb_mark), c.app->order.end());
@@ -821,7 +821,7 @@ TEST(TooLowPeerLogout107, AwaitingResendBeforeTheDeadline_Resets) {
             fa_before = c.app->from_admin_count("5");
             auto const ev = t107::mark_reset_events(*c.sess);
             c.rig.peer.send(c.rig.msg("5", 1));
-            eof = c.eof_at_once("AwaitingResend", &got.R);
+            eof = c.peer_eof_at_once("AwaitingResend", &got.R);
             got.ev = t107::reset_events_since(*c.sess, ev);
             wire = c.wire_since(c.mark);
         }
@@ -1121,7 +1121,7 @@ struct ReplyWire {
     if (o.setup) {
         c.mark = c.rig.peer.received.size();
         c.rig.peer.send(c.rig.msg("5", 1));
-        o.eof = c.eof_at_once("Reply AwaitingResend", nullptr);
+        o.eof = c.peer_eof_at_once("Reply AwaitingResend", nullptr);
         o.wire = c.wire_since(c.mark);
     } else {
         o.why = up ? "setup: no resend outstanding at NextNumIn 2" : "setup: Active";
@@ -1257,7 +1257,7 @@ struct StimulusRun {
     int const lo_before = c.app->logouts;
     auto const ev = t107::mark_reset_events(*c.sess);
     c.rig.peer.send(frame);
-    bool const eof = c.eof_at_once(site, &o.run.got.R);
+    bool const eof = c.peer_eof_at_once(site, &o.run.got.R);
     o.run.got.ev = t107::reset_events_since(*c.sess, ev);
     o.run.wire = c.wire_since(c.mark);
     o.frames_at_eof = frames_written(c);
