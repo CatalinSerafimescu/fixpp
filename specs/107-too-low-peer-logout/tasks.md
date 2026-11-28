@@ -1274,9 +1274,14 @@ every route; the armed route's reset for it is withdrawn.
   W no Logout of close's and none of the give-up's, R unchanged at `close()`'s return (a Logout that never got its
   number resets nothing), Rj 0, fA 1 (the receipt), ev 0, End close's own Disconnected with `onLogout` 1. Each is RED
   on the base on fA only (today no claim resets: 104 DQ-12), so R is guarded by M51 arm (e) (T122d); under ruling R25
-  each would have read R {1, 1}. The close grace is a small real-time value and the cell's window is derived from it, as
-  `ReplayGate588.R588d_AnswerLongerThanTheGrace_NoLogoutAndTheCloseEnds` derives its own; the GapFill write stays held
-  until `close()` has returned.
+  each would have read R {1, 1}. The GapFill write stays held until `close()` has returned, and each cell's window is
+  derived from its close grace, `logout_disconnect_timeout_ms`, which is also the mark's bound T on the mock clock:
+  - in the first cell no mock-clock advance is made after the mark's receipt, so the bound cannot fire and the grace can
+    be a small real-time value, as `ReplayGate588.R588d_AnswerLongerThanTheGrace_NoLogoutAndTheCloseEnds` derives its
+    own;
+  - in the second the scene advances the mock clock to G, and reading (ii) needs the bound not to have acknowledged by
+    then, so the grace is bounded below by the span from the mark's receipt to G (T106b's `logout_ms` rule above); the
+    cell waits that grace in real time, and its real-time budget is derived from that value, not from R588d's.
   - `TooHighLogout107.ClaimedByGracefulClose_HeldAtTheReplayGate_GraceRunsOut_NoReset` *(proposed)*: `close(graceful)`
     committed before G with no mock-clock advance after the mark's receipt, so neither G nor the mark's bound is
     reached, no give-up is decided and the owner is free: close enters phase 1, which waits for the replay gate the
@@ -1296,7 +1301,7 @@ every route; the armed route's reset for it is withdrawn.
   build failure needs a seam: its Logout carries no Text, and the session's Logon, built in a buffer of the same size
   with the same header and more fields, fit (re-derive both buffers and both frames at write time); the seam would be a
   builder-failure hook for the Logout, recorded with that reason.
-  Under M21 at `close(graceful)`'s site each unvetoed cell that reads R {1, 1} goes RED (T115); under M34 at that site each vetoed cell
+  Under M21 at `close(graceful)`'s site each unvetoed cell that reads R {1, 1} goes RED (T115); under M34 at that site each vetoed cell whose claiming Logout gets its number (reading (ii)'s; reading (i)'s vetoed cell numbers no Logout, so under ruling R27 the veto cannot change its outcome and M34 cannot kill it)
   goes RED (T122).
 - [ ] T106c [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R23 (1); Gate A loop instance 2 round 1,
   N-1; data-model E-13's keying, ruling R27.)* A claiming ending whose Logout's `toAdmin` throws, the knob on, the mark
@@ -1618,8 +1623,10 @@ every route; the armed route's reset for it is withdrawn.
   flag-setting path that reaches `install_reconnected_transport` unconsumed, M33 is killed on that path: its cell goes
   to the orchestrator.
 - [ ] T122 [US4] In `$M`'s `src/session/session.cpp`: M34: ignore the mark's veto at a claim, one site per arm. RED: the four `*_Vetoed_*` cells of T106,
-  `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset`, and at `close(graceful)`'s site the two `*_Vetoed_*`
-  cells of T106b.
+  `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset`, and at `close(graceful)`'s site T106b's
+  `ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_RejectAfterTheGiveUpsLogout_NoReset`. *(Ruling R27.)* Not T106b's
+  reading-(i) vetoed cell: no Logout gets a number there, so the record is cleared unacted whether or not the veto is
+  read, and the outcome is the same with and without the mutant.
 - [ ] T122a [US4] In `$M`'s `src/session/session.cpp`: M47 *(proposed; ruling R16, row D11e)*, two arms: (a) the
   in-sequence Logout arm's claim ignores the mark's veto (it resets); (b) the cap of one Reject per MsgSeqNum is removed
   (a second Reject for S when the resent Logout's `fromAdmin` also rejects). RED under arm (a):
