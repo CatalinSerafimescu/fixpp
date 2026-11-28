@@ -506,7 +506,9 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
   failure, a failed inbound persist on the routes that persist (D1, C1), an ending Logout of any kind (reply, r2, r1, or `close(graceful)`'s), a claiming ending's
   included, whose `toAdmin` throws or whose number cannot be assigned (ruling R23), *(ruling R27)* a claiming ending's
   owed reset whenever its Logout never got its MsgSeqNum (also the replay gate's refusal, a build failure, a timer
-  that wins before the assignment, and a `close(graceful)` escalated before phase 1 starts), a receipt `close()` could not wait for, a mark whose receipt `fromAdmin` rejected (its
+  that wins before the assignment, and a `close(graceful)` escalated before phase 1 starts; *(ruling R28 (2))* also, on
+  data-model E-13's D11b reading (ii), close's grace running out before the give-up's Logout gets a number it then
+  never gets), a receipt `close()` could not wait for, a mark whose receipt `fromAdmin` rejected (its
   veto) at the mark's acknowledgement or claim; and a reset unit that fails, at any reset point, the claim consumers'
   included, is logged and not retried, 104 RT-4, L-104-2); "a too-high Logout left unacknowledged" narrows to D11f's terminal close, engine stop
   and transport end, and plan U-13's silent endings (outside the class, ruling R10); "a Logout in LogonSent on an mTLS session whose identity is not authorised" now holds with either
@@ -986,14 +988,19 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   D11c and the receipt sub-arm, `run_logout_phase1`'s for D11b, the Logout in flight's writer's for D11d), or at the
   claim when that Logout already had its number (data-model E-13 names the points and that hand-off). Every consumer
   (close's body, the give-up's tail, `send_ending_logout_`'s tail, the in-flight ending at D11d, the receipt sub-arm)
-  acts on an actionable record and clears one that is not, with no reset and no Reject. So a Logout that got its number
+  acts on an actionable record and clears one that is not, with no reset and no Reject. *(Ruling R28 (3).)* A record
+  keyed to a Logout in flight is consumed only once that Logout's writer has resolved (it assigned, or failed before
+  assigning), by the writer's own completion path or by the consumer that joins it, never by close's body while that
+  writer is unresolved; when close's grace ends its wait first, a reset due at the writer's later assignment is still
+  made (a reset needs no transport) and the Reject is not written (data-model E-13, "When a record is consumed";
+  mutant M51 arm (g), tasks T122d). So a Logout that got its number
   resets after a store or write failure, an unanswered wait or the cut route, and one that never got its number resets
   nothing and draws no Reject: the `toAdmin` throw, the failed assignment, the replay gate's refusal, the build failure
   and a timer that wins before the assignment (FR-004, data-model E-3 step 2, F-5, as ruling R25 corrected their
   reason: "a Logout that never got its number resets nothing"). The replay gate's refusal and the build failure are
   R27's departure from R25, which kept their reset by its rule against that reason; data-model E-13's D11b reading (i),
-  at which no writer runs, and reading (ii)'s grace running out before the give-up's assignment follow from the same
-  rule. The earlier rules were exit lists, and each review found an exit that fit none of their cases (the replay
+  at which no writer runs, and reading (ii)'s grace running out before the give-up's assignment, where that leaf then
+  never assigns, follow from the same rule and *(ruling R28 (2))* are departures too, listed with R27's (tasks T156). The earlier rules were exit lists, and each review found an exit that fit none of their cases (the replay
   gate's refusal, the build failure, the poll-join's timer before `toAdmin`). The unanswered Logout stays D11b's own
   observable route, past the point, pinned with phase 1's deadline ending the wait (tasks T105). No flag-setting path
   reaches `install_reconnected_transport` with the flag set (tasks T022 re-checks this, D11d's hand-off first; tasks
@@ -1006,7 +1013,7 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   runs, so a give-up leaf whose `toAdmin` threw would have been followed by close's Reject, against R24 (2) and plan
   I-3. The out-parameter is dropped (nothing else read it), and so is the give-up's read of its leaf's result. Each
   consumer reads the field and sets it to `none` with no suspension between, so a record is acted on once, by the first
-  consumer to reach it. Phase 1's return for a Logout already in flight does not wait for that Logout to end; whether it
+  consumer to reach it that *(ruling R28 (3))* may consume it (above). Phase 1's return for a Logout already in flight does not wait for that Logout to end; whether it
   can be reached once `closing` is committed is tasks T022's. Cells: tasks T106d (reading (ii)'s throwing twin); mutant
   M51 arm (d), widened to close's waiting route (tasks T122d).
 - Nothing is owed, and the flag is cleared with no reset, wherever the mark is cleared without an acknowledgement:

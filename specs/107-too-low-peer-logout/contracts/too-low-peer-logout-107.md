@@ -28,6 +28,8 @@ whichever Logout acknowledged the claim, the give-up's Logout that a `close(grac
 *(After Gate A loop instance 2:)* ruling R27 keys the owed reset and the owed Reject on the claiming Logout's MsgSeqNum
 assignment instead of on its writer's exits: a Logout that got its number resets or draws its Reject, and one that never
 got it does neither, the replay gate's refusal and a build failure included (C-9.12).
+*(Ruling R28:)* a reset or Reject owed for a Logout in flight waits for that Logout's writer to assign or fail, even
+past a `close(graceful)`'s grace (C-9.12).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -259,7 +261,12 @@ Notes on the rows:
   followed by the vetoed mark's Reject, whatever happens to it after (a store or write failure, an unanswered Logout,
   the cut route); one that never got it makes no reset and writes no Reject: its `toAdmin` threw, its number could not
   be assigned, the replay gate refused it, its build failed, a timer won before the assignment, or, for a
-  `close(graceful)` escalated before phase 1 started, no Logout was begun. This holds whichever Logout acknowledged the
+  `close(graceful)` escalated before phase 1 started, no Logout was begun. *(Ruling R28 (3):)* a reset or Reject owed
+  for a Logout in flight is settled only once that Logout's writer has assigned its number or failed before assigning,
+  by that writer's own completion or by the `close()` that joins it; no other ending, `close(graceful)` included,
+  discards it while that writer is unresolved. When `close(graceful)`'s grace ends its wait first, the transport is
+  closed: a reset that becomes due when the writer later assigns is still made, and the vetoed mark's Reject is not
+  written. This holds whichever Logout acknowledged the
   claim (`close(graceful)`'s own, the liveness give-up's Logout that a `close(graceful)` waits for, a later frame's
   ending Logout, or the one in flight at the bound's refused claim), since the Reject follows a written Logout (plan
   I-3); where the writer returned an error, the session ends with it, as R2 has for a throw. *(Ruling R20:)* the claims at
