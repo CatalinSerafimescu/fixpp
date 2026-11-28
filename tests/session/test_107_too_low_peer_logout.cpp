@@ -3277,7 +3277,8 @@ void claimed_by_later_ending(session_role role, bool vetoed) {
                                  .on_logout = 1,
                                  .ev = 0},
                         "ClaimedByLaterEnding Vetoed");
-        EXPECT_EQ(h.types_since_mark(), "2;5;3;") << "the ResendRequest, the Logout, then the Reject";
+        EXPECT_EQ(h.types_since_mark(), "2;5;3;")
+            << "the ResendRequest, the Logout, then the Reject";
         EXPECT_EQ(h.app->logout_rejections_returned, 1) << "the mark's fromAdmin did not reject";
     }
 }
@@ -3291,7 +3292,7 @@ TEST(TooHighLogout107, ClaimedByLaterEnding_Vetoed_RejectAfterItsLogout_NoReset)
 
 // B-104-2: the ending's Logout is held in its store call (Rol104's hold_next_store), so the
 // claim's reset point is not reached when close(terminal) begins; close() returns only after the
-// reset, with one reset. R is read at close()'s return (ruling R17).
+// reset, with one reset. R is read at close()'s return (ruling R17, claim-ok: a ruling id).
 TEST(TooHighLogout107, ClaimedByLaterEnding_CloseWaitsForTheOwedReset) {
     t104::Rol104 r{session_role::initiator};
     auto& s = r.s;
@@ -3338,7 +3339,8 @@ TEST(TooHighLogout107, ClaimedByLaterEnding_CloseWaitsForTheOwedReset) {
 
 // ── T105 / T106: row D11b, close(graceful) claims the mark ───────────────────────────────
 
-// The close grace and the mark's bound T of the D11b cells (tasks.md T105, ruling R26): the one
+// The close grace and the mark's bound T of the D11b cells (tasks.md T105; ruling R26, claim-ok: a
+// ruling id): the one
 // mock-clock advance after the mark's receipt is this + 1 ms, which must stay below HeartBtInt
 // (Opts104's default, rg::kHeartBtInt), the earlier of the session's next liveness deadlines on the
 // same clock. A larger value needs Opts104::heartbeat raised with it.
@@ -3353,8 +3355,8 @@ static_assert(std::chrono::milliseconds{kWitnessGraceMs} + std::chrono::millisec
 // grace timer's, ended the race.
 void claimed_by_graceful_close(session_role role, bool vetoed) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
-    t104::Rol104 r{t104::Opts104{
-        .role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{
+        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
     if (vetoed) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
     auto& s = r.s;
     ASSERT_TRUE(s.open_to_active()) << "setup: Active";
@@ -3408,7 +3410,8 @@ TEST(TooHighLogout107, ClaimedByGracefulClose_Vetoed_RejectAfterItsLogout_NoRese
 constexpr std::string_view kGiveUpTextPrefix107 = "TestRequest unanswered, TestReqID ";
 
 // The completed writes of a GiveUpRig from index `from`, each a whole frame.
-[[nodiscard]] std::vector<std::string> completed_frames(t106::GiveUpRig const& r, std::size_t from) {
+[[nodiscard]] std::vector<std::string> completed_frames(t106::GiveUpRig const& r,
+                                                        std::size_t from) {
     std::vector<std::string> out;
     for (std::size_t i = from; i < r.d.bw->recorded.size(); ++i) {
         auto const& w = r.d.bw->recorded[i];
@@ -3424,8 +3427,8 @@ constexpr std::string_view kGiveUpTextPrefix107 = "TestRequest unanswered, TestR
                                          std::size_t from) {
     std::size_t n = 0;
     for (std::size_t i = from; i < r.d.bw->recorded.size(); ++i) {
-        n += static_cast<std::size_t>(fixpp::test_support::extract_tag(r.d.bw->recorded[i].bytes,
-                                                                      35) == type);
+        n += static_cast<std::size_t>(
+            fixpp::test_support::extract_tag(r.d.bw->recorded[i].bytes, 35) == type);
     }
     return n;
 }
@@ -3482,7 +3485,7 @@ void claimed_by_give_up(session_role role, bool vetoed) {
     got.on_logout = r.d.app->logouts - lo_before;
     read_w_rj(frames, got);
     got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
-                                                         : t107::ending::stays_active;
+                                                       : t107::ending::stays_active;
     std::string const text = std::string{kGiveUpTextPrefix107} + r.completed_field("1", 112);
     // Vetoed, no reset: NextNumOut is one past the last frame written.
     auto const out_unchanged = last_written_seq(r) + 1U;
@@ -3568,10 +3571,11 @@ struct ManagerHoldRelease107 {
 // taken); the mark's bound wakes at T, after G, finds the owner held and refuses its claim: the
 // hand-off. Released, the give-up's leaf numbers and writes the Logout in flight.
 // The store is an unbounded MemoryStore, read through next_seqnum. It is not persistent, so the
-// session persists no inbound advance into it and its NextNumIn reads 1 with or without a reset;
-// NextNumOut carries the reset reading. On this window a GateStore
-// session writes no give-up Logout after the release, with or without a mark (re-derive by
-// swapping the factory below for t105::GateStoreFactory and printing r.completed_types(mark)).
+// session persists no inbound advance into it: its NextNumIn reads 1 with or without a reset, and
+// its NextNumOut does not follow every frame written. The reset reads {1, 1}; "no reset" reads
+// the store as it was before the release, with the manager's numbers read beside it. On this window
+// a GateStore session writes no give-up Logout after the release, with or without a mark (re-derive
+// by swapping the factory below for t105::GateStoreFactory and printing r.completed_types(mark)).
 void bound_claim_refused(session_role role, bool vetoed) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     ManagerHold107 hold;
@@ -3605,9 +3609,12 @@ void bound_claim_refused(session_role role, bool vetoed) {
     // Logout started since the hold.
     ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 0)
         << "setup: the mark's bound did not wake and refuse its claim";
-    ASSERT_EQ(r.d.s.state(), fsm_state::Active) << "setup: the session left Active before the release";
+    ASSERT_EQ(r.d.s.state(), fsm_state::Active)
+        << "setup: the session left Active before the release";
     ASSERT_EQ(started_writes(r, "5", mark), 0U) << "setup: a Logout was started during the hold";
     ASSERT_FALSE(r.d.closed()) << "setup: the transport was closed before the release";
+    auto const r_before_release = out_in(t104::read_store_numbers(
+        session_test_access::store(r.session()), r.d.s, t104::kReleaseBudget));
     hold.release();
     r.d.s.drain();
     {
@@ -3628,23 +3635,30 @@ void bound_claim_refused(session_role role, bool vetoed) {
     got.on_logout = r.d.app->logouts - lo_before;
     read_w_rj(frames, got);
     got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
-                                                         : t107::ending::stays_active;
+                                                       : t107::ending::stays_active;
     EXPECT_TRUE(got.text.starts_with(kGiveUpTextPrefix107) &&
                 got.text.size() > kGiveUpTextPrefix107.size())
         << "the Logout in flight's Text: " << got.text;
-    auto const out_unchanged = last_written_seq(r) + 1U;
-    t107::expect_o5(got,
-                    t107::O5{.R = vetoed ? std::pair<seqnum_t, seqnum_t>{out_unchanged, 1U}
-                                         : std::pair<seqnum_t, seqnum_t>{1U, 1U},
-                             .fA = 1,
-                             .W = t107::written::text,
-                             .text = got.text,
-                             .Rj = vetoed ? 1U : 0U,
-                             .rj_ref = vetoed ? "5" : "",
-                             .end = t107::ending::eof_at_once,
-                             .on_logout = 1,
-                             .ev = 0},
-                    vetoed ? "BoundClaimRefused Vetoed" : "BoundClaimRefused");
+    // Vetoed, no reset: the store reads as before the release, and the manager's NextNumOut is
+    // one past the last frame written, its NextNumIn 2.
+    if (vetoed) {
+        auto const m = t104::manager_numbers(r.session());
+        EXPECT_EQ(m.out, last_written_seq(r) + 1U) << "the manager's NextNumOut";
+        EXPECT_EQ(m.in, 2U) << "the manager's NextNumIn";
+    }
+    ASSERT_TRUE(r_before_release.has_value()) << "the store could not be read before the release";
+    t107::expect_o5(
+        got,
+        t107::O5{.R = vetoed ? *r_before_release : std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                 .fA = 1,
+                 .W = t107::written::text,
+                 .text = got.text,
+                 .Rj = vetoed ? 1U : 0U,
+                 .rj_ref = vetoed ? "5" : "",
+                 .end = t107::ending::eof_at_once,
+                 .on_logout = 1,
+                 .ev = 0},
+        vetoed ? "BoundClaimRefused Vetoed" : "BoundClaimRefused");
 }
 
 TEST(TooHighLogout107, BoundClaimRefused_LogoutInFlight_Resets) {
@@ -3654,7 +3668,8 @@ TEST(TooHighLogout107, BoundClaimRefused_Vetoed_RejectAfterTheLogoutInFlight_NoR
     for (auto const role : kRoles) bound_claim_refused(role, true);
 }
 
-// ── T106: row D11e, the peer's resent Logout at NextNumIn claims the vetoed mark (ruling R16) ──
+// ── T106: row D11e, the resent Logout at NextNumIn claims the vetoed mark ──────────────
+// Ruling R16 (claim-ok: a ruling id).
 
 // The peer's GapFill brings NextNumIn to S, then it resends its Logout at S. fixpp's confirming
 // Logout at 3, the one Reject (RefSeqNum(45) = S) at 4; NextNumIn advanced by one, to 6. The
@@ -3663,8 +3678,8 @@ TEST(TooHighLogout107, BoundClaimRefused_Vetoed_RejectAfterTheLogoutInFlight_NoR
 void claimed_by_in_sequence_vetoed(session_role role, bool second_rejects) {
     SCOPED_TRACE(std::string{role_name(role)} + (second_rejects ? ", both reject" : ""));
     High107 h{role, kMarkT};
-    reject_while_pending(h, second_rejects ? t107::logout_answer::reject
-                                           : t107::logout_answer::accept);
+    reject_while_pending(
+        h, second_rejects ? t107::logout_answer::reject : t107::logout_answer::accept);
     ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
     ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
     (void)h.s.feed(h.s.gap_fill(2, 5));
@@ -3673,18 +3688,18 @@ void claimed_by_in_sequence_vetoed(session_role role, bool second_rejects) {
     auto const r = h.s.feed(h.s.logout(5));
     auto const got =
         h.read(t107::ending::eof_at_once, r.has_value() && h.s.state() == fsm_state::Disconnected);
-    t107::expect_o5(got,
-                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{5U, 4U},
-                             .fA = 2,
-                             .W = t107::written::plain,
-                             .text = {},
-                             .Rj = 1,
-                             .rj_ref = "5",
-                             .end = t107::ending::eof_at_once,
-                             .on_logout = 1,
-                             .ev = 1},
-                    second_rejects ? "ClaimedByInSequenceLogout BothReject"
-                                   : "ClaimedByInSequenceLogout");
+    t107::expect_o5(
+        got,
+        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{5U, 4U},
+                 .fA = 2,
+                 .W = t107::written::plain,
+                 .text = {},
+                 .Rj = 1,
+                 .rj_ref = "5",
+                 .end = t107::ending::eof_at_once,
+                 .on_logout = 1,
+                 .ev = 1},
+        second_rejects ? "ClaimedByInSequenceLogout BothReject" : "ClaimedByInSequenceLogout");
     EXPECT_EQ(h.types_since_mark(), "2;5;3;") << "the ResendRequest, the Logout, then one Reject";
     EXPECT_EQ(h.s.next_in(), 6U) << "NextNumIn was not advanced by one";
 }
@@ -3696,7 +3711,8 @@ TEST(TooHighLogout107, ClaimedByInSequenceLogout_Vetoed_SecondDeliveryRejects_On
     for (auto const role : kRoles) claimed_by_in_sequence_vetoed(role, true);
 }
 
-// ── T106a: the receipt sub-arm claims the mark (ruling R19; data-model E-13's sub-arm row) ────
+// ── T106a: the receipt sub-arm claims the mark (data-model E-13's sub-arm row) ──
+// Ruling R19 (claim-ok: a ruling id).
 
 enum class sub_arm_veto : std::uint8_t { none, mark_only, both };
 
@@ -3705,8 +3721,8 @@ void claimed_by_too_low(session_role role, sub_arm_veto v) {
     SCOPED_TRACE(std::string{role_name(role)} + ", veto " + std::to_string(static_cast<int>(v)));
     High107 h{role, kMarkT};
     if (v != sub_arm_veto::none) {
-        reject_while_pending(h, v == sub_arm_veto::both ? t107::logout_answer::reject
-                                                        : t107::logout_answer::accept);
+        reject_while_pending(
+            h, v == sub_arm_veto::both ? t107::logout_answer::reject : t107::logout_answer::accept);
     }
     ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
     ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
@@ -3715,20 +3731,21 @@ void claimed_by_too_low(session_role role, sub_arm_veto v) {
         h.read(t107::ending::eof_at_once, r.has_value() && h.s.state() == fsm_state::Disconnected);
     EXPECT_EQ(h.phase(), 0) << "the sub-arm did not claim the mark";
     // The ResendRequest at 2 and the too-low Logout at 3; each Reject then takes the next number.
-    seqnum_t const rejects = v == sub_arm_veto::none ? 0U : (v == sub_arm_veto::mark_only ? 1U : 2U);
-    t107::expect_o5(got,
-                    t107::O5{.R = v == sub_arm_veto::none
-                                      ? std::pair<seqnum_t, seqnum_t>{1U, 1U}
-                                      : std::pair<seqnum_t, seqnum_t>{4U + rejects, 2U},
-                             .fA = 2,
-                             .W = t107::written::text,
-                             .text = std::string{kTooLow21},
-                             .Rj = rejects,
-                             .rj_ref = v == sub_arm_veto::none ? "" : "5",
-                             .end = t107::ending::eof_at_once,
-                             .on_logout = 1,
-                             .ev = 1},
-                    "ClaimedByTooLowLogout");
+    seqnum_t const rejects =
+        v == sub_arm_veto::none ? 0U : (v == sub_arm_veto::mark_only ? 1U : 2U);
+    t107::expect_o5(
+        got,
+        t107::O5{.R = v == sub_arm_veto::none ? std::pair<seqnum_t, seqnum_t>{1U, 1U}
+                                              : std::pair<seqnum_t, seqnum_t>{4U + rejects, 2U},
+                 .fA = 2,
+                 .W = t107::written::text,
+                 .text = std::string{kTooLow21},
+                 .Rj = rejects,
+                 .rj_ref = v == sub_arm_veto::none ? "" : "5",
+                 .end = t107::ending::eof_at_once,
+                 .on_logout = 1,
+                 .ev = 1},
+        "ClaimedByTooLowLogout");
     if (v == sub_arm_veto::both) {
         EXPECT_EQ(reject_refs_since(h.s, h.mark), "5;1;") << "the Rejects' RefSeqNum(45), in order";
     }
@@ -3760,16 +3777,16 @@ void at_the_gap_deadline_with_a_mark(session_role role, std::uint32_t logout_seq
     ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
     h.s.pass(std::chrono::milliseconds{rgs::kGapBound});
     ASSERT_EQ(h.phase(), 1) << "setup: the mark is not pending at the gap deadline";
-    ASSERT_EQ(h.s.state(), fsm_state::Active) << "setup: the session left Active before the deadline";
+    ASSERT_EQ(h.s.state(), fsm_state::Active)
+        << "setup: the session left Active before the deadline";
     auto const r = h.s.feed(h.s.logout(logout_seq));
     auto const got =
         h.read(t107::ending::eof_at_once, r.has_value() && h.s.state() == fsm_state::Disconnected);
     bool const too_low = logout_seq < 2U;
     // Vetoed, no reset: NextNumOut is one past the last frame written.
-    auto const out_unchanged = h.s.sent.empty()
-                                   ? seqnum_t{0}
-                                   : static_cast<seqnum_t>(
-                                         std::stoul(t107::field(h.s.sent.back(), 34)) + 1U);
+    auto const out_unchanged =
+        h.s.sent.empty() ? seqnum_t{0}
+                         : static_cast<seqnum_t>(std::stoul(t107::field(h.s.sent.back(), 34)) + 1U);
     t107::expect_o5(got,
                     t107::O5{.R = vetoed ? std::pair<seqnum_t, seqnum_t>{out_unchanged, 2U}
                                          : std::pair<seqnum_t, seqnum_t>{1U, 1U},
@@ -3848,11 +3865,13 @@ TEST(TooHighLogout107, SilentEndingWhilePending_NoOwedResetLater) {
             << "connection 2 wrote a Logout or a Reject: " << h.s.written(c2_mark);
         EXPECT_EQ(gate_out_in(*h.st), (t107::StoreReading{{4U, 3U}}))
             << "connection 2's store: the numbers kept, then its own Logon";
-        EXPECT_EQ(h.app->from_admin_count("5"), 1) << "a fromAdmin for the old mark on connection 2";
+        EXPECT_EQ(h.app->from_admin_count("5"), 1)
+            << "a fromAdmin for the old mark on connection 2";
     }
 }
 
-// Ruling R20: close(terminal) while the mark is pending reads no veto; connection 2, a new
+// Ruling R20 (claim-ok: a ruling id): close(terminal) while the mark is pending reads no veto;
+// connection 2, a new
 // Session over the same store, ends with row D1's in-sequence Logout under the knob.
 void terminal_close_then_in_sequence_logout(session_role role, bool vetoed) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
@@ -3896,12 +3915,12 @@ void terminal_close_then_in_sequence_logout(session_role role, bool vetoed) {
                     "TerminalCloseWhilePending, connection 2");
 }
 
-TEST(TooHighLogout107, TerminalCloseWhilePending_Unvetoed_NothingWritten_ThenInSequenceLogoutResets) {
+TEST(TooHighLogout107,
+     TerminalCloseWhilePending_Unvetoed_NothingWritten_ThenInSequenceLogoutResets) {
     for (auto const role : kRoles) terminal_close_then_in_sequence_logout(role, false);
 }
 TEST(TooHighLogout107, TerminalCloseWhilePending_Vetoed_NothingWritten_ThenInSequenceLogoutResets) {
     for (auto const role : kRoles) terminal_close_then_in_sequence_logout(role, true);
 }
-
 
 }  // namespace

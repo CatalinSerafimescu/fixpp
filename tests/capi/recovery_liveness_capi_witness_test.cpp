@@ -2202,15 +2202,23 @@ constexpr EdgeBase kMarkBase{.logouts_after = 1, .first_logout_text = "", .rejec
                              .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
 // 107 (B126, fixpp#719), ruling R35 (1) (claim-ok: a ruling id; tasks T111): on the mark route a
 // too-high Logout whose fromAdmin parse fails clears the mark and closes the session at its
-// receipt, so the peer reads neither fixpp's ResendRequest nor a Logout. The C returns R4 compares
-// are kMarkBase's.
-constexpr EdgeBase kMarkUnparseableBase{
-    .logouts_after = 0, .first_logout_text = "", .rejects_after = 0,
-    .resend_requests_after = 0, .eof = true, .open = false,
-    .established_before_rc = FIXPP_ERR_OK, .established_before = false,
-    .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, .close_rc = FIXPP_ERR_OK,
-    .send_rc = FIXPP_ERR_INVALID_HANDLE, .established_rc = FIXPP_ERR_INVALID_HANDLE,
-    .established = false, .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+// receipt, so the peer reads neither fixpp's ResendRequest nor a Logout. The C returns are
+// kMarkBase's (the comparison of ruling R4, claim-ok: a ruling id).
+constexpr EdgeBase kMarkUnparseableBase{.logouts_after = 0,
+                                        .first_logout_text = "",
+                                        .rejects_after = 0,
+                                        .resend_requests_after = 0,
+                                        .eof = true,
+                                        .open = false,
+                                        .established_before_rc = FIXPP_ERR_OK,
+                                        .established_before = false,
+                                        .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
+                                        .close_rc = FIXPP_ERR_OK,
+                                        .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                                        .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                                        .established = false,
+                                        .garbled_rc = FIXPP_ERR_OK,
+                                        .garbled = 0};
 constexpr EdgeBase kDeadlineBase{
     .logouts_after = 1, .first_logout_text = "ResendRequest unanswered, expecting MsgSeqNum 2",
     .rejects_after = 0, .resend_requests_after = 0, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
