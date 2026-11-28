@@ -7474,7 +7474,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logout_sent_(
     bool tic, std::span<const std::byte> frame) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // Per matrix LogoutSent row:
-    //   inbound Logout → Disconnected (confirm)
+    //   inbound Logout → Disconnected (confirm); 107 (B126, fixpp#719), ruling R7 (claim-ok: the
+    //     Supersession table's required ruling id) supersedes its "no fromAdmin dispatch" (104
+    //     RU-2, O19, W10): the Logout reaches fromAdmin by its frame class (data-model E-8, E-9)
     //   all other inbound → (drained) — silently accepted, no FSM change
     //     (seqnum NOT advanced, no fromAdmin/fromApp dispatch)
     // 099-fixt-appl-version-validation (data-model E-7): scanned with the route's hooks, so a body
@@ -7499,12 +7501,57 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logout_sent_(
         // a receipt, `pending` and owned by this frame until its reset point or its exit. Any
         // other frame here leaves the marker untouched.
         pending_receipt_owner const receipt_owner{*this};
+        // The wait's ending, run on every exit of this branch, whatever the frame's class and
+        // whatever fromAdmin answered (data-model E-9, step 6): the peer's Logout has arrived, so
+        // close() does not wait out its grace.
+        // fixpp#536 (.specify/536-537-538-recovery-liveness.md, D-536-3), superseding
+        // the Clock::cancel_sleeps() call that stood here: end run_logout_phase1's
+        // wait through this session's own wake, which is non-null only while that
+        // wait is in flight. A sweep of the clock also ended the liveness loop of
+        // every other session on it.
+        auto const end_logout_wait = [this] {
+            logout_confirmed_ = true;  // signal run_logout_phase1 coroutine
+            if (logout_wait_wake_) {
+                logout_wait_wake_();
+            }
+        };
+        // 107 (B126, fixpp#719), ruling R13 (claim-ok: the Supersession table's required ruling
+        // id) supersedes 104 RR-3's "The frame's MsgSeqNum is not read": the frame class
+        // (data-model E-8; E-9 step 2a) is read from MsgSeqNum(34) and PossDupFlag(43) only. A 34
+        // missing, unparseable or 0 gets neither fromAdmin nor the reset; a 43=Y frame below
+        // NextNumIn gets the reset and no fromAdmin. NextNumIn is not advanced, and no CompID,
+        // SendingTime or OrigSendingTime(122) check is made (104 DQ-14).
+        const seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
+        bool const seq_valid = seq != 0;
+        bool const poss_dup_below =
+            hdr.poss_dup_flag == "Y" && seq < seqnum_mgr_.next_inbound_unsafe();
+        bool resets = seq_valid;
+        // 107 (data-model E-9 step 3): fromAdmin before Disconnected. A reject writes no Reject
+        // (data-model E-11: fixpp's own Logout came first) and makes no reset; a throw returns
+        // app_callback_threw with no reset; a late parse failure closes the session with no reset.
+        if (engine_.application != nullptr && seq_valid && !poss_dup_below) {
+            auto cb_r = parse_and_dispatch_(
+                frame, inbound_parse_buffer, route,
+                [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+            // 092 contract C-6: a late parse failure closes the session. The receipt ends first,
+            // so that close() does not wait for its own caller.
+            if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+                release_pending_receipt_();
+                end_logout_wait();
+                co_return co_await close_on_late_parse_failure_();
+            }
+            if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
+                record_state_transition_(fsm_state::Disconnected);
+                end_logout_wait();
+                co_return std::unexpected(cb_r.error());
+            }
+            resets = resets && cb_r.has_value();
+        }
         record_state_transition_(fsm_state::Disconnected);
         // 104 (contract RR-1; RR-3, its Disconnected, reset-point and phase-1 wake steps),
         // superseding 024 C3.1's teardown reset for an answered Logout: arm L's reset point,
-        // after Disconnected and before phase 1 is told. The frame's MsgSeqNum is not read and
-        // NextNumIn is not advanced.
-        if (cfg_.reset_on_logout) {
+        // after Disconnected and before phase 1 is told. NextNumIn is not advanced.
+        if (resets && cfg_.reset_on_logout) {
             co_await asio::this_coro::reset_cancellation_state();
             if (enter_receipt_reset_point_()) {
                 // RT-4: a failure of the unit is logged and not retried. A returned one leaves the
@@ -7513,15 +7560,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logout_sent_(
             }
             co_await asio::this_coro::reset_cancellation_state(asio::enable_total_cancellation{});
         }
-        logout_confirmed_ = true;  // signal run_logout_phase1 coroutine
-        // fixpp#536 (.specify/536-537-538-recovery-liveness.md, D-536-3), superseding
-        // the Clock::cancel_sleeps() call that stood here: end run_logout_phase1's
-        // wait through this session's own wake, which is non-null only while that
-        // wait is in flight. A sweep of the clock also ended the liveness loop of
-        // every other session on it.
-        if (logout_wait_wake_) {
-            logout_wait_wake_();
-        }
+        end_logout_wait();
     }
     // All other inbound frames: drained (no FSM change, no seqnum advance).
     co_return fixpp::core::expected_t<void>{};
@@ -7771,26 +7810,57 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logon_sent_(
 
     // 104 arm S (contract RR-1 "Arm S's branch and the knob"; RR-2 items 1 and 2): with
     // reset_on_logout set, a Logout received here, past the guards above, is a receipt,
-    // `pending` and owned by this frame until its reset point or its exit. With the knob off
-    // the branch does not run and interpret_logon refuses the frame as a non-Logon.
-    // On an mTLS session the Logon path's gate runs first, both its arms; a refused identity
-    // draws its event and no reset. Either way the arm records Disconnected, sends no Logout,
-    // runs no fromAdmin and returns success, as the base's ending does (RU-2, O19, W10).
-    if (cfg_.reset_on_logout && hdr.msg_type == "5") {
+    // `pending` and owned by this frame until its reset point or its exit.
+    // 107 (B126, fixpp#719), rulings R7 and R9 (claim-ok: the Supersession table's required
+    // ruling ids) supersede "with the knob off the branch does not run" and "runs no fromAdmin"
+    // (104 RU-2, O19, W10): the branch runs whatever the knob (row A3; data-model E-9). On an
+    // mTLS session the Logon path's gate runs first, both its arms; a refused identity draws its
+    // event, no fromAdmin and no reset. Then the frame class (ruling R13, claim-ok: a ruling id;
+    // data-model E-8, E-9 step 2a), from MsgSeqNum(34) and PossDupFlag(43) only: a 34 missing,
+    // unparseable or 0 gets neither fromAdmin nor the reset; a 43=Y frame below NextNumIn gets the
+    // reset under the knob and no fromAdmin. Then fromAdmin, Disconnected, and the reset under
+    // the knob unless fromAdmin rejected or threw. A reject writes no Reject (plan U-9: the
+    // session never became Active); a throw returns app_callback_threw; a late parse failure
+    // closes the session. The arm sends no Logout, does not advance NextNumIn, and makes no
+    // CompID, SendingTime or OrigSendingTime(122) check.
+    if (hdr.msg_type == "5") {
         pending_receipt_owner const receipt_owner{*this};
         if (!logon_identity_admitted_()) {
             record_state_transition_(fsm_state::Disconnected);
             co_return fixpp::core::expected_t<void>{};
         }
-        record_state_transition_(fsm_state::Disconnected);
-        // Arm S's reset point (contract RR-3); the branch runs only with the knob.
-        co_await asio::this_coro::reset_cancellation_state();
-        if (enter_receipt_reset_point_()) {
-            // RT-4: a failure of the unit is logged and not retried. A returned one leaves the
-            // arm's ending as it is without it; a thrown one leaves the arm (fixpp#708).
-            co_await run_receipt_reset_unit_();
+        const seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
+        bool const seq_valid = seq != 0;
+        bool const poss_dup_below =
+            hdr.poss_dup_flag == "Y" && seq < seqnum_mgr_.next_inbound_unsafe();
+        bool resets = seq_valid;
+        if (engine_.application != nullptr && seq_valid && !poss_dup_below) {
+            auto cb_r = parse_and_dispatch_(
+                frame, inbound_parse_buffer, route,
+                [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+            // 092 contract C-6: a late parse failure closes the session. The receipt ends first,
+            // so that close() does not wait for its own caller.
+            if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+                release_pending_receipt_();
+                co_return co_await close_on_late_parse_failure_();
+            }
+            if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
+                record_state_transition_(fsm_state::Disconnected);
+                co_return std::unexpected(cb_r.error());
+            }
+            resets = resets && cb_r.has_value();
         }
-        co_await asio::this_coro::reset_cancellation_state(asio::enable_total_cancellation{});
+        record_state_transition_(fsm_state::Disconnected);
+        // Arm S's reset point (contract RR-3).
+        if (resets && cfg_.reset_on_logout) {
+            co_await asio::this_coro::reset_cancellation_state();
+            if (enter_receipt_reset_point_()) {
+                // RT-4: a failure of the unit is logged and not retried. A returned one leaves the
+                // arm's ending as it is without it; a thrown one leaves the arm (fixpp#708).
+                co_await run_receipt_reset_unit_();
+            }
+            co_await asio::this_coro::reset_cancellation_state(asio::enable_total_cancellation{});
+        }
         co_return fixpp::core::expected_t<void>{};
     }
 
