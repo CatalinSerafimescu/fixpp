@@ -16,11 +16,14 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fixpp/config/toml_config_loader.hpp>
 #include <fixpp/core/error.hpp>
 #include <fixpp/session/admin_messages.hpp>
+#include <fixpp/session/direction.hpp>
+#include <fixpp/session/memory_store.hpp>
 #include <fixpp/session/seqnum.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
@@ -45,6 +48,7 @@
 #include "session/test_105_wait_rig.hpp"
 #include "session/test_107_support.hpp"
 #include "support/hooked_store.hpp"
+#include "support/memory_store_test_access.hpp"
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
 #include "support/session_test_access.hpp"
@@ -1738,5 +1742,609 @@ TEST(TooLowPeerLogout107, ArmedAndUnarmed_SameNumbers) {
                         "Unarmed");
         t107::expect_o5(armed.run.got, armed_reading(t107::StoreReading{{1U, 1U}}), "Armed");
     }
+}
+// ════════════════════════════════════════════════════════════════════════════════════════
+// User Story 4 (part a), tasks.md T074 to T075c: the peer's Logout in LogoutSent (fixpp's
+// close(graceful) awaiting it; data-model E-9, row A7) and in LogonSent (refusing fixpp's Logon;
+// rows A2, A3), on the direct Rol104 rig with App107 as the engine's Application.
+//
+// LogoutSent: Active, the peer's Heartbeats at 2, 3 and 4 (NextNumIn 5), then close(graceful),
+// whose Logout is numbered 2, so R before the peer's Logout is {3, 5}; a reset reads {1, 1}.
+// onLogout fires once, at fixpp's own Active→LogoutSent edge, before the peer's Logout.
+// "Phase 1 woken" is read on the wrapped logout_wait_wake (only the LogoutSent arm calls it) and
+// as close() returning within a quarter of logout_disconnect_timeout_ms with the mock clock
+// still: close_grace, the real-time timer that also ends phase 1, is armed for the whole of it.
+//
+// LogonSent: an initiator whose store is hydrated to NextNumIn 5 before open(), so its Logon is
+// numbered 1 and R before the peer's Logout is {2, 5}; the session never logged on, so no
+// onLogout. The session is not mTLS, so the identity is admitted (row A4 is T076's).
+//
+// End reads eof_at_once for the arm's own ending: Disconnected with the frame's handling
+// returning success (and, in LogoutSent, phase 1 woken and close() returned); app_callback_threw
+// for a throwing fromAdmin's. Neither arm writes a Logout or emits the sequence_numbers_reset
+// event (data-model E-9), so every cell reads W none and ev 0.
+
+constexpr std::uint32_t kColdGraceMs = 20000;
+constexpr auto kColdWait = std::chrono::milliseconds{kColdGraceMs} / 4;
+
+// A Logout from the peer, stamped now, whose MsgSeqNum(34) field holds seq_field, or is absent
+// when seq_field is empty, with extra after the header fields.
+[[nodiscard]] std::vector<std::byte> cold_logout(rgs::Scene const& s, std::string_view seq_field,
+                                                 std::string_view extra = {}) {
+    std::string body = "35=5\x01";
+    if (!seq_field.empty()) body += "34=" + std::string{seq_field} + "\x01";
+    body +=
+        "49=TW\x01"
+        "52=" +
+        s.sending_time() +
+        "\x01"
+        "56=ISLD\x01";
+    body += std::string{extra};
+    std::string full =
+        "8=FIX.4.2\x01"
+        "9=" +
+        std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const ch : full) cs += ch;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    full += "10=" + std::string(csbuf.data()) + "\x01";
+    std::vector<std::byte> out;
+    out.reserve(full.size());
+    for (char const ch : full) out.push_back(static_cast<std::byte>(ch));
+    return out;
+}
+
+using ColdFrame = std::function<std::vector<std::byte>(rgs::Scene const&)>;
+
+// MsgSeqNum(34) 0, absent and not numeric: the class that gets neither fromAdmin nor the reset
+// (data-model E-8).
+struct InvalidSeq {
+    std::string_view name;
+    std::string_view field;
+};
+constexpr std::array<InvalidSeq, 3> kInvalidSeqs{{
+    {"34=0", "0"},
+    {"34 missing", ""},
+    {"34 unparseable", "abc"},
+}};
+
+// OrigSendingTime(122) on a 43=Y Logout at or above NextNumIn: missing, unparseable and later
+// than SendingTime(52). Neither cold arm reads it (ruling R15(1), claim-ok: a ruling id).
+enum class orig_time : std::uint8_t { missing, unparseable, later_than_52 };
+constexpr std::array<orig_time, 3> kBadOrigTimes{orig_time::missing, orig_time::unparseable,
+                                                 orig_time::later_than_52};
+[[nodiscard]] std::string_view orig_time_name(orig_time t) {
+    switch (t) {
+        case orig_time::missing:
+            return "122 missing";
+        case orig_time::unparseable:
+            return "122 unparseable";
+        case orig_time::later_than_52:
+            return "122 later than 52";
+    }
+    return "?";
+}
+[[nodiscard]] ColdFrame poss_dup_bad_122(std::uint32_t seq, orig_time t) {
+    return [seq, t](rgs::Scene const& s) {
+        std::string extra = "43=Y\x01";
+        if (t == orig_time::unparseable) extra += "122=NOT-A-TIME\x01";
+        if (t == orig_time::later_than_52) {
+            extra += "122=" + s.sending_time(std::chrono::seconds{60}) + "\x01";
+        }
+        return cold_logout(s, std::to_string(seq), extra);
+    };
+}
+[[nodiscard]] ColdFrame plain_logout(std::uint32_t seq) {
+    return [seq](rgs::Scene const& s) { return cold_logout(s, std::to_string(seq)); };
+}
+[[nodiscard]] ColdFrame poss_dup_logout(std::uint32_t seq) {
+    return [seq](rgs::Scene const& s) { return cold_logout(s, std::to_string(seq), "43=Y\x01"); };
+}
+[[nodiscard]] ColdFrame invalid_seq_logout(std::string_view field) {
+    return [field](rgs::Scene const& s) { return cold_logout(s, field); };
+}
+
+// The Rol104 rig with App107 installed in its Scene's engine, so the cells read the callback
+// order and the state at each callback. The wake counter is declared before the rig, so the
+// wrapper the session holds cannot outlive it.
+struct Cold107 {
+    int woken = 0;
+    std::shared_ptr<t107::App107> app = std::make_shared<t107::App107>();
+    t104::Rol104 r;
+
+    Cold107(session_role role, bool knob, t107::logout_answer answer,
+            std::shared_ptr<fixpp::session::MemoryStore> inner = nullptr)
+        : r{t104::Opts104{
+              .role = role, .reset_on_logout = knob, .logout_timeout_ms = kColdGraceMs}} {
+        if (inner) r.factory->log->inner = std::move(inner);
+        app->on_logout = answer;
+        app->read_state = [this] { return r.s.session->state(); };
+        r.s.engine.application = app;
+        r.s.session = std::make_unique<fixpp::session::Session>(r.s.engine, r.s.cfg);
+        r.app->session = r.s.session.get();
+    }
+    Cold107(Cold107 const&) = delete;
+    Cold107& operator=(Cold107 const&) = delete;
+
+    [[nodiscard]] t107::StoreReading store() {
+        return out_in(r.store_numbers(t104::store_kind::hooked));
+    }
+};
+
+// What one cold-arm cell read for the peer's Logout.
+struct ColdRun {
+    bool setup = false;
+    std::string why;
+    t107::O5 got;
+    t107::StoreReading R_before;
+    std::optional<fixpp::core::expected_t<void>> res;  // on_inbound_frame's result
+    int woken = 0;                                     // calls of the wrapped wake (LogoutSent)
+    bool close_returned = false;                       // LogoutSent only
+    int on_logout_before = 0;                          // onLogout calls before the frame
+    int rejections_returned = 0;
+    std::vector<t107::CallbackEntry> after;  // the callbacks after the mark
+    std::size_t reset_tos = 0;
+    std::optional<fsm_state> state_at_reset;
+    seqnum_t next_in_after = 0;
+    std::size_t inbound_persists_before = 0;  // "in+1" writes before the mark (the known positive)
+    std::size_t inbound_persists = 0;         // "in+1" writes after the mark
+};
+
+[[nodiscard]] std::size_t in_plus_one(t104::StoreLog const& log, std::size_t from, std::size_t to) {
+    std::size_t n = 0;
+    for (std::size_t i = from; i < to && i < log.writes.size(); ++i) {
+        n += static_cast<std::size_t>(log.writes[i].op == "in+1");
+    }
+    return n;
+}
+
+// Feeds the frame and reads the cell's observables; the caller has set up the arm.
+void feed_cold(Cold107& c, ColdFrame const& frame, ColdRun& o) {
+    auto& s = c.r.s;
+    o.R_before = c.store();
+    o.on_logout_before = c.app->logouts;
+    std::size_t const mark = s.sent.size();
+    std::size_t const cb_mark = c.app->order.size();
+    std::size_t const write_mark = c.r.log().writes.size();
+    int const fa_before = c.app->from_admin_count("5");
+    auto const ev = t107::mark_reset_events(*s.session);
+    o.res = s.feed(frame(s));
+    o.got.ev = t107::reset_events_since(*s.session, ev);
+    o.got.fA = c.app->from_admin_count("5") - fa_before;
+    o.rejections_returned = c.app->logout_rejections_returned;
+    o.after.assign(c.app->order.begin() + static_cast<std::ptrdiff_t>(cb_mark), c.app->order.end());
+    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, o.got);
+    auto const resets = c.r.reset_tos();
+    o.reset_tos = resets.size();
+    if (!resets.empty() && resets.front().reading) o.state_at_reset = resets.front().reading->state;
+    o.next_in_after = s.next_in();
+    o.inbound_persists_before = in_plus_one(c.r.log(), 0, write_mark);
+    o.inbound_persists = in_plus_one(c.r.log(), write_mark, c.r.log().writes.size());
+}
+
+// The End reading from the frame's result and the state (and in LogoutSent the wake and close()).
+[[nodiscard]] t107::ending cold_end(ColdRun const& o, fsm_state state, bool logout_sent) {
+    if (state != fsm_state::Disconnected || !o.res) return t107::ending::stays_active;
+    if (!o.res->has_value()) {
+        return o.res->error() == fixpp::core::error::app_callback_threw
+                   ? t107::ending::app_callback_threw
+                   : t107::ending::stays_active;
+    }
+    if (logout_sent && !(o.woken == 1 && o.close_returned)) return t107::ending::stays_active;
+    return t107::ending::eof_at_once;
+}
+
+// LogoutSent: Active at NextNumIn 5, close(graceful), its Logout sent and phase 1 waiting, then
+// the peer's Logout.
+[[nodiscard]] ColdRun run_logout_sent(session_role role, bool knob, t107::logout_answer answer,
+                                      ColdFrame const& frame) {
+    Cold107 c{role, knob, answer};
+    ColdRun o;
+    auto& s = c.r.s;
+    if (!s.open_to_active()) {
+        o.why = "setup: Active";
+        return o;
+    }
+    for (std::uint32_t q = 2; q <= 4; ++q) (void)s.feed(s.heartbeat(q));
+    if (s.next_in() != 5U) {
+        o.why = "setup: NextNumIn 5";
+        return o;
+    }
+    std::size_t const close_mark = s.sent.size();
+    c.r.spawn_close(close_mode::graceful);
+    auto const phase1_waits = [&] {
+        return s.state() == fsm_state::LogoutSent && s.count("5", close_mark) == 1U &&
+               static_cast<bool>(session_test_access::logout_wait_wake(*s.session));
+    };
+    bool const waiting = s.pump_until(phase1_waits, kColdWait);
+    if (!waiting) {
+        o.why = "setup: phase 1's Logout was not sent, or its wait not armed";
+        (void)c.r.close_returned_within(t104::kReleaseBudget);
+        return o;
+    }
+    auto& wake = session_test_access::logout_wait_wake(*s.session);
+    wake = [orig = wake, w = &c.woken] {
+        ++*w;
+        orig();
+    };
+    feed_cold(c, frame, o);
+    o.close_returned = s.pump_until([&] { return c.r.close_run.done; }, kColdWait);
+    o.woken = c.woken;
+    o.got.on_logout = c.app->logouts;
+    o.got.end = cold_end(o, s.state(), true);
+    o.got.R = c.store();
+    o.setup = true;
+    if (!o.close_returned) (void)c.r.close_returned_within(t104::kReleaseBudget);
+    return o;
+}
+
+// The inbound store hydrated to NextNumIn n before open().
+[[nodiscard]] std::shared_ptr<fixpp::session::MemoryStore> hydrated_inbound(seqnum_t n) {
+    auto st = std::make_shared<fixpp::session::MemoryStore>(
+        fixpp::session::MemoryStore::Config{.policy = fixpp::session::capacity_policy::unbounded});
+    fixpp::session::memory_store_test_access::set_counter(*st, fixpp::session::direction_t::inbound,
+                                                          n);
+    return st;
+}
+
+// LogonSent: an initiator hydrated to NextNumIn 5, open() (its Logon sent), then the peer's
+// Logout.
+[[nodiscard]] ColdRun run_logon_sent(bool knob, t107::logout_answer answer,
+                                     ColdFrame const& frame) {
+    Cold107 c{session_role::initiator, knob, answer, hydrated_inbound(5U)};
+    ColdRun o;
+    auto& s = c.r.s;
+    auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                   s.session->open(), asio::use_future);
+    if (!s.pump_until([&] { return rgs::Scene::ready(open_fut); }) || !open_fut.get().has_value()) {
+        o.why = "setup: open()";
+        return o;
+    }
+    if (s.state() != fsm_state::LogonSent || s.next_in() != 5U) {
+        o.why = "setup: LogonSent at NextNumIn 5";
+        return o;
+    }
+    feed_cold(c, frame, o);
+    o.got.on_logout = c.app->logouts;
+    o.got.end = cold_end(o, s.state(), false);
+    o.got.R = c.store();
+    o.setup = true;
+    return o;
+}
+
+[[nodiscard]] t107::StoreReading numbers(seqnum_t out, seqnum_t in) {
+    return std::pair<seqnum_t, seqnum_t>{out, in};
+}
+
+// The readings every LogoutSent cell takes beside its O5: phase 1 woken once and close()
+// returned, onLogout fired before the peer's Logout, and no inbound persist for it.
+void expect_logout_sent_ending(ColdRun const& o) {
+    EXPECT_EQ(o.woken, 1) << "End: phase 1's wait was not woken once by the arm";
+    EXPECT_TRUE(o.close_returned) << "End: close() did not return with the mock clock still";
+    EXPECT_EQ(o.on_logout_before, 1)
+        << "onLogout did not fire once at fixpp's own Active to LogoutSent edge";
+    EXPECT_EQ(o.R_before, numbers(3U, 5U)) << "setup: R before the peer's Logout";
+    EXPECT_GT(o.inbound_persists_before, 0U)
+        << "setup: no in+1 write before the mark, so the next reading cannot see one";
+    EXPECT_EQ(o.inbound_persists, 0U) << "NextNumIn advanced: an in+1 write for the peer's Logout";
+}
+
+void expect_logon_sent_ending(ColdRun const& o) {
+    EXPECT_EQ(o.R_before, numbers(2U, 5U)) << "setup: R before the peer's Logout";
+    EXPECT_EQ(o.inbound_persists, 0U) << "NextNumIn advanced: an in+1 write for the peer's Logout";
+}
+
+// ── T074: LogoutSent, the peer's Logout confirming close(graceful) (row A7; C-9.4) ────────
+
+TEST(LogoutSent107, FromAdminOnce_ThenDisconnected_ThenReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_logout_sent(role, true, t107::logout_answer::accept, plain_logout(5));
+        ASSERT_TRUE(o.setup) << o.why;
+        expect_logout_sent_ending(o);
+        EXPECT_EQ(o.after.size(), 1U) << "the callbacks after the peer's Logout";
+        if (!o.after.empty()) {
+            EXPECT_EQ(o.after.front().which, "fromAdmin 5");
+            EXPECT_EQ(o.after.front().state, std::optional<fsm_state>{fsm_state::LogoutSent})
+                << "fromAdmin did not run before Disconnected";
+        }
+        EXPECT_EQ(o.reset_tos, 1U) << "reset_to calls";
+        EXPECT_EQ(o.state_at_reset, std::optional<fsm_state>{fsm_state::Disconnected})
+            << "the reset did not follow Disconnected";
+        t107::expect_o5(o.got,
+                        t107::O5{.R = numbers(1U, 1U),
+                                 .fA = 1,
+                                 .W = t107::written::none,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 0},
+                        "LogoutSent accept");
+    }
+}
+
+TEST(LogoutSent107, FromAdminRejects_NoReject_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_logout_sent(role, true, t107::logout_answer::reject, plain_logout(5));
+        ASSERT_TRUE(o.setup) << o.why;
+        expect_logout_sent_ending(o);
+        EXPECT_EQ(o.rejections_returned, 1) << "fromAdmin did not return its rejection";
+        EXPECT_EQ(o.reset_tos, 0U) << "reset_to calls";
+        EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+        t107::expect_o5(o.got,
+                        t107::O5{.R = numbers(3U, 5U),
+                                 .fA = 1,
+                                 .W = t107::written::none,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 0},
+                        "LogoutSent reject");
+    }
+}
+
+TEST(LogoutSent107, FromAdminThrows_AppCallbackThrew_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_logout_sent(role, true, t107::logout_answer::throw_, plain_logout(5));
+        ASSERT_TRUE(o.setup) << o.why;
+        expect_logout_sent_ending(o);
+        EXPECT_EQ(o.reset_tos, 0U) << "reset_to calls";
+        EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+        t107::expect_o5(o.got,
+                        t107::O5{.R = numbers(3U, 5U),
+                                 .fA = 1,
+                                 .W = t107::written::none,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::app_callback_threw,
+                                 .on_logout = 1,
+                                 .ev = 0},
+                        "LogoutSent throw");
+    }
+}
+
+// ── T075: LogonSent, the peer's Logout refusing fixpp's Logon (rows A2, A3; C-9.5) ────────
+
+void expect_logon_sent_accept(bool knob) {
+    auto const o = run_logon_sent(knob, t107::logout_answer::accept, plain_logout(5));
+    ASSERT_TRUE(o.setup) << o.why;
+    expect_logon_sent_ending(o);
+    EXPECT_EQ(o.after.size(), 1U) << "the callbacks after the peer's Logout";
+    if (!o.after.empty()) {
+        EXPECT_EQ(o.after.front().which, "fromAdmin 5");
+        EXPECT_EQ(o.after.front().state, std::optional<fsm_state>{fsm_state::LogonSent})
+            << "fromAdmin did not run before Disconnected";
+    }
+    EXPECT_EQ(o.reset_tos, knob ? 1U : 0U) << "reset_to calls";
+    if (knob) {
+        EXPECT_EQ(o.state_at_reset, std::optional<fsm_state>{fsm_state::Disconnected})
+            << "the reset did not follow Disconnected";
+    } else {
+        EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+    }
+    t107::expect_o5(o.got,
+                    t107::O5{.R = knob ? numbers(1U, 1U) : numbers(2U, 5U),
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 0,
+                             .ev = 0},
+                    knob ? "LogonSent knob on" : "LogonSent knob off");
+}
+
+TEST(LogonSent107, KnobOn_FromAdminOnce_ThenReset) { expect_logon_sent_accept(true); }
+
+TEST(LogonSent107, KnobOff_FromAdminOnce_NoReset) { expect_logon_sent_accept(false); }
+
+TEST(LogonSent107, FromAdminRejects_NoReject_NoReset) {
+    auto const o = run_logon_sent(true, t107::logout_answer::reject, plain_logout(5));
+    ASSERT_TRUE(o.setup) << o.why;
+    expect_logon_sent_ending(o);
+    EXPECT_EQ(o.rejections_returned, 1) << "fromAdmin did not return its rejection";
+    EXPECT_EQ(o.reset_tos, 0U) << "reset_to calls";
+    EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+    t107::expect_o5(o.got,
+                    t107::O5{.R = numbers(2U, 5U),
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 0,
+                             .ev = 0},
+                    "LogonSent reject");
+}
+
+TEST(LogonSent107, FromAdminThrows_AppCallbackThrew_NoReset) {
+    auto const o = run_logon_sent(true, t107::logout_answer::throw_, plain_logout(5));
+    ASSERT_TRUE(o.setup) << o.why;
+    expect_logon_sent_ending(o);
+    EXPECT_EQ(o.reset_tos, 0U) << "reset_to calls";
+    EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+    t107::expect_o5(o.got,
+                    t107::O5{.R = numbers(2U, 5U),
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::app_callback_threw,
+                             .on_logout = 0,
+                             .ev = 0},
+                    "LogonSent throw");
+}
+
+// ── T075a: the frame classes in LogoutSent (row A7; C-9.4, C-9.7; ruling R13, claim-ok: a
+// ruling id). Knob on. The frame ends the wait whatever its class. ──────────────────────
+
+TEST(LogoutSent107, MsgSeqNumZero_WaitEnds_NoFromAdmin_NoReset) {
+    for (auto const role : kRoles) {
+        for (auto const& v : kInvalidSeqs) {
+            SCOPED_TRACE(std::string{role_name(role)} + "/" + std::string{v.name});
+            auto const o = run_logout_sent(role, true, t107::logout_answer::accept,
+                                           invalid_seq_logout(v.field));
+            ASSERT_TRUE(o.setup) << o.why;
+            expect_logout_sent_ending(o);
+            EXPECT_EQ(o.reset_tos, 0U) << "reset_to calls";
+            EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+            t107::expect_o5(o.got,
+                            t107::O5{.R = numbers(3U, 5U),
+                                     .fA = 0,
+                                     .W = t107::written::none,
+                                     .text = {},
+                                     .Rj = 0,
+                                     .rj_ref = {},
+                                     .end = t107::ending::eof_at_once,
+                                     .on_logout = 1,
+                                     .ev = 0},
+                            v.name);
+        }
+    }
+}
+
+// [guard: M44] 43=Y at 3, below NextNumIn 5, no OrigSendingTime(122): no stage 1 runs here, so
+// the class is "43=Y below NextNumIn" (data-model E-8).
+TEST(LogoutSent107, PossDupBelowNextNumIn_WaitEnds_NoFromAdmin_Reset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_logout_sent(role, true, t107::logout_answer::accept, poss_dup_logout(3));
+        ASSERT_TRUE(o.setup) << o.why;
+        expect_logout_sent_ending(o);
+        EXPECT_EQ(o.reset_tos, 1U) << "reset_to calls";
+        t107::expect_o5(o.got,
+                        t107::O5{.R = numbers(1U, 1U),
+                                 .fA = 0,
+                                 .W = t107::written::none,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 0},
+                        "LogoutSent 43=Y below");
+    }
+}
+
+// ── T075b: the frame classes in LogonSent (rows A2, A3; C-9.5, C-9.7; ruling R13, claim-ok: a
+// ruling id). ───────────────────────────────────────────────────────────────────────────
+
+void expect_logon_sent_class(bool knob, ColdFrame const& frame, bool resets,
+                             std::string_view site) {
+    auto const o = run_logon_sent(knob, t107::logout_answer::accept, frame);
+    ASSERT_TRUE(o.setup) << o.why;
+    expect_logon_sent_ending(o);
+    EXPECT_EQ(o.reset_tos, resets ? 1U : 0U) << "reset_to calls";
+    if (!resets) EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+    t107::expect_o5(o.got,
+                    t107::O5{.R = resets ? numbers(1U, 1U) : numbers(2U, 5U),
+                             .fA = 0,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 0,
+                             .ev = 0},
+                    site);
+}
+
+TEST(LogonSent107, KnobOn_MsgSeqNumZero_NoFromAdmin_NoReset) {
+    for (auto const& v : kInvalidSeqs) {
+        SCOPED_TRACE(v.name);
+        expect_logon_sent_class(true, invalid_seq_logout(v.field), false, v.name);
+    }
+}
+
+// [guard: M44]
+TEST(LogonSent107, KnobOff_MsgSeqNumZero_NoFromAdmin_NoReset) {
+    for (auto const& v : kInvalidSeqs) {
+        SCOPED_TRACE(v.name);
+        expect_logon_sent_class(false, invalid_seq_logout(v.field), false, v.name);
+    }
+}
+
+// [guard: M44] 43=Y at 2, below the hydrated NextNumIn 5 (with a fresh store "below NextNumIn"
+// could only be 34 = 0, the other class).
+TEST(LogonSent107, KnobOn_PossDupBelowNextNumIn_NoFromAdmin_Reset) {
+    expect_logon_sent_class(true, poss_dup_logout(2), true, "LogonSent knob on, 43=Y below");
+}
+
+// [guard: M44]
+TEST(LogonSent107, KnobOff_PossDupBelowNextNumIn_NoFromAdmin_NoReset) {
+    expect_logon_sent_class(false, poss_dup_logout(2), false, "LogonSent knob off, 43=Y below");
+}
+
+// ── T075c: ruling R15(1)'s asymmetry (claim-ok: a ruling id; rows A2, A3, A7; C-9.4, C-9.5,
+// C-9.7): neither cold arm runs stage 1, so a 43=Y Logout at or above NextNumIn is a readable
+// Logout whatever its OrigSendingTime(122). The frame is at 5, NextNumIn. ─────────────────
+
+TEST(LogoutSent107, PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset) {
+    for (auto const role : kRoles) {
+        for (auto const t : kBadOrigTimes) {
+            for (bool const knob : {true, false}) {
+                SCOPED_TRACE(std::string{role_name(role)} + "/" + std::string{orig_time_name(t)} +
+                             (knob ? "/knob on" : "/knob off"));
+                auto const o = run_logout_sent(role, knob, t107::logout_answer::accept,
+                                               poss_dup_bad_122(5, t));
+                ASSERT_TRUE(o.setup) << o.why;
+                expect_logout_sent_ending(o);
+                EXPECT_EQ(o.reset_tos, knob ? 1U : 0U) << "reset_to calls";
+                if (!knob) EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+                t107::expect_o5(o.got,
+                                t107::O5{.R = knob ? numbers(1U, 1U) : numbers(3U, 5U),
+                                         .fA = 1,
+                                         .W = t107::written::none,
+                                         .text = {},
+                                         .Rj = 0,
+                                         .rj_ref = {},
+                                         .end = t107::ending::eof_at_once,
+                                         .on_logout = 1,
+                                         .ev = 0},
+                                orig_time_name(t));
+            }
+        }
+    }
+}
+
+void expect_logon_sent_bad_122(bool knob) {
+    for (auto const t : kBadOrigTimes) {
+        SCOPED_TRACE(orig_time_name(t));
+        auto const o = run_logon_sent(knob, t107::logout_answer::accept, poss_dup_bad_122(5, t));
+        ASSERT_TRUE(o.setup) << o.why;
+        expect_logon_sent_ending(o);
+        EXPECT_EQ(o.reset_tos, knob ? 1U : 0U) << "reset_to calls";
+        if (!knob) EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+        t107::expect_o5(o.got,
+                        t107::O5{.R = knob ? numbers(1U, 1U) : numbers(2U, 5U),
+                                 .fA = 1,
+                                 .W = t107::written::none,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 0,
+                                 .ev = 0},
+                        orig_time_name(t));
+    }
+}
+
+TEST(LogonSent107, KnobOn_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset) {
+    expect_logon_sent_bad_122(true);
+}
+
+TEST(LogonSent107, KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_NoReset) {
+    expect_logon_sent_bad_122(false);
 }
 }  // namespace

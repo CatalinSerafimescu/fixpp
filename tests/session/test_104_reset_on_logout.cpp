@@ -2072,10 +2072,30 @@ void logon_sent_logout(logon_sent_arm const arm) {
         EXPECT_TRUE(t104::compid_authorization_failed(*s.session))
             << "no authorisation-failed event";
     } else {
+        // 107 (B126, fixpp#719), ruling R9 (I-2) (claim-ok: the Supersession table's required
+        // ruling id): arm S's branch runs with the knob off, so the mTLS gate refuses the
+        // identity: its event once, no fromAdmin, nothing written, no reset, the store's numbers
+        // as hydrated (NextNumOut 2 after the Logon, NextNumIn kHydratedN), no
+        // sequence_numbers_reset event and no onLogout.
         EXPECT_EQ(s.count("5", mark), 0U) << "a 35=5 written by fixpp: " << s.written(mark);
+        EXPECT_EQ(s.count("3", mark), 0U) << "a 35=3 written by fixpp: " << s.written(mark);
         EXPECT_TRUE(res.has_value()) << "the arm did not return success";
-        EXPECT_FALSE(t104::compid_authorization_failed(*s.session))
-            << "an authorisation-failed event";
+        std::size_t gate_events = 0;
+        std::size_t reset_events = 0;
+        for (auto const& ev : s.session->recent_events()) {
+            gate_events += static_cast<std::size_t>(
+                std::holds_alternative<fixpp::session::session_event_compid_authorization_failed>(
+                    ev));
+            reset_events += static_cast<std::size_t>(
+                std::holds_alternative<fixpp::session::session_event_sequence_numbers_reset>(ev));
+        }
+        EXPECT_EQ(gate_events, 1U) << "the authorisation-failed events";
+        EXPECT_EQ(reset_events, 0U) << "a sequence_numbers_reset event";
+        EXPECT_EQ(r.app->from_admin_count("5"), 0) << "fromAdmin for the refused identity's Logout";
+        EXPECT_EQ(r.app->on_logout_calls, 0) << "onLogout in LogonSent";
+        auto const st = r.store_numbers(store_kind::hooked);
+        ASSERT_TRUE(st.has_value()) << "the store's numbers were not read";
+        EXPECT_EQ(*st, (Numbers104{.in = kHydratedN, .out = 2})) << "the store's numbers moved";
     }
 }
 
@@ -2088,8 +2108,9 @@ TEST(ResetOnLogout104, LogonSentLogout_MtlsUnauthorised_NoReset) {
     logon_sent_logout(logon_sent_arm::mtls_unauthorised);
 }
 
-// The authorisation-failed event's absence reads the same event type by the same predicate as
-// the mTLS arm, whose event is its forced hit.
+// 107 (B126, fixpp#719), ruling R9 (I-2) (claim-ok: the Supersession table's required ruling
+// id): with the knob off arm S's branch runs, so the mTLS gate refuses the identity and emits its
+// event once; the cell's name is kept (107 research D8). The numbers read unchanged.
 TEST(ResetOnLogout104, LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged) {
     logon_sent_logout(logon_sent_arm::rol_off_mtls);
 }
