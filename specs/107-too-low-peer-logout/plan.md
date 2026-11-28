@@ -46,7 +46,8 @@ deadline cases into 107 (OR-6, OR-7).
    the mark route's new parse joins R4's check; the validation-off route is not C-reachable (no C setter).
 7. **B&L (D7):** B-104-1, B-103-7, B-103-10, B-105-2, B-537-2, 104's DQ-12, DQ-12a and DQ-14, and the 105 Departures
    rows amended; a 107 section (B-107-1, the class) with its Departures table and its surfaces line; no limitation from
-   R5, R7 or R8; one from R9, L-107-1 (U-10).
+   R5, R7 or R8; one from R9, L-107-1 (U-10). *(Ruling R18:)* L-497-1 gains condition (7): no zero is claimed for the
+   received-Logout endings (tasks T157a).
 8. **The class (ruling R7; research's closed enumeration, D9).** Every received peer Logout that ends the session gets
    the reset under the knob and one `fromAdmin`, on every route, with exceptions keyed on the frame class only (a
    PossDup Logout below NextNumIn or one stage 1 refuses: the reset, no `fromAdmin`; MsgSeqNum(34) missing,
@@ -78,6 +79,14 @@ deadline cases into 107 (OR-6, OR-7).
    no FR-012 exception (data-model E-9 step 2a; tasks T080a). R14: contract C-9.6's reading confirmed; the audit's
    design additions (data-model E-9's phase-1 wake, E-13's reset before the close, E-2's receipt owner at Arm D's
    ending) accepted for Gate A; the pre-existing BeginString or CompID silent ending filed as fixpp#738.
+13. **Rulings R18 and R19 (Gate A round 2).** R18: the class's allocation posture is that of 544's owner rulings R-6
+   and R-7 (`B-544-1`, `L-497-1`): the received-Logout endings are ungated once-per-connection work with no zero
+   claimed (`L-497-1` condition (7), tasks T157a); the frames are found by recipe (Technical Context, Constraints); the
+   route witness is tasks T163c, the per-message regression guard tasks T163b. R19: every site that claims a pending
+   too-high mark reads its veto, the receipt sub-arm's included (data-model E-13); no received frame reaches
+   `fromAdmin` twice, so a too-high Logout that meets the gap deadline while a mark is pending takes row D8b's ending
+   with no `fromAdmin` (row D12's rule governs the delivery). Cells tasks T106a, mutant M49 (T122b), the claim-site
+   census at the head tasks T113a and T145.
 
 ## Technical Context
 
@@ -99,14 +108,18 @@ labelled push).
 **Performance Goals**: none new; the route runs at most once per connection, at its end.
 
 **Constraints**:
-- Allocation: Article VIII §5 and XV §1 hold by reading (Constitution Check, post-design row; Gate A round 1). The
-  per-message witness is the existing Release mallocnesia windows `alloc_guard_544_wa_active_heartbeat_mallocnesia`
-  and `alloc_guard_544_wb_active_app_message_mallocnesia`, run at the head (tasks T163b). Evidence beside it: tasks
-  T163a's operator-new counter of `tests/alloc_guard/test_093_pump_active_read_alloc_guard.cpp` (ctest
-  `alloc_guard_093_pump_active_read`), in a binary of its own, against the in-sequence Logout (row D1) on the same rig.
-  Its blind spots: the count is compiled out under ASan, TSan and MSan, the binary is not built on Windows, and
-  `std::aligned_alloc` (where asio's coroutine frames come from, the sub-arm's included) is not counted, so it cannot
-  show that nothing new allocates.
+- Allocation: the Constitution Check's post-design row VIII §5, XV §1, in the form of 544's owner rulings R-6 and R-7
+  (ruling R18). Its frames are found by this recipe, never listed: every `asio::awaitable` member added, and every new
+  `co_await` of one on a route of research's closed enumeration,
+  `git diff origin/main...HEAD -- src/session include/fixpp/session | grep -n 'asio::awaitable<\|co_await'`, each hit
+  read against the enumeration. The route witness is tasks T163c (rows D1, D5 and D11a on the 544 run-thread rig, each
+  window closing after the reset unit returns, with a known positive at the window's tail). The per-message regression
+  guard is the existing Release mallocnesia windows `alloc_guard_544_wa_active_heartbeat_mallocnesia` and
+  `alloc_guard_544_wb_active_app_message_mallocnesia` (tasks T163b). Tasks T163a's operator-new counter of
+  `tests/alloc_guard/test_093_pump_active_read_alloc_guard.cpp` (ctest `alloc_guard_093_pump_active_read`) is
+  evidence only. Its blind spots: the count is compiled out under ASan, TSan and MSan, the binary is not built on
+  Windows, `std::aligned_alloc` (where asio's coroutine frames come from, the sub-arm's included) is not counted, and
+  its window ends inside `fromAdmin`, before the reset tail.
 - No new spawned coroutine (`co_spawn`), mutex or `replay_gate` use (the new sub-arm is awaited inline, as every
   inbound sub-arm is); the reset point is the existing one-strand-turn sequence. Checked at the head by tasks T172.
 - No new local held across an await that outlives the frame (the Text buffer lives in the arm's frame, as today).
@@ -151,7 +164,7 @@ upper half to the class). The point R10 left open, a PossDup Logout with validat
 | VII §5 | the conformance corpus | unchanged reply for 2(c); the corpus runs as for any PR |
 | VII §7 | fuzzing for parser-touching code | not triggered: no parser change. The new routes call the existing `parse_and_dispatch_` over the same inbound parse buffer, with the frame bytes a Logout at NextNumIn already brings to it (only MsgSeqNum(34) differs), so no input reaches the parser that it could not reach at the base; the existing harnesses cover it |
 | VIII §2, §3 | +5 % budget; a benchmark with a perf change | not a perf change: an ending route, at most once per connection, off the send and parse hot paths; no bench owed |
-| VIII §5, XV §1 | zero allocation between parse and `fromApp`; the in-memory path "MUST stay zero-allocation per message" | **PASS, by reading** (104's form; Gate A round 1). VIII §5 binds "between parse and `fromApp`": every delivery of the class is to `fromAdmin` (FR-010), none reaches `fromApp`. XV §1 binds the in-memory path per message: the class is an ending that runs at most once per connection, as the 103 plan (the bound's coroutine frame, one per too-high Logout), the 104 plan (the unit's frame, once per session-ending Logout) and the 105 plan (its bound's exits, off the per-message path) read their endings. New allocation sites: the sub-arm's coroutine frame and the owed reset's unit frame, each at most one per ending, from asio's recycler (which falls through to `std::aligned_alloc`). Per-frame additions: non-allocating flag and field reads only (ruling R13's MsgSeqNum(34) and PossDupFlag(43) reads in the cold arms, the mark's veto, `own_logout_on_the_wire_`). The per-message risk is a change to `on_inbound_active_`'s frame layout; its witness is the Release mallocnesia windows `alloc_guard_544_wa_active_heartbeat_mallocnesia` and `alloc_guard_544_wb_active_app_message_mallocnesia` (cases that must read zero; their interceptor sees `aligned_alloc`, shown by `alloc_guard_aligned_new_positive_control_mallocnesia`), run at the head in a Linux Release tree (tasks T163b). Tasks T163a's operator-new reading is evidence with its blind spot disclosed |
+| VIII §5, XV §1 | zero allocation between parse and `fromApp`; the in-memory path "MUST stay zero-allocation per message" | **PASS under 544's owner rulings R-6 and R-7** (ruling R18, Gate A round 2; `.specify/544-hot-path-zero-alloc.md` §0 and §5; B&L `B-544-1`, `L-497-1`). VIII §5: its literal endpoint is `fromApp`, which no delivery of the class reaches (FR-010); read broadly, as `B-544-1` reads it, the class falls under R-6's justified deviation as ungated work. XV §1: by R-7, its per-message zero is the conditional steady-state zero of the gated paths, and ungated once-per-connection work (the Logon chain, Reject, resend) is disclosed with no zero claimed (`L-497-1` (3)). The received-Logout endings are such work, at most once per connection: 107 adds `L-497-1` condition (7), no zero claimed for the received-Logout ending routes (the receipt sub-arm and the owed-reset unit; tasks T157a; flagged for the owner's review at merge). Not made frameless: inlining the sub-arm would copy its steps into its four call sites, or grow `on_inbound_active_out_of_sequence_`'s frame, which also runs per message for the PossDup redelivery, the trade 544 §2.2 split on purpose (R18); T033's shared reset-point sequence is a statement macro, so it adds no frame (Gate A round 2, N-2). The frames: by Technical Context's recipe, not by list. Per-frame additions on the per-message path: non-allocating flag and field reads (ruling R13's MsgSeqNum(34) and PossDupFlag(43) reads in the cold arms, the mark's veto, `own_logout_on_the_wire_`). Witnesses: the route, tasks T163c; the per-message regression guard, tasks T163b (its interceptor sees `aligned_alloc`, shown by `alloc_guard_aligned_new_positive_control_mallocnesia`); tasks T163a's operator-new reading is evidence with its blind spots disclosed |
 | IX §1 | diff coverage 95/85, no uncovered error path | each early ending of data-model E-3 has a cell (research decision D8: reply endings, reject, throw, late parse failure, close during the receipt) |
 | IX §2 | ASan, UBSan, TSan | targeted runs of the touched binaries (quickstart §5) |
 | X §1, §4, §7 | the versioned C contract; append-only codes; BREAKING declared | no C symbol and no code; C-observable behaviour by ruling R4's two branches (D6, OR-5; contract C-5.1): `version.h` untouched if tasks T146 finds every reached arm equal, else C-ABI 1.20 BREAKING-behaviour declared (tasks T147 to T149) |
@@ -162,7 +175,8 @@ upper half to the class). The point R10 left open, a PossDup Logout with validat
 | XVII §2, §8 | Gate B; `/speckit-verify` after `/implement` | planned |
 | XIX §5 | API pages regenerate | no public API surface change: the installed header `include/fixpp/session/session.hpp` gains private members and private signature changes only (research decision D11), which no API page documents (the tree tracks no Doxygen configuration: `git ls-files` lists none), so nothing regenerates |
 
-No violation. Complexity Tracking records the one structural addition.
+No violation: VIII §5 and XV §1 rest on 544 R-6/R-7's justification, as their row states (ruling R18). Complexity
+Tracking records the one structural addition.
 
 ## Project Structure
 
@@ -197,10 +211,11 @@ tests/session/test_105_wait_rig.hpp    # new: 105's WaitCell rig, lifted (tasks 
 tests/session/test_104_rigs.hpp        # new: 104's rigs, lifted (tasks T031)
 tests/capi/recovery_liveness_capi_witness_test.cpp     # ruling R4's C cells (tasks T029)
 tests/interop/thorny/recovery/qfj-750-logout-seqnum-mismatch_test.cpp  # its header comment re-read (tasks T057)
-tests/alloc_guard/test_107_receipt_alloc_guard.cpp     # new: the allocation reading (tasks T163a)
-tests/alloc_guard/CMakeLists.txt       # its entry
+tests/alloc_guard/test_107_receipt_alloc_guard.cpp     # new: the operator-new evidence reading (tasks T163a)
+tests/alloc_guard/test_107_receipt_windows.cpp         # new: ruling R18's route witness on the 544 run-thread rig (tasks T163c)
+tests/alloc_guard/CMakeLists.txt       # their entries
 tests/session/CMakeLists.txt           # session_107_tests
-spec/behaviors-and-limitations.md      # research decision D7
+spec/behaviors-and-limitations.md      # research decision D7; L-497-1 condition (7), ruling R18 (tasks T157a)
 specs/104-sequence-reset-fidelity/spec.md   # its Departures rows amended (tasks T155)
 specs/105-transport-liveness/spec.md   # its Departures mirror (tasks T154)
 brain/components/session.md            # the 107 section (tasks T159)
@@ -212,6 +227,8 @@ tools/capi_freeze.sha256               # conditional on tasks T146 (T149)
 **Structure Decision**: one new sub-arm in `Session` beside `on_inbound_active_logout_`, called from four sites: Arm B
 (row D5), the deadline site (row D8a, and row D8b by tasks T064), the knob-off arm of
 `on_inbound_active_out_of_sequence_` (row E1, tasks T138) and its PossDup arm (row E2-upper, tasks T138). `send_ending_logout_` is unchanged for every other caller.
+The sub-arm claims the pending too-high mark at its entry for all four callers, and the claim reads the mark's veto
+(ruling R19; data-model E-13's sub-arm row).
 
 ## Complexity Tracking
 
@@ -370,7 +387,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 | D6 | `Outside107.PossDupLogoutBelow_ValidOrigSendingTime_IgnoredStaysActive` *(proposed; T091a)* |
 | D7 | validation on: `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)*; validation off, above NextNumIn (R11): `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` (T134); validation on, above NextNumIn with a resend outstanding: `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)* |
 | D11f, U-13 | T107's cells and controls |
-| D12 | T103 |
+| D12 | T103; at the gap deadline the frame is row D8b's with no `fromAdmin` (ruling R19), pinned by T106a |
 | D13 | `TooHighLogout107.LogoutWhileTheBoundAcks_Drained_NoSecondFromAdmin` *(proposed; T108a)* |
 | D14 (iii) | the 105 `Absorb` cells (T126) |
 | E2-lower | `ValidationOff107.PossDupLogoutBelow_Ignored_StaysActive` (T133) |
@@ -405,6 +422,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 ## Gate A
 
 - Round 1 applied 2026-11-28: Codex P1=4 P2=4 P3=1; Opus post-judging P1=1 P2=8 P3=5; rewrite addresses root causes 1–5 and rulings R16, R17. Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_adversarial_review.md.
+- Round 2 applied 2026-11-28: Codex P1=1 P2=1 P3=1; Opus post-judging P1=0 P2=2 P3=5; rewrite addresses root causes 1–2 and rulings R18, R19. Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_2_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_2_adversarial_review.md.
 
 ### Round 1 — disagreements
 
@@ -444,3 +462,21 @@ listed.
 Not applied in the bundle, being outside it: N-5 (the evidence file's stale T001b item) and the evidence file's "Open
 for Gate A" line about F-7. Both are the orchestrator's edits to
 `decisions/speckit/107-too-low-peer-logout-evidence.md`. The rewrite re-runs T002 (tasks T004).
+
+### Round 2 — disagreements
+
+The Opus adversarial review judged each Codex finding; where it disagreed, the rewrite applied the Opus fix or the
+ruling that settled the point. F-3 (confirmed) and Opus's own N-1 to N-4 carry no disagreement and are not listed.
+- **F-1 (Codex P1; no P1 stands, a residual P2 applied per ruling R18).** Codex's redesign (fold the receipt logic into
+  an existing frame, obtain HALO, or use session-owned storage, so the route adds no heap-backed frame) is not taken:
+  R18 rules the posture 544's R-6/R-7, and inlining would copy the sub-arm's steps into four call sites or grow
+  `on_inbound_active_out_of_sequence_`'s frame, which runs per message for the PossDup redelivery (544 §2.2). Codex's
+  replacement of T163b is not taken either: T163b stays as the per-message regression guard, and T163c is added as the
+  route witness. Codex's cold observations are recorded, not asserted (a cold first ending allocates by construction).
+- **F-1, Opus's reading table.** Its zero/zero row ("register both as zero-asserting gates") is not applied as
+  written: R18's `L-497-1` condition (7) claims no zero whatever the reading, so a zero/zero reading is recorded in the
+  evidence file, and registering zero-asserting gates for it is left to an orchestrator ruling (tasks T163c). T163c also
+  reads the case the table leaves out: an attributed entry in D5 or D11a that D1 lacks goes to the orchestrator.
+- **F-2 (Codex P2, judged P3).** Codex's amendment of M46 (add ev 0 to its reading) is not taken: under M46 the frame
+  keeps `send_ending_logout_`, which emits no event, so ev 0 holds with and without the mutant and kills nothing.
+  Applied: T043's steps 2 and 3 in Active only, and M48 (tasks T054b), RED on T040's row-F1 cell (ev 1).

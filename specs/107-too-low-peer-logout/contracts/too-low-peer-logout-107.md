@@ -13,6 +13,8 @@ stage 1 refuses (C-4.1, C-7, C-9.7). Ruling R13 holds the frame classes in Logou
 C-9.7); ruling R14 confirms C-9.6's reading of the claiming endings' event. Ruling R15(1) accepts the cold arms'
 OrigSendingTime(122) asymmetry (C-9.7). *(Gate A round 1:)* ruling R16 settles a vetoed mark claimed by the peer's
 in-sequence Logout (C-9.12, row D11e); ruling R17 states `close()`'s EOF order against the reset (C-2.1).
+*(Gate A round 2:)* ruling R19 extends C-9.12's veto to the receipt sub-arm's claim and gives a too-high Logout at the
+gap deadline while a mark is pending no `fromAdmin` (C-9.6, C-9.12).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -87,7 +89,8 @@ enumeration, "outside the class", and spec FR-012), keep today's observables:
   *(Withdrawn by ruling R9, U-11: a Logout without 43=Y ends the session, C-9.11.)* *(Narrowed by ruling R10, U-14:)* with
   validation off, a PossDup Logout below NextNumIn is ignored and the session stays; one above NextNumIn that stage 1
   passed ends it (C-9.11).
-- C-4.3 A Logout the validate gate Rejects; a second too-high Logout while a mark is pending; any Logout drained while
+- C-4.3 A Logout the validate gate Rejects; a second too-high Logout while a mark is pending (before the gap deadline; at it,
+  C-9.6); any Logout drained while
   the 103 bound acknowledges; a Logout absorbed during the liveness give-up's write (W-8; limitation L-107-1, ruling R9); a Logout after fixpp's
   pre-Active refusal.
 - C-4.4 A pending too-high mark ended by `close(terminal)`, `Engine::stop()`, the transport or *(ruling R10, U-13)*
@@ -198,7 +201,7 @@ Notes on the rows:
 - C-9.6 A too-high Logout reaches `fromAdmin` once on every route that ends on it: after the reply when acknowledged at
   once; *(ruling R9, U-7)* on the 103 mark route at receipt, after the mark is set (a send from inside it is refused,
   B-103-7) and before fixpp's ResendRequest, and never again at the acknowledgement or a claim. A second too-high Logout
-  while the mark is pending reaches none. The sequence-reset event is emitted once for the frame, at the bound's
+  while the mark is pending reaches none, at the gap deadline too, where it takes row D8b's ending (ruling R19). The sequence-reset event is emitted once for the frame, at the bound's
   acknowledgement (row D10) or the immediate one (row D9), never at receipt; an ending of fixpp's that claims the mark
   emits none, as at the base (rows D11a to D11d; the closed enumeration's reading, confirmed by ruling R14, Gate A
   checks it). The ending of fixpp's that claims a pending mark (another frame's ending
@@ -233,7 +236,9 @@ Notes on the rows:
   all of them, so C-9.8 does not apply (plan I-3, confirmed by ruling R10). *(Ruling R16:)* the peer's in-sequence
   Logout's claim reads the veto too: no reset, and the session ends; that Logout's own `fromAdmin` delivery stands
   (two deliveries in all, R10's `…_OneAckFromAdminTwice`). At most one Reject is written per MsgSeqNum: when that
-  delivery also rejects and a Reject for the same number was already written, no second Reject is written. A throw ends the session with
+  delivery also rejects and a Reject for the same number was already written, no second Reject is written. *(Ruling R19:)* the receipt sub-arm's
+  claim (Arm B, the gap deadline, the knob-off and PossDup arms) reads the veto too: no reset at the sub-arm's reset
+  point, and the veto's Reject follows the sub-arm's Logout, ahead of any Reject of the frame's own `fromAdmin`. A throw ends the session with
   `app_callback_threw`, with no ResendRequest and no Logout written. No reset owed by a claim survives a
   `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection.
 - C-9.13 The C ABI: C-9.11 is unreachable (no C setter writes `validate_sequence_numbers`), and so are row E2-upper

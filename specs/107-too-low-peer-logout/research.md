@@ -177,11 +177,11 @@ parent repository; the three call `fromAdmin` inside `Session::verify`, `Session
 | D2 | Active: at NextNumIn, 43=Y, 122 missing or unparseable (stage 1, Arm C or RC#1; the deadline never fires at NextNumIn) | no | a Reject (371=122, 373=1), the number consumed; stays Active | unchanged | C++ and Go check no 122 on a Logout and process it; J's `validatePossDup` (QFJ-703) | outside the class |
 | D3 | Active: 34 missing, unparseable or 0 (the MsgSeqNum-0 ending, ahead of the too-high arm and stage 1) | yes, silently | `end_session_silently_`: nothing written; D | unchanged | as C6 | **yes, both halves:** as C6 (for a missing 34 fixpp sends no Logout with Text, which §4.5.3 asks for: a pre-existing departure from the document, unchanged) |
 | D4 | Active: 43=Y, 122 later than 52 (stage 1, Arm D), at or below NextNumIn, or above it with sequence validation off (ruling R11) (above it with validation on the too-high arm runs first, unless a resend is outstanding) | yes | a Reject (371=122, 373=10), then the Logout (kind reply, no wait); consumed at NextNumIn only; D; no fA, ev, R | the Reject, the Logout, **ev, D, R**; **no fA** | C++ and Go check no 122 on a Logout (no `doPossDup` without `checkTooLow`) and process it: fA, reply, reset; J's `validatePossDup` writes a Reject and a Logout and returns before `fromCallback` and the reset | **yes, fA only:** fixpp Rejected the frame, and a Reject is for "a message ... received but [that] cannot be properly processed" (FIX-SL §9.4, p. 65); R7 names this route for the reset; fixpp resets where J does not, recorded (P-3, confirmed by R9) |
-| D5 | Active or AwaitingResend before the gap deadline: below NextNumIn, no 43=Y, validation on (Arm B) | yes | the too-low Logout (Text), kind reply; no fA, ev, R; D; no adv; EOF at once | the too-low Logout; **ev; fA; D; R** unless fA rejected or threw; reject on reject: a Reject after the Logout (R2: fixpp's Logout is the response); EOF at once (FR-001 to FR-004) | no too-low check: a plain reply, fA before it, reset (C++ advances, J in sequence only, Go not) | none (the reply is FIX-SL §4.8.1's, a recorded departure) |
+| D5 | Active or AwaitingResend before the gap deadline: below NextNumIn, no 43=Y, validation on (Arm B) | yes | the too-low Logout (Text), kind reply; no fA, ev, R; D; no adv; EOF at once | the too-low Logout; **ev; fA; D; R** unless fA rejected or threw; reject on reject: a Reject after the Logout (R2: fixpp's Logout is the response); *(ruling R19)* a pending too-high mark claimed at entry, its veto read: a vetoed mark gets **no R**, its Reject (45 = S) after the Logout; EOF at once (FR-001 to FR-004) | no too-low check: a plain reply, fA before it, reset (C++ advances, J in sequence only, Go not) | none (the reply is FIX-SL §4.8.1's, a recorded departure) |
 | D6 | before the deadline: below NextNumIn, 43=Y, valid 122 (021 row 6) | no | ignored; stays Active | unchanged | processed (no number check for a Logout): fA, reply, reset, disconnect | outside the class (FIX-SL §4.8.7; departure recorded) |
 | D7 | before the deadline: below NextNumIn, or above NextNumIn with validation off (ruling R11) or with validation on and a resend outstanding (the too-high arm is skipped then; step 9 audit), 43=Y, 122 missing or unparseable (Arm C or RC#1) | no | a Reject, not consumed; stays Active | unchanged | as D2 | outside the class |
-| D8a | AwaitingResend at or past the gap deadline (the frame does not advance NextNumIn, no wait armed): below NextNumIn, no 43=Y | yes | the deadline's Logout (Text), kind reply; no fA, ev, R; D; EOF at once | the deadline's Logout; **ev; fA; D; R** (D5 of this research) | no gap deadline: as D5 | none |
-| D8b | at the deadline: above NextNumIn, no 43=Y, or 43=Y with a valid 122 (`check_inbound`'s refusal while a resend is outstanding) | yes | as D8a today | the deadline's Logout; **ev; fA (R7); D; R (FR-008)** | no gap deadline: fA, plain reply, reset | none |
+| D8a | AwaitingResend at or past the gap deadline (the frame does not advance NextNumIn, no wait armed): below NextNumIn, no 43=Y | yes | the deadline's Logout (Text), kind reply; no fA, ev, R; D; EOF at once | the deadline's Logout; **ev; fA; D; R** (D5 of this research); *(ruling R19)* a pending mark claimed as on D5 | no gap deadline: as D5 | none |
+| D8b | at the deadline: above NextNumIn, no 43=Y, or 43=Y with a valid 122 (`check_inbound`'s refusal while a resend is outstanding) | yes | as D8a today | the deadline's Logout; **ev; fA (R7); D; R (FR-008)**; *(ruling R19)* while a too-high mark is pending (the frame is then D12's too): **no fA** (row D12's rule: the mark's receipt delivered the too-high Logout), the mark claimed with its veto read (a vetoed mark: no R, its Reject (45 = S) after the deadline's Logout) | no gap deadline: fA, plain reply, reset | none |
 | D8c | at the deadline: 43=Y, 122 missing or unparseable (stage 1's deadline call, before its Reject) | yes | as D8a today | the deadline's Logout; **ev; D; R**; no fA | as D2 | **yes, fA only:** stage 1 refuses the frame (it draws the Reject when the deadline has not passed; FIX-SL §9.4) |
 | D8d | at the deadline: below NextNumIn, 43=Y, valid 122 (the deadline precedes the PossDup ignore) | yes | as D8a today | the deadline's Logout; **ev; D; R**; no fA | processed: fA, reset | **yes, fA only:** a possible duplicate (as C5) |
 | D9 | above NextNumIn (any 43; the too-high arm, or route (b) while a resend is outstanding) acknowledged at once: `logout_disconnect_timeout_ms` 0, no clock, a Logout of fixpp in flight, or closing or stopped (`on_inbound_active_too_high_logout_` → `acknowledge_peer_logout_`) | yes | the plain reply (none when a Logout is in flight); ev; no fA; D; R; no adv | **+ fA** after the reply and ev, before D (R7, R1's order); reject on reject: a Reject after the reply, **none when fixpp's own Logout was the one in flight** (R8); no R; throw: `app_callback_threw`, no R | fA before the reply, reply, reset | none |
@@ -192,7 +192,7 @@ parent repository; the three call `fromAdmin` inside `Session::verify`, `Session
 | D11d | the bound's own claim refused (`logout_in_flight_` at its claim): the mark cleared, the Logout in flight owns the end | yes, as D11a | that ending's D; **no R** | **+ R** at that ending's D unless vetoed (decision D11: the owed reset is handed to the Logout in flight); fA at receipt (U-7, R9); a vetoed mark: R2's Reject after the Logout in flight (I-3: the mark was set before it, so the peer's Logout came first) | reset at receipt | none |
 | D11e | a pending mark claimed by the peer's in-sequence Logout (`on_inbound_active_logout_`'s claim) | the in-sequence Logout's | D1's route | D1's route, and *(ruling R16)* the claim reads the mark's veto: a vetoed mark gets **no R**, the session ends; the resent Logout's own fA stands (fA 2 in all, R10's re-pin); the veto's Reject (45 = S) after fixpp's confirming Logout, and **at most one Reject per MsgSeqNum** (none more when the resent Logout's `fromAdmin` also rejects); unvetoed: unchanged (D1) | — | — |
 | D11f | a pending mark when `close(terminal)`, `Engine::stop()` or the transport's end (peer EOF, read error) ends the session; the transport reinstall clears the mark afterwards | no: the terminal close, the stop or the transport ends it | no Logout of fixpp; D at teardown; no R | the numbers kept, as today; **+ fA at receipt** (U-7, R9: delivered before the session knows how it ends); no owed reset (decision D11) | reset at receipt | outside the class: no acknowledgement of the Logout happens, an abnormal termination (FIX-SL §4.6, p. 29: "Termination by other means should be considered an abnormal condition"), and 104 RR-2 retired teardown resets for `reset_on_logout`; departure recorded |
-| D12 | a second too-high Logout while the mark is pending | no: the first's route owns the end | ignored | unchanged: no fA (the receipt's fA runs only where the mark is set, decision D11) | — | outside the class |
+| D12 | a second too-high Logout while the mark is pending | no: the first's route owns the end | ignored | unchanged: no fA (the receipt's fA runs only where the mark is set, decision D11); *(ruling R19)* at the gap deadline the frame is D8b's too and ends the session there: D8b's ending, with no fA | — | outside the class |
 | D13 | any Logout while the 103 bound is acking | no: the acknowledgement in progress owns the end | drained at `on_inbound_active_`'s head | unchanged | — | outside the class |
 | D14 | Active, the liveness give-up's Logout being written (`ending_in_progress_`; kind r1, which arms no wait): (i) at NextNumIn; (ii) above, not at the deadline; (iii) below without 43=Y, or any frame at the deadline | (i), (ii) yes; (iii) no: the give-up's D ends it | (i) D1's route, the leaf writing none; (ii) D9's immediate acknowledgement; (iii) `send_ending_logout_` absorbs it (W-8): nothing; no fA, R | (i) and (ii): as D1 and D9 after 107, and reject on reject: **no Reject** (R8: the give-up's Logout is fixpp's own); (iii) unchanged | not comparable (no give-up ending in QuickFIX) | (iii) outside the class: the end was decided by the give-up before the frame (105 C-2 W-8); the gap against (i) is U-10, ruled by R9: outside the class, recorded as limitation L-107-1 (D7) |
 | D15 | Active during `close(graceful)`'s phase 1, its Logout in flight (close uses no 105 wait, so nothing is absorbed): at NextNumIn; below without 43=Y; above | yes | D1's, D5's (the leaf writing none) and D9's routes | as D1, D5 and D9 after 107, the leaf writing none; reject on reject: **no Reject** (R8) | C++ and J: their `sentLogout` branch (no reply), fA, reset | none |
@@ -307,7 +307,9 @@ in-sequence path does.
 **Decision (OR-3 — confirmed, orchestrator ruling R3, 2026-11-27).** The route is a receipt arm in B-104-1's sense:
 1. The receipt opens at the route's entry, after the ending-in-progress test (W-8, which absorbs the frame as today),
    with a `pending_receipt_owner` (F-2), so `close()` waits for it as for every other receipt (B-104-2) and
-   `enter_receipt_reset_point_`'s assertion holds. The pending too-high mark is claimed, as `send_ending_logout_` claims it.
+   `enter_receipt_reset_point_`'s assertion holds. The pending too-high mark is claimed, as `send_ending_logout_` claims it;
+   *(ruling R19)* the claim reads the mark's veto, so a vetoed mark suppresses step 7 and its Reject (RefSeqNum(45) =
+   S) follows step 2's Logout (data-model E-13's sub-arm row). The claim sets no owed reset: step 7 is the reset.
 2. The too-low Logout (or the deadline's, D5) through `inbound_logout_leaf_` with kind reply: no wait. Its endings follow
    F-5: a `toAdmin` throw or a failed number assignment ends the receipt before the reset point (no reset); a Logout that
    does not fit, a store failure or a write failure does not (the reset is made). That is the spec's "the reset rule must
@@ -358,11 +360,13 @@ with `reset_on_logout` set), where the same too-high Logout before the deadline 
 **Decision.** A frame that is MsgType(35) 5, PossDupFlag(43) not `Y`, refused by `check_inbound` as too high, with
 sequence validation on, and that meets the deadline at the head of `on_inbound_active_out_of_sequence_`, takes D4's
 receipt route with the deadline's Logout (data-model E-4), and without step 4:
-1. the receipt owner at entry, the pending too-high mark claimed (as `send_ending_logout_` claims it);
+1. the receipt owner at entry, the pending too-high mark claimed (as `send_ending_logout_` claims it), *(ruling R19)*
+   its veto read as in D4 step 1;
 2. the deadline's Logout (its Text(58), no Reject, kind reply, no wait), with F-5's reply endings;
 3. the `sequence_numbers_reset{by_peer_request = false}` event, with or without the knob;
 4. ~~no `fromAdmin`~~ *(superseded by ruling R7, which lifts 103 Risk R8:)* `fromAdmin`, after the deadline's Logout
-   and the event, with D4 step 4's endings (enumeration D8b);
+   and the event, with D4 step 4's endings (enumeration D8b); *(ruling R19:)* none while a too-high mark is pending,
+   whose receipt delivered the too-high Logout (row D12's rule governs the delivery);
 5. no persist, NextNumIn not advanced;
 6. Disconnected (`onLogout` with the pre-reset numbers);
 7. under `reset_on_logout`, the reset point (cancellation state reset, `enter_receipt_reset_point_`,
@@ -600,7 +604,9 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
   - with sequence validation off, a PossDup Logout below NextNumIn is ignored (E2-lower; the engines process it); one
     above NextNumIn that stage 1 passed ends the session as E1 does (E2-upper, ruling R10, U-14), with E1's
     departures (R1's order; NextNumIn not advanced).
-- **Limitations:** none from R5, R7 or R8. **Ruling R9 (U-10):** one row, **L-107-1**, conditions only, as spec.md's
+- **Limitations:** none from R5, R7 or R8. *(Ruling R18:)* `L-497-1` gains condition (7), conditions only: no zero
+  is claimed for the received-Logout ending routes (the receipt sub-arm and the owed-reset unit), ungated work at most
+  once per connection (544 R-6/R-7; tasks T157a). **Ruling R9 (U-10):** one row, **L-107-1**, conditions only, as spec.md's
   Edge Cases state them: with sequence validation on, a peer Logout that arrives while the liveness give-up's Logout is
   being written, and that the give-up's ending absorbs (below NextNumIn without PossDupFlag(43)=Y, or any Logout at the
   gap deadline), gets no `fromAdmin` and no reset, while a Logout at or above NextNumIn at the same moment gets both.
@@ -920,7 +926,8 @@ the mark only (phase `none`; from both callers, route (a) and route (b)), in thi
 Its endings: a reject sets the mark's veto and the route goes on as today; a throw clears the mark before any spawn,
 records Disconnected and returns `app_callback_threw`, with nothing written (no ResendRequest, no Logout), as on every
 route a throw ends (D2 reason 2); a late parse failure clears the mark and closes (`close_on_late_parse_failure_`). A
-second too-high Logout while the mark is set (D12) reaches no `fromAdmin`: the call sits in the mark-setting branch.
+second too-high Logout while the mark is set (D12) reaches no `fromAdmin`: the call sits in the mark-setting branch;
+at the gap deadline the receipt sub-arm skips it too (ruling R19; row D8b).
 The immediate acknowledgement (D9) keeps `fromAdmin` after its reply (R1). `acknowledge_peer_logout_` is shared with
 the bound, which has no frame, so the immediate branch hands it the frame and the bound hands it none; neither the
 bound nor a claim site calls `fromAdmin` again. Ruling R9's reason: the session is still Active at receipt, so R1's
@@ -934,7 +941,8 @@ Logout that acknowledges or claims the mark: the bound's (D10), a later frame's 
 claim (D11d). R8 does not apply on any of them: `on_inbound_active_too_high_logout_` sets the mark only when no Logout
 of fixpp's is in flight and no close or stop has begun, so on every mark route the peer's Logout came first and the
 peer, not fixpp, is the logout initiator; fixpp's Logout is the response (103 D4.6), as on D1. The peer's in-sequence
-Logout (D11e) drops the veto with its claim; its own `fromAdmin` decides its reset and Reject (D1). A terminal close,
+Logout's claim (D11e, ruling R16) and the receipt sub-arm's claim (rows D5, D8a, D8b, E1, E2-upper; ruling R19) read
+the veto too: data-model E-13's rows for them. A terminal close,
 a stop or the transport (D11f) writes nothing. Alternative: the Reject at receipt, where QuickFIX writes it (its
 `fromAdmin` catch), the mark carrying only the veto, so nothing is written after a Logout of fixpp's; not taken,
 because the U-7 candidate R9 chose defers it; ruling R10 confirmed the placement above (plan I-3).
@@ -946,10 +954,12 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   whether it moved a pending mark to `none`, and the mark's veto.
 - The acknowledging claims are `send_ending_logout_`'s (D11a), `close(graceful)`'s (D11b), the liveness give-up's
   (D11c) and the bound's refused claim (D11d). One session-strand flag holds the owed reset from the claim to the
-  consuming ending's tail; the bound's refused claim sets it for the Logout in flight, whose ending reads it.
+  consuming ending's tail; the bound's refused claim sets it for the Logout in flight, whose ending reads it. The receipt sub-arm's claim sets
+  no flag (ruling R19): its own reset point is the reset, as on D11e.
 - The consumer, after its own Disconnected, runs `acknowledge_peer_logout_`'s reset-point sequence (cancellation state
-  reset, `enter_receipt_reset_point_`, `run_receipt_reset_unit_`, restored), through one helper shared with that
-  function so the sites cannot drift, and clears the flag. A unit failure is logged, not retried (104 RT-4).
+  reset, `enter_receipt_reset_point_`, `run_receipt_reset_unit_`, restored), through one statement macro shared with that
+  function (tasks T033, in `FIXPP_INBOUND_SPLIT_AWAIT`'s form, so it adds no coroutine frame; Gate A round 2, N-2),
+  so the sites cannot drift, and clears the flag. A unit failure is logged, not retried (104 RT-4).
 - `close()`'s wait (B-104-2): a consumer in an inbound pump frame (`send_ending_logout_`) holds the receipt `pending`
   (data-model E-2) from its claim to its reset point, so a `close()` begun meanwhile waits for it. `close(graceful)`
   runs its own owed reset in its body after its Disconnected and sets no marker, so it never waits on itself. The
@@ -966,7 +976,8 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
 **The validation-off Logout (U-11, included; U-14, included by ruling R10).** With `validate_sequence_numbers` off and no wait armed, the knob-off
 arm hands a 35=5 frame without 43=Y, at any number off NextNumIn, to D4's receipt sub-arm, where today it delivers it
 and stays Active:
-1. D4 step 1 (the receipt owner, the pending mark claimed), without step 0: the knob-off arm has no W-8 absorption
+1. D4 step 1 (the receipt owner, the pending mark claimed and, by ruling R19, its veto read; whether a mark can be
+   pending here at all is tasks T113a's reading, since the too-high arm sets the mark only with validation on), without step 0: the knob-off arm has no W-8 absorption
    today, so a Logout during the liveness give-up's write keeps its `fromAdmin` and takes this route with the leaf
    writing none, as D14 (i) and (ii) do (FR-006 loses nothing);
 2. the plain reply Logout, `acknowledge_peer_logout_`'s (no Text: the sequence check whose result FIX-SL §4.8.1's Text
@@ -1218,6 +1229,7 @@ with row D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
   R8 cells of D8 on each of those rows.
 - **R9. `fromAdmin` at the wrong point of the mark route** (ruling R9, U-7): before the mark is set (a send from it
   would be admitted), after the bound's spawn (a throw would leave a live bound), or outside the mark-setting branch (a
-  second too-high Logout would draw a second call). Bound by D8's D10 cells and quickstart §4's M29 to M31.
+  second too-high Logout would draw a second call). Bound by D8's D10 cells and quickstart §4's M29 to M31; at the gap
+  deadline (ruling R19) by tasks T106a and M49.
 - **R10. An owed claim reset that leaks** (U-8): one that survives a terminal ending, a stop or a transport reinstall
   would reset a later connection's numbers (104 RR-2). Bound by `TerminalCloseWhilePending_NoOwedResetLater` and M33.

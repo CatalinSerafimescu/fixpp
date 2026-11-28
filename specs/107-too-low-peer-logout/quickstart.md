@@ -88,7 +88,8 @@ its rig does not reach the route.
 6. *(Ruling R13:)* the frame classes in LogoutSent and LogonSent (tasks T075a, T075b): the 34 = 0 cells with the knob on
    RED on the base (today's reset), the rest [guard] cells GREEN on the base and RED under M44.
 7. *(Gate A round 1:)* ruling R15(1)'s pins in LogoutSent and LogonSent (tasks T075c, RED on the base on `fromAdmin`);
-   row F1's LogonReceived cell on the 104 rig (tasks T040); ruling R16's two row-D11e cells (tasks T106). Every RED or
+   row F1's LogonReceived cell on the 104 rig (tasks T040); ruling R16's two row-D11e cells (tasks T106). *(Gate A round 2:)* ruling R19's
+   sub-arm claim cells (tasks T106a). Every RED or
    guard cell states all five observables and ev (tasks, "The O5 pass").
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
@@ -142,6 +143,8 @@ its rig does not reach the route.
 | M45 *(R15(1))*: the cold arms read OrigSendingTime(122) and treat a 43=Y Logout at or above NextNumIn with a missing, unparseable or late 122 as stage-1-refused (no `fromAdmin`), in two arms: (a) LogoutSent; (b) LogonSent's arm S | arm (a): `LogoutSent107.PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset`; arm (b): `LogonSent107.KnobOn_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset`, `LogonSent107.KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_NoReset` (all *(proposed)*) |
 | M46 *(row F1)*: the sub-arm admits Active only, so a too-low Logout in LogonReceived keeps `send_ending_logout_` | `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets` *(proposed)* |
 | M47 *(R16, row D11e)*, two arms: (a) the in-sequence Logout's claim ignores the mark's veto; (b) the cap of one Reject per MsgSeqNum removed | arm (a): `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryAccepts_OneRejectNoReset`; arm (b): `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryRejects_OneRejectNoReset` (both *(proposed)*) |
+| M48 *(row F1's event; Gate A round 2, F-2)*: the sub-arm emits the event outside Active | `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets` *(proposed)* (ev 1) |
+| M49 *(R19)*, two arms: (a) the receipt sub-arm's claim ignores the mark's veto; (b) the sub-arm delivers `fromAdmin` to a too-high Logout at the gap deadline while a mark is pending | arm (a): `TooHighLogout107.ClaimedByTooLowLogout_Vetoed_RejectAfterItsLogout_NoReset` and `TooHighLogout107.AtTheGapDeadline_ClaimsPendingMark_Vetoed_RejectAfterTheDeadlineLogout_NoReset` (R reset, Rj 0); arm (b): `TooHighLogout107.AtTheGapDeadline_ClaimsPendingMark_NoSecondFromAdmin_Resets` (fA 2) (all *(proposed)*) |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).
@@ -160,9 +163,11 @@ Owner scope (as 106): targeted runs by label or binary on each lane, plus ONE fu
   `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`); `session_101_tests` (the row-B2 control
   `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut`); and the allocation reading's own entry (tasks T163a,
   `alloc_guard_107_receipt` *(proposed)*; the binary is built on Linux only and its count is compiled out under ASan,
-  TSan and MSan, so it reads on the Linux lanes without those sanitizers); in a Linux Release tree, Article XV §1's
-  per-message witness (tasks T163b): `alloc_guard_aligned_new_positive_control_mallocnesia` first, then
-  `alloc_guard_544_wa_active_heartbeat_mallocnesia` and `alloc_guard_544_wb_active_app_message_mallocnesia`.
+  TSan and MSan, so it reads on the Linux lanes without those sanitizers); in a Linux Release tree, the per-message regression
+  guard (tasks T163b): `alloc_guard_aligned_new_positive_control_mallocnesia` first, then
+  `alloc_guard_544_wa_active_heartbeat_mallocnesia` and `alloc_guard_544_wb_active_app_message_mallocnesia`; and in the
+  same tree ruling R18's route witness (tasks T163c): its tail-planted known positive first, then its D1, D5 and D11a
+  cells *(proposed names)*.
   Re-derive each name from the CMake files at tasks time;
   plus every entry whose test sources the branch touches.
 - ASan, UBSan, TSan: the same targeted binaries.

@@ -52,13 +52,13 @@ exit in every case (105, `release_connection_end_`).
 | # | Step | On its failure or refusal |
 |---|---|---|
 | 0 | ending in progress (W-8) | absorbed, as today: nothing written, no receipt, no callback |
-| 1 | receipt owner constructed; the pending too-high mark claimed (`claim_peer_logout_none_`) | — |
-| 2 | the Logout through `inbound_logout_leaf_`, kind `ending_kind::reply`: the too-low Text, or the deadline's (E-4), or *(ruling R9)* the plain reply for E-12's frame | `toAdmin` throws: Disconnected, return `app_callback_threw`, no reset. The number cannot be assigned: Disconnected, return the error, no reset. Does not fit, store failure, write failure: no frame or a frame not sent; go on |
+| 1 | receipt owner constructed; the pending too-high mark claimed (`claim_peer_logout_none_`), *(ruling R19)* its veto read (E-13's sub-arm row); no owed reset is set | — |
+| 2 | the Logout through `inbound_logout_leaf_`, kind `ending_kind::reply`: the too-low Text, or the deadline's (E-4), or *(ruling R9)* the plain reply for E-12's frame; the leaf writes in Active only (row F1). *(Ruling R19:)* after the leaf returns, a vetoed claimed mark's Reject, `inbound_reject_best_effort_leaf_` with RefSeqNum(45) = S | `toAdmin` throws: Disconnected, return `app_callback_threw`, no reset. The number cannot be assigned: Disconnected, return the error, no reset. Does not fit, store failure, write failure: no frame or a frame not sent; go on |
 | 3 | `session_event_sequence_numbers_reset{by_peer_request = false}`, in Active, with or without the knob | — |
-| 4 | `fromAdmin` through `parse_and_dispatch_`, when an Application is installed and the frame's class gets it (E-8; since ruling R7 E-1b's frame too) | late parse failure: release the receipt, `close_on_late_parse_failure_`, no reset. Throw: Disconnected, return `app_callback_threw`, no reset. Reject: mark rejected, `inbound_reject_best_effort_leaf_` (RefSeqNum(45) = the frame's 34) unless E-11 applies (no Reject), go on |
+| 4 | `fromAdmin` through `parse_and_dispatch_`, when an Application is installed and the frame's class gets it (E-8; since ruling R7 E-1b's frame too), *(ruling R19)* and not for a too-high frame while a too-high mark is pending (row D8b with a mark: row D12's rule) | late parse failure: release the receipt, `close_on_late_parse_failure_`, no reset. Throw: Disconnected, return `app_callback_threw`, no reset. Reject: mark rejected, `inbound_reject_best_effort_leaf_` (RefSeqNum(45) = the frame's 34) unless E-11 applies (no Reject), go on |
 | 5 | no inbound persist (NextNumIn not advanced) | — |
 | 6 | `record_disconnected_unless_already_()`: `onLogout` once, pre-reset numbers | — |
-| 7 | unless rejected, under the knob: cancellation state reset, `enter_receipt_reset_point_`, `run_receipt_reset_unit_`, cancellation state restored | the unit's failure is logged, not retried (104 RT-4) |
+| 7 | unless rejected, or *(ruling R19)* the claimed mark vetoed, under the knob: cancellation state reset, `enter_receipt_reset_point_`, `run_receipt_reset_unit_`, cancellation state restored (tasks T033's statement macro) | the unit's failure is logged, not retried (104 RT-4) |
 | 8 | return success | — |
 
 "`fromAdmin` runs after the Logout is written" (ruling R1) means after step 2's leaf has returned, whatever its
@@ -212,13 +212,17 @@ Logout has arrived (step 9 audit; accepted by ruling R14 for Gate A).
   | throws | cleared before the spawn; no bound | nothing (no ResendRequest, no Logout) | Disconnected; `app_callback_threw` returned |
   | late parse failure | cleared | nothing | `close_on_late_parse_failure_` |
 
-  A second too-high Logout while the mark is set reaches no `fromAdmin`. The bound's acknowledgement calls none (it has
+  A second too-high Logout while the mark is set reaches no `fromAdmin`, at the gap deadline too, where it takes row D8b's
+  ending (ruling R19; E-13's sub-arm row). The bound's acknowledgement calls none (it has
   no frame); it reads the veto.
 - Claimed by an ending of fixpp's (a later frame's `send_ending_logout_`, `close(graceful)`, the liveness give-up, the
   bound's refused claim): that ending's Disconnected, then under the knob, unless vetoed, the reset (E-13).
 - *(Ruling R16, row D11e)* Claimed by the peer's resent Logout at NextNumIn (`on_inbound_active_logout_`'s claim): the
   claim reads the veto, so a vetoed mark gets no reset and the session ends; that Logout's own `fromAdmin` delivery
   stands; at most one Reject per MsgSeqNum (E-13).
+- *(Ruling R19)* Claimed by the receipt sub-arm (rows D5, D8a, D8b; E-3 step 1): the claim reads the veto, so a vetoed
+  mark gets no reset at the sub-arm's reset point, its Reject after the sub-arm's Logout; the frame's own `fromAdmin`
+  runs unless it is a too-high frame at the gap deadline (E-13).
 - Ended by `close(terminal)`, `Engine::stop()` or the transport while pending: no reset, nothing owed (outside the class;
   `fromAdmin` ran at receipt).
 
@@ -259,7 +263,7 @@ above NextNumIn, with OrigSendingTime(122) missing or unparseable it draws Rejec
 then research row D4's handling (E-8's stage-1-refused class: the reset under the knob, no `fromAdmin`). Every other
 frame keeps the knob-off arm's deliver-without-advance.
 
-## E-13. The owed claim reset (ruling R9, plan U-8; research decision D11), by consumer (Gate A round 1; rulings R16, R17)
+## E-13. The owed claim reset (ruling R9, plan U-8; research decision D11), by consumer (Gate A rounds 1 and 2; rulings R16, R17, R19)
 
 | Field | Where | Written by | Read by |
 |---|---|---|---|
@@ -268,7 +272,11 @@ frame keeps the knob-off arm's deliver-without-advance.
 
 One row per consumer of the mark's veto or of the owed reset. The claim sites are re-derived with
 `git grep -n claim_peer_logout_none_ -- src include` (tasks T016, T022); a site no row names is a missed consumer,
-reported (research Risk R7). "Reject" is the vetoed mark's best-effort Reject, RefSeqNum(45) = S, the too-high Logout's
+reported (research Risk R7). *(Ruling R19; Gate A round 2, root cause 2.)* Run on the base, the recipe cannot see a
+claim site 107 adds, so the rows are derived from the design too: every step of research decisions D4, D5 and D11 and
+of E-3 that claims the pending mark is a row (the receipt sub-arm's below). The recipe re-runs at the head after the
+implementation phases (tasks T113a at `H5`, T145 at `H8`), every hit mapped to a row; a hit no row names stops the
+phase. "Reject" is the vetoed mark's best-effort Reject, RefSeqNum(45) = S, the too-high Logout's
 MsgSeqNum; at most one Reject is written per MsgSeqNum (ruling R16, INV-107-4).
 
 | Consumer | Veto | Reset | Reject | EOF order |
@@ -280,9 +288,14 @@ MsgSeqNum; at most one Reject is written per MsgSeqNum (ruling R16, INV-107-4).
 | the bound's refused claim (row D11d) | read | handed to the Logout in flight, whose ending runs it after its Disconnected | vetoed: after the Logout in flight | that ending's; a concurrent `close()` or `stop()`: the last row |
 | the bound's acknowledgement (row D10; not a claim) | read | at the acknowledgement's reset point unless vetoed (E-10) | vetoed: after the bound's Logout | the bound's; a concurrent `close()` or `stop()`: the last row |
 | *(ruling R16)* `on_inbound_active_logout_`'s claim in Active (the peer's resent Logout at NextNumIn, row D11e) | read | the arm's own reset point (row D1's), suppressed when the mark is vetoed; no owed reset is set | vetoed: one Reject after fixpp's confirming Logout; the resent Logout's own `fromAdmin` delivery stands, and if it rejects too no second Reject is written for the same MsgSeqNum | row D1's: released at the frame's exit, after the reset point; a concurrent `close()`: the last row |
+| *(ruling R19)* the receipt sub-arm's claim at its entry (E-3 step 1), one site for its four callers: Arm B (rows D5, F1), the gap deadline (D8a, D8b), the knob-off arm (E1) and the PossDup arm (E2-upper) | read | the sub-arm's own reset point (E-3 step 7), suppressed when the mark is vetoed; no owed reset is set | vetoed: one Reject (RefSeqNum(45) = S) after the sub-arm's Logout, before the event (E-3 step 2); a rejecting `fromAdmin` of the frame itself writes its own Reject (RefSeqNum(45) = M) at step 4, at most one per MsgSeqNum; a too-high frame at the gap deadline while the mark is pending reaches no `fromAdmin` (row D12's rule), so only the veto's Reject | the frame's: released at the frame's exit, after the reset point; a concurrent `close()`: the last row |
 | `note_engine_stop_`'s claim (`Engine::stop()`, row D11f) | not read | cleared, no reset | none | as today |
 | `close(terminal)`, the transport reinstall, an exception exit that clears the mark, another frame's silent ending (plan U-13, ruling R10) | not read | cleared, no reset | none | as today |
 | *(ruling R17)* a `close()` or `Engine::stop()` begun while an owed or receipt reset is outstanding: an inbound pump frame's (receipt `pending`), the give-up's or the bound's | — | unchanged: the reset runs once | unchanged | `close()` returns after the reset (the joins of the liveness loop and the bound, then 104's reset wait); it closes the transport (`root_cancel_.emit`, then `close_async`) before those joins, so the peer may read EOF before the reset completes (B-104-2's semantics, unchanged by 107) |
+
+Where the sub-arm's row reaches a caller on which no mark can be pending (the too-high arm, the mark's only setter,
+runs in Active with sequence validation on, so rows E1, E2-upper and F1 may claim none), tasks T113a records the
+reading at the head; such a caller has no cell, by construction, and the reading goes to the orchestrator.
 
 Invariant INV-107-10: no owed reset outlives the connection whose mark it came from (104 RR-2); measured by tasks T107's
 two cells, a reconnect after `close(terminal)` and after a silent ending, each reading the numbers on both connections.
