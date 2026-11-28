@@ -1070,30 +1070,30 @@ every route; the armed route's reset for it is withdrawn.
 
 ### RED cells (write first)
 
-- [ ] T086 [US4] `tests/session/test_105_logout_wait.cpp` (row D4; P-3). Re-pin
+- [X] T086 [US4] `tests/session/test_105_logout_wait.cpp` (row D4; P-3). Re-pin
   `LogoutWait105.PeerPossDupLogoutLateOrigSendingTime_RejectThenLogoutNoWaitEofAtOnce`: Rj 1 (371=122, 373=10) then
   W plain Logout, unchanged; R {1, 1} under the knob (was unchanged); fA 0; ev 1; End EOF at once. Also re-pin
   `LogoutWait105Direct.PeerPossDupLogoutLateOrigSendingTime_RejectThenLogoutClosedAtOnce`, with the reset assertion
   per T024 and the Engine cell's other values: Rj 1 then W plain, fA 0, ev 1, End closed at once with `onLogout` 1.
-- [ ] T087 [US4] `tests/session/test_107_too_low_peer_logout.cpp`:
+- [X] T087 [US4] `tests/session/test_107_too_low_peer_logout.cpp`:
   - `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin` (row D4, at and below NextNumIn): Rj 1, then the Logout (W
     plain), then ev 1 and R {1, 1}; fA 0; End EOF at once with `onLogout` 1.
   - `ArmD107.AboveNextNumIn_ResendOutstanding_RejectLogoutReset_NoFromAdmin` *(proposed)* (row D4's half above
     NextNumIn with validation on and a resend outstanding, where the too-high arm is skipped): the knob on, a resend
     outstanding before its deadline, 43=Y above NextNumIn, 122 later than 52: Rj 1 (371=122, 373=10), then the Logout
     (W plain), ev 1, R {1, 1}; fA 0; End EOF at once with `onLogout` 1. RED on the base on R and ev, as the cell above.
-- [ ] T088 [US4] `tests/session/test_105_logout_wait.cpp` (row D8c). Re-pin
+- [X] T088 [US4] `tests/session/test_105_logout_wait.cpp` (row D8c). Re-pin
   `LogoutWait105.PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait`: W deadline Text unchanged;
   R {1, 1}; fA 0; ev 1; Rj 0; End EOF at once with `onLogout` 1. Through T032's split helper, which keeps no reset only for routes outside the class.
-- [ ] T089 [US4] `tests/session/test_107_too_low_peer_logout.cpp`: `Deadline107.PossDupBelow_ResetsNoFromAdmin`
+- [X] T089 [US4] `tests/session/test_107_too_low_peer_logout.cpp`: `Deadline107.PossDupBelow_ResetsNoFromAdmin`
   (row D8d, 43=Y with a valid 122 below NextNumIn at the deadline): W deadline Text, R {1, 1}, fA 0, Rj 0, ev 1, End
   EOF at once with `onLogout` 1.
-- [ ] T090 [US4] `tests/session/test_105_seams.cpp` (`session_105_seam_tests`; row C6; P-1), beside its knob-off
+- [X] T090 [US4] `tests/session/test_105_seams.cpp` (`session_105_seam_tests`; row C6; P-1), beside its knob-off
   control: `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent`. The wait is armed, the knob on, 34 = 0 (and as arms:
   missing, unparseable). The wait ends; R unchanged; ev 0; fA 0; W none; Rj 0; End the wait ends, Disconnected with
   `onLogout` 1. RED: today R is reset and ev is 1. The research decision D8
   name is kept; the file is the control's, because its seam rig is there.
-- [ ] T091 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified at the head:
+- [X] T091 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified at the head:
   - `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` (C6, knob off);
   - `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` (C5, fA 0; assertions unmodified; helper call changed by T061);
   - the D3 silent ending's existing cells, which T017 lists from `MsgSeqNumZero` hits outside the armed route.
@@ -1104,7 +1104,7 @@ every route; the armed route's reset for it is withdrawn.
   - `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut` (`tests/session/test_101_one_msg_type.cpp`,
     `session_101_tests`; row B2: a Logout with a second MsgType draws one Reject with 373=14, the number is consumed,
     the session stays Active).
-- [ ] T091a [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A6, D2, D6, D7; outside the class; FR-006,
+- [X] T091a [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A6, D2, D6, D7; outside the class; FR-006,
   "the plan MUST cite the cell that pins each"). Stage 1's and the PossDup arm's existing cells feed other MsgTypes,
   and A6's reads no `fromAdmin`. Each cell feeds a 35=5 frame with validation on, and is GREEN on the base:
   - [control] `Outside107.PreActiveWait_PeerLogout_NoFromAdmin` *(proposed)* (row A6): the setup of
@@ -1122,11 +1122,11 @@ every route; the armed route's reset for it is withdrawn.
     the step 9 audit's half of row D7)*: validation on, a resend outstanding before its deadline, 43=Y above NextNumIn,
     122 missing, and as an arm unparseable: Rj 1 (371=122, 373=1), NextNumIn unchanged, W none, fA 0, ev 0, R
     unchanged, End stays Active.
-- [ ] T092 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C4`), read T086 to T091a on `$B`, and record.
+- [X] T092 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C4`), read T086 to T091a on `$B`, and record.
 
 ### Implementation
 
-- [ ] T093 [US4] `src/session/session.cpp`: `on_inbound_active_poss_dup_`'s Arm D ending. After its Reject and its
+- [X] T093 [US4] `src/session/session.cpp`: `on_inbound_active_poss_dup_`'s Arm D ending. After its Reject and its
   Logout (kind reply, no wait), the ending gains the event, Disconnected, and the reset under the knob through T033's
   helper; no `fromAdmin` (P-3; FIX-SL §9.4). It opens its receipt with a `pending_receipt_owner` at the ending's entry
   (data-model E-2; step 9 audit, accepted by ruling R14 for Gate A), and Arm D's comment names "107 (B126, fixpp#719), ruling R7" (research Supersession). This ending
@@ -1134,25 +1134,25 @@ every route; the armed route's reset for it is withdrawn.
   `validate_sequence_numbers` off, a 43=Y Logout above NextNumIn whose 122 is later than 52 reaches it, because stage 1
   runs before the PossDup and knob-off arms (row D4's validation-off half; T134's
   `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin`).
-- [ ] T094 [US4] `src/session/session.cpp`: at the deadline site, a 35=5 frame with 43=Y takes the deadline's
+- [X] T094 [US4] `src/session/session.cpp`: at the deadline site, a 35=5 frame with 43=Y takes the deadline's
   Logout, then the event, Disconnected and the reset, with no `fromAdmin`. This covers 122 missing or unparseable
   (D8c, via stage 1's deadline call before its Reject) and a valid 122 below NextNumIn (D8d, ahead of the PossDup
   ignore).
-- [ ] T095 [US4] `src/session/session.cpp`: on `on_inbound_ending_response_`, a Logout whose 34 is missing,
+- [X] T095 [US4] `src/session/session.cpp`: on `on_inbound_ending_response_`, a Logout whose 34 is missing,
   unparseable or 0 ends the wait with no event, no `fromAdmin` and no reset (C6; P-1).
-- [ ] T096 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 105` (with its seam entry), `session_inbound_poss_dup_tolerance`,
+- [X] T096 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 105` (with its seam entry), `session_inbound_poss_dup_tolerance`,
   `session_validation_compat_toggles` (R11's validation-off Arm D route), `session_537_gap_deadline` and `-L 103` are
   GREEN. Commit `H4`, then `codegraph sync`.
 
 ### Mutant arms (in `$M` at `H4`)
 
-- [ ] T097 [US4] In `$M`'s `src/session/session.cpp`: M12: drop the PossDup-below-NextNumIn exclusion at the deadline site (a `fromAdmin` for it). RED:
+- [X] T097 [US4] In `$M`'s `src/session/session.cpp`: M12: drop the PossDup-below-NextNumIn exclusion at the deadline site (a `fromAdmin` for it). RED:
   `Deadline107.PossDupBelow_ResetsNoFromAdmin`.
-- [ ] T098 [US4] In `$M`'s `src/session/session.cpp`: M16: route the deadline site's PossDup Logout to the sub-arm (drop its 43=Y term). RED:
+- [X] T098 [US4] In `$M`'s `src/session/session.cpp`: M16: route the deadline site's PossDup Logout to the sub-arm (drop its 43=Y term). RED:
   `LogoutWait105.PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait` (fA 1 instead of 0).
-- [ ] T099 [US4] In `$M`'s `src/session/session.cpp`: M23 (P-1): keep the armed route's reset for a MsgSeqNum(34) of 0. RED:
+- [X] T099 [US4] In `$M`'s `src/session/session.cpp`: M23 (P-1): keep the armed route's reset for a MsgSeqNum(34) of 0. RED:
   `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent`.
-- [ ] T100 [US4] In `$M`'s `src/session/session.cpp`: M24 (P-3): two arms, giving the Arm-D Logout `fromAdmin`, then dropping its reset. RED:
+- [X] T100 [US4] In `$M`'s `src/session/session.cpp`: M24 (P-3): two arms, giving the Arm-D Logout `fromAdmin`, then dropping its reset. RED:
   `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin` and `ArmD107.AboveNextNumIn_ResendOutstanding_RejectLogoutReset_NoFromAdmin`
   under each arm (Gate A round 1, F-7: the resend-outstanding entrance reaches the same Arm D).
 
