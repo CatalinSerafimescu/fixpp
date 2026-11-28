@@ -224,7 +224,8 @@ Logout has arrived (step 9 audit; accepted by ruling R14 for Gate A).
   stands; at most one Reject per MsgSeqNum (E-13).
 - *(Ruling R19)* Claimed by the receipt sub-arm (E-3 step 1), one site for its four callers: Arm B (rows D5, F1), the gap
   deadline (D8a, D8b), the knob-off arm (E1) and the PossDup arm (E2-upper): the claim reads the veto, so a vetoed
-  mark gets no reset at the sub-arm's reset point, its Reject after the sub-arm's Logout; the frame's own `fromAdmin`
+  mark gets no reset at the sub-arm's reset point, its Reject after the sub-arm's Logout *(rulings R26, R27: once that
+  Logout has its MsgSeqNum)*; the frame's own `fromAdmin`
   runs unless it is a too-high frame at the gap deadline (E-13).
 - Ended by `close(terminal)`, `Engine::stop()` or the transport while pending: no reset, nothing owed (outside the class;
   `fromAdmin` ran at receipt).

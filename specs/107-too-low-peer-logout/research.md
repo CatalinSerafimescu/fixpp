@@ -873,7 +873,8 @@ P-3's refused-PossDup case does not arise there: neither arm runs stage 1, so no
 
 **The take-over (D11a–d).** The claiming ending is fixpp's own Logout, which acknowledges the peer's
 (103 D4.6). Under the knob the reset is made at that ending's Disconnected (R7), as the bound would have
-made it, unless the mark carries `fromAdmin`'s veto; the mechanism is decision D11 (U-8). A terminal close, an engine stop or the transport's end (D11f) is not an
+made it, unless the mark carries `fromAdmin`'s veto, *(rulings R27, R28)* once the claiming Logout has its MsgSeqNum;
+the mechanism is decision D11 (U-8). A terminal close, an engine stop or the transport's end (D11f) is not an
 acknowledgement, and stays without a reset.
 
 **Rationale.** Ruling R7: the class is defined once; QuickFIX calls `fromAdmin` for every Logout it
@@ -943,7 +944,7 @@ the call precedes the ending, D11f's endings have delivered it too; they stay ou
 acknowledged or claimed, and its Reject (RefSeqNum(45) the mark's S) is the best-effort Reject of R2, written after the
 Logout that acknowledges or claims the mark: the bound's (D10), a later frame's ending through `send_ending_logout_`
 (D11a), `close(graceful)`'s (D11b), the liveness give-up's (D11c), and the Logout in flight at the bound's refused
-claim (D11d). R8 does not apply on any of them: `on_inbound_active_too_high_logout_` sets the mark only when no Logout
+claim (D11d); *(rulings R27, R28)* after a claiming Logout only once it has its MsgSeqNum (decision D11). R8 does not apply on any of them: `on_inbound_active_too_high_logout_` sets the mark only when no Logout
 of fixpp's is in flight and no close or stop has begun, so on every mark route the peer's Logout came first and the
 peer, not fixpp, is the logout initiator; fixpp's Logout is the response (103 D4.6), as on D1. The peer's in-sequence
 Logout's claim (D11e, ruling R16) and the receipt sub-arm's claim (one site for its four callers: Arm B (rows D5, F1),
@@ -980,10 +981,9 @@ Logout has its MsgSeqNum (below).
   (data-model E-2) from its claim to its reset point, so a `close()` begun meanwhile waits for it. `close(graceful)`
   runs its own owed reset in its body after its Disconnected and sets no marker, so it never waits on itself. The
   give-up and an in-flight ending outside a pump frame enter the reset point with the marker `none`, as the bound does.
-  A `close()` begun between such a claim and its ending's Disconnected therefore does not wait for the owed reset; if
-  it ends the session first, the rule below applies: *(ruling R28 (3))* the record waits for that ending's writer, a
-  reset due at the writer's assignment is still made and the Reject is not written; a claiming Logout that never gets
-  its number makes no reset, which B-104-1's no-reset list discloses as "a receipt `close()` could not wait for" (D7).
+  A `close()` begun between such a claim and its ending's Disconnected therefore does not wait for the owed reset
+  through the marker; *(ruling R28 (3))* what becomes of the record if it ends the session first is the consumption
+  rule below.
 - *(Ruling R27, superseding the exit-keyed rule of rulings R23 (1), R24 (1), R25 and R26.)* The owed outcome is keyed
   on one point per writer, not on a list of exits: the record becomes actionable when the claiming Logout gets its
   MsgSeqNum, at the success of its writer's `seqnum_mgr_.assign_outbound()` await (`inbound_logout_leaf_`'s for D11a,

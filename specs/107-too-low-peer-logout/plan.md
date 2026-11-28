@@ -295,7 +295,7 @@ The sub-arm claims the pending too-high mark at its entry for all four callers, 
   BREAKING change for that edge.
 - **U-4, received Logouts that still ended the session with no reset.** Settled by ruling R7: each is a row of
   research's closed enumeration (the PossDup Logout at the deadline, D8c and D8d; the Arm-D Logout, D4; a claimed mark,
-  D11a to D11d) and resets; the armed PossDup Logout below NextNumIn keeps its reset (C5).
+  D11a to D11d, *(rulings R27, R28, item 15)* once the claiming Logout has its MsgSeqNum) and resets; the armed PossDup Logout below NextNumIn keeps its reset (C5).
 - **U-5, the too-high Logout's `fromAdmin`.** Settled by ruling R7: 103 Risk R8 is lifted, on every route (C4, D8b,
   D9, D10, D11). The validation-off armed route gains `fromAdmin` too (C7). Where it runs on the mark route is U-7 (settled by R9: at
   receipt).
