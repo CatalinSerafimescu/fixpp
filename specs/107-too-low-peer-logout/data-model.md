@@ -86,7 +86,7 @@ meeting the deadline takes E-3 too, without step 4 (E-8: the reset, no `fromAdmi
 | Knob | Surface | Effect here |
 |---|---|---|
 | `reset_on_logout` | C++ `SessionConfig`, TOML (no C setter, research F-7) | step 7 runs |
-| `validate_sequence_numbers` | C++, TOML (no C setter) | off, no wait armed: *(ruling R9, U-11)* a Logout without 43=Y takes E-3 with the plain reply (E-12); *(ruling R10, U-14)* a PossDup one that stage 1 passed takes E-12 above NextNumIn and stays ignored below it; off, wait armed: E-7 with `fromAdmin` (ruling R7) |
+| `validate_sequence_numbers` | C++, TOML (no C setter) | off, no wait armed: *(ruling R9, U-11)* a Logout without 43=Y takes E-3 with the plain reply (E-12); *(ruling R10, U-14)* a PossDup one that stage 1 passed takes E-12 above NextNumIn and stays ignored below it; *(ruling R11)* one that stage 1 refuses keeps stage 1's disposition (research rows D4 and D7); off, wait armed: E-7 with `fromAdmin` (ruling R7) |
 | `logout_disconnect_timeout_ms` | C++, TOML, C | limits step 2's write (105 D-e); no wait follows (kind reply) |
 
 ## E-6. Surfaces (research D6)
@@ -192,8 +192,11 @@ that precedes it; each hands such a frame to E-3 instead of delivering or ignori
 | 6 to 8 | as E-3 |
 
 A PossDup Logout below NextNumIn with validation off keeps the PossDup arm's ignore (E2-lower; FIX-SL §4.8.7). Stage 1
-runs before both arms, so a 43=Y Logout it refuses never reaches E-12; its disposition is research's section "T135"
-(pending). Every other frame keeps the knob-off arm's deliver-without-advance.
+runs before both arms, so a 43=Y Logout it refuses never reaches E-12. *(Ruling R11, research's section "T135":)*
+above NextNumIn, with OrigSendingTime(122) missing or unparseable it draws Reject(373=1) and the session stays Active
+(research row D7, outside the class); with 122 later than SendingTime(52) it draws Reject(373=10), then the Logout,
+then research row D4's handling (E-8's stage-1-refused class: the reset under the knob, no `fromAdmin`). Every other
+frame keeps the knob-off arm's deliver-without-advance.
 
 ## E-13. The owed claim reset (ruling R9, plan U-8; research D11)
 

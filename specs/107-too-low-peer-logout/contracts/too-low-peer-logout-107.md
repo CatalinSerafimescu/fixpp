@@ -8,7 +8,8 @@ Rulings R7 and R8 (2026-11-27) make the scope the class "a received peer Logout 
 research's closed enumeration (C-9.4 to C-9.10), and remove the Reject after fixpp's own Logout (C-9.8).
 Ruling R9 (2026-11-27) settles the mark route's `fromAdmin` (at receipt), the take-over's reset, LogonSent's reject and
 the validation-off Logout (C-9.5, C-9.6, C-9.11 to C-9.13). Ruling R10 confirms plan I-3 (C-9.12) and settles U-13
-(C-4.4) and U-14 (C-4.2, C-9.11).
+(C-4.4) and U-14 (C-4.2, C-9.11). Ruling R11 settles the PossDup Logout above NextNumIn with validation off that
+stage 1 refuses (C-4.1, C-7, C-9.7).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 
 ## C-1. The wire is unchanged (FR-001, SC-003)
@@ -51,6 +52,9 @@ QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v
 The routes on which the received Logout does not end the session, and the exception rows (research's closed
 enumeration, "outside the class", and spec FR-012), keep today's observables:
 - C-4.1 A PossDup Logout ignored or Rejected before the gap deadline (stage 1, the PossDup arm): the session stays.
+  *(Widened by ruling R11:)* so does one above NextNumIn with `validate_sequence_numbers` off whose OrigSendingTime(122)
+  is missing or unparseable: stage 1's Reject (371=122, 373=1), nothing consumed, no `fromAdmin`, no reset (research
+  row D7).
 - C-4.2 ~~`validate_sequence_numbers` off, no wait armed, out of sequence: `fromAdmin`, the session stays established.~~
   *(Withdrawn by ruling R9, U-11: a Logout without 43=Y ends the session, C-9.11.)* *(Narrowed by ruling R10, U-14:)* with
   validation off, a PossDup Logout below NextNumIn is ignored and the session stays; one above NextNumIn that stage 1
@@ -96,12 +100,13 @@ No new error code and no new log record. The reset unit's failure records are th
 | A too-high Logout's 103 mark (C-9.6) | `fromAdmin` at receipt, before fixpp's ResendRequest (ruling R9); the acknowledgement later; reset unless `fromAdmin` rejected; a rejecting one's Reject after the acknowledging or claiming Logout (plan I-3, ruling R10) | `fromAdmin`, plain reply at once, reset; a rejecting `fromAdmin`: a Reject, stays logged on | the same | the same |
 | A pending mark ended by a terminal close, an engine stop or the transport (C-4.4) | no reset; `fromAdmin` at receipt | `fromAdmin`, reset at receipt | the same | the same |
 | A PossDup Logout below NextNumIn where the session ends on it (C-9.7) | reset; no `fromAdmin` (FIX-SL §4.8.7) | `fromAdmin`, reset | the same (after `validatePossDup`) | `fromAdmin`, reset |
-| A PossDup Logout with OrigSendingTime later than SendingTime (C-9.7) | Reject, Logout, reset; no `fromAdmin` (FIX-SL §9.4) | not checked on a Logout: `fromAdmin`, reply, reset | `validatePossDup`: Reject, Logout, no `fromAdmin`, no reset | not checked: `fromAdmin`, reply, reset |
+| A PossDup Logout with OrigSendingTime later than SendingTime, wherever stage 1 runs, above NextNumIn with validation off included (C-9.7; ruling R11) | Reject, Logout, reset; no `fromAdmin` (FIX-SL §9.4) | not checked on a Logout: `fromAdmin`, reply, reset | `validatePossDup`: Reject, Logout, no `fromAdmin`, no reset | not checked: `fromAdmin`, reply, reset |
 | MsgSeqNum(34) of 0 (C-9.7) | the session ends; no `fromAdmin`, no reset (FIX 4.4 Vol. 1: a SeqNum must be positive) | 34 not read: `fromAdmin`, reset | `getInt` reads 0: `fromAdmin`, no advance, reset | `fromAdmin`, reset before its number checks |
 | MsgSeqNum(34) missing (C-9.7) | the session ends; no `fromAdmin`, no reset (FIX-SL §4.5.3) | with a data dictionary: a Reject (required header field), stays logged on | the same (`validateIncomingMessage`) | the same, with its `Validator` |
 | BeginString differs (C-4.5) | the session ends silently | processed (`UnsupportedVersion` → `nextLogout`) | the same | `checkBeginString` refuses |
 | Validation off, an out-of-sequence Logout without 43=Y, no wait (C-9.11) | the session ends: a plain reply, `fromAdmin` after it, NextNumIn not advanced, reset (ruling R9) | no number check on a Logout: `fromAdmin`, plain reply, advanced, reset, ends | the same, advanced only in sequence | the same, not advanced |
 | Validation off, a PossDup Logout above NextNumIn that stage 1 passed, no wait (C-9.11) | as the row above (ruling R10, U-14) | as the row above (no 122 check on a Logout) | as the row above, after `validatePossDup` passes | as the row above |
+| Validation off, a PossDup Logout above NextNumIn with OrigSendingTime missing or unparseable, no wait (C-4.1) | a Reject (371=122, 373=1); the session stays; no `fromAdmin`, no reset (FIX-TC 2(g); ruling R11) | not checked on a Logout: `fromAdmin`, plain reply, reset, ends | `validatePossDup` with `RequiresOrigSendingTime` (the default): a Reject (373=1), stays logged on | not checked: `fromAdmin`, reply, reset, ends |
 
 Notes on the rows:
 - The reply and the termination after a rejecting `fromAdmin` are the FIX documents' (owner rule, step 1).
@@ -145,8 +150,9 @@ Notes on the rows:
   while the mark is pending reaches none. The ending of fixpp's that claims a pending mark (another frame's ending
   Logout, `close(graceful)`, the liveness give-up, the bound's refused claim) resets under the knob at its Disconnected,
   unless that `fromAdmin` rejected.
-- C-9.7 The frame classes (research D9): a PossDup Logout below NextNumIn, and one stage 1 refuses, reset where the
-  session ends on them and reach no `fromAdmin`; a Logout whose MsgSeqNum(34) is missing, unparseable or 0 gets neither,
+- C-9.7 The frame classes (research decision D9): a PossDup Logout below NextNumIn, and one stage 1 refuses (with
+  sequence validation off too, above NextNumIn: ruling R11), reset where the session ends on them and reach no
+  `fromAdmin`; a Logout whose MsgSeqNum(34) is missing, unparseable or 0 gets neither,
   on every route.
 - C-9.8 No Reject after fixpp's own Logout: on the armed wait, LogoutSent, the give-up's or close's Logout in flight, a
   rejecting `fromAdmin` writes no Reject (FIX 4.4 Vol. 2, p. 25: "After sending the Logout message, the logout

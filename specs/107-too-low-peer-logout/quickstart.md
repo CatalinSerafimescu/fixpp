@@ -124,6 +124,7 @@ its rig does not reach the route.
 | M40 *(US2's reply)*: the sub-arm writes `acknowledge_peer_logout_`'s plain reply in place of the too-low Logout | `TooLowPeerLogout107.Reply_OneTooLowLogoutNoPlainReplyNo1409` *(proposed)*, the re-pinned T143b cells, `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce` |
 | M41 *(R10, U-14)*: keep the PossDup arm's ignore for a Logout above NextNumIn with validation off | `ValidationOff107.PossDupLogoutAbove_EndsAndResets` *(proposed)* |
 | M42 *(R10, U-13)*: keep the owed claim reset across another frame's silent ending | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed)* |
+| M43 *(R11)*: route a stage-1-refused 43=Y Logout above NextNumIn with validation off to the sub-arm, in two arms: (a) stage 1 moved after the PossDup arm; (b) stage 1 bypassed for every 35=5 frame | `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` and `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin` under each arm; under arm (b) also `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` and `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` (all *(proposed)*) |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).
@@ -139,7 +140,10 @@ Owner scope (as 106): targeted runs by label or binary on each lane, plus ONE fu
   `session_admin_emit_toadmin_coverage`, `session_563_564_callback_send`, `application_lifecycle_019` (binary
   `application_lifecycle_019_test`) and `capi_inbound_frame_dispositions` (binary
   `capi_inbound_frame_dispositions_test`, which compiles the `CapiC7Witness` cells of
-  `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`). Re-derive each name from the CMake files at tasks time;
+  `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`); `session_101_tests` (the row-B2 control
+  `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut`); and the allocation reading's own entry (tasks T163a,
+  `alloc_guard_107_receipt` *(proposed)*; its count is compiled out under ASan, TSan and MSan, so it reads on the
+  other lanes). Re-derive each name from the CMake files at tasks time;
   plus every entry whose test sources the branch touches.
 - ASan, UBSan, TSan: the same targeted binaries.
 - The whole pytest suite (the C ABI binding is unchanged; this proves it).
