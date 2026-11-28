@@ -2070,9 +2070,9 @@ TEST_P(LogoutWait105, PeerLogoutBelowNextNumInAtGapDeadline_DeadlineLogoutNoWait
 }
 
 // With PossDupFlag(43)=Y and no OrigSendingTime(122), above NextNumIn: the PossDup arm's
-// deadline site, which writes no Reject at the deadline. 107 (B126, fixpp#719), ruling R34 (2)
-// (claim-ok: a ruling id): a second arm feeds an unparseable 122, which reaches RC#1's deadline
-// call instead of Arm C's.
+// deadline site, which writes no Reject at the deadline. 107 (B126, fixpp#719), a second arm
+// (ruling R34 (2), claim-ok: a ruling id) feeds an unparseable 122, which reaches RC#1's
+// deadline call instead of Arm C's.
 // 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id; row D8c) supersedes "no reset" here:
 // stage 1 refused the frame, so the deadline's Logout is followed by the sequence_numbers_reset
 // event, Disconnected and, under WaitCell's reset_on_logout, the reset, with no fromAdmin (107

@@ -2511,8 +2511,8 @@ TEST(Deadline107, PossDupBelow_ResetsNoFromAdmin) {
     }
 }
 
-// ── T094a: the PossDup Logout above NextNumIn at the gap deadline (row D8b's 43=Y half;
-// ruling R34 (1)) ─────────────────────────────────────────────────────────────────────────────
+// ── T094a: the PossDup Logout above NextNumIn at the gap deadline (row D8b's 43=Y half) ──────
+// (ruling R34 (1), claim-ok: a ruling id)
 
 // A PossDupFlag(43)=Y Logout whose OrigSendingTime(122) stage 1 validates reaches the deadline
 // as row D8b's frame: data-model E-8 row 1 gives it fromAdmin.
