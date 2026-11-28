@@ -1090,4 +1090,102 @@ TEST(TooLowPeerLogout107, LogonReceived_TooLowLogout_FromAdminOnce_Resets) {
     logon_received_too_low(false);
     logon_received_too_low(true);
 }
+// ── T056 (US2; FR-001, FR-005; contract C-1) [guard: M40] ─────────────────────────────────────
+//
+// The reply the frame draws stays what the FIX documents prescribe: over both roles, both knobs,
+// and the two states of row D5 (Active at NextNumIn 5, AwaitingResend before the gap's deadline),
+// the frames fixpp writes after the peer's Logout hold exactly one Logout, carrying the too-low
+// Text(58); no Logout without Text(58); no frame carrying SessionStatus(1409) (FR-005,
+// fixpp#734); no Reject. Every Logout written is read, not only the first.
+
+// The AwaitingResend scene of AwaitingResendBeforeTheDeadline_Resets with the knob as given: the
+// frames the peer read after its Logout at 1, read once its read ended.
+struct ReplyWire {
+    bool setup = false;
+    std::string why;
+    bool eof = false;
+    std::string wire;
+};
+
+[[nodiscard]] ReplyWire awaiting_resend_reply(session_role role, bool knob) {
+    Engine107 c;
+    ReplyWire o;
+    bool const up = c.start_active(c.cfg(role, knob));
+    if (up) {
+        auto const m = c.rig.peer.received.size();
+        c.rig.peer.send(c.rig.heartbeat(5));
+        bool const gap =
+            c.rig.run_until([&] { return pr::frames_of_type(c.wire_since(m), "2").size() == 1U; });
+        o.setup = gap && session_test_access::resend_outstanding(*c.sess) && c.next_in() == 2U;
+    }
+    if (o.setup) {
+        c.mark = c.rig.peer.received.size();
+        c.rig.peer.send(c.rig.msg("5", 1));
+        o.eof = c.eof_at_once("Reply AwaitingResend", nullptr);
+        o.wire = c.wire_since(c.mark);
+    } else {
+        o.why = up ? "setup: no resend outstanding at NextNumIn 2" : "setup: Active";
+    }
+    c.rig.stop();
+    return o;
+}
+
+// The reply's reading over the frames in wire, each compared with the cell's own literals.
+void expect_one_too_low_logout(std::string const& wire, std::string_view text, const char* site) {
+    std::size_t logouts = 0;
+    std::size_t without_text = 0;
+    std::size_t rejects = 0;
+    std::size_t with_1409 = 0;
+    std::vector<std::string> texts;
+    for (auto const& f : all_frames(wire)) {
+        std::string const type = t107::field(f, 35);
+        if (type == "5") {
+            ++logouts;
+            if (t107::has_tag(f, 58)) {
+                texts.push_back(t107::field(f, 58));
+            } else {
+                ++without_text;
+            }
+        } else if (type == "3") {
+            ++rejects;
+        }
+        if (t107::has_tag(f, 1409)) ++with_1409;
+    }
+    EXPECT_EQ(logouts, 1U) << site << ": the Logouts written after the peer's Logout: " << wire;
+    EXPECT_EQ(without_text, 0U) << site << ": a Logout without Text(58) was written: " << wire;
+    EXPECT_EQ(texts, (std::vector<std::string>{std::string{text}}))
+        << site << ": the Logouts' Text(58)";
+    EXPECT_EQ(with_1409, 0U) << site << ": a frame carrying SessionStatus(1409): " << wire;
+    EXPECT_EQ(rejects, 0U) << site << ": a Reject was written: " << wire;
+}
+
+TEST(TooLowPeerLogout107, Reply_OneTooLowLogoutNoPlainReplyNo1409) {
+    // The 1409 reading's positive control: has_tag finds the tag at a field boundary and not
+    // inside a longer tag number, so its "none" can read otherwise.
+    EXPECT_TRUE(
+        t107::has_tag("8=FIX.4.2\x01"
+                      "35=5\x01"
+                      "1409=0\x01",
+                      1409));
+    EXPECT_FALSE(
+        t107::has_tag("8=FIX.4.2\x01"
+                      "35=5\x01"
+                      "11409=0\x01",
+                      1409));
+    for (auto const role : kRoles) {
+        for (bool const knob : {true, false}) {
+            SCOPED_TRACE(std::string{role_name(role)} + (knob ? ", knob on" : ", knob off"));
+            auto const active = run_engine_too_low(role, knob, t107::logout_answer::accept);
+            ASSERT_TRUE(active.setup) << active.why;
+            EXPECT_EQ(t107::ending_name(active.got.end),
+                      t107::ending_name(t107::ending::eof_at_once))
+                << "Active: the peer's read did not end in EOF at once";
+            expect_one_too_low_logout(active.wire, kTooLow53, "Active");
+            auto const resend = awaiting_resend_reply(role, knob);
+            ASSERT_TRUE(resend.setup) << resend.why;
+            EXPECT_TRUE(resend.eof) << "AwaitingResend: the peer's read did not end in EOF at once";
+            expect_one_too_low_logout(resend.wire, kTooLow21, "AwaitingResend");
+        }
+    }
+}
 }  // namespace
