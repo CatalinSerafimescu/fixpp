@@ -320,8 +320,8 @@ assignment of another Logout never does, and no assignment restores a record a c
 **What follows.** A claiming Logout that got its number resets, or is followed by the vetoed mark's Reject, whatever
 happens to it after: a store or write failure, an unanswered wait (`session_logout_timeout`) or the cut route (ruling
 R27's precedents; E-3 step 2, C-2.1). The exception is a numbered Logout whose reset is not reached before
-`close()`'s reset wait expires (B-104-2's bound, `logon_timeout_ms`). An example is row D11a's pump frame, held in
-its store call past that bound. Close's close-out then sets the receipt marker `reached`, so the tail's
+`close()`'s reset wait expires (B-104-2's bound, `logon_timeout_ms`). It reaches the claim class only through row
+D11a's pump-frame consumer: a Logout held in its store call past that bound. Close's close-out then sets the receipt marker `reached`, so the tail's
 `enter_receipt_reset_point_` runs no unit. This is B-104-1's disclosed "a receipt `close()` could not wait for"
 (tasks T152, research decision D7). *(Gate A loop instance 3 round 1, N-4: a reading under ruling R27, which aligns
 the bundle with B-104-2's shipped bound; flagged for the orchestrator.)* One that never got its number resets nothing and draws no Reject: the `toAdmin`

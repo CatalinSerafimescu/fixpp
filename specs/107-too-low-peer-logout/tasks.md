@@ -445,9 +445,9 @@ first shows its known positive. **Blocks every later phase.**
     acquisition begun after the emit. So a give-up leaf that is short of its assignment point when close's grace ends
     the poll-join never assigns. That is ruling R28 (2)'s force-close departure, not a late assignment.
   - **A pump-frame leaf** (`send_ending_logout_`'s, row D11a, and the receipt sub-arm's). An inbound frame is bound to
-    no root slot (the same recipe), so the emit does not reach its lock wait. Only three things end that wait: the
-    holder's release, `close()`'s `seqnum_mgr_.drain()` and the close-out's freeze. The last two come after 104's
-    reset wait, which holds `close()` while the frame's receipt is `pending` (data-model E-2). So a leaf whose wait
+    no root slot (the same recipe), so the emit does not reach its lock wait. Only the holder's release and `close()`'s
+    `seqnum_mgr_.drain()` end that wait. The close-out's freeze wakes no waiter; it makes `assign_outbound` refuse
+    once the lock is taken. The drain and the freeze both come after 104's reset wait, which holds `close()` while the frame's receipt is `pending` (data-model E-2). So a leaf whose wait
     outlives close's grace can assign during that wait, and this is where R28 (3)'s late assignment is reachable.
   - **`run_logout_phase1`.** When close's grace timer wins, the `||` join cancels phase 1's arm. The acquisition
     accepts that cancellation, so phase 1 resolves before close's body reads the field (confirmed at the head, as
