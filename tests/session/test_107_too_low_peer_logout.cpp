@@ -2819,7 +2819,7 @@ struct High107 {
     }
 };
 
-// ── T101: the immediate acknowledgement (row D9; R1's order) ─────────────────────────────
+// ── T101: the immediate acknowledgement (row D9; the reply, the event, then fromAdmin) ────────
 
 TEST(TooHighLogout107, ImmediateAck_FromAdminAfterReply) {
     for (auto const role : kRoles) {
