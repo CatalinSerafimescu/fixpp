@@ -975,17 +975,25 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   A `close()` begun between such a claim and its ending's Disconnected therefore does not wait for the owed reset; if
   it ends the session first, the clearing below applies and no reset is made, which B-104-1's no-reset list discloses
   as "a receipt `close()` could not wait for" (D7).
-- *(Ruling R23; Gate A loop instance 2 round 1, N-1.)* The flag is cleared, with no reset, on every exit of the claiming
-  ending at which its Logout's writer ran and returned an error: a Logout whose `toAdmin` throws or whose number cannot be assigned
-  (`inbound_logout_leaf_`'s error returns, which `send_ending_logout_` returns before its consumer runs;
-  `run_logout_phase1`'s same two exits, for `close(graceful)`, confirmed by ruling R24 (1)), and the liveness give-up's
-  leaf, whose result the give-up discards today and reads for this. A Logout that is not written resets nothing (FR-004, data-model E-3 step 2,
-  F-5). For D11a and D11c that exit also skips the consumer; for D11b, close's body still reaches its reset point and
-  skips the reset there. A `close(graceful)` that writes nothing because no writer ran (data-model E-13's D11b reading
-  (i)) is outside the rule: the row's keying on the mode at the commit of `closing` decides, and it keeps its reset. The rule is stated by the flag's exits, not by the mark's clears below, which missed the
-  leaf-error return: a flag left set there would be read by the next consumer, a later `close(graceful)`'s body or the
-  give-up's own tail, and reset after a Logout that was never written. So no flag-setting path reaches
-  `install_reconnected_transport` with the flag set (tasks T022 re-checks this, D11d's hand-off first; tasks T106c).
+- *(Ruling R23, narrowed by ruling R25; Gate A loop instance 2 rounds 1 and 2, N-1.)* The flag is cleared, with no
+  reset, only at the claiming Logout writer's `toAdmin`-throw return and its failed-assignment return, at those returns
+  themselves, in `inbound_logout_leaf_` (D11a, D11c, and D11d where the Logout in flight is a leaf's) and in
+  `run_logout_phase1` (D11b, confirmed by ruling R24 (1), and D11d where the Logout in flight is phase 1's). A claiming
+  Logout that never got its number because its `toAdmin` threw or its assign failed resets nothing (FR-004, data-model
+  E-3 step 2, F-5); those precedents keep the reset for a Logout whose store or write failed. `send_ending_logout_`
+  returns the leaf's error before its consumer runs; the give-up's tail and close's body reach their reset point and
+  find the flag cleared. The clear is made at the writer, not by a caller reading the writer's result, because the two
+  writers' error sets differ: the leaf's error returns are exactly those two, while `run_logout_phase1` also returns an
+  error for the replay gate's refusal, a build failure, a store or write failure, the cut route's exit, no clock and an
+  unanswered Logout (`session_logout_timeout`). Each of those keeps D11b's reset (ruling R25; the full list of phase 1's
+  returns is data-model E-13's), and the unanswered one is D11b's own observable route, pinned with phase 1's deadline
+  ending the wait (tasks T105) and guarded by M51 arm (e). A `close(graceful)` that writes nothing because no writer ran
+  (data-model E-13's D11b reading (i)) is outside the rule: the row's keying on the mode at the commit of `closing`
+  decides, and it keeps its reset. The rule is stated by the flag's exits, not by the mark's clears below, which missed
+  the leaf-error return: a flag left set there would be read by the next consumer, a later `close(graceful)`'s body or
+  the give-up's own tail, and reset after a Logout that never got its number. So no flag-setting path reaches
+  `install_reconnected_transport` with the flag set (tasks T022 re-checks this, D11d's hand-off first; tasks T106c,
+  T106d).
 - Nothing is owed, and the flag is cleared with no reset, wherever the mark is cleared without an acknowledgement:
   `close(terminal)`, `Engine::stop()`, the transport reinstall, the exception exits that clear the mark (the bound's
   handler, the spawn's catch, the receipt's throw), and plan U-13's silent endings, as ruled by R10 (outside the class, as D11f). A flag that
