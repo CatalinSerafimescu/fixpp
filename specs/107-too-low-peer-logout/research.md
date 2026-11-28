@@ -963,7 +963,7 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
 - The acknowledging claims are `send_ending_logout_`'s (D11a), `close(graceful)`'s (D11b), the liveness give-up's
   (D11c) and the bound's refused claim (D11d). One session-strand flag holds the owed reset from the claim to the
   consuming ending's tail; the bound's refused claim sets it for the Logout in flight, whose ending reads it. The receipt sub-arm's claim sets
-  no flag (ruling R19): its own reset point is the reset, as on D11e. *(Ruling R26.)* The flag is one three-valued field
+  no owed reset (ruling R19): its own reset point is the reset, as on D11e. *(Ruling R26.)* The flag is one three-valued field
   (data-model E-13), `none`, `reset` or `reject`, which also holds a vetoed claim's owed Reject; the sub-arm's vetoed
   claim records `reject` there, and its unvetoed claim still records nothing.
 - The consumer, after its own Disconnected, runs `acknowledge_peer_logout_`'s reset-point sequence (cancellation state
