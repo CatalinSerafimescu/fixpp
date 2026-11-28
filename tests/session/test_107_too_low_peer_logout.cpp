@@ -2519,10 +2519,9 @@ TEST(Deadline107, PossDupBelow_ResetsNoFromAdmin) {
 TEST(Deadline107, PossDupAbove_ValidOrigSendingTime_FromAdminResets) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));
-        auto const o = run_at_gap_deadline(role, true, t107::logout_answer::accept,
-                                           [](Engine107& c, seqnum_t seq) {
-                                               return c.rig.msg("5", seq, poss_dup_valid_122());
-                                           });
+        auto const o = run_at_gap_deadline(
+            role, true, t107::logout_answer::accept,
+            [](Engine107& c, seqnum_t seq) { return c.rig.msg("5", seq, poss_dup_valid_122()); });
         ASSERT_TRUE(o.run.setup) << o.run.why;
         t107::expect_o5(o.run.got,
                         t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
