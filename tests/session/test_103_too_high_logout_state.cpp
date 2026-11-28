@@ -186,8 +186,11 @@ TEST_P(TooHighLogoutState103, G_CloseGracefulWhilePending_ExactlyOneLogoutPhase1
 }
 
 // (h) The Logout resent in sequence while pending: one Logout, the in-sequence
-// acknowledgement; fromAdmin once, for the resent frame.
-TEST_P(TooHighLogoutState103, H_LogoutResentInSequence_OneAckFromAdminOnce) {
+// acknowledgement. 107 (B126, fixpp#719), ruling R9 (U-7; claim-ok: a ruling id) supersedes
+// "fromAdmin once, for the resent frame": the too-high Logout reaches fromAdmin at its receipt,
+// after the mark is set, and the resent in-sequence Logout reaches it again, so fromAdmin runs
+// for both frames; the rest is row D1's in-sequence ending (107 research, enumeration row D1).
+TEST_P(TooHighLogoutState103, H_LogoutResentInSequence_OneAckFromAdminTwice) {
     auto const app = std::make_shared<AdminCountingApp>();
     rg::Scene s{rg::Options{.role = GetParam(), .app = app, .logout_timeout_ms = kT}};
     ASSERT_TRUE(s.open_to_active());
@@ -200,7 +203,18 @@ TEST_P(TooHighLogoutState103, H_LogoutResentInSequence_OneAckFromAdminOnce) {
     EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
     // The in-sequence Logout's claim (research D4.6): `none`, before any close().
     EXPECT_EQ(phase(s), kNone) << "the in-sequence Logout did not claim the mark";
-    EXPECT_EQ(app->from_admin_count("5"), 1);
+    EXPECT_EQ(app->from_admin_count("5"), 2)
+        << "fromAdmin at the receipt, then for the resent frame";
+    EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
+    EXPECT_EQ(s.next_in(), n + 4) << "the resent Logout did not advance NextNumIn by one";
+    EXPECT_EQ(s.state(), fsm_state::Disconnected);
+    std::size_t events = 0;
+    for (auto const& e : s.session->recent_events()) {
+        if (auto const* r = std::get_if<fixpp::session::session_event_sequence_numbers_reset>(&e)) {
+            events += static_cast<std::size_t>(!r->by_peer_request);
+        }
+    }
+    EXPECT_EQ(events, 1U) << "the sequence_numbers_reset events";
     s.pass(std::chrono::milliseconds{kT});
     EXPECT_EQ(s.count("5", mark), 1U) << "a second Logout at T: " << s.written(mark);
 }

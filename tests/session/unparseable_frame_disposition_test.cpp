@@ -2786,6 +2786,60 @@ TEST(TooLowPeerLogout107, LateParseFailure_NoReset) {
     EXPECT_EQ(c.durable_next(direction_t::inbound), 5U) << "R: the durable NextNumIn";
 }
 
+// 107-too-low-peer-logout (tasks.md T102; data-model E-10's late-parse row): the peer's Logout
+// above NextNumIn on the mark route (logout_disconnect_timeout_ms above 0, a clock, no resend
+// outstanding), under reset_on_logout, that frames but fails the dictionary parse. The mark is set
+// before fromAdmin's parse, so the late parse failure closes the session with the mark cleared and
+// no bound: no ResendRequest, no Logout, no Reject, no event, and the durable numbers are the
+// Logon's (NextNumOut 2, NextNumIn 2).
+TEST(TooHighLogout107, Mark_LateParseFailure_Closes_NoBound) {
+    LateCell c{{.reset_on_logout = true, .logout_disconnect_timeout_ms = 2000}};
+    c.fix.open_to_active(*c.sess);
+    if (::testing::Test::HasFatalFailure()) {
+        return;
+    }
+    ASSERT_EQ(session_test_access::seqnum_mgr(*c.sess).next_inbound_unsafe(), 2U)
+        << "setup: NextNumIn";
+    auto const reset_events = [&c] {
+        std::size_t n = 0;
+        for (auto const& e : c.sess->recent_events()) {
+            if (auto const* r =
+                    std::get_if<fixpp::session::session_event_sequence_numbers_reset>(&e)) {
+                n += static_cast<std::size_t>(!r->by_peer_request);
+            }
+        }
+        return n;
+    };
+    std::size_t const events_before = reset_events();
+    int const admin_before = c.app->from_admin;
+    std::size_t const rr_before = c.fix.sent_of_type("2").size();
+    session_test_access::lower_inbound_entry_cap(*c.sess, fixpp::wire::default_max_offset_entries);
+    c.fix.feed(*c.sess, make_raw_frame("5", 5, filler(kLateFillerFields)));
+
+    // The verdict, captured before release() closes a session left open.
+    bool const open_after = c.sess->is_open();
+    fsm_state const state_after = c.sess->state();
+    std::size_t const resend_requests = c.fix.sent_of_type("2").size() - rr_before;
+    std::size_t const logouts = c.fix.sent_of_type("5").size();
+    std::size_t const rejects = c.fix.sent_of_type("3").size();
+    int const admin_calls = c.app->from_admin - admin_before;
+    std::size_t const events = reset_events() - events_before;
+    int const phase = session_test_access::peer_logout_phase(*c.sess);
+    int const bounds = session_test_access::peer_logout_bound_count(*c.sess);
+
+    EXPECT_FALSE(open_after) << "End: the late parse failure did not close the session";
+    EXPECT_EQ(static_cast<int>(state_after), static_cast<int>(fsm_state::Disconnected));
+    EXPECT_EQ(admin_calls, 0) << "fA: fromAdmin completed for the unparseable Logout";
+    EXPECT_EQ(resend_requests, 0U) << "W: fixpp's ResendRequest was written";
+    EXPECT_EQ(logouts, 0U) << "W: a Logout was written";
+    EXPECT_EQ(rejects, 0U) << "Rj: a late parse failure sends no Reject(35=3)";
+    EXPECT_EQ(events, 0U) << "ev: a sequence_numbers_reset event";
+    EXPECT_EQ(phase, 0) << "the mark was left set";
+    EXPECT_EQ(bounds, 0) << "a bound was spawned";
+    EXPECT_EQ(c.durable_next(direction_t::outbound), 2U) << "R: the durable NextNumOut";
+    EXPECT_EQ(c.durable_next(direction_t::inbound), 2U) << "R: the durable NextNumIn";
+}
+
 // 107-too-low-peer-logout (tasks.md T062; data-model E-7, step 4): the peer's Logout below
 // NextNumIn with fixpp's own ending wait armed (the too-low route: the peer's Heartbeat at 2
 // twice), under reset_on_logout, that frames but fails the dictionary parse. The wait ends and

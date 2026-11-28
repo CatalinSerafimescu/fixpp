@@ -611,9 +611,13 @@ void claims_pending_one_delivery(session_role const role) {
     EXPECT_EQ(r.phase(), kNone) << "the in-sequence Logout did not claim the mark";
     EXPECT_TRUE(bound_ended) << "the bound did not end";
     EXPECT_EQ(s.count("5", mark), 1U) << "acknowledgement Logouts: " << s.written(mark);
-    // Reach by the arm: only the in-sequence Logout's arm hands the frame to fromAdmin; a frame
-    // drained at the drain test never reaches it.
-    EXPECT_EQ(r.app->from_admin_count("5"), 1) << "the in-sequence Logout's fromAdmin calls";
+    // Reach by the arm: a frame drained at the drain test never reaches fromAdmin. 107 (B126,
+    // fixpp#719), ruling R9 (U-7; claim-ok: a ruling id) supersedes "only the in-sequence Logout's
+    // arm hands the frame to fromAdmin": the too-high Logout reaches it at its receipt, after the
+    // mark is set, and the in-sequence Logout's arm again.
+    EXPECT_EQ(r.app->from_admin_count("5"), 2)
+        << "fromAdmin at the too-high Logout's receipt, then the in-sequence Logout's";
+    EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
     expect_one_reset_to_one_one_disconnected(r);
 
     r.spawn_close(close_mode::terminal);
