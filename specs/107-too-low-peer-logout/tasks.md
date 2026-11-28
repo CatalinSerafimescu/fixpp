@@ -741,8 +741,8 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T101 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D9 (immediate acknowledgement):
   - `TooHighLogout107.ImmediateAck_FromAdminAfterReply`: W plain, then ev, then fA 1, then D; R {1, 1}; Rj 0.
   - `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`: W plain, then Rj 1, R unchanged.
-  - `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject` (R8): a Logout of fixpp's is in flight
-    (the give-up's, then `close(graceful)`'s, as two arms); W none, Rj 0, R unchanged.
+
+  The in-flight arm of row D9 (R8) is written in T125, because it needs both T110 and T128.
 - [ ] T102 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D10 (the mark; U-7):
   - `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`: inside `fromAdmin` the mark is set and no
     ResendRequest is on the wire; fA 1 over the whole exchange; the acknowledgement's W plain and R {1, 1} later.
@@ -840,9 +840,7 @@ every route; the armed route's reset for it is withdrawn.
   - 105 C-2.8's "a claimed pending too-high mark's receipt does not reset" and 104 DQ-12 are named as superseded for
     D11a to D11d.
 - [ ] T113 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 103`, `-L 104`, `-L 105`, `session_537_gap_deadline` and the 106
-  labels `-L 106` (the give-up and the claim) are GREEN, except the give-up and `close(graceful)` arms of
-  `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject`, which stay RED until T128 widens the
-  R8 predicate; record them as expected-RED with that reason. Re-read T021's size pins. Commit `H5`, then `codegraph sync`.
+  labels `-L 106` (the give-up and the claim) are GREEN. Re-read T021's size pins. Commit `H5`, then `codegraph sync`.
 
 ### Mutant arms (in `$M` at `H5`)
 
@@ -887,8 +885,9 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
   - `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject` (D15, below): Rj 0, R unchanged.
   - `CloseInFlight107.TooLowLogout_FromAdminOnce_Resets` *(proposed)* (D15, below, accepting): the leaf writes none;
     fA 1; R {1, 1}.
-
-  D14 (ii) and D15 above are T101's `ImmediateAck_LogoutInFlight_*` arms.
+  - `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject` (D14 (ii), D15 above; R8): a too-high
+    Logout acknowledged at once while a Logout of fixpp's is in flight (the give-up's, then `close(graceful)`'s, as two
+    arms); W none, Rj 0, R unchanged.
 - [ ] T126 [US4] [control] Unmodified (D1; R2's Reject stays; research D8's last re-pin row; T019):
   - in `tests/session/test_104_reset_on_logout.cpp`: `ResetOnLogout104.CloseNotHeldWhenReceiptEndsWithoutUnit_FromAdminThrow`,
     `ResetOnLogout104.ReceiptEndsBeforeResetPoint_NoReset_*` and `ResetOnLogout104.CloseOutThenFromAdminReject_*`;
@@ -904,8 +903,7 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
   `on_inbound_active_logout_`, of the sub-arm, of `acknowledge_peer_logout_` and of the E1 route reads it, so no site
   tests only the armed wait (Risk R8).
 - [ ] T129 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `-L 103` and `session_admin_emit_toadmin_coverage` are
-  GREEN, including the arms of `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject` that
-  T113 recorded as expected-RED. Commit `H6`, then `codegraph sync`.
+  GREEN. Commit `H6`, then `codegraph sync`.
 - [ ] T130 [US4] In `$M`'s `src/session/session.cpp`: M27: key the Reject suppression on the armed wait only. RED: `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`,
   `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject` and `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject`.
 - [ ] T131 [US4] In `$M`'s `src/session/session.cpp`: M28: suppress the Reject where fixpp's Logout is the response. RED:
@@ -1271,7 +1269,7 @@ One build or ctest at a time throughout.
 | D8b | yes: + ev, fA, R | T059, T060 | T064 | M13 |
 | D8c | yes: + ev, D, R; no fA | T088 | T094 | M16 |
 | D8d | yes: + ev, D, R; no fA | T089 | T094 | M12 |
-| D9 | yes: + fA; R8 Reject rule | T101 | T110, T128 | M20, M27, M28 |
+| D9 | yes: + fA; R8 Reject rule | T101, T125 (in-flight arm) | T110, T128 | M20, M27, M28 |
 | D10 | yes: + fA at receipt; veto | T102, T104 | T111 | M29, M30, M32, M34 |
 | D11a | yes: + R unless vetoed | T105, T106 | T112 | M21, M34, M35 |
 | D11b | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
@@ -1281,7 +1279,7 @@ One build or ctest at a time throughout.
 | D11f | numbers no; fA at receipt yes | T107 (incl. controls) | T112 (clears) | M22, M33 |
 | D12 | no (pinned) | T103 | T111 | M31 |
 | D13 | no | — (outside) | — | — |
-| D14 (i, ii) | yes: no Reject (R8) | T125, T101 (in-flight arm) | T128 | M27 |
+| D14 (i, ii) | yes: no Reject (R8) | T125 | T128 | M27 |
 | D14 (iii) | no | control 105 `Absorb` cells (T126) | — | L-107-1 (T157) |
 | D15 | yes: no Reject; fA and R as Active | T125 | T128 | M27 |
 | E1 | yes: the session ends | T132 | T138 | M36, M37 |
@@ -1304,7 +1302,7 @@ One build or ctest at a time throughout.
 | FR-008 (too-high at the deadline) | T059, T060 | T064 | M13 |
 | FR-009 (armed wait) | T061, T062, T090 | T065, T095 | M11, M14, M15, M17, M23 |
 | FR-010 (the class) | every story phase; T144 | Phases 3 to 10 | T145 |
-| FR-011 (no Reject after own Logout) | T062, T074, T125, T101 | T128 | M25, M26, M27, M28 |
+| FR-011 (no Reject after own Logout) | T062, T074, T125 | T128 | M25, M26, M27, M28 |
 | FR-012 (frame-class exceptions) | T086, T087, T088, T089, T090, T144 | T093, T094, T095 | M12, M16, M23, M24 |
 | FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106, T107 | T110, T111, T112 | M20, M21, M22, M29 to M35, M42 |
 | FR-014 (validation off) | T132, T134, T133 | T138 | M36, M37, M38, M41 |
@@ -1392,9 +1390,8 @@ One build or ctest at a time throughout.
 - US4's parts:
   - Part b (the deadline's PossDup frames) follows US3's deadline site.
   - Part c follows US1 (the sub-arm's claim, D11a) and T033's helper.
-  - Parts c and e read the R8 predicate that US3 introduces (T065). Part d widens it (T128), and
-    part c's in-flight Reject cell (T101) reads GREEN only after part d; until then it is recorded as
-    expected-RED at T113.
+  - Parts c and e read the R8 predicate that US3 introduces (T065). Part d widens it (T128), so the
+    in-flight cells of rows D9, D14 and D15 are all part d's (T125).
   - Part e follows part d.
   - Part f (parity) follows every other part.
 
