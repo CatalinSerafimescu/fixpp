@@ -15,7 +15,7 @@
 //
 // CONDITIONS this header keeps, checked by reading:
 //   - it names no production symbol 107 adds, so it compiles on the base (tasks.md, Execution
-//     rules, "RED on the base");
+//     rules);
 //   - an expectation is spelled out by the cell that states it, never read from a production
 //     constant or helper: the matcher compares the cell's literal values with its readings, so a
 //     mutant cannot move both sides of a comparison;
