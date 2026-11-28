@@ -124,13 +124,14 @@ has close's body poll-join the writer that took the owner before it consumes the
 (g)); records T029's Logout arms "equal by construction", T146 comparing the readings before the close; adds research
 decision D6's line on the parse failure's reach from C; adds row B2a, outside the class, with a control cell; keeps
 row D3's disclosure clause; and places T029's InFlight arms on 106's blocked-write rig, its ImmediateAck arm not
-reachable from C. No new task. Amended: T029, T106b, T112, T122d, T146 and the traceability row B2a.
+reachable from C. No new task. Amended: T029, T106b, T112, T122d (arm (g) widened; quickstart §4's M51 row too), T146,
+and the traceability rows B2a and M51.
 Every RED and guard cell is held to the O5 pass below.
 
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
 renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M51 are quickstart §4's; M40 to M42
 (US2's reply, R10's U-14, R10's U-13), M43 (R11), M44 (R13), M45 (R15(1)), M46 (row F1), M47 (R16), M48 (row F1's
-event), M49 (R19), M50 (R20) and M51 (R23; arms (c) to (e) R24 and R25; arm (d) widened again by R26; re-keyed, arm (e) replaced and arm (f) added by R27; arm (g) R28) are *(proposed)*. Where this file and the bundle (as amended by T001)
+event), M49 (R19), M50 (R20) and M51 (R23; arms (c) to (e) R24 and R25; arm (d) widened again by R26; re-keyed, arm (e) replaced and arm (f) added by R27; arm (g) R28, widened by R30 (1)) are *(proposed)*. Where this file and the bundle (as amended by T001)
 differ, the bundle wins and the difference goes to the orchestrator.
 
 **Tests**: required (constitution Article VII §3, §4: TDD, no code without a test). In every story phase the cells
@@ -1456,7 +1457,7 @@ every route; the armed route's reset for it is withdrawn.
   builder-failure hook for the Logout, recorded with that reason.
   *(Ruling R30 (1).)* **Phase 1's owner-test return after `closing`.** T022 found it reachable on reading: a resend
   walk holds the replay gate; `close(graceful)` commits `closing`, claims the pending mark (D11b) and enters phase 1,
-  which waits on the gate; the walk ends, and the peer's Logout, framed in the same read as the frame before it, reaches
+  which waits on the gate; the walk ends, and the peer's Logout, framed in the same read as its ResendRequest, reaches
   `inbound_logout_leaf_` before phase 1 resumes, takes the owner and suspends in its `assign_outbound` or store call;
   phase 1 then returns at its owner test with that writer unresolved. Close's body poll-joins that writer before it
   consumes the record (ruling R28 (3); T112).
@@ -1753,7 +1754,7 @@ every route; the armed route's reset for it is withdrawn.
     `record_state_transition_`'s, on the edge into Disconnected), and never reads `logout_in_flight_` after that record. Cells T106b (`…_InTheGiveUpWindow_GraceRunsOut_NoReset`
     and the late-assignment cell); mutant M51 arm (g) (T122d).
   - *(Ruling R30 (1).)* Phase 1's owner-test return after `closing` is reachable (T022's table): a resend walk holds
-    the replay gate while phase 1 waits for it, and the peer's Logout, framed in the same read, takes the owner in
+    the replay gate while phase 1 waits for it, and the peer's Logout, framed in the same read as its ResendRequest, takes the owner in
     `inbound_logout_leaf_` before phase 1 resumes. At that return close's body poll-joins that Logout's writer as its
     own, so close's consumer reads the record only once that writer has resolved (the rule above). Cell T106b's
     R30 (1) cell; mutant M51 arm (g) (T122d).
@@ -1867,9 +1868,9 @@ every route; the armed route's reset for it is withdrawn.
   `toAdmin` threw, and at the give-up's tail after its leaf's error; (e) *(ruling R27)* a consumer acts on a record that
   never became actionable (a reset after a non-assigned exit), one consumer per arm site: `close(graceful)`'s body, the
   give-up's tail and `send_ending_logout_`'s tail; (f) *(R25's arm (e), kept by ruling R27)* `close(graceful)`'s body
-  reads phase 1's result and skips the owed reset on any phase-1 error; (g) *(ruling R28 (3))* `close(graceful)`'s body
-  clears an in-flight record before its writer resolves (its poll-join's grace arm won with the writer still short of
-  its assignment). RED under arm (a):
+  reads phase 1's result and skips the owed reset on any phase-1 error; (g) *(ruling R28 (3); widened by ruling R30 (1))* `close(graceful)`'s body
+  clears an in-flight record before its writer resolves: its poll-join's grace arm won with the writer still short of
+  its assignment, or no poll-join at phase 1's owner-test return after `closing`. RED under arm (a):
   `TooHighLogout107.ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset at `close()`'s return),
   `TooHighLogout107.ClaimedByGiveUp_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset after the loop's exit), and T106d's
   `BoundClaimRefused_GiveUpInFlight_ToAdminThrows_NoReset` and `…_AssignFails_NoReset` (R reset after the loop's exit)
@@ -2565,7 +2566,7 @@ One build or ctest at a time throughout.
 | | | | | M48 *(proposed, row F1's event)* | T054b |
 | | | | | M49 *(proposed, R19)* | T122b |
 | | | | | M50 *(proposed, R20)* | T122c |
-| | | | | M51 *(proposed, R23; arms (a) to (g): (c) and (d) R24, (d) widened by R25 and R26, every arm re-keyed, (e) replaced and (f) added by R27, (g) R28; arm (b) retired, no cell by construction)* | T122d |
+| | | | | M51 *(proposed, R23; arms (a) to (g): (c) and (d) R24, (d) widened by R25 and R26, every arm re-keyed, (e) replaced and (f) added by R27, (g) R28, widened by R30 (1); arm (b) retired, no cell by construction)* | T122d |
 
 ## Traceability: plan.md "Deferred to tasks.md" → tasks
 

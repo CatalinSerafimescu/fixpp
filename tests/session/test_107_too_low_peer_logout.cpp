@@ -104,4 +104,30 @@ TEST(Outside107, B2a_ValidateRefusedLogoutAtTheGapDeadline_DeadlineEndingNoFromA
         << "the outbound number is not one past the deadline's Logout: a reset";
 }
 
+// The instrument's known positive for the cell above: on the same Scene and options, the peer's
+// in-sequence Logout (row D1) gets fromAdmin, the sequence_numbers_reset event and the reset, so
+// the cell's three "no" readings can each read otherwise.
+TEST(Outside107, B2a_KnownPositive_InSequenceLogout_FromAdminEventAndReset) {
+    auto app = std::make_shared<t107::App107>();
+    rgs::Scene s{rgs::Options{.validate = true, .app = app}};
+    s.cfg.reset_on_logout = true;
+    s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+    ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
+    auto& m = session_test_access::seqnum_mgr(*s.session);
+    ASSERT_GT(m.next_inbound_unsafe(), 1U)
+        << "setup: NextNumIn already 1, so a reset reads as none";
+    ASSERT_GT(m.next_outbound_unsafe(), 1U) << "setup: the outbound number already 1";
+    auto const events = t107::mark_reset_events(*s.session);
+    auto const mark = s.sent.size();
+    auto const r = s.feed(s.logout(m.next_inbound_unsafe()));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(s.count("5", mark), 1U) << "the reply Logout: " << s.written(mark);
+    EXPECT_EQ(s.state(), fsm_state::Disconnected);
+    EXPECT_EQ(app->from_admin_count("5"), 1) << "fromAdmin for the peer's Logout";
+    EXPECT_EQ(t107::reset_events_since(*s.session, events), std::optional<std::size_t>{1})
+        << "the sequence_numbers_reset event";
+    EXPECT_EQ(m.next_inbound_unsafe(), 1U) << "NextNumIn after the reset";
+    EXPECT_EQ(m.next_outbound_unsafe(), 1U) << "the outbound number after the reset";
+}
+
 }  // namespace

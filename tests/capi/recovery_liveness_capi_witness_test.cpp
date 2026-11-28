@@ -1632,17 +1632,22 @@ struct EdgeReach {
     std::size_t logout_sent = 0;   // LogoutSent entries
 };
 
+// The reading is shared with the spawned read, so a read that outlives kStepBudget writes into
+// storage the caller no longer reads, and the caller copies it only once the read has returned.
 EdgeReach edge_reach(CSession& s) {
-    EdgeReach r;
-    auto const history_count = [](fixpp::session::Session const& q, fixpp::session::fsm_state st) {
+    auto const st = std::make_shared<EdgeReach>();
+    auto const history_count = [](fixpp::session::Session const& q, fixpp::session::fsm_state f) {
         auto const h = q.fsm_visit_history();
-        return static_cast<std::size_t>(std::count(h.begin(), h.end(), st));
+        return static_cast<std::size_t>(std::count(h.begin(), h.end(), f));
     };
-    r.read = edge_on_strand(s, [&](fixpp::session::Session& q) {
-        r.open = q.is_open();
-        r.disconnected = history_count(q, fixpp::session::fsm_state::Disconnected);
-        r.logout_sent = history_count(q, fixpp::session::fsm_state::LogoutSent);
+    bool const read = edge_on_strand(s, [st, history_count](fixpp::session::Session& q) {
+        st->open = q.is_open();
+        st->disconnected = history_count(q, fixpp::session::fsm_state::Disconnected);
+        st->logout_sent = history_count(q, fixpp::session::fsm_state::LogoutSent);
     });
+    if (!read) return EdgeReach{};
+    EdgeReach r = *st;
+    r.read = true;
     return r;
 }
 
@@ -1993,7 +1998,8 @@ bool edge_park(PeerLine& line, SendFlood const& flood) {
 
 // One reading of the Session on its executor: a Logout of fixpp's in flight, the state, and the
 // Disconnected entries of its history. The state is shared with the spawned read, so a read that
-// outlives kStepBudget writes into storage the caller no longer reads.
+// outlives kStepBudget writes into storage the caller no longer reads, and the caller copies it
+// only once the read has returned.
 struct EdgeProbe {
     bool read = false;
     bool logout_in_flight = false;
@@ -2010,8 +2016,9 @@ EdgeProbe edge_probe(CSession& s) {
         st->disconnected = static_cast<std::size_t>(
             std::count(h.begin(), h.end(), fixpp::session::fsm_state::Disconnected));
     });
+    if (!read) return EdgeProbe{};
     EdgeProbe out = *st;
-    out.read = read;
+    out.read = true;
     return out;
 }
 
