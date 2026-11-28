@@ -5769,9 +5769,10 @@ bool Session::inbound_sending_time_ok_(
 // of the Logout ends the frame at on_inbound_active_'s catch (§10, D-OUT-2 and D-OUT-4).
 // 107 (B126, fixpp#719; data-model E-4) supersedes that ending for the peer's Logout its caller
 // hands over (receipt_route set): past the deadline the frame takes the receipt sub-arm,
-// on_inbound_active_too_low_logout_, whose step 2 writes this Logout, then the event, fromAdmin,
-// Disconnected and the reset under the knob; this site writes no Logout and claims no mark of
-// its own (the sub-arm's step 1 claims it).
+// on_inbound_active_too_low_logout_, whose step 2 writes this Logout, then the event, fromAdmin
+// when receipt_from_admin is set (the frame's class, data-model E-8), Disconnected and the reset
+// under the knob; this site writes no Logout and claims no mark of its own (the sub-arm's step 1
+// claims it).
 asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_gap_deadline_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr,
     std::span<const std::byte> receipt_frame, inbound_route const* receipt_route,
@@ -6771,7 +6772,8 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
         co_return fixpp::core::expected_t<void>{};
     }
     // Arm D (row 3): parse 122 and 52; if BOTH parse and t122 > t52 (strict)
-    // → Reject(371=122, 373=10) + Logout + Disconnect.
+    // → Reject(371=122, 373=10) + Logout + Disconnect; 107 (B126, fixpp#719), ruling R7 (claim-ok:
+    // a ruling id; P-3): for a Logout, then the event and the reset under the knob (Step 2 below).
     // 122 == 52 (INV-4: equality) and 122 < 52 → validated, fall through.
     // gate-b/r1 RC#1: if 122 is present (non-empty) but fails to parse →
     // route to Arm C (Reject 371=122/373=1 RequiredTagMissing, session survives).

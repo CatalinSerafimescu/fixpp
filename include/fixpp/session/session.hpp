@@ -1581,24 +1581,24 @@ private:
     [[nodiscard]] inbound_result_t on_inbound_active_logout_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route) noexcept;
-    // 107 (B126, fixpp#719; data-model E-1): the received peer Logout that takes the receipt
-    // sub-arm below: MsgType(35) 5, a MsgSeqNum(34) that parses, is not 0 and is below NextNumIn,
-    // no PossDupFlag(43)=Y, and sequence validation on. A caller reaches it with no ending wait
-    // armed: an armed wait routes a 35=5 frame to on_inbound_ending_response_ first.
+    // 107 (B126, fixpp#719; data-model E-1): the too-low peer Logout, one of the frames the receipt
+    // sub-arm below takes: MsgType(35) 5, a MsgSeqNum(34) that parses, is not 0 and is below
+    // NextNumIn, no PossDupFlag(43)=Y, and sequence validation on. A caller reaches it with no
+    // ending wait armed: an armed wait routes a 35=5 frame to on_inbound_ending_response_ first.
     [[nodiscard]] bool is_receipt_too_low_logout_(
         fixpp::session::detail::FrameHeader const& hdr) const noexcept;
     // 107 (B126, fixpp#719; research decisions D1 to D5; data-model E-2 to E-4): the receipt
-    // sub-arm for is_receipt_too_low_logout_'s frame, and at the gap deadline for that frame or a
-    // too-high Logout without PossDupFlag(43)=Y (data-model E-1b), which resend_gap_deadline_ hands
-    // it with the deadline's Text(58); beside on_inbound_active_logout_. Absorbed during an ending
+    // sub-arm, beside on_inbound_active_logout_, for a received peer Logout that ends the session
+    // on the route its caller hands over; at the gap deadline resend_gap_deadline_ hands it the
+    // frame with the deadline's Text(58). Re-derive the callers: `git grep -n
+    // 'on_inbound_active_too_low_logout_(' -- src`. Absorbed during an ending
     // in progress (W-8); otherwise it owns the receipt, claims a pending too-high mark, writes the
     // Logout through inbound_logout_leaf_ (the reply kind; text is its Text(58)), emits the
     // sequence_numbers_reset event in Active, calls fromAdmin when from_admin is set (a reject adds
     // the best-effort Reject), records Disconnected and, under reset_on_logout unless fromAdmin
     // rejected or threw, runs FIXPP_RECEIVED_LOGOUT_RESET_POINT. It persists nothing and does not
-    // advance NextNumIn. from_admin is the frame class's (data-model E-3 step 4, E-8): false for a
-    // 35=5 frame stage 1 refused (Arm D, or the deadline at stage 1) and for a PossDupFlag(43)=Y
-    // one below NextNumIn at the deadline (rows D4, D8c, D8d).
+    // advance NextNumIn. from_admin is the frame class's (data-model E-3 step 4, E-8), which each
+    // caller passes.
     [[nodiscard]] inbound_result_t on_inbound_active_too_low_logout_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route, std::string_view sending_time, std::string_view text,
