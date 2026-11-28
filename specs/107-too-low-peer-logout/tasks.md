@@ -676,7 +676,7 @@ to the re-pinned 105 T143b cells.
     helper): R {1, 1} (reset); the route goes on after step 2, so fA 1, ev 1, Rj 0, End EOF at once with `onLogout` 1.
 
   Each also records W (none, or written) and End. RED on the base: the reset-cell readings.
-- [X] T040 [US1] `tests/session/test_107_too_low_peer_logout.cpp`:
+- [ ] T040 [US1] `tests/session/test_107_too_low_peer_logout.cpp`:
   - `TooLowPeerLogout107.AwaitingResendBeforeTheDeadline_Resets` (row D5 in AwaitingResend): R {1, 1}, fA 1, W
     too-low Text, Rj 0, End EOF at once with `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.CloseDuringTheReceipt_WaitsForTheReset` (C-2.5; B-104-2; Risk R1): a `close()` begun while
