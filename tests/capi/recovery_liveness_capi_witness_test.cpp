@@ -13,7 +13,8 @@
 //
 // In every cell a C-ABI engine on a real clock faces raw TCP peers
 // (recovery_liveness_capi_support.hpp). The cell asserts only what a C caller and the
-// peer can see:
+// peer can see (the Capi107Edge cells also read the underlying Session through the engine's
+// internal registry, and lower its inbound entry cap there; their block says why):
 //   - fixpp_session_is_established, sampled while the peer waits;
 //   - the result of fixpp_session_close, and when the call returned;
 //   - the messages the receive callback was invoked for, in order;
@@ -1645,8 +1646,15 @@ EdgeReach edge_reach(CSession& s) {
     return r;
 }
 
-// What a C caller reads after the ending, in the order the cell makes the calls.
+// What a C caller reads after the ending, in the order the cell makes the calls: first
+// fixpp_session_is_established and fixpp_session_send while the handle is still valid, then the
+// garbled-frame count, fixpp_session_close, and send and is_established again. Once the close has
+// returned the handle is invalid, so the last two return FIXPP_ERR_INVALID_HANDLE on every route
+// by construction; the readings before the close are the ones a route's ending can move.
 struct EdgeReturns {
+    fixpp_error_t established_before_rc = -1;
+    bool established_before = false;
+    fixpp_error_t send_before_rc = -1;
     fixpp_error_t garbled_rc = -1;
     std::uint64_t garbled = 0;
     fixpp_error_t close_rc = -1;
@@ -1655,9 +1663,14 @@ struct EdgeReturns {
     bool established = false;
 };
 
-// close_rc: a close the scene already made (LogoutSent's), else the close made here.
+// close_rc: a close the scene already made (LogoutSent's), else the close made here. With a close
+// already made, the readings before the close are not taken.
 EdgeReturns edge_returns(CSession& s, std::optional<fixpp_error_t> close_rc = std::nullopt) {
     EdgeReturns r;
+    if (!close_rc) {
+        r.established_before_rc = fixpp_session_is_established(s.handle, &r.established_before);
+        r.send_before_rc = s.send_order("BEFORE-CLOSE");
+    }
     r.garbled_rc = fixpp_session_garbled_frame_count(s.handle, &r.garbled);
     r.close_rc = close_rc ? *close_rc : fixpp_session_close(s.handle);
     r.send_rc = s.send_order("AFTER-EDGE");
@@ -1687,7 +1700,10 @@ std::string edge_describe(EdgeRun const& r) {
            " disconnected=" + std::to_string(r.reach.disconnected) +
            " logout_sent=" + std::to_string(r.reach.logout_sent) +
 
-           "} garbled_rc=" + std::to_string(r.returns.garbled_rc) +
+           "} established_before_rc=" + std::to_string(r.returns.established_before_rc) +
+           " established_before=" + std::to_string(static_cast<int>(r.returns.established_before)) +
+           " send_before_rc=" + std::to_string(r.returns.send_before_rc) +
+           " garbled_rc=" + std::to_string(r.returns.garbled_rc) +
            " garbled=" + std::to_string(r.returns.garbled) +
            " close_rc=" + std::to_string(r.returns.close_rc) +
            " send_rc=" + std::to_string(r.returns.send_rc) +
@@ -1928,6 +1944,9 @@ struct EdgeBase {
     std::size_t resend_requests_after;
     bool eof;
     bool open;
+    fixpp_error_t established_before_rc;
+    bool established_before;
+    fixpp_error_t send_before_rc;
     fixpp_error_t close_rc;
     fixpp_error_t send_rc;
     fixpp_error_t established_rc;
@@ -1948,6 +1967,12 @@ void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site) 
         << site << ": ResendRequests the peer read";
     EXPECT_EQ(r.eof, base.eof) << site << ": the peer's connection ended by end-of-stream";
     EXPECT_EQ(r.reach.open, base.open) << site << ": the reach witness's Session::is_open()";
+    EXPECT_EQ(r.returns.established_before_rc, base.established_before_rc)
+        << site << ": fixpp_session_is_established's return before the close";
+    EXPECT_EQ(r.returns.established_before, base.established_before)
+        << site << ": fixpp_session_is_established before the close";
+    EXPECT_EQ(r.returns.send_before_rc, base.send_before_rc)
+        << site << ": fixpp_session_send before the close";
     EXPECT_EQ(r.returns.close_rc, base.close_rc) << site << ": fixpp_session_close";
     EXPECT_EQ(r.returns.send_rc, base.send_rc) << site << ": fixpp_session_send";
     EXPECT_EQ(r.returns.established_rc, base.established_rc)
@@ -1961,44 +1986,45 @@ void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site) 
 // the head (T146) fails its cell. A route's parseable twin pins the same values as the route.
 constexpr EdgeBase kInSequenceBase{.logouts_after = 1, .first_logout_text = "",
                                    .rejects_after = 0, .resend_requests_after = 0, .eof = true,
-                                   .open = false, .close_rc = FIXPP_ERR_OK,
+                                   .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,  .close_rc = FIXPP_ERR_OK,
                                    .send_rc = FIXPP_ERR_INVALID_HANDLE,
                                    .established_rc = FIXPP_ERR_INVALID_HANDLE,
                                    .established = false, .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
 constexpr EdgeBase kUnarmedBase{.logouts_after = 1,
                                 .first_logout_text = "MsgSeqNum too low, expecting 3 but received 2",
                                 .rejects_after = 0, .resend_requests_after = 0, .eof = true,
-                                .open = false, .close_rc = FIXPP_ERR_OK,
+                                .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,  .close_rc = FIXPP_ERR_OK,
                                 .send_rc = FIXPP_ERR_INVALID_HANDLE,
                                 .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
                                 .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
 constexpr EdgeBase kArmedBase{.logouts_after = 0, .first_logout_text = "", .rejects_after = 0,
-                              .resend_requests_after = 0, .eof = true, .open = false,
+                              .resend_requests_after = 0, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
                               .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
                               .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
                               .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
-// fixpp_session_close returned before the reads, so the handle is already invalid for them.
+// fixpp_session_close returned before the reads, so the handle is already invalid for them, and
+// the readings before the close are not taken (-1).
 constexpr EdgeBase kLogoutSentBase{.logouts_after = 0, .first_logout_text = "",
                                    .rejects_after = 0, .resend_requests_after = 0, .eof = true,
-                                   .open = false, .close_rc = FIXPP_ERR_OK,
+                                   .open = false, .established_before_rc = -1, .established_before = false, .send_before_rc = -1,  .close_rc = FIXPP_ERR_OK,
                                    .send_rc = FIXPP_ERR_INVALID_HANDLE,
                                    .established_rc = FIXPP_ERR_INVALID_HANDLE,
                                    .established = false, .garbled_rc = FIXPP_ERR_INVALID_HANDLE,
                                    .garbled = 0};
 constexpr EdgeBase kLogonSentBase{.logouts_after = 0, .first_logout_text = "", .rejects_after = 0,
-                                  .resend_requests_after = 0, .eof = true, .open = false,
+                                  .resend_requests_after = 0, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
                                   .close_rc = FIXPP_ERR_THREAD_SESSION_LIFECYCLE,
                                   .send_rc = FIXPP_ERR_INVALID_HANDLE,
                                   .established_rc = FIXPP_ERR_INVALID_HANDLE,
                                   .established = false, .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
 constexpr EdgeBase kMarkBase{.logouts_after = 1, .first_logout_text = "", .rejects_after = 0,
-                             .resend_requests_after = 1, .eof = true, .open = false,
+                             .resend_requests_after = 1, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
                              .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
                              .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
                              .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
 constexpr EdgeBase kDeadlineBase{
     .logouts_after = 1, .first_logout_text = "ResendRequest unanswered, expecting MsgSeqNum 2",
-    .rejects_after = 0, .resend_requests_after = 0, .eof = true, .open = false,
+    .rejects_after = 0, .resend_requests_after = 0, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
     .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
     .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
     .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
@@ -2014,6 +2040,7 @@ TEST(Capi107Edge, Witness_InSequenceUnparseableHeartbeat_LateParseCloses) {
     EXPECT_TRUE(r.reach.read) << "the reach witness could not read the Session";
     EXPECT_FALSE(r.reach.open) << "the Session is open after the Heartbeat that fails its parse";
     EXPECT_EQ(r.reach.disconnected, 1U) << "Disconnected entries";
+    EXPECT_FALSE(r.returns.established_before) << "fixpp_session_is_established before the close";
 }
 TEST(Capi107Edge, Witness_InSequenceParseableHeartbeat_StaysEstablished) {
     auto const r = edge_heartbeat_witness(EdgeFrame::parseable);
@@ -2023,6 +2050,10 @@ TEST(Capi107Edge, Witness_InSequenceParseableHeartbeat_StaysEstablished) {
     EXPECT_TRUE(r.reach.read) << "the reach witness could not read the Session";
     EXPECT_TRUE(r.reach.open) << "the Session is not open after a parseable Heartbeat";
     EXPECT_EQ(r.reach.disconnected, 0U) << "Disconnected entries";
+    EXPECT_EQ(r.returns.established_before_rc, FIXPP_ERR_OK)
+        << "fixpp_session_is_established's return before the close";
+    EXPECT_TRUE(r.returns.established_before) << "fixpp_session_is_established before the close";
+    EXPECT_EQ(r.returns.send_before_rc, FIXPP_ERR_OK) << "fixpp_session_send before the close";
 }
 
 // Row D1, which parses its Logout on the base: the unparseable Logout's late-parse close and the
