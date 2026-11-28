@@ -387,7 +387,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 | D3 | the MsgSeqNum-0 silent ending's existing cells that T017 lists (T091) |
 | D6 | `Outside107.PossDupLogoutBelow_ValidOrigSendingTime_IgnoredStaysActive` *(proposed; T091a)* |
 | D7 | validation on: `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)*; validation off, above NextNumIn (R11): `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` (T134); validation on, above NextNumIn with a resend outstanding: `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)* |
-| D11f, U-13 | T107's cells and controls; T107a's vetoed and unvetoed pairs at `close(terminal)` and `Engine::stop()` (ruling R20) |
+| D11f, U-13 | T107's cells and controls; T107a's vetoed and unvetoed pairs at `close(terminal)`, `Engine::stop()` and a silent ending with an in-place reconnect (ruling R20) |
 | D12 | T103; at the gap deadline the frame is row D8b's with no `fromAdmin` (ruling R19), pinned by T106a |
 | D13 | `TooHighLogout107.LogoutWhileTheBoundAcks_Drained_NoSecondFromAdmin` *(proposed; T108a)* |
 | D14 (iii) | the 105 `Absorb` cells (T126) |

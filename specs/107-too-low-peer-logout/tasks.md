@@ -60,7 +60,7 @@ review's root cause 1 and its findings N-1 to N-3 to the bundle and this file (p
 binds the claim sites where the veto can change an outcome; `close(terminal)` and `note_engine_stop_` read none, and
 their data-model E-13 rows state "the same outcome for a vetoed and an unvetoed mark". R21: a targeted Gate A re-run
 after the pass. New tasks, lettered so no ID moves: T107a (R20's cells) and T122c (M50, R20). Amended: T112 (the veto
-reported only for a moved mark), T113a and T145 (R20's acceptance rule), T156 (N-3) and T177.
+reported only for a moved mark), T113a and T145 (R20's acceptance rule), T156 (N-3), T177 and T182.
 Every RED and guard cell is held to the O5 pass below.
 
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
@@ -1117,25 +1117,34 @@ every route; the armed route's reset for it is withdrawn.
   Write the names of these cells and controls back into plan.md's FR-006 pinning table, rows D11f and U-13 (ruling
   R12).
 - [ ] T107a [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R20; Gate A round 3, root cause 1;
-  data-model E-13's `not read` rows.)* The two claim sites that read no veto, each driven with an unvetoed and a vetoed
-  mark, `reset_on_logout` on and `reset_on_disconnect` off (so no teardown reset enters the reading). The test
-  Application keys its rejection on the mark, as in T106 (it rejects the delivery made while the too-high mark is
-  pending). Both cells of a pair read the same values for the close or the stop: W none from it (no Logout, no Reject),
-  Rj 0, R kept, fA 1 (the receipt), ev 0, End the terminal close or the stop with `onLogout` 1. Each pair is RED on
-  the base on fA (today: no receipt delivery).
+  data-model E-13's `not read` rows.)* The two claim sites that read no veto, and a silent ending followed by an
+  in-place reconnect for T112's stale veto, each driven with an unvetoed and a vetoed mark, `reset_on_logout` on and
+  `reset_on_disconnect` off (so no teardown reset enters the reading). The test Application keys its rejection on the
+  mark, as in T106 (it rejects the delivery made while the too-high mark is pending). Both cells of a pair read the
+  same values for the ending: W none from it (no Logout, no Reject), Rj 0, R kept, fA 1 (the receipt), ev 0, End that
+  ending with `onLogout` 1. Each pair is RED on the base on fA (today: no receipt delivery).
   - `TooHighLogout107.TerminalCloseWhilePending_Unvetoed_NothingWritten_ThenInSequenceLogoutResets` *(proposed)* and
     `TooHighLogout107.TerminalCloseWhilePending_Vetoed_NothingWritten_ThenInSequenceLogoutResets` *(proposed)*:
-    `close(terminal)` while the mark is pending, then T107's reconnect leg on the same `Session`. Connection 2 ends
-    with a row D1 in-sequence Logout under the knob, whose `fromAdmin` accepts, and reads W fixpp's confirming Logout,
-    R reset {1, 1}, Rj 0, fA 1 on connection 2, ev 1, End EOF with `onLogout` 1. A veto left over from connection 1's
-    mark (T112) would read R kept and Rj 1 with RefSeqNum(45) = connection 1's S there.
+    `close(terminal)` while the mark is pending, then T107's reconnect leg. Connection 2 ends with a row D1 in-sequence
+    Logout under the knob, whose `fromAdmin` accepts, and reads W fixpp's confirming Logout, R reset {1, 1}, Rj 0, fA 1
+    on connection 2, ev 1, End EOF with `onLogout` 1. After a close the same `Session` cannot carry connection 2
+    (`install_reconnected_transport` refuses while `closing_or_stopped_()`), so this leg pins the numbers and row D1's
+    reading; the stale veto is caught by the silent-ending pair below.
   - `TooHighLogout107.EngineStopWhilePending_Unvetoed_NothingWritten` *(proposed)* and
     `TooHighLogout107.EngineStopWhilePending_Vetoed_NothingWritten` *(proposed)*: `Engine::stop()` while the mark is
     pending, on the Engine rig of `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout`, with no reconnect. A rig
     that cannot drive `Engine::stop()` with a mark pending is recorded with its reason and goes to the orchestrator.
+  - `TooHighLogout107.SilentEndingWhilePending_Unvetoed_ReconnectInPlace_InSequenceLogoutResets` *(proposed)* and
+    `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` *(proposed)*: the
+    stale-veto pair (T112), on the in-place reconnect rig of
+    `ResendStateReconnect103.ArmD_MarkClearedAcrossAReconnectThroughDisconnected` (a CompID-mismatch frame while the
+    mark is pending, then `Session::drive_reconnect()` on the same `Session`, whose install clears only the mark's
+    phase). Connection 1 reads as the pairs above; connection 2 ends with a row D1 in-sequence Logout under the knob and
+    reads as the terminal pair's connection 2. A veto left over from connection 1's mark would read R kept and Rj 1 with
+    RefSeqNum(45) = connection 1's S there.
 
   Each vetoed cell goes RED under M50 (T122c); its unvetoed twin stays GREEN there, and one that goes RED is a rig
-  defect, reported. Write the four names back into plan.md's FR-006 pinning table, row D11f (ruling R12).
+  defect, reported. Write the six names back into plan.md's FR-006 pinning table, rows D11f and U-13 (ruling R12).
 - [ ] T108 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-read by T020 for a `fromAdmin` count, otherwise unmodified:
   `TooHighLogout103.*`, `ResetOnLogout104.TooHighLogout_ResetAtAcknowledgement`, `Crossing103.*` and
   `TooLowLogoutMark103.B7_*`. A count found is re-pinned here, RED first.
@@ -1181,11 +1190,14 @@ every route; the armed route's reset for it is withdrawn.
     (a claim that moved no mark reports no veto). *(Ruling R20; Gate A round 3, root cause 1 item 5.)* The reason: the
     mark setter in `on_inbound_active_too_high_logout_` assigns the whole struct
     (`peer_logout_ = peer_logout_mark{.seq …, .phase = pending}`), so the veto is cleared only when the next mark is
-    set, and a claim that moves the phase to `none` leaves it. A vetoed mark ended by `close(terminal)` or
-    `Engine::stop()` therefore leaves `phase = none` with the veto still set, and on a `Session` reused for a reconnect
-    a later claim with no mark (row D11e's, on connection 2's in-sequence Logout) would read it: no reset, and a Reject
-    with RefSeqNum(45) = the old S, which breaks row D1. The setter keeps the whole-struct assignment. Pinned by T107a's
-    terminal pair and M50's arm (b) (T122c).
+    set; a claim that moves the phase to `none` leaves it, and so does the in-place reinstall
+    (`install_reconnected_transport` writes only the mark's phase). After a silent ending the same `Session` can
+    reconnect in place (`ResendStateReconnect103.ArmD_*`'s route), so a vetoed mark ended there leaves its veto set on
+    connection 2, and that connection's
+    first claim with no mark (row D11e's, on its in-sequence Logout) would read it: no reset, and a Reject with
+    RefSeqNum(45) = the old S, which breaks row D1. (After `close(terminal)` or `Engine::stop()` the install refuses,
+    `closing_or_stopped_()`, so those endings carry no veto to a later connection.) The setter keeps the whole-struct
+    assignment. Pinned by T107a's silent-ending pair and M50's arm (b) (T122c).
   - The acknowledging claims set the flag unless the mark is vetoed; a vetoed claim writes R2's Reject after its
     Logout. They are: `send_ending_logout_` (D11a), `close(graceful)` (D11b), the liveness give-up (D11c), and the
     bound's refused claim, which hands the flag to the Logout in flight (D11d).
@@ -1265,7 +1277,7 @@ every route; the armed route's reset for it is withdrawn.
   pending mark (T112's rule dropped). RED under arm (a):
   `TooHighLogout107.TerminalCloseWhilePending_Vetoed_NothingWritten_ThenInSequenceLogoutResets` and
   `TooHighLogout107.EngineStopWhilePending_Vetoed_NothingWritten` (Rj 1 on connection 1); under arm (b):
-  `TooHighLogout107.TerminalCloseWhilePending_Vetoed_NothingWritten_ThenInSequenceLogoutResets` (connection 2: R kept,
+  `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` (connection 2: R kept,
   Rj 1). A stop cell that reads Rj 0 under arm (a), its write lost to step 2's close, is recorded with that cause and
   goes to the orchestrator.
 - [ ] T123 [US4] In `$M`'s `src/session/session.cpp`: M35: no receipt marker at `send_ending_logout_`'s owed reset. RED:
@@ -1847,7 +1859,7 @@ One build or ctest at a time throughout.
 | E2-upper | yes (R10, U-14) | T134 (`ValidationOff107.PossDupLogoutAbove_EndsAndResets`); the bytes stage 1 refuses are rows D4 and D7 (R11; T135 settled) | T138 | M41, M43 |
 | E2-lower | no | T133 [guard] | — | M38 |
 | F1 | yes: + fA, R; no write, no ev, `onLogout` 0 (Gate A round 1) | T040 (`TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets`, on the 104 LogonReceived rig, T025) | T043 | M46, M48 |
-| U-13 (no row; R10) | numbers no | T107 (`SilentEndingWhilePending_*`, J_ control) | T112 | M42 |
+| U-13 (no row; R10) | numbers no | T107 (`SilentEndingWhilePending_*`, J_ control); T107a (the stale-veto pair, R20) | T112 | M42, M50 |
 
 ## Traceability: FR/SC → tasks
 
