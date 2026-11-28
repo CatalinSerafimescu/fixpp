@@ -630,7 +630,7 @@ to the re-pinned 105 T143b cells.
 
 ### RED cells for US1 (write first)
 
-- [ ] T035 [US1] `tests/session/test_105_logout_wait.cpp` (`session_105_tests`, both roles; research decision D8
+- [X] T035 [US1] `tests/session/test_105_logout_wait.cpp` (`session_105_tests`, both roles; research decision D8
   first table; row D5). Re-pin `LogoutWait105.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce`:
   - O5 before: R {3, 3}, fA 0.
   - O5 after: R {1, 1}, fA 1, W too-low Text, Rj 0, End EOF at once with `onLogout` 1; NextNumIn 3; ev 1.
@@ -639,7 +639,7 @@ to the re-pinned 105 T143b cells.
   Re-pin `LogoutWait105Direct.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitClosedAtOnce`: fA 0 → 1, with R per T024
   (a reset assertion only if `DirectRig` sets the knob); W too-low Text, Rj 0, End closed at once with `onLogout` 1,
   ev 1.
-- [ ] T036 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. Row D5 knob pairs (FR-002, FR-003; SC-001):
+- [X] T036 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. Row D5 knob pairs (FR-002, FR-003; SC-001):
   - `TooLowPeerLogout107.KnobOn_ResetsAtTheReceipt` (Engine, both roles): R {1, 1}, fA 1, W too-low Text, Rj 0, End
     EOF at once with `onLogout` 1 on the pre-reset numbers, ev 1. RED on the store, fA and ev.
   - `TooLowPeerLogout107.KnobOff_KeepsTheNumbers` (Engine, both roles): R unchanged (C-2.2: NextNumIn unchanged,
@@ -647,7 +647,7 @@ to the re-pinned 105 T143b cells.
   - `TooLowPeerLogout107Direct.KnobOn_Resets` and `TooLowPeerLogout107Direct.KnobOff_KeepsTheNumbers` (direct
     `Session`, both roles): the same O5 values, the state being Active: R {1, 1} and R unchanged (C-2.2), fA 1, W
     too-low Text, Rj 0, End closed at once with `onLogout` 1, ev 1.
-- [ ] T037 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. The order and the send refusal (D2; C-3.1,
+- [X] T037 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. The order and the send refusal (D2; C-3.1,
   C-3.4, C-3.5; Risk R2):
   - `TooLowPeerLogout107.Order_LogoutThenFromAdminThenOnLogoutThenReset`: inside `fromAdmin` the too-low Logout is
     on the wire and the state is Active; inside `onLogout` the store holds the old numbers; at EOF they are reset;
@@ -657,7 +657,7 @@ to the re-pinned 105 T143b cells.
     Text only, Rj 0, End EOF at once with `onLogout` 1, ev 1.
 
   RED on the base: no `fromAdmin` call.
-- [ ] T038 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. `fromAdmin`'s endings (D3, R2; C-3.2,
+- [X] T038 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. `fromAdmin`'s endings (D3, R2; C-3.2,
   C-3.3; data-model E-3):
   - `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset`: W too-low Text, then Rj 1 with RefSeqNum(45)
     M, then EOF; R unchanged under the knob; fA 1 (the rejection recorded); NextNumIn unchanged; End EOF at once with
@@ -667,7 +667,7 @@ to the re-pinned 105 T143b cells.
   - `TooLowPeerLogout107.LateParseFailure_NoReset`: a too-low Logout that frames but fails the dictionary parse; End
     the late-parse close, R unchanged, fA 0, W too-low Text (written at step 2, before the parse), Rj 0, ev 1 (E-3:
     step 3's event stands). It is written in the file T025 chose for the late-parse rig, with that binary's filter.
-- [ ] T039 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. The reply endings, in the helper shape of
+- [X] T039 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. The reply endings, in the helper shape of
   `ResetOnLogout104.ReplyEndings_*` (research F-5; C-1.5, C-2.1):
   - `TooLowPeerLogout107.ReplyEndings_ToAdminThrow` and `ReplyEndings_AssignFailure`: R unchanged (no reset); the
     route returns at step 2 (data-model E-3), so fA 0, ev 0, Rj 0, W none, End Disconnected with `onLogout` 1 and
@@ -676,7 +676,7 @@ to the re-pinned 105 T143b cells.
     helper): R {1, 1} (reset); the route goes on after step 2, so fA 1, ev 1, Rj 0, End EOF at once with `onLogout` 1.
 
   Each also records W (none, or written) and End. RED on the base: the reset-cell readings.
-- [ ] T040 [US1] `tests/session/test_107_too_low_peer_logout.cpp`:
+- [X] T040 [US1] `tests/session/test_107_too_low_peer_logout.cpp`:
   - `TooLowPeerLogout107.AwaitingResendBeforeTheDeadline_Resets` (row D5 in AwaitingResend): R {1, 1}, fA 1, W
     too-low Text, Rj 0, End EOF at once with `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.CloseDuringTheReceipt_WaitsForTheReset` (C-2.5; B-104-2; Risk R1): a `close()` begun while
@@ -697,17 +697,17 @@ to the re-pinned 105 T143b cells.
       the rig cannot drive is recorded with its reason and goes to the orchestrator.
 
     RED on the base on fA and R (today the frame takes `send_ending_logout_`: no `fromAdmin`, no reset).
-- [ ] T041 [US1] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C1`). Read T035 to T040 on `$B`, with `session_107_tests`, `session_105_tests`
+- [X] T041 [US1] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C1`). Read T035 to T040 on `$B`, with `session_107_tests`, `session_105_tests`
   and the late-parse binary overlaid. Record per cell its RED reason or its guard status, the test count and the skip
   count.
 
 ### Implementation for US1
 
-- [ ] T042 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: one private predicate for E-1's
+- [X] T042 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: one private predicate for E-1's
   frame *(proposed name `is_receipt_too_low_logout_`)*. Its terms: MsgType 5; MsgSeqNum(34) parses, is not 0 and is
   below NextNumIn; no PossDupFlag(43)=Y; `validate_sequence_numbers` on (data-model E-1). Arm B, the deadline site
   (T064) and the armed branch (T065) share it (Risk R5).
-- [ ] T043 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the receipt sub-arm
+- [X] T043 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the receipt sub-arm
   `on_inbound_active_too_low_logout_` (plan Structure Decision; data-model E-2, E-3; research decision D4), beside
   `on_inbound_active_logout_`. Steps, in order:
   1. Take the receipt owner at entry (E-2), and claim the pending too-high mark (`claim_peer_logout_none_`), with no
@@ -732,38 +732,38 @@ to the re-pinned 105 T143b cells.
   Constraints (plan): the allocation posture is the plan's Constitution Check row (ruling R18), witnessed by T163c; no
   new spawned coroutine (`co_spawn`), mutex or `replay_gate` use; no new local held across an await that outlives the
   frame.
-- [ ] T044 [US1] `src/session/session.cpp`: in `on_inbound_active_out_of_sequence_`, Arm B hands E-1's frame
+- [X] T044 [US1] `src/session/session.cpp`: in `on_inbound_active_out_of_sequence_`, Arm B hands E-1's frame
   (T042's predicate) to the sub-arm. `send_ending_logout_` is unchanged for every other caller. Comments, per research
   Supersession:
   - 105 T143b's banner and Arm B's comment name "107 (B126, fixpp#719)";
   - 103 research decision D9's "Arm B … ends the session" for a Logout is replaced;
   - B-103-10's "no `fromAdmin` … and no event" for the peer's own Logout.
-- [ ] T045 [US1] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 105`, `-L 104` and `-L 103` unfiltered are GREEN, and so is the
+- [X] T045 [US1] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 105`, `-L 104` and `-L 103` unfiltered are GREEN, and so is the
   late-parse binary. Record the counts. Read the diff for any new local declared before a `co_await` that it outlives,
   and record the reading. Commit `H1`, then `codegraph sync`.
 
 ### Mutant arms for US1 (in `$M` at `H1`)
 
-- [ ] T046 [US1] In `$M`'s `src/session/session.cpp`: M1: delete the sub-arm's reset point. RED: `TooLowPeerLogout107.KnobOn_ResetsAtTheReceipt`, and after
+- [X] T046 [US1] In `$M`'s `src/session/session.cpp`: M1: delete the sub-arm's reset point. RED: `TooLowPeerLogout107.KnobOn_ResetsAtTheReceipt`, and after
   T062 also `ArmedAndUnarmed_SameNumbers`.
-- [ ] T047 [US1] In `$M`'s `src/session/session.cpp`: M2: delete the sub-arm's `fromAdmin` call. RED: `KnobOn_*`, `KnobOff_*` and `FromAdmin*`.
-- [ ] T048 [US1] In `$M`'s `src/session/session.cpp`: M3: reset despite a reject (drop the rejected guard). RED:
+- [X] T047 [US1] In `$M`'s `src/session/session.cpp`: M2: delete the sub-arm's `fromAdmin` call. RED: `KnobOn_*`, `KnobOff_*` and `FromAdmin*`.
+- [X] T048 [US1] In `$M`'s `src/session/session.cpp`: M3: reset despite a reject (drop the rejected guard). RED:
   `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset`.
-- [ ] T049 [US1] In `$M`'s `src/session/session.cpp`: M4: record Disconnected before `fromAdmin` (route the frame through `send_ending_logout_` unchanged).
+- [X] T049 [US1] In `$M`'s `src/session/session.cpp`: M4: record Disconnected before `fromAdmin` (route the frame through `send_ending_logout_` unchanged).
   RED: `TooLowPeerLogout107.Order_LogoutThenFromAdminThenOnLogoutThenReset`.
-- [ ] T050 [US1] In `$M`'s `src/session/session.cpp`: M5: call `fromAdmin` before the Logout's leaf (QuickFIX's order, against R1). RED:
+- [X] T050 [US1] In `$M`'s `src/session/session.cpp`: M5: call `fromAdmin` before the Logout's leaf (QuickFIX's order, against R1). RED:
   `TooLowPeerLogout107.SendFromFromAdmin_Refused` and `Order_*`.
 - [ ] T051 [US1] In `$M`'s `src/session/session.cpp`: M6: no receipt owner at the entry. RED: `TooLowPeerLogout107.CloseDuringTheReceipt_WaitsForTheReset`
   (and the Debug assertion of `enter_receipt_reset_point_`).
 - [ ] T052 [US1] In `$M`'s `src/session/session.cpp`: M7: widen the predicate (drop the PossDupFlag term, then the too-low term, as two arms). RED: the
   FR-006 controls of T091 and T136, and `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait`.
-- [ ] T053 [US1] In `$M`'s `src/session/session.cpp`: M8: drop the event. RED: `KnobOn_*` and `KnobOff_*`.
-- [ ] T054 [US1] In `$M`'s `src/session/session.cpp`: M10: reset on a `toAdmin` throw or a failed assign (ignore the leaf's error). RED:
+- [X] T053 [US1] In `$M`'s `src/session/session.cpp`: M8: drop the event. RED: `KnobOn_*` and `KnobOff_*`.
+- [X] T054 [US1] In `$M`'s `src/session/session.cpp`: M10: reset on a `toAdmin` throw or a failed assign (ignore the leaf's error). RED:
   `ReplyEndings_ToAdminThrow` and `ReplyEndings_AssignFailure`.
-- [ ] T054a [US1] In `$M`'s `src/session/session.cpp`: M46 *(proposed; Gate A round 1, row F1)*: the sub-arm admits
+- [X] T054a [US1] In `$M`'s `src/session/session.cpp`: M46 *(proposed; Gate A round 1, row F1)*: the sub-arm admits
   Active only, so a too-low Logout in LogonReceived keeps `send_ending_logout_`. RED:
   `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets` (fA 0, R unchanged).
-- [ ] T054b [US1] In `$M`'s `src/session/session.cpp`: M48 *(proposed; Gate A round 2, F-2)*: the sub-arm emits the
+- [X] T054b [US1] In `$M`'s `src/session/session.cpp`: M48 *(proposed; Gate A round 2, F-2)*: the sub-arm emits the
   event outside Active (step 3's state test dropped). RED: `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets`
   (ev 1).
 

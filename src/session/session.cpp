@@ -7081,8 +7081,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     if (active) {
         emit_event(fixpp::session::session_event_sequence_numbers_reset{.by_peer_request = false});
     }
-    // Step 4 (ruling R1): fromAdmin after the Logout's leaf has returned, while the state is
-    // still the frame's. Step 5: no persist, NextNumIn not advanced.
+    // Step 4: fromAdmin after the Logout's leaf has returned (data-model E-3), while the state
+    // is still the frame's. Step 5: no persist, NextNumIn not advanced.
     bool from_admin_rejected = false;
     if (engine_.application != nullptr) {
         auto cb_r = parse_and_dispatch_(
@@ -7098,8 +7098,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
             record_state_transition_(fsm_state::Disconnected);
             co_return std::unexpected(cb_r.error());
         }
-        // Ruling R2: a reject writes the in-sequence path's best-effort Reject after the Logout,
-        // RefSeqNum(45) the frame's MsgSeqNum, and suppresses the reset.
+        // A reject writes the in-sequence path's best-effort Reject after the Logout (contract
+        // C-3.2), RefSeqNum(45) the frame's MsgSeqNum, and suppresses the reset.
         if (!cb_r) {
             from_admin_rejected = true;
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,

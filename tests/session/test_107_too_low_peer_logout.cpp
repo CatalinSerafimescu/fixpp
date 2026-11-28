@@ -447,12 +447,12 @@ TEST(TooLowPeerLogout107Direct, KnobOff_KeepsTheNumbers) {
     for (auto const role : kRoles) direct_knob(role, false);
 }
 
-// ── T037: the order and the send refusal (D2; C-3.1, C-3.4, C-3.5; Risk R2) ───────────────
+// ── T037: the order and the send refusal (D2; C-3.1, C-3.4, C-3.5) ─────────────────────────
 
 // Direct: a resend_gap Scene with a GateStore and App107, whose transport callback records each
 // frame as the session hands it over, so the reading inside fromAdmin sees the Logout once the
-// leaf has returned (ruling R1). "EOF at once" reads here as Disconnected with the frame's
-// handling returning success.
+// leaf has returned (data-model E-3, step 4). "EOF at once" reads here as Disconnected with the
+// frame's handling returning success.
 TEST(TooLowPeerLogout107, Order_LogoutThenFromAdminThenOnLogoutThenReset) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));
@@ -567,7 +567,7 @@ TEST(TooLowPeerLogout107, SendFromFromAdmin_Refused) {
     }
 }
 
-// ── T038: fromAdmin's endings (D3, R2; C-3.2, C-3.3; data-model E-3) ──────────────────────
+// ── T038: fromAdmin's endings (D3; C-3.2, C-3.3; data-model E-3) ──────────────────────────
 
 TEST(TooLowPeerLogout107, FromAdminRejects_RejectAfterTheLogout_NoReset) {
     for (auto const role : kRoles) {
@@ -846,9 +846,9 @@ TEST(TooLowPeerLogout107, AwaitingResendBeforeTheDeadline_Resets) {
     }
 }
 
-// C-2.5; B-104-2; Risk R1: the receipt's reset unit is held in its reset_to (HookedStore's
+// C-2.5; B-104-2: the receipt's reset unit is held in its reset_to (HookedStore's
 // on_reset hold, released by the cell); a close() begun during the hold returns only after the
-// unit. R is read at close()'s return (ruling R17).
+// unit. R is read at close()'s return (data-model E-13, its last row).
 TEST(TooLowPeerLogout107, CloseDuringTheReceipt_WaitsForTheReset) {
     bool reset_held = false;  // declared before the rig: the store's hook writes it
     t104::Rol104 r{session_role::initiator};
@@ -992,16 +992,16 @@ TEST(TooLowPeerLogout107, Toml_ResetOnLogout_Resets) {
                     "Toml");
 }
 
-// Row F1 (Gate A round 1, F-5): the setup of
+// Row F1: the setup of
 // ResetOnLogout104.LogonReceivedLogoutWhileClosing_ResetOnceByTheArm, the acceptor's Logon arm
 // superseded with the state LogonReceived and close(graceful) held in its flush; then the peer's
 // Logout at 1, below NextNumIn 2, without 43=Y. inbound_logout_leaf_ writes in Active only, the
 // event is emitted in Active only, and onLogout fires only on an edge out of Active. R is read at
-// close()'s return (ruling R17). Two windows: the frame arrives with close() held in its flush,
-// before phase 1; or, with phase_one_in_flight, after the flush is released with close()'s
-// phase-1 Logout held in its store call and the state still LogonReceived (row D15's window).
-// W is what the frame drew, read when its handling returned; in the second window close()'s own
-// Logout completes after the release and is not the frame's.
+// close()'s return (data-model E-13, its last row). Two windows: the frame arrives with close()
+// held in its flush, before phase 1; or, with phase_one_in_flight, after the flush is released with
+// close()'s phase-1 Logout held in its store call and the state still LogonReceived (row D15's
+// window). W is what the frame drew, read when its handling returned; in the second window
+// close()'s own Logout completes after the release and is not the frame's.
 void logon_received_too_low(bool const phase_one_in_flight) {
     SCOPED_TRACE(phase_one_in_flight ? "phase 1's Logout in flight" : "close() in its flush");
     bool flush_released = false;  // declared before the session: the flush hook reads it
