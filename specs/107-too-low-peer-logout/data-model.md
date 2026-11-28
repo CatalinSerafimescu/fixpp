@@ -270,7 +270,7 @@ frame keeps the knob-off arm's deliver-without-advance.
 | Field | Where | Written by | Read by |
 |---|---|---|---|
 | the veto | the too-high mark (`Session::peer_logout_mark`, a struct nested in `Session` in `include/fixpp/session/session.hpp`, so `Session`'s size pins cover it) | the receipt's rejecting `fromAdmin` (E-10); cleared only by the setter's whole-struct assignment when the next mark is set (a claim, the transport reinstall and the exception exits write only the phase; ruling R20, tasks T112) | every consumer below that acknowledges or claims the mark where the veto can change an outcome (ruling R20); a `not read` row states why it cannot |
-| the owed reset | `Session`, session strand only | an acknowledging claim of a pending, unvetoed mark under the knob: `send_ending_logout_`, `close(graceful)`, the liveness give-up, and the bound's refused claim (for the Logout in flight) | the claiming or in-flight ending's tail, after its Disconnected; *(ruling R23)* cleared with no reset on every exit of that ending that does not reach its reset point (below) |
+| the owed reset | `Session`, session strand only | an acknowledging claim of a pending, unvetoed mark under the knob: `send_ending_logout_`, `close(graceful)`, the liveness give-up, and the bound's refused claim (for the Logout in flight) | the claiming or in-flight ending's tail, after its Disconnected; *(ruling R23)* cleared with no reset on every exit of that ending at which its Logout's writer returned an error (below) |
 
 One row per consumer of the mark's veto or of the owed reset. The claim sites are re-derived with
 `git grep -n claim_peer_logout_none_ -- src include` (tasks T016, T022); a site no row names is a missed consumer,
@@ -291,12 +291,14 @@ widened by ruling R22 so that it also sees a direct write to the veto member), e
 `on_inbound_active_too_high_logout_`, which maps to the veto's row of the field table: it is the only write that clears
 the veto. A phase write maps to the consumer row of the site that makes it; a hit no row names stops the phase.
 *(Ruling R23; Gate A loop instance 2 round 1, N-1.)* The owed flag is set by an acknowledging claim and is cleared, with
-no reset, on every exit of that claiming ending that does not reach its reset point: a Logout whose `toAdmin` throws or
-whose number cannot be assigned (`inbound_logout_leaf_`'s error returns, which `send_ending_logout_` returns at once,
+no reset, on every exit of that claiming ending at which its Logout's writer ran and returned an error: a Logout whose
+`toAdmin` throws or whose number cannot be assigned (`inbound_logout_leaf_`'s error returns, which `send_ending_logout_` returns at once,
 before its consumer; `run_logout_phase1`'s same two exits, for `close(graceful)`), and the liveness give-up's leaf,
 whose result the give-up discards today and reads for this. A Logout that is not written resets nothing, as FR-004,
-E-3 step 2 and research F-5 rule. An ending that writes nothing because no writer ran, as the D11b row's reading (i),
-is not such an exit: it reaches close's reset point and keeps its reset. So no flag-setting path reaches
+E-3 step 2 and research F-5 rule. For D11a and D11c that exit also skips the consumer; for D11b, close's body still
+reaches its reset point and skips the reset there. An ending that writes nothing because no writer ran, as the D11b
+row's reading (i), is outside the rule: the row's keying on the mode at the commit of `closing` decides, and it keeps
+its reset. So no flag-setting path reaches
 `install_reconnected_transport` with the flag set; tasks T022 re-checks that condition at implementation, D11d's
 hand-off first. Cells: tasks T106c.
 

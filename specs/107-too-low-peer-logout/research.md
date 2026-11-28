@@ -976,12 +976,13 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   it ends the session first, the clearing below applies and no reset is made, which B-104-1's no-reset list discloses
   as "a receipt `close()` could not wait for" (D7).
 - *(Ruling R23; Gate A loop instance 2 round 1, N-1.)* The flag is cleared, with no reset, on every exit of the claiming
-  ending that does not reach its reset point: a Logout whose `toAdmin` throws or whose number cannot be assigned
+  ending at which its Logout's writer ran and returned an error: a Logout whose `toAdmin` throws or whose number cannot be assigned
   (`inbound_logout_leaf_`'s error returns, which `send_ending_logout_` returns before its consumer runs;
   `run_logout_phase1`'s same two exits, for `close(graceful)`), and the liveness give-up's leaf, whose result the
   give-up discards today and reads for this. A Logout that is not written resets nothing (FR-004, data-model E-3 step 2,
-  F-5). A `close(graceful)` that writes nothing because no writer ran (data-model E-13's D11b reading (i)) is not such
-  an exit and keeps its reset. The rule is stated by the flag's exits, not by the mark's clears below, which missed the
+  F-5). For D11a and D11c that exit also skips the consumer; for D11b, close's body still reaches its reset point and
+  skips the reset there. A `close(graceful)` that writes nothing because no writer ran (data-model E-13's D11b reading
+  (i)) is outside the rule: the row's keying on the mode at the commit of `closing` decides, and it keeps its reset. The rule is stated by the flag's exits, not by the mark's clears below, which missed the
   leaf-error return: a flag left set there would be read by the next consumer, a later `close(graceful)`'s body or the
   give-up's own tail, and reset after a Logout that was never written. So no flag-setting path reaches
   `install_reconnected_transport` with the flag set (tasks T022 re-checks this, D11d's hand-off first; tasks T106c).

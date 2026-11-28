@@ -70,7 +70,7 @@ cells' mutants), T156 (the force-close's lost Reject).
 **Ruling R22 (2026-11-28)** widens E-13's second census recipe (T113a, T145) and re-aims M33 at T107a's silent-ending
 pair (T107, T107a, T121, and the traceability rows D11f and U-13). R23 (2) supersedes the re-aim.
 **Ruling R23 (2026-11-28; Gate A loop instance 2 round 1)** clears the owed reset, with no reset, on every exit of a
-claiming ending that does not reach its reset point (data-model E-13, research decision D11, C-9.12, T112), widens
+claiming ending at which its Logout's writer returned an error (data-model E-13, research decision D11, C-9.12, T112), widens
 research decision D7's no-reset list to an ending Logout of any kind, gives M33 no cell by construction (T121; T022
 re-checks the condition) and keys M42's fallback on its scene (T107, T124). New tasks, lettered so no ID moves: T106c
 (the leaf-error pair) and T122d (M51). Amended: T022, T106a (N-3), T107, T107a, T112, T121, T124 and T177.
@@ -1318,7 +1318,7 @@ every route; the armed route's reset for it is withdrawn.
     veto: they have the same outcome for a vetoed and an unvetoed mark (no write, no Logout reset, no Reject;
     data-model E-13; cells T107a).
   - *(Ruling R23 (1); Gate A loop instance 2 round 1, N-1.)* The flag is also cleared with no reset on every exit of
-    the claiming ending that does not reach its reset point: `inbound_logout_leaf_`'s error returns (a `toAdmin` throw,
+    the claiming ending at which its Logout's writer returned an error: `inbound_logout_leaf_`'s error returns (a `toAdmin` throw,
     a failed `assign_outbound`), which `send_ending_logout_` returns at once, before its consumer; `run_logout_phase1`'s
     same two exits, for `close(graceful)`; and the give-up's leaf in `run_liveness_loop_body_`, whose result is read for
     this where today it is discarded. A Logout that is not written resets nothing (FR-004, data-model E-3 step 2,
