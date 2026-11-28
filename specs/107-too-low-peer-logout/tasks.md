@@ -1845,8 +1845,9 @@ every route; the armed route's reset for it is withdrawn.
 - [X] T119 [US4] In `$M`'s `src/session/session.cpp`: M31: call `fromAdmin` outside the mark-setting branch. RED:
   `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin`.
 - [ ] T120 [US4] In `$M`'s `src/session/session.cpp`: M32: call `fromAdmin` again at the bound's acknowledgement. RED:
-  `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` and
-  `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`.
+  `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`, in all four arms. *(Ruling R35 (2).)*
+  `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` is not M32's cell: there the peer's resent Logout
+  claims the mark, so the bound never acknowledges and M32's extra `fromAdmin` never runs.
 - [ ] T121 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: M33 *(ruling R23 (2), superseding R22 (2))*: keep
   the owed reset across the transport reinstall. No cell by construction: every flag-setting ending reaches a consumer
   that acts on an actionable record and clears one that is not, before the reinstall (data-model E-13's keying, ruling
