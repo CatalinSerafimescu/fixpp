@@ -5766,8 +5766,14 @@ bool Session::inbound_sending_time_ok_(
 // that was not transmitted records Disconnected as before. While a wait is armed the deadline
 // does not fire (W-7). No handler stands around the leaf: a cancelled store call
 // of the Logout ends the frame at on_inbound_active_'s catch (§10, D-OUT-2 and D-OUT-4).
+// 107 (B126, fixpp#719; data-model E-4) supersedes that ending for the peer's Logout its caller
+// hands over (receipt_route set): past the deadline the frame takes the receipt sub-arm,
+// on_inbound_active_too_low_logout_, whose step 2 writes this Logout, then the event, fromAdmin,
+// Disconnected and the reset under the knob; this site writes no Logout and claims no mark of
+// its own (the sub-arm's step 1 claims it).
 asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_gap_deadline_(
-    bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept {
+    bool tic, fixpp::session::detail::FrameHeader const& hdr,
+    std::span<const std::byte> receipt_frame, inbound_route const* receipt_route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // 105 (C-2 W-7): while the wait is armed the deadline does not fire; the wait's own ending
     // is already running.
@@ -5807,6 +5813,15 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_ga
     const std::string_view text{text_buf.data(),
                                 static_cast<std::size_t>(text_end - text_buf.data())};
     const auto st52 = stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);
+    // 107 (B126, fixpp#719; data-model E-1b, E-4): the receipt sub-arm, with the deadline's
+    // Logout as its step 2's; the text and the stamp live in this frame across its await.
+    if (receipt_route != nullptr) {
+        FIXPP_INBOUND_SPLIT_AWAIT(
+            lo, tic,
+            on_inbound_active_too_low_logout_(tic, receipt_frame, hdr, *receipt_route, st52.value,
+                                              text));
+        co_return lo;
+    }
     // 105 (research D2 item 1): an R-2 ending, through send_ending_logout_, which claims a
     // pending mark (103 research D4.6) and records Disconnected unless the wait was armed; the
     // frame at the deadline decides the kind there (T143c).
@@ -6636,8 +6651,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
 }
 
 // Research D2 item 3. At NextNumIn, the in-sequence route. Off NextNumIn,
-// acknowledge_peer_logout_'s shape, with no number consumed, no persist and no fromAdmin. The leaf
-// would write nothing (the owner is set), so it is not called.
+// acknowledge_peer_logout_'s shape, with no number consumed and no persist. The leaf would write
+// nothing (the owner is set), so it is not called. 107 (B126, fixpp#719) research decision D5
+// (OR-7) supersedes "no fromAdmin" off NextNumIn (data-model E-7): fromAdmin runs between the
+// event and Disconnected for a frame whose MsgSeqNum(34) parses and is not 0, at any number off
+// NextNumIn and with sequence validation on or off, except a PossDupFlag(43)=Y frame below
+// NextNumIn (data-model E-8). A reject writes no Reject (data-model E-11: fixpp's own Logout is on
+// the wire) and suppresses the reset; a throw returns app_callback_threw with no reset; a late
+// parse failure closes the session with no reset.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_ending_response_(
     bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
     inbound_route const& route) noexcept {
@@ -6658,10 +6679,31 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_ending_respon
     }
     // Off NextNumIn:
     pending_receipt_owner const receipt_owner{*this};
+    // The response test admits a 35=5 frame here only while a wait armed after Active is open.
+    assert(own_logout_on_the_wire_());
     resolve_ending_wait_();
     emit_event(fixpp::session::session_event_sequence_numbers_reset{.by_peer_request = false});
+    bool from_admin_rejected = false;
+    if (engine_.application != nullptr && seq != 0 &&
+        !(hdr.poss_dup_flag == "Y" && seq < seqnum_mgr_.next_inbound_unsafe())) {
+        auto cb_r = parse_and_dispatch_(
+            frame, inbound_parse_buffer, route,
+            [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+        // 092 contract C-6: a late parse failure closes the session. The receipt ends first, so
+        // that close() does not wait for its own caller.
+        if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+            release_pending_receipt_();
+            co_return co_await close_on_late_parse_failure_();
+        }
+        if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
+            record_state_transition_(fsm_state::Disconnected);
+            co_return std::unexpected(cb_r.error());
+        }
+        // A reject suppresses the reset; own_logout_on_the_wire_ holds here, so no Reject.
+        from_admin_rejected = !cb_r;
+    }
     record_disconnected_unless_already_();
-    if (cfg_.reset_on_logout) {
+    if (!from_admin_rejected && cfg_.reset_on_logout) {
         co_await asio::this_coro::reset_cancellation_state();
         if (enter_receipt_reset_point_()) {
             co_await run_receipt_reset_unit_();
@@ -6821,9 +6863,21 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     // fixpp#537 (D-537-5): the gap's deadline, for any frame that reaches this function (none
     // advances NextNumIn; 103 research D6). It does not read chk_error (§4.7), and it runs
     // ahead of Arm B and of the Heartbeat
-    // and PossDup arms, so ahead of the PossDup redelivery's fromApp.
+    // and PossDup arms, so ahead of the PossDup redelivery's fromApp. 107 (B126, fixpp#719;
+    // data-model E-1b, E-4): the peer's Logout without PossDupFlag(43)=Y, with sequence
+    // validation on, below NextNumIn (row D8a, is_receipt_too_low_logout_'s frame) or above it
+    // (row D8b), is handed to the deadline as a receipt, so past the deadline it takes the receipt
+    // sub-arm with the deadline's Logout. The PossDup Logout at the deadline keeps the deadline's
+    // own ending here.
     {
-        FIXPP_INBOUND_SPLIT_AWAIT(expired, tic, resend_gap_deadline_(tic, hdr));
+        bool const deadline_receipt =
+            is_receipt_too_low_logout_(hdr) ||
+            (cfg_.validate_sequence_numbers &&
+             chk_error == fixpp::core::error::session_seqnum_too_high && hdr.msg_type == "5" &&
+             hdr.poss_dup_flag != "Y");
+        FIXPP_INBOUND_SPLIT_AWAIT(
+            expired, tic,
+            resend_gap_deadline_(tic, hdr, frame, deadline_receipt ? &route : nullptr));
         if (expired) {
             co_return *expired;
         }
@@ -7137,6 +7191,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
     // point or its exit. In Active and LogonReceived alike.
     pending_receipt_owner const receipt_owner{*this};
     bool from_admin_rejected = false;
+    // 107 (B126, fixpp#719; data-model E-11): read before the wait below is resolved.
+    bool const own_logout = own_logout_on_the_wire_();
     // 105 (research D2 item 3): the peer's in-sequence response ends a wait armed after Active
     // at this arm's entry; the leaf below writes nothing (the owner is set).
     if (ending_wait_.phase == ending_wait_state::phase_t::armed) {
@@ -7192,10 +7248,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
         }
         // fromAdmin reject on Logout: emit Reject(35=3) but still disconnect.
         // Best-effort: proceed even if assign or emit fails (session disconnects
-        // regardless).
+        // regardless). 107 (B126, fixpp#719) research decision D10 narrows this: no Reject when
+        // fixpp's own Logout is on the wire (own_logout_on_the_wire_; data-model E-11).
         if (!cb_r) {
             // 104 (contract RR-1): a fromAdmin reject ends the receipt before its reset point.
             from_admin_rejected = true;
+        }
+        if (!cb_r && !own_logout) {
             const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)

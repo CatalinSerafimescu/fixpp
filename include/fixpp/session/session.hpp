@@ -1584,8 +1584,10 @@ private:
     // armed: an armed wait routes a 35=5 frame to on_inbound_ending_response_ first.
     [[nodiscard]] bool is_receipt_too_low_logout_(
         fixpp::session::detail::FrameHeader const& hdr) const noexcept;
-    // 107 (B126, fixpp#719; research decisions D1 to D4; data-model E-2, E-3): the receipt sub-arm
-    // for is_receipt_too_low_logout_'s frame, beside on_inbound_active_logout_. Absorbed during an
+    // 107 (B126, fixpp#719; research decisions D1 to D5; data-model E-2 to E-4): the receipt sub-arm
+    // for is_receipt_too_low_logout_'s frame, and at the gap deadline for that frame or a too-high
+    // Logout without PossDupFlag(43)=Y (data-model E-1b), which resend_gap_deadline_ hands it with
+    // the deadline's Text(58); beside on_inbound_active_logout_. Absorbed during an
     // ending in progress (W-8); otherwise it owns the receipt, claims a pending too-high mark,
     // writes the Logout through inbound_logout_leaf_ (the reply kind; text is its Text(58)),
     // emits the sequence_numbers_reset event in Active, calls fromAdmin (a reject adds the
@@ -1617,9 +1619,14 @@ private:
     // NextNumIn can take while a resend is outstanding without ending the session. nullopt:
     // not expired, the caller goes on. Otherwise the caller returns the value at once: the
     // session has sent a Logout with a Text(58), where it could be built, and is
-    // Disconnected. Off when HeartBtInt <= 0 or the session has no clock.
+    // Disconnected. Off when HeartBtInt <= 0 or the session has no clock. 107 (B126,
+    // fixpp#719; data-model E-4): a caller that passes receipt_route (and the frame) hands the
+    // peer's Logout to on_inbound_active_too_low_logout_ past the deadline, with the deadline's
+    // Text(58) as its Logout's; with none the deadline's own ending runs, as before.
     [[nodiscard]] inbound_continue_t resend_gap_deadline_(
-        bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept;
+        bool tic, fixpp::session::detail::FrameHeader const& hdr,
+        std::span<const std::byte> receipt_frame = {},
+        inbound_route const* receipt_route = nullptr) noexcept;
     // fixpp#537 (D-537-6, D-537-8): the in-sequence TestReqID(112) disposition for a
     // Heartbeat that does not advance NextNumIn, by classify_test_req_id_ (105, ruling D-d).
     // False only for a mismatch, and the session is then Disconnected. The caller tests that a
@@ -2304,6 +2311,14 @@ private:
             return;
         }
         record_state_transition_(fsm_state::Disconnected);
+    }
+    // 107 (B126, fixpp#719; data-model E-11): fixpp's own Logout is on the wire or being
+    // written, so fixpp is the logout initiator and a rejecting fromAdmin writes no Reject after
+    // it (FIX 4.4 Vol. 2, p. 25). True while an ending wait armed after Active is open; a site
+    // reads it before resolve_ending_wait_ ends that wait.
+    [[nodiscard]] bool own_logout_on_the_wire_() const noexcept {
+        return ending_wait_.phase == ending_wait_state::phase_t::armed &&
+               ending_wait_.from_active();
     }
     // The peer's Logout during a wait armed after Active (research D2 item 3): at NextNumIn the
     // in-sequence route (check_inbound, then on_inbound_active_logout_), off NextNumIn its own.
