@@ -14,20 +14,20 @@ Each is a recipe; record its output in tasks.md, not here.
   `git grep -n -E 'BelowNextNumIn|TooLow.*Logout|Logout.*TooLow|Qfj750' -- tests bindings`; and, for ruling R5's routes,
   `git grep -n -E 'AtGapDeadline|EndsWait|expect_response|expect_gap_deadline_logout_no_wait' -- tests bindings`; for every hit, read which frame
   is too low (its MsgType) and whether it asserts the store, `from_admin_logouts`, the event or `onLogout`. The table in
-  research D8 is the floor, not the census.
+  research decision D8 is the floor, not the census.
 - **Comments that state the old behaviour:** `git grep -n -E 'fromAdmin is not called|no receipt reset|no reset' -- src/session tests/session`,
   each read for whether it describes this route (they are superseded, research "Supersession").
 - **The knob-off arm's admin delivery cell:** `git grep -n -E 'KnobOff|validate_sequence_numbers = false' -- tests/session`;
-  find one that feeds an out-of-sequence admin frame with the knob off, else add the control cell of research D8.
+  find one that feeds an out-of-sequence admin frame with the knob off, else add the control cell of research decision D8.
 - **No C reach:** `git grep -n reset_on_logout -- include/fix src/capi bindings` must print nothing, and `CapiApplication`
-  in `src/capi/capi_internal.hpp` must not override `fromAdmin`. If either changes, research D6 is reopened.
-- **The C-reachable edge of research D6 (MANDATORY, ruling R4; its outcome decides C-ABI 1.20):** on a C session with
+  in `src/capi/capi_internal.hpp` must not override `fromAdmin`. If either changes, research decision D6 is reopened.
+- **The C-reachable edge of research decision D6 (MANDATORY, ruling R4; its outcome decides C-ABI 1.20):** on a C session with
   inbound validation off, feed a too-low Logout that frames
   but fails the dictionary parse (the `UnparseableFrameDisposition.LateSite_*` filler), then call `fixpp_session_close` and
   `fixpp_session_send` and read `fixpp_session_is_established`; compare against the same scene on `b93b8a28` (the reference: no route parses the frame there), with a twin fed a
   parseable Logout as a control that must read the same on the base. "Returns differently" is a different return of
   `fixpp_session_close` or `fixpp_session_send`, or a different `fixpp_session_is_established` reading;
-  `fixpp_session_garbled_frame_count` is read beside them as a control (research D6). Run it twice: with no ending wait armed, and with the session's own ending wait armed (R5
+  `fixpp_session_garbled_frame_count` is read beside them as a control (research decision D6). Run it twice: with no ending wait armed, and with the session's own ending wait armed (R5
   adds a parse on that branch, OR-7). *(Widened by ruling R7:)* run it also on LogoutSent (a C session's
   `fixpp_session_close`, the peer's confirming Logout the one that fails the parse) and on LogonSent (a C initiator
   whose Logon the peer refuses with such a Logout), where `fromAdmin`'s parse is new. *(Widened by ruling R9, U-7:)*
@@ -42,7 +42,7 @@ Each is a recipe; record its output in tasks.md, not here.
   a row of research's enumeration. A hit no row covers is a missed row, reported (research Risk R7), not a scope change.
 - **The class's cells:** `git grep -n -E 'LogonSentLogout_|Answered_|NotConnectedLogout|TooHighLogout_|ClaimedBy|H_LogoutResentInSequence|MsgSeqNumZero|PossDupLogout|from_admin_count\("5"\)|from_admin_logouts' -- tests`;
   for every hit, read its row in the enumeration and whether it asserts the store, a `fromAdmin` count, a Reject after
-  a Logout, or the mTLS gate's event; research D8's class table is the floor.
+  a Logout, or the mTLS gate's event; research decision D8's class table is the floor.
 - **Callback-order cells (ruling R7, row A7):** `git grep -n -E 'CloseExpect|order = \{' -- tests/session`; each cell
   whose `close(graceful)` the peer answers in LogoutSent gains a `fromAdmin` entry after `onLogout`, which fires at
   fixpp's own Active→LogoutSent edge (data-model E-9).
@@ -50,7 +50,7 @@ Each is a recipe; record its output in tasks.md, not here.
   for each, read whether fixpp's own Logout was the response (the Reject stays) or the initiator's (the Reject goes).
 - **Ruling R9's cells:** `git grep -n -E 'from_admin_count|from_admin_types|from_admin_logouts' -- tests/session/test_103_* tests/session/test_104_*`;
   every cell that sets a too-high Logout's mark and reads a `fromAdmin` count changes by one for the receipt (U-7), and
-  research D8's re-pins are the floor. For U-11: `git grep -n -E 'validate_sequence_numbers *= *false' -- tests`, and
+  research decision D8's re-pins are the floor. For U-11: `git grep -n -E 'validate_sequence_numbers *= *false' -- tests`, and
   for each hit whether it feeds a readable Logout off NextNumIn.
 - **No C reach for U-11:** `git grep -n -i validate_sequence -- include/fix src/capi bindings` must print nothing; run
   `git grep -n reset_on_logon -- include/fix/c_api` first, which must print its setter, so the search can report a hit.
@@ -58,7 +58,7 @@ Each is a recipe; record its output in tasks.md, not here.
   each pin that covers `Session` or the mark is re-read after the change, and a full `-k 0` build runs before the first
   labelled push.
 - **The owed claim reset's consumers (U-8):** `git grep -n 'logout_in_flight_ = true' -- src/session`; every site that
-  sets the Logout owner is an ending whose tail must consume or clear the owed reset (research D11), or a D11d reset
+  sets the Logout owner is an ending whose tail must consume or clear the owed reset (research decision D11), or a D11d reset
   is dropped silently; each is mapped to its consumer in tasks.md.
 - **U-13's silent endings:** `git grep -n -E 'end_session_silently_\(|record_state_transition_\(fsm_state::Disconnected\)' -- src/session/session.cpp`;
   each site that can run while a mark is pending is a route of plan U-13 (ruled by R10: outside the class, no reset,
@@ -68,19 +68,19 @@ Each is a recipe; record its output in tasks.md, not here.
 
 ## 2. RED on the base
 
-Every new cell of research D8 is first built and run against `b93b8a28`'s `src/` (the cell file alone added), and its
+Every new cell of research decision D8 is first built and run against `b93b8a28`'s `src/` (the cell file alone added), and its
 failing assertion recorded: the store reading for the knob-on cells, `from_admin_logouts` and the event for every cell,
 the Reject for the reject cell. A new cell that passes on the base is not a witness: either it is a control (say so) or
 its rig does not reach the route.
 
 ## 3. Cells, by step
 
-1. The re-pinned 105 cells (research D8's table): edited to the new expectations, RED on the base.
+1. The re-pinned 105 cells (research decision D8's table): edited to the new expectations, RED on the base.
 2. `session_107_tests`: the new cells, ctest label as the 105 binaries' (re-derive from `tests/session/CMakeLists.txt`).
-3. The controls of research D8, unmodified.
-4. *(Ruling R7:)* the class re-pins and new cells of research D8, one cell per enumeration row that changes, and the
-   parity cells of SC-002, one per frame class of research D9. Each re-pin RED on the base first.
-5. *(Ruling R9:)* research D8's R9 cells: the mark's receipt (D10, D12), the claim sites with their vetoed twins
+3. The controls of research decision D8, unmodified.
+4. *(Ruling R7:)* the class re-pins and new cells of research decision D8, one cell per enumeration row that changes, and the
+   parity cells of SC-002, one per frame class of research decision D9. Each re-pin RED on the base first.
+5. *(Ruling R9:)* research decision D8's R9 cells: the mark's receipt (D10, D12), the claim sites with their vetoed twins
    (D11a to D11d, D11f), LogonSent's throw and late parse failure, and the validation-off Logout (E1 and, since ruling R10,
    E2-upper, with E2-lower's control); the two U-7 re-pins edited first, RED on the base.
 6. *(Ruling R13:)* the frame classes in LogoutSent and LogonSent (tasks T075a, T075b): the 34 = 0 cells with the knob on
@@ -96,7 +96,7 @@ its rig does not reach the route.
 | M4: record Disconnected before `fromAdmin` (route through `send_ending_logout_` unchanged) | `Order_LogoutThenFromAdminThenOnLogoutThenReset` |
 | M5: call `fromAdmin` before the Logout's leaf | `SendFromFromAdmin_Refused`, `Order_*` |
 | M6: no receipt owner at the entry | `CloseDuringTheReceipt_WaitsForTheReset` (and the Debug assertion) |
-| M7: widen the predicate (drop the PossDupFlag or the too-low term) | the FR-006 controls of research D8 |
+| M7: widen the predicate (drop the PossDupFlag or the too-low term) | the FR-006 controls of research decision D8 |
 | M8: drop the event | `KnobOn_*`, `KnobOff_*` |
 | M9: the deadline site keeps `send_ending_logout_` for the frame | `AtTheGapDeadline_DeadlineLogoutThenReset` |
 | M10: reset on a `toAdmin` throw or failed assign (ignore the leaf's error) | `ReplyEndings_ToAdminThrow`, `ReplyEndings_AssignFailure` |
@@ -145,7 +145,7 @@ Owner scope (as 106): targeted runs by label or binary on each lane, plus ONE fu
   `session_537_gap_deadline`, `capi_recovery_liveness`, `interop_thorny_recovery_us2_tests`,
   `session_inbound_poss_dup_tolerance`, `session_unparseable_frame_disposition`; since ruling R9
   `session_validation_compat_toggles` and `session_099_routing_tests` (the entry that compiles
-  `test_099_dispatch_sites.cpp`); and the entries that hold research D8's other controls:
+  `test_099_dispatch_sites.cpp`); and the entries that hold research decision D8's other controls:
   `session_admin_emit_toadmin_coverage`, `session_563_564_callback_send`, `application_lifecycle_019` (binary
   `application_lifecycle_019_test`) and `capi_inbound_frame_dispositions` (binary
   `capi_inbound_frame_dispositions_test`, which compiles the `CapiC7Witness` cells of
@@ -168,5 +168,5 @@ Constitution Check, VIII).
 - `python3 tools/check_line_citations.py --range origin/main..HEAD` clean.
 - `.claude/scripts/check-comment-claims.py --root <tree> --base origin/main` (parent repository's script) on the added
   comments.
-- The B&L delta of research D7 applied to the LIVE file; `B&L delta` recorded for Gate B.
+- The B&L delta of research decision D7 applied to the LIVE file; `B&L delta` recorded for Gate B.
 - `closingIssuesReferences` on the PR lists fixpp#719 only.

@@ -124,7 +124,7 @@ writes no record: it is not a failure, since nothing is owed to the later connec
 | A PossDup Logout below NextNumIn where the session does not end on it, validation on before the deadline (row D6) or off (row E2-lower) (C-4.1, C-4.2) | ignored; the session stays; no `fromAdmin`, no reset (FIX-SL §4.8.7) | processed (no number check for a Logout): `fromAdmin`, reply, reset, ends | the same (after `validatePossDup`) | the same |
 | A PossDup Logout with OrigSendingTime later than SendingTime, wherever stage 1 runs, above NextNumIn with validation off included (C-9.7; ruling R11) | Reject (371=122, 373=10), Logout, reset; no `fromAdmin` (FIX-SL §9.4) | not checked on a Logout: `fromAdmin`, reply, reset | `validatePossDup`: Reject, Logout, no `fromAdmin`, no reset | not checked: `fromAdmin`, reply, reset |
 | MsgSeqNum(34) of 0, LogoutSent and LogonSent included (C-9.7; ruling R13) | the session ends; no `fromAdmin`, no reset (FIX 4.4 Vol. 1: a SeqNum must be positive) | 34 not read: `fromAdmin`, reset | `getInt` reads 0: `fromAdmin`, no advance, reset | `fromAdmin`, reset before its number checks; in LogonSent no `fromAdmin`, no reset (`logonState` refuses a non-Logon) |
-| MsgSeqNum(34) missing (C-9.7) | the session ends; no `fromAdmin`, no reset (FIX-SL §4.5.3) | with a data dictionary: a Reject (required header field), stays logged on | the same (`validateIncomingMessage`) | the same, with its `Validator` |
+| MsgSeqNum(34) missing (C-9.7; LogoutSent and LogonSent included, ruling R13) | the session ends; no `fromAdmin`, no reset (FIX-SL §4.5.3) | with a data dictionary: a Reject (required header field), stays logged on | the same (`validateIncomingMessage`) | the same, with its `Validator` |
 | BeginString differs (C-4.5) | the session ends silently (pre-existing; fixpp#738, ruling R14) | processed (`UnsupportedVersion` → `nextLogout`) | the same | `checkBeginString` refuses |
 | Validation off, an out-of-sequence Logout without 43=Y, no wait (C-9.11) | the session ends: a plain reply, `fromAdmin` after it, NextNumIn not advanced, reset (ruling R9) | no number check on a Logout: `fromAdmin`, plain reply, advanced, reset, ends | the same, advanced only in sequence | the same, not advanced |
 | Validation off, a PossDup Logout above NextNumIn that stage 1 passed, no wait (C-9.11) | as the row above (ruling R10, U-14) | as the row above (no 122 check on a Logout) | as the row above, after `validatePossDup` passes | as the row above |
@@ -132,7 +132,7 @@ writes no record: it is not a failure, since nothing is owed to the later connec
 
 Notes on the rows:
 - The reply and the termination after a rejecting `fromAdmin` are the FIX documents' (owner rule, step 1).
-- `fromAdmin`'s position is research D2's choice (OR-1): QuickFIX's order would let a send from `fromAdmin` precede the
+- `fromAdmin`'s position is research decision D2's choice (OR-1): QuickFIX's order would let a send from `fromAdmin` precede the
   ending Logout, and would make a throwing `fromAdmin` write after the throw.
 
 ## C-8. Disclosed

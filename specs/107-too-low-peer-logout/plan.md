@@ -42,7 +42,7 @@ deadline cases into 107 (OR-6, OR-7).
    PossDupFlag(43) but a PossDup Logout below NextNumIn, validation on or off; FR-009, item 8.)*
 6. **Surfaces (D6, OR-5, ruling R4):** no C-ABI change (C cannot set `reset_on_logout` and has the default `fromAdmin`),
    on the condition of quickstart §1's mandatory check (U-3); no C++ public change; TOML's existing key reaches the reset.
-   *(Amended for ruling R9:)* the C++ `Session` layout changes (the mark's veto, the owed claim reset; research D11);
+   *(Amended for ruling R9:)* the C++ `Session` layout changes (the mark's veto, the owed claim reset; research decision D11);
    the mark route's new parse joins R4's check; the validation-off route is not C-reachable (no C setter).
 7. **B&L (D7):** B-104-1, B-103-7, B-103-10, B-105-2, B-537-2, 104's DQ-12, DQ-12a and DQ-14, and the 105 Departures
    rows amended; a 107 section (B-107-1, the class) with its Departures table and its surfaces line; no limitation from
@@ -59,7 +59,7 @@ deadline cases into 107 (OR-6, OR-7).
 9. **No Reject after fixpp's own Logout (ruling R8, D10).** On the armed wait, LogoutSent, the give-up's and close's
    Logout in flight, a rejecting `fromAdmin` writes no Reject (FIX 4.4 Vol. 2, p. 25); R2 stays where fixpp's Logout
    is the response.
-10. **Ruling R9 (research D11).** The 103 mark's `fromAdmin` runs at receipt, after the mark is set and before
+10. **Ruling R9 (research decision D11).** The 103 mark's `fromAdmin` runs at receipt, after the mark is set and before
    fixpp's ResendRequest (U-7); a rejecting one's veto travels with the mark, so the acknowledgement or the claim makes
    no reset, and its Reject follows the Logout that acknowledges or claims the mark (I-3, confirmed by ruling R10). The ending
    that claims a pending mark owes the reset, decided at the claiming site and consumed after its Disconnected (U-8).
@@ -121,7 +121,7 @@ change); tests; B&L.
 
 No NEEDS CLARIFICATION remains at plan level: research.md resolves each point, the orchestrator ruled on the points with a real choice
 (R1 to R9), U-4 to U-6 are settled by R7 and R8, U-7 and U-9 to U-12 by R9 (U-11 widens the class by ruling, to
-enumeration row E1), and U-8's mechanism is research D11. I-3, U-13 and U-14 are settled by ruling R10 (U-14 adds row E2's
+enumeration row E1), and U-8's mechanism is research decision D11. I-3, U-13 and U-14 are settled by ruling R10 (U-14 adds row E2's
 upper half to the class). The point R10 left open, a PossDup Logout with validation off that stage 1 refuses
 (research's section "T135"), is settled by ruling R11 (below).
 
@@ -136,7 +136,7 @@ upper half to the class). The point R10 left open, a PossDup Logout with validat
 | XVI §3 | `/clarify` before `/plan` (session FSM, error semantics) | PASS: the 2026-11-27 session in spec.md |
 | XVI §4, XVII §1 | `/analyze`; Gate A triggers: the session FSM and the recovery contract (a reset point, a callback on an ending route) | Gate A REQUIRED; `/analyze` after `/tasks` |
 | Appendix A, XI §7, XII §9 | the four controls for a Session FSM trigger (recovery semantics): `/clarify`, `/analyze`, Gate A, user `/plan` sign-off | `/clarify`: PASS (spec.md Clarifications). `/analyze`: owed after `/tasks`. Gate A: owed. User `/plan` sign-off: SATISFIED by the owner's pre-approval under the 2026-11-27 delegation ("Yes, please run 107 end-to-end"; plan sign-off pre-approved, read with the 106 precedent), recorded in the parent repository's `decisions/speckit/107-too-low-peer-logout-owner-rulings.md` |
-| X §6, §7 | ABI-affecting controls; a breaking C-ABI change declared | NOT TRIGGERED for the C ABI: no C-observable change (D6), subject to ruling R4's mandatory check (U-3), which since ruling R7 also covers LogoutSent (a C session's close, answered) and LogonSent (a C initiator refused), where `fromAdmin`'s parse is new, and since ruling R9 the 103 mark's receipt (U-7); since the step 9 audit it names every such route, the gap deadline (D8a, D8b), the immediate acknowledgement (D9) and a Logout of fixpp's in flight (D14 (ii), D15) included (research decision D6). The validation-off route (U-11) has no C setter. The C++ `Session` layout changes (R9, research D11), recorded in B&L. Gate A still reviews D6's reading |
+| X §6, §7 | ABI-affecting controls; a breaking C-ABI change declared | NOT TRIGGERED for the C ABI: no C-observable change (D6), subject to ruling R4's mandatory check (U-3), which since ruling R7 also covers LogoutSent (a C session's close, answered) and LogonSent (a C initiator refused), where `fromAdmin`'s parse is new, and since ruling R9 the 103 mark's receipt (U-7); since the step 9 audit it names every such route, the gap deadline (D8a, D8b), the immediate acknowledgement (D9) and a Logout of fixpp's in flight (D14 (ii), D15) included (research decision D6). The validation-off route (U-11) has no C setter. The C++ `Session` layout changes (R9, research decision D11), recorded in B&L. Gate A still reviews D6's reading |
 | IV | the C++ library is primary; no new C symbol | PASS |
 | XVI §6 | the orchestrator does not implement | this bundle is docs only |
 
@@ -145,12 +145,12 @@ upper half to the class). The point R10 left open, a PossDup Logout with validat
 | Article | Clause | Design's answer |
 |---|---|---|
 | VI | FIX coverage | FIX-SL §4.8.1 and FIX-TC 2(c) keep their reply (C-1). No coverage-index row changes state unless tasks T181 finds an OFFICIAL catalogue row this feature owns (its Feature column names 107, or its subject is fixpp#719 or B126): such a row flips to `done` with its entry; a row 107 only amends keeps its state and gains a dated note |
-| VII §3, §4 | TDD; no code without a test | every new behaviour has a cell RED on `b93b8a28` (research D8, quickstart §2); the re-pinned 105 cells are edited before the code |
+| VII §3, §4 | TDD; no code without a test | every new behaviour has a cell RED on `b93b8a28` (research decision D8, quickstart §2); the re-pinned 105 cells are edited before the code |
 | VII §5 | the conformance corpus | unchanged reply for 2(c); the corpus runs as for any PR |
 | VII §7 | fuzzing for parser-touching code | not triggered: no parser change. The new routes call the existing `parse_and_dispatch_` over the same inbound parse buffer, with the frame bytes a Logout at NextNumIn already brings to it (only MsgSeqNum(34) differs), so no input reaches the parser that it could not reach at the base; the existing harnesses cover it |
 | VIII §2, §3 | +5 % budget; a benchmark with a perf change | not a perf change: an ending route, at most once per connection, off the send and parse hot paths; no bench owed |
 | VIII §5, XV §1 | zero allocation between parse and `fromApp` on the hot path | the new `fromAdmin` call is the in-sequence Logout path's, over the inbound parse buffer and stack arenas; nothing new allocates (read by tasks T163a against the in-sequence Logout) |
-| IX §1 | diff coverage 95/85, no uncovered error path | each early ending of data-model E-3 has a cell (research D8: reply endings, reject, throw, late parse failure, close during the receipt) |
+| IX §1 | diff coverage 95/85, no uncovered error path | each early ending of data-model E-3 has a cell (research decision D8: reply endings, reject, throw, late parse failure, close during the receipt) |
 | IX §2 | ASan, UBSan, TSan | targeted runs of the touched binaries (quickstart §5) |
 | X §1, §4, §7 | the versioned C contract; append-only codes; BREAKING declared | no C symbol, no code, no C-observable behaviour: `version.h` untouched (D6, OR-5) |
 | XI §1–4 | coroutines, cancellation, strand | the reset point reuses the in-sequence path's cancellation reset and restore around `run_receipt_reset_unit_`; strand-confined; no new mutex |
@@ -158,7 +158,7 @@ upper half to the class). The point R10 left open, a PossDup Logout with validat
 | XIV §2 | pluggable interfaces | no interface change; `Application::fromAdmin` already covers MsgType 5 |
 | XV §9, §15 | no `std::mutex` in coroutines; no application-message drop | none added; a send from `fromAdmin` is refused with `session_invalid_state_for_send`, as B-103-14 already does in the Logout window, not dropped |
 | XVII §2, §8 | Gate B; `/speckit-verify` after `/implement` | planned |
-| XIX §5 | API pages regenerate | no public API surface change: the installed header `include/fixpp/session/session.hpp` gains private members and private signature changes only (research D11), which no API page documents (the tree tracks no Doxygen configuration: `git ls-files` lists none), so nothing regenerates |
+| XIX §5 | API pages regenerate | no public API surface change: the installed header `include/fixpp/session/session.hpp` gains private members and private signature changes only (research decision D11), which no API page documents (the tree tracks no Doxygen configuration: `git ls-files` lists none), so nothing regenerates |
 
 No violation. Complexity Tracking records the one structural addition.
 
@@ -182,11 +182,11 @@ specs/107-too-low-peer-logout/
 ### Source Code (repository root)
 
 ```text
-include/fixpp/session/session.hpp      # declaration of the new private sub-arm (proposed name on_inbound_active_too_low_logout_); the private signatures research D11 changes (on_inbound_active_too_high_logout_ is handed the frame and its route, acknowledge_peer_logout_ an optional frame)
+include/fixpp/session/session.hpp      # declaration of the new private sub-arm (proposed name on_inbound_active_too_low_logout_); the private signatures research decision D11 changes (on_inbound_active_too_high_logout_ is handed the frame and its route, acknowledge_peer_logout_ an optional frame)
 src/session/session.cpp                # Arm B and the deadline site route E-1's frame to the sub-arm; the sub-arm (data-model E-3)
-tests/session/test_107_too_low_peer_logout.cpp   # TooLowPeerLogout107, TooLowPeerLogout107Direct (research D8)
-tests/session/test_105_logout_wait.cpp # the re-pinned T143b, T143c and T042 cells and their helpers (research D8's table)
-tests/session/test_104_reset_on_logout.cpp     # the re-pinned LogonSent knob-off mTLS cell and, by ruling R9, the one-delivery claim cell (research D8)
+tests/session/test_107_too_low_peer_logout.cpp   # TooLowPeerLogout107, TooLowPeerLogout107Direct (research decision D8)
+tests/session/test_105_logout_wait.cpp # the re-pinned T143b, T143c and T042 cells and their helpers (research decision D8's table)
+tests/session/test_104_reset_on_logout.cpp     # the re-pinned LogonSent knob-off mTLS cell and, by ruling R9, the one-delivery claim cell (research decision D8)
 tests/session/test_103_too_high_logout_state.cpp # the in-sequence-after-mark fromAdmin count, re-pinned by ruling R9 (U-7)
 tests/session/test_105_seams.cpp       # the armed-route seam cells (tasks T072, T090)
 tests/session/unparseable_frame_disposition_test.cpp   # the late-parse-failure cells (tasks T025)
@@ -215,42 +215,42 @@ tools/capi_freeze.sha256               # conditional on tasks T146 (T149)
 
 | Addition | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| A new sub-arm rather than a flag on `send_ending_logout_` | `fromAdmin`, the event and the reset point sit between the leaf and Disconnected (research F-1, D4) | a flag in the shared helper puts receipt state into the helper every ending site calls, and keying it on the reply kind over-reaches (research D1) |
+| A new sub-arm rather than a flag on `send_ending_logout_` | `fromAdmin`, the event and the reset point sit between the leaf and Disconnected (research F-1, D4) | a flag in the shared helper puts receipt state into the helper every ending site calls, and keying it on the reply kind over-reaches (research decision D1) |
 
 ## Orchestrator rulings (2026-11-27, under the owner's delegation; the parent repository's `decisions/speckit/107-too-low-peer-logout-owner-rulings.md`)
 
 - **OR-1 → R1, confirmed.** `fromAdmin` after the too-low Logout's write (fixpp's in-sequence order), departing from all
-  three engines; recorded in B&L. Research D2.
+  three engines; recorded in B&L. Research decision D2.
 - **OR-2 → R2, confirmed.** A rejecting `fromAdmin` draws the in-sequence path's best-effort Reject, after the Logout; no
-  reset; the session still ends. A throw: `app_callback_threw`, no Reject, no reset. Research D3.
+  reset; the session still ends. A throw: `app_callback_threw`, no Reject, no reset. Research decision D3.
 - **OR-3 and OR-4 → R3, confirmed.** The route is a receipt arm; the gap-deadline and AwaitingResend routes apply the same
-  rule. Research D4, D5.
+  rule. Research decisions D4, D5.
 - **OR-5 → R4, confirmed on one condition.** No C-ABI bump; quickstart §1's check of the C-reachable validation-off
   parse-failure edge (U-3) is a mandatory task, and a different later `fixpp_session_close` or `fixpp_session_send` return
-  makes the change C-ABI 1.20 BREAKING-behaviour. Research D6.
+  makes the change C-ABI 1.20 BREAKING-behaviour. Research decision D6.
 - **OR-6 → R5, overturned: fixed in 107.** A too-high peer Logout (no 43=Y, validation on) at the gap deadline takes the
   receipt route after the deadline's Logout: the event, Disconnected, the reset under the knob; no `fromAdmin` (103 Risk
-  R8, B-103-7). Spec FR-008. Research D5. *(Superseded by ruling R7: `fromAdmin` once, 103 Risk R8 lifted; FR-008 as
+  R8, B-103-7). Spec FR-008. Research decision D5. *(Superseded by ruling R7: `fromAdmin` once, 103 Risk R8 lifted; FR-008 as
   amended.)*
 - **OR-7 → R5, overturned: fixed in 107.** With fixpp's own ending wait armed, E-1's frame (below NextNumIn, no 43=Y,
   validation on) reaches `fromAdmin` on `on_inbound_ending_response_`'s off-NextNumIn branch, between the event and
-  Disconnected, with the armed in-sequence route's reject, throw and late-parse endings. Spec FR-009. Research D5.
+  Disconnected, with the armed in-sequence route's reject, throw and late-parse endings. Spec FR-009. Research decision D5.
 - **SF-1 to SF-4 → R6, applied** to spec.md (SC-001, US1 scenario 2, FR-002, Assumptions).
 - **U-4 and U-5 → R7, the class.** 107's scope is "a received peer Logout that ends the session": the reset and
   `fromAdmin` on every route, exceptions only for a FIX-document or correctness reason, each in B&L. 103 Risk R8 is
   lifted. Research: the closed enumeration, D9. Spec FR-006 (narrowed), FR-010, FR-012, FR-013.
 - **U-6 → R8.** After fixpp's own Logout a rejecting `fromAdmin` writes no Reject (FIX 4.4 Vol. 2, p. 25, verified
-  in the extracted text and cited in research D10); the armed in-sequence route changes with the new one. Spec FR-011.
+  in the extracted text and cited in research decision D10); the armed in-sequence route changes with the new one. Spec FR-011.
 - **P-1 to P-3, I-1, I-2 → R9, confirmed.** U-7 → R9: at receipt. U-9 → R9: no Reject, no reset; a throw,
   `app_callback_threw`. U-10 → R9: outside the class, a B&L limitation. U-11 → R9: included, the session ends. U-12 →
-  R9: the literal reading rejected. U-8 → R9: the plan's design (research D11). Spec FR-013 to FR-015.
+  R9: the literal reading rejected. U-8 → R9: the plan's design (research decision D11). Spec FR-013 to FR-015.
 
 ## Unsettled
 
 - **U-1, OR-1's order.** Settled by ruling R1.
 - **U-2, OR-6 and OR-7.** Settled by ruling R5 (fixed in 107).
 - **U-3, OR-5's C-reachable edge (ruling R4: a mandatory task).** A too-low Logout that fails `fromAdmin`'s parse on a C
-  session with inbound validation off now ends by a terminal `close()` after the Logout (research D6). R5 makes the same
+  session with inbound validation off now ends by a terminal `close()` after the Logout (research decision D6). R5 makes the same
   edge reachable on the armed route (a new parse there); the check covers both, and since rulings R7 and R9 every route
   research decision D6 lists (the gap deadline, the immediate acknowledgement, the mark's receipt, a Logout of fixpp's
   in flight, LogoutSent and LogonSent). The C reads checked at plan time are
@@ -262,9 +262,9 @@ tools/capi_freeze.sha256               # conditional on tasks T146 (T149)
 - **U-5, the too-high Logout's `fromAdmin`.** Settled by ruling R7: 103 Risk R8 is lifted, on every route (C4, D8b,
   D9, D10, D11). The validation-off armed route gains `fromAdmin` too (C7). Where it runs on the mark route is U-7 (settled by R9: at
   receipt).
-- **U-6, the armed route's reject.** Settled by ruling R8: no Reject on either armed route (research D10).
+- **U-6, the armed route's reject.** Settled by ruling R8: no Reject on either armed route (research decision D10).
 
-**Parity decisions R7 forces** (research D9; each the table's choice; **all three confirmed by ruling R9**):
+**Parity decisions R7 forces** (research decision D9; each the table's choice; **all three confirmed by ruling R9**):
 - **P-1:** a Logout whose MsgSeqNum(34) is missing, unparseable or 0 gets neither the reset nor `fromAdmin` on any
   route; the armed route's reset for it is withdrawn (C6), matching the unarmed silent ending (D3), FIX-SL §4.5.3 (a
   missing 34) and FIX 4.4 Vol. 1, p. 14 (a SeqNum "must be positive").
@@ -274,7 +274,7 @@ tools/capi_freeze.sha256               # conditional on tasks T146 (T149)
   not (QuickFIX C++, the drop-in target, resets).
 
 **Interpretations of the rulings** (I-1 and I-2 confirmed by ruling R9; I-3 confirmed by ruling R10):
-- **I-1:** R8 names the armed route; research D10 applies its reason (fixpp is the logout initiator) to LogoutSent, the
+- **I-1:** R8 names the armed route; research decision D10 applies its reason (fixpp is the logout initiator) to LogoutSent, the
   liveness give-up's Logout in flight and `close(graceful)`'s Logout in flight (enumeration A7, D9, D14, D15).
 - **I-2:** arm S's Logout branch runs whatever `reset_on_logout` (A3), so a knob-off mTLS session whose identity is
   refused now draws the gate's event; `ResetOnLogout104.LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged` is re-pinned
@@ -282,7 +282,7 @@ tools/capi_freeze.sha256               # conditional on tasks T146 (T149)
 - **P-1's reason** for 34 = 0 is FIX 4.4 Vol. 1's positive SeqNum and fixpp's MsgSeqNum-0 ending; all three engines
   process such a Logout and reset, a departure recorded.
 - **I-3 (new with R9; confirmed by ruling R10):** where a vetoed mark's Reject goes. R9 places the mark route's `fromAdmin` at receipt
-  (U-7), and the U-7 candidate it chose carried a reject to the acknowledgement. research D11 writes R2's best-effort
+  (U-7), and the U-7 candidate it chose carried a reject to the acknowledgement. research decision D11 writes R2's best-effort
   Reject (RefSeqNum(45) the mark's S) after the Logout that acknowledges or claims the mark, on every mark route (D10,
   D11a to D11d), and makes no reset. R8 does not apply there: the mark is set only while no Logout of fixpp's is in
   flight and no close or stop has begun, so the peer's Logout always came first and fixpp's Logout is the response.
@@ -291,28 +291,28 @@ tools/capi_freeze.sha256               # conditional on tasks T146 (T149)
 
 **Settled by ruling R9 (2026-11-27):**
 - **U-7, where the 103 mark route's `fromAdmin` runs.** At receipt, as QuickFIX does: the session is still Active, so
-  R1's reason does not apply. research D11: in the mark-setting branch only, after the mark is set (B-103-7 then refuses
+  R1's reason does not apply. research decision D11: in the mark-setting branch only, after the mark is set (B-103-7 then refuses
   a send from it) and before the bound's spawn and fixpp's ResendRequest; a throw clears the mark and writes nothing;
   the immediate acknowledgement keeps R1's order. Re-pinned: `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminOnce`
   (renamed, twice) and `ResetOnLogout104.ClaimsAPendingBound_OneResetByTheArm_OneDelivery` (twice). The second cell the
   brief named, `HookedStoreRecord104.ResetAndResetToRecordedApart`, is the HookedStore record's self-test, with no
-  Session and no `fromAdmin`, and is unchanged; research D8's table had attributed the one-delivery cell to it.
+  Session and no `fromAdmin`, and is unchanged; research decision D8's table had attributed the one-delivery cell to it.
   Consequence: a mark ended by `close(terminal)`, `Engine::stop()` or the transport (D11f) has delivered `fromAdmin` at
   receipt; it stays outside the class, numbers kept.
-- **U-8, the take-over's reset mechanism (designed; research D11).** The claiming site decides, not
+- **U-8, the take-over's reset mechanism (designed; research decision D11).** The claiming site decides, not
   `claim_peer_logout_none_` (which `close()` calls for both modes and `Engine::stop()` calls too): the acknowledging
   claims (`send_ending_logout_`, `close(graceful)`, the give-up, the bound's refused claim, which hands it to the Logout
   in flight) set one session-strand owed-reset flag unless the mark carries a veto; the consuming ending runs the shared
   reset-point sequence after its own Disconnected. A pump-frame consumer holds the receipt `pending` so `close()` waits
   for it (B-104-2); `close(graceful)` runs its own with no marker, so it never waits on itself. Terminal endings, the
   stop, the transport reinstall and the exception exits clear the flag with no reset. A cell per claim site, with a
-  vetoed twin (research D8).
+  vetoed twin (research decision D8).
 - **U-9, LogonSent's `fromAdmin` endings.** A reject writes no Reject and makes no reset, the session never having
   become Active; a throw ends with `app_callback_threw`, no reset; a late parse failure closes, no reset.
 - **U-10, a Logout absorbed during the liveness give-up's write (D14 (iii)).** Outside the class: the give-up, not the
-  Logout, ends the session. Limitation L-107-1 in B&L (research D7), naming a follow-up issue filed with the B&L edit.
+  Logout, ends the session. Limitation L-107-1 in B&L (research decision D7), naming a follow-up issue filed with the B&L edit.
 - **U-11, an out-of-sequence Logout with sequence validation off and no wait armed (E1).** Included: the session ends,
-  per the class (QuickFIX ends it; ignoring a peer's Logout is a correctness defect). research D11: the knob-off arm
+  per the class (QuickFIX ends it; ignoring a peer's Logout is a correctness defect). research decision D11: the knob-off arm
   hands the frame (no 43=Y) to the receipt sub-arm with a plain reply; the event, `fromAdmin` after the reply, no
   advance, Disconnected, the reset under the knob unless rejected; R2's Reject on a reject. Not C-reachable.
 - **U-12, FIX-SL §4.8.7's first sentence.** The literal reading is rejected: a PossDup Logout at or above NextNumIn is
@@ -385,16 +385,16 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 
 - The census of quickstart §1, each hit dispositioned (re-pinned, unchanged control, or not this route).
 - ~~The knob-off arm's control cell, if the census finds none.~~ *(Withdrawn by ruling R9, U-11: E1's cells are class
-  cells, research D8.)*
+  cells, research decision D8.)*
 - `DirectRig`'s knob setting, which decides whether the direct T143b cell gains a reset assertion.
 - Quickstart §1's C-reachable edge check (ruling R4), on the unarmed and the armed route, recorded with its outcome; a
   difference reopens D6 and makes the change C-ABI 1.20 BREAKING-behaviour.
-- The re-pins of research D8's table (the T143b, T143c and T042 cells and their helpers), each RED on the base first.
-- The class re-pins and new cells of research D8 ("Re-pins the class brings", "New cells for the class"), and the parity
+- The re-pins of research decision D8's table (the T143b, T143c and T042 cells and their helpers), each RED on the base first.
+- The class re-pins and new cells of research decision D8 ("Re-pins the class brings", "New cells for the class"), and the parity
   cells of SC-002, one per frame class of D9.
 - The enumeration's recipe (research, "The closed enumeration") re-run on the tasks base: a MsgType-5 test, a mark claim
   or an ending write that no row covers is reported as a missed row.
-- U-8's mechanism (research D11), a cell per claim site with its vetoed twin; U-7's receipt cells (research D8, ruling R9).
+- U-8's mechanism (research decision D11), a cell per claim site with its vetoed twin; U-7's receipt cells (research decision D8, ruling R9).
 - The size-pin census of quickstart §1 for the `Session` layout change (ruling R9).
 - ~~U-13 and U-14, once ruled.~~ *(Closed: ruled by R10. Their cells and mutants are in tasks.md: U-13 at T023,
   T107 and T124; U-14 at T133, T134, T142 and T143. The stage-1-refused frame is placed by ruling R11: T134's two

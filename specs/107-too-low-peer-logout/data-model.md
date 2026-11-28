@@ -3,7 +3,7 @@
 No new type, field, configuration key or error code. The entities are states and orders of existing members. Each is
 re-derived from symbols at `b93b8a28` (research.md, "Findings"); no line numbers.
 
-## E-1. The too-low peer Logout (research D1)
+## E-1. The too-low peer Logout (research decision D1)
 
 The predicate, read on the frame and the session in `on_inbound_active_out_of_sequence_`:
 
@@ -19,14 +19,14 @@ It is tested at both places in that function that write a Logout for the frame: 
 Arm B. On the armed route (E-7) the same terms are tested without the last one. *(Amended by ruling R7:)* every other route of a
 Logout is a row of research's closed enumeration, with the frame-class rule of E-8.
 
-## E-1b. The too-high peer Logout at the gap deadline (ruling R5, OR-6; research D5)
+## E-1b. The too-high peer Logout at the gap deadline (ruling R5, OR-6; research decision D5)
 
 MsgType(35) 5; refused by `check_inbound` as too high (`session_seqnum_too_high`); PossDupFlag(43) not `Y`; sequence
 validation on; meeting the deadline at the head of `on_inbound_active_out_of_sequence_` (E-4). It takes E-3 with the
 deadline's Logout; *(amended by ruling R7, which lifts 103 Risk R8:)* with step 4, `fromAdmin`. Before the deadline it keeps 103's mark or immediate
 acknowledgement, unchanged.
 
-## E-2. The receipt (research D4 step 1; F-2)
+## E-2. The receipt (research decision D4 step 1; F-2)
 
 The existing receipt marker `logout_seen_` (`receipt_marker::none`, `pending`, `reached`), written by
 `pending_receipt_owner` (sets `pending` under `reset_on_logout` at construction; `release_pending_receipt_()` at
@@ -44,7 +44,7 @@ marker (E-13).
 | `pending` | knob on, from the entry to the reset point or the route's exit | `close()` waits for it (B-104-2) |
 | `reached` | the reset point entered | `wire_closed_by_reset_`'s rule: nothing more is transmitted on the connection (104 RR-6) |
 
-## E-3. The steps and their order (research D2 to D4)
+## E-3. The steps and their order (research decisions D2 to D4)
 
 The route's steps, each with what ends it early. "Return" is the arm's return; the connection closes at the frame's
 exit in every case (105, `release_connection_end_`).
@@ -91,7 +91,7 @@ LogonSent; the event of step 3 has been emitted and stands.
 - INV-107-9 (ruling R8): no Reject is written after a Logout of fixpp's own that is not a response (E-11).
 - INV-107-7: the armed branch (E-7) writes no Logout; fixpp's own Logout was written before the wait was armed.
 
-## E-4. The gap deadline on this route (research D5)
+## E-4. The gap deadline on this route (research decision D5)
 
 At the head of `on_inbound_active_out_of_sequence_` the deadline (`resend_gap_deadline_`'s conditions 1 to 3: the frame
 does not advance NextNumIn, a resend is outstanding, the clock is at or past the deadline; no wait armed) decides which
@@ -108,17 +108,17 @@ meeting the deadline takes E-3 too, without step 4 (E-8: the reset, no `fromAdmi
 | `validate_sequence_numbers` | C++, TOML (no C setter) | off, no wait armed: *(ruling R9, U-11)* a Logout without 43=Y takes E-3 with the plain reply (E-12); *(ruling R10, U-14)* a PossDup one that stage 1 passed takes E-12 above NextNumIn and stays ignored below it; *(ruling R11)* one that stage 1 refuses keeps stage 1's disposition (research rows D4 and D7); off, wait armed: E-7 with `fromAdmin` (ruling R7) |
 | `logout_disconnect_timeout_ms` | C++, TOML, C | limits step 2's write (105 D-e); no wait follows (kind reply) |
 
-## E-6. Surfaces (research D6)
+## E-6. Surfaces (research decision D6)
 
 | Surface | Change |
 |---|---|
 | C ABI | none: version stays 1.19 |
-| C++ public API, layout | no public change; *(ruling R9)* `Session`'s layout changes: the too-high mark gains the veto and `Session` the owed claim reset (E-10, E-13), with the private member functions of research D11 |
+| C++ public API, layout | no public change; *(ruling R9)* `Session`'s layout changes: the too-high mark gains the veto and `Session` the owed claim reset (E-10, E-13), with the private member functions of research decision D11 |
 | TOML | none |
 | Python | none |
 | Log records | none new; the reset unit's existing failure records |
 
-## E-7. The armed route's off-NextNumIn branch (ruling R5, OR-7; research D5)
+## E-7. The armed route's off-NextNumIn branch (ruling R5, OR-7; research decision D5)
 
 `on_inbound_ending_response_`, reached when fixpp's own ending wait armed after Active is open and a 35=5 frame passes the
 identity checks; at NextNumIn it hands off to `on_inbound_active_logout_` (unchanged). Off NextNumIn:
@@ -136,9 +136,9 @@ identity checks; at NextNumIn it hands off to `on_inbound_active_logout_` (uncha
 *(Amended by ruling R7:)* a PossDup frame below NextNumIn skips step 4 and keeps step 7. A frame whose MsgSeqNum(34) is
 missing, unparseable or 0 (which reaches this branch, since the response test runs ahead of `on_inbound_active_`'s
 MsgSeqNum-0 ending, and `parse_seqnum` reads it as 0) skips steps 3, 4 and 7: the wait ends, Disconnected, no event,
-no `fromAdmin`, no reset (research D9 P-1).
+no `fromAdmin`, no reset (research decision D9 P-1).
 
-## E-8. The frame classes of the class (ruling R7; research D9)
+## E-8. The frame classes of the class (ruling R7; research decision D9)
 
 Which frames get the reset and `fromAdmin` on a route that ends on them. Keyed on the frame, never on the route, so a
 route reads its row here; research's closed enumeration names the routes of each class.
@@ -162,9 +162,9 @@ and LogonSent the order is LogonSent's mTLS gate and the unreadable header first
 unparseable or 0, then "43=Y below NextNumIn" (E-9 step 2a). Neither arm runs stage 1 or reads OrigSendingTime(122)
 (104 DQ-14), so the stage-1-refused class does not arise there, and a 43=Y Logout at or above NextNumIn takes the first
 row whatever its 122; on an Active route where stage 1 runs the same bytes can be stage-1-refused (no `fromAdmin`).
-That asymmetry follows from R13's two fields and is flagged for the orchestrator.
+That asymmetry follows from R13's two fields; ruling R15(1) accepts it, and T156 discloses it in B&L (B-107-1).
 
-## E-9. LogoutSent and LogonSent (rulings R7, R13; research D9, rows A2, A3, A7)
+## E-9. LogoutSent and LogonSent (rulings R7, R13; research decision D9, rows A2, A3, A7)
 
 | # | LogoutSent (`on_inbound_logout_sent_`) | LogonSent, arm S (`on_inbound_logon_sent_`) |
 |---|---|---|
@@ -190,11 +190,11 @@ so Disconnected fires no `onLogout`. Phase 1 is woken on every ending of LogoutS
 parse failure included, and the frame classes of step 2a too, so `close()` does not wait out its grace once the peer's
 Logout has arrived (step 9 audit; accepted by ruling R14 for Gate A).
 
-## E-10. The too-high Logout and its mark (ruling R7; research D9, rows D9 to D11)
+## E-10. The too-high Logout and its mark (ruling R7; research decision D9, rows D9 to D11)
 
 - Acknowledged at once (`acknowledge_peer_logout_`, frame in hand): the reply (none when a Logout is in flight), the
   event, **`fromAdmin`** with E-3 step 4's endings, Disconnected, the reset unless rejected or thrown.
-- The 103 mark *(ruling R9, U-7; research D11)*: in `on_inbound_active_too_high_logout_`'s mark-setting branch only,
+- The 103 mark *(ruling R9, U-7; research decision D11)*: in `on_inbound_active_too_high_logout_`'s mark-setting branch only,
   the order is: the mark set; `fromAdmin`; the bound spawned; back in the caller, fixpp's ResendRequest (route (a)) or
   none (route (b)).
 
@@ -212,7 +212,7 @@ Logout has arrived (step 9 audit; accepted by ruling R14 for Gate A).
 - Ended by `close(terminal)`, `Engine::stop()` or the transport while pending: no reset, nothing owed (outside the class;
   `fromAdmin` ran at receipt).
 
-## E-11. No Reject after fixpp's own Logout (ruling R8; research D10)
+## E-11. No Reject after fixpp's own Logout (ruling R8; research decision D10)
 
 The predicate: fixpp is the logout initiator, its own Logout on the wire or being written when the peer's Logout
 arrives: an ending wait armed after Active, LogoutSent, the liveness give-up's Logout in flight, `close(graceful)`'s
@@ -225,7 +225,7 @@ acceptor, which it does not bind. Under it a rejecting
 `fromAdmin` writes no Reject; the receipt is marked rejected (no reset) and the session ends. Otherwise (fixpp's Logout
 is the response to the frame) the best-effort Reject after that Logout stays (ruling R2).
 
-## E-12. The validation-off Logout (ruling R9, U-11; ruling R10, U-14; research D11)
+## E-12. The validation-off Logout (ruling R9, U-11; ruling R10, U-14; research decision D11)
 
 The predicate: MsgType(35) 5; `check_inbound` refused it (off NextNumIn); PossDupFlag(43) not `Y`, or *(ruling
 R10, U-14)* `Y` with the number above NextNumIn and stage 1 passed; `validate_sequence_numbers` off; no ending wait
@@ -249,7 +249,7 @@ above NextNumIn, with OrigSendingTime(122) missing or unparseable it draws Rejec
 then research row D4's handling (E-8's stage-1-refused class: the reset under the knob, no `fromAdmin`). Every other
 frame keeps the knob-off arm's deliver-without-advance.
 
-## E-13. The owed claim reset (ruling R9, plan U-8; research D11)
+## E-13. The owed claim reset (ruling R9, plan U-8; research decision D11)
 
 | Field | Where | Written by | Read by |
 |---|---|---|---|
