@@ -70,6 +70,8 @@ closed enumeration row for that route.
 
 - C-3.1 `fromAdmin` is called once with the frame, after the Logout's write and while the session is still established,
   with or without the knob. A send made from inside it is refused with `session_invalid_state_for_send`.
+  *(Ruling R31 (1):)* "after the Logout's write" means after the writer's leaf has returned, when the write has been
+  issued, not after its bytes reach the peer, as on the in-sequence path (row D1).
 - C-3.2 `fromAdmin` returns an error: one Reject (35=3), RefSeqNum(45) M, after the Logout; no reset; the session ends.
   The Reject is the in-sequence path's best-effort one (`inbound_reject_best_effort_leaf_`, unchanged): its
   RefMsgType(372) and SessionRejectReason(373) are that leaf's (re-derive from its `build_inbound_reject_` call); one

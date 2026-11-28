@@ -676,7 +676,7 @@ to the re-pinned 105 T143b cells.
     helper): R {1, 1} (reset); the route goes on after step 2, so fA 1, ev 1, Rj 0, End EOF at once with `onLogout` 1.
 
   Each also records W (none, or written) and End. RED on the base: the reset-cell readings.
-- [ ] T040 [US1] `tests/session/test_107_too_low_peer_logout.cpp`:
+- [X] T040 [US1] `tests/session/test_107_too_low_peer_logout.cpp`:
   - `TooLowPeerLogout107.AwaitingResendBeforeTheDeadline_Resets` (row D5 in AwaitingResend): R {1, 1}, fA 1, W
     too-low Text, Rj 0, End EOF at once with `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.CloseDuringTheReceipt_WaitsForTheReset` (C-2.5; B-104-2; Risk R1): a `close()` begun while
@@ -757,6 +757,7 @@ to the re-pinned 105 T143b cells.
   (and the Debug assertion of `enter_receipt_reset_point_`).
 - [ ] T052 [US1] In `$M`'s `src/session/session.cpp`: M7: widen the predicate (drop the PossDupFlag term, then the too-low term, as two arms). RED: the
   FR-006 controls of T091 and T136, and `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait`.
+  *(Ruling R31 (5):)* open until T064, T065, T091 and T136 exist; M7 is re-read then.
 - [X] T053 [US1] In `$M`'s `src/session/session.cpp`: M8: drop the event. RED: `KnobOn_*` and `KnobOff_*`.
 - [X] T054 [US1] In `$M`'s `src/session/session.cpp`: M10: reset on a `toAdmin` throw or a failed assign (ignore the leaf's error). RED:
   `ReplyEndings_ToAdminThrow` and `ReplyEndings_AssignFailure`.
@@ -778,19 +779,19 @@ and the C route is unchanged.
 
 **Independent test**: T035's re-pinned cells keep their reply assertions. The C and interop controls pass unmodified.
 
-- [ ] T055 [US2] `tests/session/test_105_logout_wait.cpp`: read T035's diff. The reply, Text, EOF-at-once,
+- [X] T055 [US2] `tests/session/test_105_logout_wait.cpp`: read T035's diff. The reply, Text, EOF-at-once,
   NextNumIn and one-`onLogout` assertions are kept, none deleted or weakened (US2 scenario 1). Record the reading.
-- [ ] T056 [US2] `tests/session/test_107_too_low_peer_logout.cpp`:
+- [X] T056 [US2] `tests/session/test_107_too_low_peer_logout.cpp`:
   `TooLowPeerLogout107.Reply_OneTooLowLogoutNoPlainReplyNo1409` *(proposed)* [guard: M40]. Over both roles, both knobs
   and AwaitingResend, exactly one Logout is written, carrying the too-low Text; no Text-less Logout; no tag 1409
   (FR-005, fixpp#734); Rj 0. It is GREEN on the base (the reply is unchanged).
-- [ ] T057 [US2] [control] Unmodified at the head: `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce`
+- [X] T057 [US2] [control] Unmodified at the head: `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce`
   and `Capi105Wait.PeersLogoutAtTheGapDeadline_DeadlineLogoutThenEofAtOnce` (`capi_recovery_liveness`; SC-003's C
   witness). `ThornyRecoveryFixture.Qfj750_LogoutTooLowSeqnumStillDisconnects` (`interop_thorny_recovery_us2_tests`)
   passes too; re-read its header comment in
   `tests/interop/thorny/recovery/qfj-750-logout-seqnum-mismatch_test.cpp` for a "no reset" or "no callback" claim, and
   amend it if one is found.
-- [ ] T058 [US2] In `$M`'s `src/session/session.cpp`: M40 *(proposed)*: the sub-arm writes `acknowledge_peer_logout_`'s plain reply in place of the too-low
+- [X] T058 [US2] In `$M`'s `src/session/session.cpp`: M40 *(proposed)*: the sub-arm writes `acknowledge_peer_logout_`'s plain reply in place of the too-low
   Logout. RED: T056, T035's re-pinned cells and `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce`.
 
 **Checkpoint**: the wire is the documents' (C-1). FR-005's departure is recorded by T156.
@@ -1959,6 +1960,11 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
   and while `close(graceful)`'s phase-1 Logout is in flight. The Reject decision of
   `on_inbound_active_logout_`, of the sub-arm, of `acknowledge_peer_logout_` and of the E1 route reads it, so no site
   tests only the armed wait (Risk R8).
+- [ ] T128a [US4] `tests/session/test_107_too_low_peer_logout.cpp` *(ruling R31 (6))*: row F1's second window with a
+  rejecting `fromAdmin`, on T040's LogonReceived rig (`close(graceful)`'s phase-1 Logout in flight, the state
+  LogonReceived), the peer's Logout below NextNumIn without 43=Y: W none, fA 1 (the rejection recorded), Rj 0, R
+  unchanged (R8), ev 0, `onLogout` 0. Written after T128, whose widened predicate suppresses the Reject there. RED on
+  the base on fA (the base's route calls no `fromAdmin`).
 - [ ] T129 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `-L 103` and `session_admin_emit_toadmin_coverage` are
   GREEN. Commit `H6`, then `codegraph sync`.
 - [ ] T130 [US4] In `$M`'s `src/session/session.cpp`: M27: key the Reject suppression on the armed wait only. RED: `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`,
