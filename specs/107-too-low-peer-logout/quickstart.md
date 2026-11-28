@@ -89,7 +89,10 @@ its rig does not reach the route.
    RED on the base (today's reset), the rest [guard] cells GREEN on the base and RED under M44.
 7. *(Gate A round 1:)* ruling R15(1)'s pins in LogoutSent and LogonSent (tasks T075c, RED on the base on `fromAdmin`);
    row F1's LogonReceived cell on the 104 rig (tasks T040); ruling R16's two row-D11e cells (tasks T106). *(Gate A round 2:)* ruling R19's
-   sub-arm claim cells (tasks T106a). Every RED or
+   sub-arm claim cells (tasks T106a). *(Gate A round 3:)* ruling R20's pairs (tasks T107a): `close(terminal)`,
+   `Engine::stop()`, and a silent ending followed by an in-place reconnect, each with an unvetoed and a vetoed mark.
+   *(Analyze re-run 4:)* row D8a's vetoed cell with a mark (tasks T106a) and row D11b's escalation cells (tasks T106b).
+   Every RED or
    guard cell states all five observables and ev (tasks, "The O5 pass").
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
@@ -116,7 +119,7 @@ its rig does not reach the route.
 | M18 *(R7)*: drop `fromAdmin` from LogoutSent | `LogoutSent107.FromAdminOnce_ThenDisconnected_ThenReset`, the A7 parity cell |
 | M19 *(R7)*: run arm S's branch only under `reset_on_logout` (today's gate) | `LogonSent107.KnobOff_FromAdminOnce_NoReset`, `ResetOnLogout104.LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged` (re-pinned) |
 | M20 *(R7)*: drop `fromAdmin` from the too-high Logout's immediate acknowledgement | `TooHighLogout107.ImmediateAck_FromAdminAfterReply` |
-| M21 *(R7)*: drop the reset at a claim of a pending mark (each claim site in turn) | `TooHighLogout107.ClaimedByLaterEnding_Resets`, `TooHighLogout107.ClaimedByGracefulClose_Resets`, `TooHighLogout107.ClaimedByGiveUp_Resets` |
+| M21 *(R7)*: drop the reset at a claim of a pending mark (each claim site in turn) | `TooHighLogout107.ClaimedByLaterEnding_Resets`, `TooHighLogout107.ClaimedByGracefulClose_Resets`, `TooHighLogout107.ClaimedByGiveUp_Resets`; at close(graceful)'s site also `TooHighLogout107.ClaimedByGracefulClose_EscalatedDuringItsFlush_NothingWritten_Resets` and `TooHighLogout107.ClaimedByGracefulClose_InTheGiveUpWindow_ResetAfterTheGiveUpsLogout` (both *(proposed)*) |
 | M22 *(R7)*: reset at a terminal close, an engine stop or the transport's end while a mark is pending | `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset`, `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout` (read for the store) |
 | M23 *(R7, P-1)*: keep the armed route's reset for a MsgSeqNum(34) of 0 | `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent` |
 | M24 *(R7, P-3)*: give the Arm-D Logout `fromAdmin`, or drop its reset | `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin`, `ArmD107.AboveNextNumIn_ResendOutstanding_RejectLogoutReset_NoFromAdmin` *(proposed)* |
@@ -135,7 +138,7 @@ its rig does not reach the route.
 | M37 *(R9, U-11)*: advance NextNumIn on the validation-off Logout, or write the too-low Text | `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets` |
 | M38 *(R9, U-11; re-aimed by ruling R10)*: route a PossDup Logout **below** NextNumIn with validation off to the sub-arm | `ValidationOff107.PossDupLogoutBelow_Ignored_StaysActive` (renamed from `ValidationOff107.PossDupLogout_Ignored_StaysActive` by R10's split) |
 | M39 *(R9, U-9)*: write a Reject in LogonSent | `LogonSent107.FromAdminRejects_NoReject_NoReset` |
-| M40 *(US2's reply)*: the sub-arm writes `acknowledge_peer_logout_`'s plain reply in place of the too-low Logout | `TooLowPeerLogout107.Reply_OneTooLowLogoutNoPlainReplyNo1409` *(proposed)*, the re-pinned T143b cells, `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce` |
+| M40 *(US2's reply)*: the sub-arm writes `acknowledge_peer_logout_`'s plain reply in place of the too-low Logout | `TooLowPeerLogout107.Reply_OneTooLowLogoutNoPlainReplyNo1409` *(proposed)*, the re-pinned 105 T143b cells, `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce` |
 | M41 *(R10, U-14)*: keep the PossDup arm's ignore for a Logout above NextNumIn with validation off | `ValidationOff107.PossDupLogoutAbove_EndsAndResets` *(proposed)* |
 | M42 *(R10, U-13)*: keep the owed claim reset across another frame's silent ending | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed)* |
 | M43 *(R11)*: route a stage-1-refused 43=Y Logout above NextNumIn with validation off to the sub-arm, in two arms: (a) stage 1 moved after the PossDup arm; (b) stage 1 bypassed for every 35=5 frame | `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` and `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin` under each arm; under arm (b) also `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` *(proposed)* and `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed)* and `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed)*, at least: arm (b) reaches stage 1's other Logout cells too |
@@ -144,7 +147,7 @@ its rig does not reach the route.
 | M46 *(row F1)*: the sub-arm admits Active only, so a too-low Logout in LogonReceived keeps `send_ending_logout_` | `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets` *(proposed)* |
 | M47 *(R16, row D11e)*, two arms: (a) the in-sequence Logout's claim ignores the mark's veto; (b) the cap of one Reject per MsgSeqNum removed | arm (a): `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryAccepts_OneRejectNoReset`; arm (b): `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryRejects_OneRejectNoReset` (both *(proposed)*) |
 | M48 *(row F1's event; Gate A round 2, F-2)*: the sub-arm emits the event outside Active | `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets` *(proposed)* (ev 1) |
-| M49 *(R19)*, two arms: (a) the receipt sub-arm's claim ignores the mark's veto; (b) the sub-arm delivers `fromAdmin` to a too-high Logout at the gap deadline while a mark is pending | arm (a): `TooHighLogout107.ClaimedByTooLowLogout_Vetoed_RejectAfterItsLogout_NoReset` and `TooHighLogout107.AtTheGapDeadline_ClaimsPendingMark_Vetoed_RejectAfterTheDeadlineLogout_NoReset` (R reset, Rj 0); arm (b): `TooHighLogout107.AtTheGapDeadline_ClaimsPendingMark_NoSecondFromAdmin_Resets` (fA 2) (all *(proposed)*) |
+| M49 *(R19)*, two arms: (a) the receipt sub-arm's claim ignores the mark's veto; (b) the sub-arm delivers `fromAdmin` to a too-high Logout at the gap deadline while a mark is pending | arm (a): `TooHighLogout107.ClaimedByTooLowLogout_Vetoed_RejectAfterItsLogout_NoReset`, `TooHighLogout107.AtTheGapDeadline_ClaimsPendingMark_Vetoed_RejectAfterTheDeadlineLogout_NoReset` and `TooHighLogout107.AtTheGapDeadline_TooLowLogout_ClaimsPendingMark_Vetoed_RejectAfterTheDeadlineLogout_NoReset` (R reset, Rj 0); arm (b): `TooHighLogout107.AtTheGapDeadline_ClaimsPendingMark_NoSecondFromAdmin_Resets` (fA 2) (all *(proposed)*) |
 | M50 *(R20)*, two arms: (a) the claims at `close(terminal)` and in `note_engine_stop_` read the veto and write its Reject; (b) `claim_peer_logout_none_` reports the veto without having moved a pending mark | arm (a): `TooHighLogout107.TerminalCloseWhilePending_Vetoed_NothingWritten_ThenInSequenceLogoutResets` and `TooHighLogout107.EngineStopWhilePending_Vetoed_NothingWritten` (Rj 1); arm (b): `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` (connection 2: R kept, Rj 1) (all *(proposed)*) |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt

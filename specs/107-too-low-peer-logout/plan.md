@@ -150,8 +150,8 @@ upper half to the class). The point R10 left open, a PossDup Logout with validat
 | Article | Requirement | Status |
 |---|---|---|
 | XVI §3 | `/clarify` before `/plan` (session FSM, error semantics) | PASS: the 2026-11-27 session in spec.md |
-| XVI §4, XVII §1 | `/analyze`; Gate A triggers: the session FSM and the recovery contract (a reset point, a callback on an ending route) | Gate A REQUIRED; `/analyze` after `/tasks` |
-| Appendix A, XI §7, XII §9 | the four controls for a Session FSM trigger (recovery semantics): `/clarify`, `/analyze`, Gate A, user `/plan` sign-off | `/clarify`: PASS (spec.md Clarifications). `/analyze`: owed after `/tasks`. Gate A: owed. User `/plan` sign-off: SATISFIED by the owner's pre-approval under the 2026-11-27 delegation ("Yes, please run 107 end-to-end"; plan sign-off pre-approved, read with the 106 precedent), recorded in the parent repository's `decisions/speckit/107-too-low-peer-logout-owner-rulings.md` |
+| XVI §4, XVII §1 | `/analyze`; Gate A triggers: the session FSM and the recovery contract (a reset point, a callback on an ending route) | Gate A REQUIRED; `/analyze`: done, re-run 4 |
+| Appendix A, XI §7, XII §9 | the four controls for a Session FSM trigger (recovery semantics): `/clarify`, `/analyze`, Gate A, user `/plan` sign-off | `/clarify`: PASS (spec.md Clarifications). `/analyze`: done, re-run 4 (its findings applied in "107: analyze re-run 4 findings applied"). Gate A: owed. User `/plan` sign-off: SATISFIED by the owner's pre-approval under the 2026-11-27 delegation ("Yes, please run 107 end-to-end"; plan sign-off pre-approved, read with the 106 precedent), recorded in the parent repository's `decisions/speckit/107-too-low-peer-logout-owner-rulings.md` |
 | X §6, §7 | ABI-affecting controls; a breaking C-ABI change declared | NOT TRIGGERED for the C ABI: no C-observable change (D6), subject to ruling R4's mandatory check (U-3), which since ruling R7 also covers LogoutSent (a C session's close, answered) and LogonSent (a C initiator refused), where `fromAdmin`'s parse is new, and since ruling R9 the 103 mark's receipt (U-7); since the step 9 audit it names every such route, the gap deadline (D8a, D8b), the immediate acknowledgement (D9) and a Logout of fixpp's in flight (D14 (ii), D15) included (research decision D6). The validation-off route (U-11) has no C setter. The C++ `Session` layout changes (R9, research decision D11), recorded in B&L. Gate A still reviews D6's reading |
 | IV | the C++ library is primary; no new C symbol | PASS |
 | XVI §6 | the orchestrator does not implement | this bundle is docs only |
@@ -202,7 +202,7 @@ specs/107-too-low-peer-logout/
 include/fixpp/session/session.hpp      # declaration of the new private sub-arm (proposed name on_inbound_active_too_low_logout_); the private signatures research decision D11 changes (on_inbound_active_too_high_logout_ is handed the frame and its route, acknowledge_peer_logout_ an optional frame)
 src/session/session.cpp                # Arm B and the deadline site route E-1's frame to the sub-arm; the sub-arm (data-model E-3)
 tests/session/test_107_too_low_peer_logout.cpp   # TooLowPeerLogout107, TooLowPeerLogout107Direct (research decision D8)
-tests/session/test_105_logout_wait.cpp # the re-pinned T143b, T143c and T042 cells and their helpers (research decision D8's table)
+tests/session/test_105_logout_wait.cpp # the re-pinned 105 T143b, 105 T143c and 105 T042 cells and their helpers (research decision D8's table)
 tests/session/test_104_reset_on_logout.cpp     # the re-pinned LogonSent knob-off mTLS cell and, by ruling R9, the one-delivery claim cell (research decision D8)
 tests/session/test_103_too_high_logout_state.cpp # the in-sequence-after-mark fromAdmin count, re-pinned by ruling R9 (U-7)
 tests/session/test_105_seams.cpp       # the armed-route seam cells (tasks T072, T090)
@@ -406,10 +406,10 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 - The census of quickstart §1, each hit dispositioned (re-pinned, unchanged control, or not this route).
 - ~~The knob-off arm's control cell, if the census finds none.~~ *(Withdrawn by ruling R9, U-11: E1's cells are class
   cells, research decision D8.)*
-- `DirectRig`'s knob setting, which decides whether the direct T143b cell gains a reset assertion.
+- `DirectRig`'s knob setting, which decides whether the direct 105 T143b cell gains a reset assertion.
 - Quickstart §1's C-reachable edge check (ruling R4), on the unarmed and the armed route, recorded with its outcome; a
   difference reopens D6 and makes the change C-ABI 1.20 BREAKING-behaviour.
-- The re-pins of research decision D8's table (the T143b, T143c and T042 cells and their helpers), each RED on the base first.
+- The re-pins of research decision D8's table (the 105 T143b, 105 T143c and 105 T042 cells and their helpers), each RED on the base first.
 - The class re-pins and new cells of research decision D8 ("Re-pins the class brings", "New cells for the class"), and the parity
   cells of SC-002, one per frame class of D9.
 - The enumeration's recipe (research, "The closed enumeration") re-run on the tasks base: a MsgType-5 test, a mark claim
@@ -424,7 +424,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 
 - Round 1 applied 2026-11-28: Codex P1=4 P2=4 P3=1; Opus post-judging P1=1 P2=8 P3=5; rewrite addresses root causes 1–5 and rulings R16, R17. Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_adversarial_review.md.
 - Round 2 applied 2026-11-28: Codex P1=1 P2=1 P3=1; Opus post-judging P1=0 P2=2 P3=5; rewrite addresses root causes 1–2 and rulings R18, R19. Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_2_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_2_adversarial_review.md.
-- Round 3 (loop instance 1) closed 2026-11-28 at the rewrite cap: Codex P1=1 P2=0 P3=0; Opus post-judging P1=0 P2=1 P3=3. R20 settles Codex F-1; R21 takes the targeted re-run. The R20 pass is applied in this commit ("107: R20 pass (Gate A loop instance 1 residue)"). Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_3_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_3_adversarial_review.md.
+- Round 3 (loop instance 1) closed 2026-11-28 at the rewrite cap: Codex P1=1 P2=0 P3=0; Opus post-judging P1=0 P2=1 P3=3. R20 settles Codex F-1; R21 takes the targeted re-run. The R20 pass is applied in `56519ea5` ("107: R20 pass (Gate A loop instance 1 residue)") and `2c871b8d` ("107: R20 pass follow-up (stale-veto pair on the in-place reconnect)"); `/speckit-analyze` re-run 4 followed, and its findings are applied in "107: analyze re-run 4 findings applied". Next, a fresh Gate A loop instance, whose round 1 is a targeted Codex and Opus confirmation (R21). Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_3_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_3_adversarial_review.md.
 
 ### Round 1 — disagreements
 

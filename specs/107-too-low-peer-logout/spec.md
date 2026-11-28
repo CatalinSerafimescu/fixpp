@@ -10,7 +10,7 @@
 
 ## Context & Problem
 
-The batch is S3a in `phases/phase-4/issue-batches.md` (parent repo), B126, filed by 105 (T143b). Every premise below was re-derived on `origin/main` `b93b8a28` (106 merged) and against the official FIX documents. The owner's priority rule for this lane (2026-11-27): **the official FIX documents decide; QuickFIX C++/J/Go are secondary evidence of observable practice.**
+The batch is S3a in `phases/phase-4/issue-batches.md` (parent repo), B126, filed by 105 T143b. Every premise below was re-derived on `origin/main` `b93b8a28` (106 merged) and against the official FIX documents. The owner's priority rule for this lane (2026-11-27): **the official FIX documents decide; QuickFIX C++/J/Go are secondary evidence of observable practice.**
 
 ### What the official FIX documents say
 
@@ -255,7 +255,7 @@ A counterparty conformance tester runs FIX Test Case 2(c) with a Logout as the t
 
 **Why this priority**: it is the decision the owner's priority rule settles, and the reason the feature does not copy QuickFIX's reply.
 
-**Independent Test**: the existing T143b cells keep their reply, Text and close-at-once assertions; only their reset assertion changes under the knob.
+**Independent Test**: the existing 105 T143b cells keep their reply, Text and close-at-once assertions; only their reset assertion changes under the knob.
 
 **Acceptance Scenarios**:
 
@@ -406,7 +406,7 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   Reject written after the sub-arm's Logout), and a too-high Logout that meets the gap deadline while the mark is pending
   MUST NOT reach `fromAdmin` (the mark's receipt delivered it; FR-008); a
   `close(terminal)`, `Engine::stop()`, the transport's end or a transport reinstall MUST NOT, and MUST leave no reset
-  owed to a later connection (research decision D11, plan U-8).
+  owed, and no veto, to a later connection (research decision D11, plan U-8).
 - **FR-014** *(ruling R9, U-11)*: With `validate_sequence_numbers` off and no ending wait armed, a peer Logout off
   NextNumIn without PossDupFlag(43)=Y MUST end the session as a receipt: one plain reply Logout (no Text: the sequence check whose result §4.8.1's Text
   reports is off; research decision D11), the

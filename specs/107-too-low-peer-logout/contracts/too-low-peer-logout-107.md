@@ -15,6 +15,9 @@ OrigSendingTime(122) asymmetry (C-9.7). *(Gate A round 1:)* ruling R16 settles a
 in-sequence Logout (C-9.12, row D11e); ruling R17 states `close()`'s EOF order against the reset (C-2.1).
 *(Gate A round 2:)* ruling R19 extends C-9.12's veto to the receipt sub-arm's claim and gives a too-high Logout at the
 gap deadline while a mark is pending no `fromAdmin` (C-9.6, C-9.12).
+*(Gate A round 3:)* ruling R20 scopes that veto read (C-9.12): the claims at `close(terminal)` and in `Engine::stop()`
+read no veto, and the outcome is the same either way; a vetoed mark ended by a terminal close, a stop, the transport's
+end or a silent ending never gets its Reject; and no veto carries into a later connection.
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -237,10 +240,15 @@ Notes on the rows:
   Logout's claim reads the veto too: no reset, and the session ends; that Logout's own `fromAdmin` delivery stands
   (two deliveries in all, R10's `…_OneAckFromAdminTwice`). At most one Reject is written per MsgSeqNum: when that
   delivery also rejects and a Reject for the same number was already written, no second Reject is written. *(Ruling R19:)* the receipt sub-arm's
-  claim (Arm B, the gap deadline, the knob-off and PossDup arms) reads the veto too: no reset at the sub-arm's reset
+  claim (one site for its four callers: Arm B (rows D5, F1), the gap deadline (D8a, D8b), the knob-off arm (E1) and the
+  PossDup arm (E2-upper)) reads the veto too: no reset at the sub-arm's reset
   point, and the veto's Reject follows the sub-arm's Logout, ahead of any Reject of the frame's own `fromAdmin`. A throw ends the session with
   `app_callback_threw`, with no ResendRequest and no Logout written. No reset owed by a claim survives a
-  `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection.
+  `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection. *(Ruling R20:)* the claims at
+  `close(terminal)` and in `Engine::stop()` read no veto, and the outcome is the same for a vetoed and an unvetoed mark:
+  nothing written, no reset, no Reject. A vetoed mark ended by a terminal close, a stop, the transport's end or a silent
+  ending therefore never gets its Reject, since those endings write nothing. No veto carries into a later connection: a
+  claim reads the veto only after moving a pending mark (research decision D11).
 - C-9.13 The C ABI: C-9.11 is unreachable (no C setter writes `validate_sequence_numbers`), and so are row E2-upper
   (C-9.11) and ruling R11's validation-off halves of rows D4 and D7 (C-4.1, C-9.7); C-9.6's receipt and its immediate
   acknowledgement (rows D10 and D9) add a parse on routes a C session reaches, so ruling R4's check covers them (plan

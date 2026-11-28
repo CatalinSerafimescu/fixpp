@@ -322,7 +322,8 @@ in-sequence path does.
 7. Unless `fromAdmin` rejected, and under `reset_on_logout`: the reset point as the in-sequence path writes it
    (cancellation state reset, `enter_receipt_reset_point_`, `run_receipt_reset_unit_`, cancellation state restored). A
    failure of the unit is logged and not retried (104 RT-4), as at the other points.
-8. The connection closes at the frame's exit (`release_connection_end_`, 105), so the peer reads EOF after the reset, as
+8. The connection closes at the frame's exit (`release_connection_end_`, 105), so, with no `close()` or `Engine::stop()`
+   begun (INV-107-5; ruling R17), the peer reads EOF after the reset, as
    `LogoutWait105.TooLow_PeerLogoutBelowNextNumIn_EndsWaitAndResets` pins for the armed route.
 
 **Consequence of F-1.** The route cannot end in `send_ending_logout_`'s own Disconnected, since steps 3 to 7 sit between
@@ -518,7 +519,7 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
   to the acknowledgement, where its Reject follows the acknowledging or claiming Logout (I-3, confirmed by ruling R10; decision D11). 103 Risk R8 is named as lifted by 107's ruling R7.
 - **B-103-10.** "there is no `fromAdmin`, no `fromApp` and no event" gains the exception: when the frame is the peer's
   own Logout, the receipt of B-104-1 follows (D5): the event, `fromAdmin` after the Logout's write, Disconnected, and
-  under `reset_on_logout` the reset; a rejecting `fromAdmin` draws a Reject after the Logout and no reset. Its T143b
+  under `reset_on_logout` the reset; a rejecting `fromAdmin` draws a Reject after the Logout and no reset. Its 105 T143b
   amendment (no wait) stays.
 - **B-103-14.** Unchanged; D10 cites its FIX 4.4 quotation for R8.
 - **B-105-2.** "The peer's Logout ends the wait at any MsgSeqNum(34) and draws no reply; NextNumIn advances only when it
@@ -941,7 +942,8 @@ Logout that acknowledges or claims the mark: the bound's (D10), a later frame's 
 claim (D11d). R8 does not apply on any of them: `on_inbound_active_too_high_logout_` sets the mark only when no Logout
 of fixpp's is in flight and no close or stop has begun, so on every mark route the peer's Logout came first and the
 peer, not fixpp, is the logout initiator; fixpp's Logout is the response (103 D4.6), as on D1. The peer's in-sequence
-Logout's claim (D11e, ruling R16) and the receipt sub-arm's claim (rows D5, D8a, D8b, E1, E2-upper; ruling R19) read
+Logout's claim (D11e, ruling R16) and the receipt sub-arm's claim (one site for its four callers: Arm B (rows D5, F1),
+the gap deadline (D8a, D8b), the knob-off arm (E1) and the PossDup arm (E2-upper); ruling R19) read
 the veto too: data-model E-13's rows for them. A terminal close,
 a stop or the transport (D11f) writes nothing. Alternative: the Reject at receipt, where QuickFIX writes it (its
 `fromAdmin` catch), the mark carrying only the veto, so nothing is written after a Logout of fixpp's; not taken,
@@ -951,7 +953,13 @@ because the U-7 candidate R9 chose defers it; ruling R10 confirmed the placement
 carries a veto, the reset at the claiming ending's Disconnected, after `onLogout`.
 - The decision is the claiming site's, not `claim_peer_logout_none_`'s: `close()` calls that helper for both modes at
   one position, and `Engine::stop()` calls it too, but only an acknowledging claim owes the reset. The helper reports
-  whether it moved a pending mark to `none`, and the mark's veto.
+  whether it moved a pending mark to `none`, and the mark's veto only when it did: a claim that moved no mark reports no
+  veto (tasks T112; ruling R20). The reason is a stale veto. The mark's setter in `on_inbound_active_too_high_logout_`
+  assigns the whole struct, so the veto is cleared only when the next mark is set; a claim that moves the phase to
+  `none` leaves the veto as it was, and `install_reconnected_transport` writes only the phase. After a silent ending the
+  same `Session` can reconnect in place, so a helper that reported the veto without a move would let connection 2's
+  first claim with no mark (row D11e's) read connection 1's veto: no reset, and a Reject for the old S (tasks T107a's
+  silent-ending pair, M50 arm (b)).
 - The acknowledging claims are `send_ending_logout_`'s (D11a), `close(graceful)`'s (D11b), the liveness give-up's
   (D11c) and the bound's refused claim (D11d). One session-strand flag holds the owed reset from the claim to the
   consuming ending's tail; the bound's refused claim sets it for the Logout in flight, whose ending reads it. The receipt sub-arm's claim sets
@@ -1171,7 +1179,7 @@ with row D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
 - 105 contract C-2.8's "a claimed pending too-high mark's receipt does not reset" and 104 DQ-12: superseded by D9 for
   D11a to D11d.
 
-- 105 T143b's "NextNumIn is not advanced, fromAdmin is not called and no receipt reset is made" (the banner of the T143b
+- 105 T143b's "NextNumIn is not advanced, fromAdmin is not called and no receipt reset is made" (the banner of the 105 T143b
   cells and Arm B's comment): superseded by 107 D2 to D4; the new comment names "107 (B126, fixpp#719)".
 - 103 research D9's "Arm B ... ends the session" for a Logout: replaced by D4's route.
 - B-103-10's "no `fromAdmin` ... and no event", for the peer's own Logout (D7).
@@ -1185,7 +1193,7 @@ with row D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
 - *(Ruling R11:)* supersedes no comment or recorded decision: stage 1's order is the base's (section "T135"), and its
   widening of rows D4 and D7 changes no code beyond the class's.
 - `resend_gap_deadline_`'s comment ("through send_ending_logout_ ... unless the frame at the deadline is itself the
-  peer's Logout (T143c)"): a peer Logout without 43=Y at the deadline leaves `send_ending_logout_` for the receipt sub-arm
+  peer's Logout (T143c)"; the T143c it names is 105 T143c): a peer Logout without 43=Y at the deadline leaves `send_ending_logout_` for the receipt sub-arm
   (D5, OR-6 and D4); the comment names the sub-arm.
 - 105 T042's banner "fromAdmin called for the peer's Logout only at NextNumIn" (in
   `tests/session/test_105_logout_wait.cpp`): rewritten with the re-pinned cells (D8).
@@ -1231,5 +1239,8 @@ with row D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
   would be admitted), after the bound's spawn (a throw would leave a live bound), or outside the mark-setting branch (a
   second too-high Logout would draw a second call). Bound by D8's D10 cells and quickstart §4's M29 to M31; at the gap
   deadline (ruling R19) by tasks T106a and M49.
-- **R10. An owed claim reset that leaks** (U-8): one that survives a terminal ending, a stop or a transport reinstall
-  would reset a later connection's numbers (104 RR-2). Bound by `TerminalCloseWhilePending_NoOwedResetLater` and M33.
+- **R10. An owed claim reset, or a veto, that leaks** (U-8): one that survives a terminal ending, a stop or a transport
+  reinstall would reset a later connection's numbers (104 RR-2). Bound by `TerminalCloseWhilePending_NoOwedResetLater`
+  and M33. *(Ruling R20.)* A veto read on a later connection would suppress that connection's reset and write a Reject
+  for the old S (decision D11's stale veto). Bound by tasks T107a's pairs and M50 (tasks T122c), arm (b) for the
+  in-place reconnect.
