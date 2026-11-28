@@ -2071,29 +2071,41 @@ TEST_P(LogoutWait105, PeerLogoutBelowNextNumInAtGapDeadline_DeadlineLogoutNoWait
 
 // With PossDupFlag(43)=Y and no OrigSendingTime(122), above NextNumIn: the PossDup arm's
 // deadline site, which writes no Reject at the deadline.
+// 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id; row D8c) supersedes "no reset" here:
+// stage 1 refused the frame, so the deadline's Logout is followed by the sequence_numbers_reset
+// event, Disconnected and, under WaitCell's reset_on_logout, the reset, with no fromAdmin (107
+// data-model E-4, E-8).
 TEST_P(LogoutWait105, PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait) {
     auto const o = run_logout_at_gap_deadline(
         GetParam(), [](WaitCell& c, seqnum_t seq) { return c.rig.msg("5", seq, "43=Y\x01"); });
-    expect_gap_deadline_logout_no_wait(o, gap_store::unchanged, 0, "PossDupNoOrigSendingTime");
+    expect_gap_deadline_logout_no_wait(o, gap_store::reset_to_one, 0, "PossDupNoOrigSendingTime",
+                                       1U);
 }
 
 // The OrigSendingTime Reject's site: the peer's Logout at NextNumIn with PossDupFlag(43)=Y and
 // an OrigSendingTime(122) later than its SendingTime(52). The Reject (371=122, 373=10) consumes
-// 2, then the Logout without Text, and no wait.
+// 2, then the Logout without Text, and no wait. 107 (B126, fixpp#719), ruling R7 (claim-ok: a
+// ruling id; row D4, P-3) supersedes "no reset" here: then the sequence_numbers_reset event,
+// Disconnected and, under WaitCell's reset_on_logout, the reset, with no fromAdmin (107
+// data-model E-8). With the store reset by EOF the Reject's consume of 2 is read as one inbound
+// persist since the Logout was sent.
 TEST_P(LogoutWait105, PeerPossDupLogoutLateOrigSendingTime_RejectThenLogoutNoWaitEofAtOnce) {
     WaitCell c;
     PeerLogoutEnding o;
     o.setup = c.start_active(route_cfg(c, GetParam(), route::orig_sending_time));
     if (o.setup) {
         auto const mark = c.rig.peer.received.size();
+        auto const call_mark = c.st->calls.size();
+        auto const s = c.rig.session();
+        std::size_t const events_before = s ? peer_logout_reset_events(*s) : 0U;
         c.rig.peer.send(c.rig.msg("5", 2,
                                   "43=Y\x01"
                                   "122=" +
                                       std::string{kLateOrigSendingTime} + "\x01"));
         o.eof = c.eof_at_once("PeerPossDupLogoutLateOrigSendingTime", &o.store_at_eof);
         o.state_at_eof = c.rig.state();
-        o.next_in_at_eof = c.next_in();
-        o.frames_at_eof = written_frames(c);
+        o.persists = c.inbound_persists_since(call_mark);
+        if (s) o.events = peer_logout_reset_events(*s) - events_before;
         o.logouts = pr::frames_of_type(c.wire_since(mark), "5");
         o.rejects = pr::frames_of_type(c.wire_since(mark), "3");
     }
@@ -2114,35 +2126,47 @@ TEST_P(LogoutWait105, PeerPossDupLogoutLateOrigSendingTime_RejectThenLogoutNoWai
         << (o.logouts.empty() ? std::string{} : o.logouts.front());
     EXPECT_TRUE(o.eof) << "no EOF at once after the Logout: a wait was armed";
     EXPECT_EQ(o.state_at_eof, std::optional<fsm_state>{fsm_state::Disconnected});
-    EXPECT_EQ(o.next_in_at_eof, 3U) << "the Reject did not consume 2, or a number moved";
-    EXPECT_EQ(o.store_at_eof,
-              (std::optional<std::pair<seqnum_t, seqnum_t>>{{3U, o.frames_at_eof + 1U}}))
-        << "the store's numbers at EOF: a reset was made, or a number moved";
+    EXPECT_EQ(o.persists, 1U) << "the Reject did not consume 2, or a number moved";
+    EXPECT_EQ(o.store_at_eof, (std::optional<std::pair<seqnum_t, seqnum_t>>{{1U, 1U}}))
+        << "the store's numbers at EOF: no reset was made";
+    EXPECT_EQ(o.events, std::optional<std::size_t>{1U}) << "the sequence_numbers_reset events";
     EXPECT_EQ(c.app->from_admin_logouts, 0) << "fromAdmin for the peer's Logout";
     EXPECT_EQ(c.app->logouts, 1) << "onLogout";
 }
 
-// The OrigSendingTime Reject's site on a direct Session: closed at the frame's exit.
+// The OrigSendingTime Reject's site on a direct Session: closed at the frame's exit. 107 (B126,
+// fixpp#719), ruling R7 (claim-ok: a ruling id; row D4, P-3): the Reject, then the Logout, then
+// the sequence_numbers_reset event and Disconnected, with no fromAdmin. DirectRig sets no
+// reset_on_logout, so the reset is not read here.
 TEST(LogoutWait105Direct, PeerPossDupLogoutLateOrigSendingTime_RejectThenLogoutClosedAtOnce) {
     t105::DirectRig d{session_role::acceptor};
     ASSERT_TRUE(d.to_active()) << "setup";
+    std::size_t const rec_mark = d.bw->recorded.size();
+    std::size_t const events_before = peer_logout_reset_events(*d.s.session);
     (void)d.s.feed(d.s.frame("5", 2,
                              "43=Y\x01"
                              "122=" +
                                  d.s.sending_time(std::chrono::seconds{3600}) + "\x01"));
     d.s.drain();
     std::string text = "(no Logout)";
-    for (auto const& w : d.bw->recorded) {
-        if (w.completed && fixpp::test_support::extract_tag(w.bytes, 35) == "5") {
-            text = fixpp::test_support::extract_tag(w.bytes, 58);
-        }
+    std::string order;  // the MsgType(35) of each completed write after the mark, in order
+    for (std::size_t i = rec_mark; i < d.bw->recorded.size(); ++i) {
+        auto const& w = d.bw->recorded[i];
+        if (!w.completed) continue;
+        auto const type = fixpp::test_support::extract_tag(w.bytes, 35);
+        order += std::string{type} + ";";
+        if (type == "5") text = fixpp::test_support::extract_tag(w.bytes, 58);
     }
     EXPECT_EQ(d.completed("3"), 1U) << "the OrigSendingTime Reject was not written once";
     EXPECT_EQ(d.completed("5"), 1U) << "the Logout was not written once";
+    EXPECT_EQ(order, "3;5;") << "the Reject, then the Logout";
     EXPECT_EQ(text, "") << "the Logout carries a Text(58)";
     EXPECT_EQ(d.s.state(), fsm_state::Disconnected) << "a wait was armed";
     EXPECT_TRUE(d.closed()) << "the connection was not closed at once";
     EXPECT_EQ(d.app->from_admin_logouts, 0) << "fromAdmin for the peer's Logout";
+    EXPECT_EQ(peer_logout_reset_events(*d.s.session) - events_before, 1U)
+        << "the sequence_numbers_reset events";
+    EXPECT_EQ(d.app->logouts, 1) << "onLogout";
     (void)d.run(d.s.session->close(fixpp::session::close_mode::terminal), "close");
 }
 

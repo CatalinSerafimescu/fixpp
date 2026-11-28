@@ -2347,4 +2347,372 @@ TEST(LogonSent107, KnobOn_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdmin
 TEST(LogonSent107, KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_NoReset) {
     expect_logon_sent_bad_122(false);
 }
+
+// ════════════════════════════════════════════════════════════════════════════════════════
+// User Story 4 (part b), tasks.md T087, T089, T091a, on Engine107: the frame classes of data-model
+// E-8 and contract C-9.7 (ruling R7, P-1 to P-3, claim-ok: ruling ids).
+//
+// The Arm-D Logout (row D4): PossDupFlag(43)=Y with an OrigSendingTime(122) later than its
+// SendingTime(52), which stage 1 refuses with a Reject (371=122, 373=10) and a Logout. The
+// PossDup Logout at the gap deadline (row D8d): 43=Y with a valid 122 below NextNumIn. The rows
+// outside the class (A6, D2, D6, D7) end nothing: each reads fA 0, ev 0 and no reset.
+// ════════════════════════════════════════════════════════════════════════════════════════
+
+[[nodiscard]] std::string poss_dup_late_122() {
+    return "43=Y\x01"
+           "122=" +
+           std::string{t105::kLateOrigSendingTime} + "\x01";
+}
+[[nodiscard]] std::string poss_dup_valid_122() {
+    return "43=Y\x01"
+           "122=" +
+           std::string{t105::kEarlyOrigSendingTime} + "\x01";
+}
+
+// 122 on a 43=Y Logout that stage 1 refuses with 373=1 (Arm C and RC#1): missing, unparseable.
+struct Refused122 {
+    std::string_view name;
+    std::string_view extra;
+};
+constexpr std::array<Refused122, 2> kRefused122s{{
+    {"122 missing", "43=Y\x01"},
+    {"122 unparseable",
+     "43=Y\x01"
+     "122=NOT-A-TIME\x01"},
+}};
+
+// The MsgType(35) of each frame in wire, in order, each followed by ';'; and the first Reject.
+struct WireTypes {
+    std::string types;
+    std::string reject;
+};
+[[nodiscard]] WireTypes wire_types(std::string_view wire) {
+    WireTypes w;
+    for (auto const& f : all_frames(wire)) {
+        std::string const type = t107::field(f, 35);
+        w.types += type + ";";
+        if (type == "3" && w.reject.empty()) w.reject = f;
+    }
+    return w;
+}
+
+// Engine107, Active, with its gap opened: the peer's Heartbeat at 5 draws fixpp's ResendRequest
+// for 2 onwards, so NextNumIn is 2 and a resend is outstanding; the clock does not move, so the
+// gap's deadline is not met.
+[[nodiscard]] bool open_gap_at_two(Engine107& c) {
+    auto const m = c.rig.peer.received.size();
+    c.rig.peer.send(c.rig.heartbeat(5));
+    return c.rig.run_until([&] { return pr::frames_of_type(c.wire_since(m), "2").size() == 1U; }) &&
+           c.next_in() == 2U && session_test_access::resend_outstanding(*c.sess);
+}
+
+// The Arm-D reading every cell below shares: the Reject (371=122, 373=10) naming seq, then the
+// plain Logout; the event before onLogout, which reads the pre-reset numbers; then the reset;
+// no fromAdmin; EOF at once.
+void expect_arm_d(StimulusRun const& o, seqnum_t seq, std::size_t events_at_mark,
+                  t107::StoreReading at_on_logout, std::string_view site) {
+    t107::expect_o5(o.run.got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                             .fA = 0,
+                             .W = t107::written::plain,
+                             .text = {},
+                             .Rj = 1,
+                             .rj_ref = std::to_string(seq),
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 1},
+                    site);
+    auto const w = wire_types(o.run.wire);
+    EXPECT_EQ(w.types, "3;5;") << site << ": the Reject, then the Logout";
+    EXPECT_EQ(t107::field(w.reject, 371), "122") << site << ": the Reject's RefTagID(371)";
+    EXPECT_EQ(t107::field(w.reject, 373), "10")
+        << site << ": the Reject's SessionRejectReason(373)";
+    std::vector<std::string> names;
+    for (auto const& e : o.run.after) names.push_back(e.which);
+    EXPECT_EQ(names, (std::vector<std::string>{"onLogout"}))
+        << site << ": the callbacks after the peer's Logout";
+    if (names.size() == 1U) {
+        EXPECT_EQ(o.run.after[0].store, at_on_logout)
+            << site << ": the store inside onLogout: the reset ran before it, or a number moved";
+        EXPECT_EQ(o.run.after[0].events, std::optional<std::size_t>{events_at_mark + 1U})
+            << site << ": the sequence_numbers_reset event did not precede onLogout";
+    }
+}
+
+// ── T087: the Arm-D Logout (row D4; P-3) ──────────────────────────────────────────────────
+
+// At NextNumIn 5 the Reject consumes 5; below it, at 3, nothing is consumed. The Logon at 1, the
+// Reject at 2 and the Logout at 3 bring NextNumOut to 4 inside onLogout.
+TEST(ArmD107, KnobOn_RejectLogoutThenReset_NoFromAdmin) {
+    struct Variant {
+        std::string_view name;
+        seqnum_t seq;
+        t107::StoreReading at_on_logout;
+    };
+    std::array<Variant, 2> const variants{{
+        {"at NextNumIn", 5U, t107::StoreReading{{4U, 6U}}},
+        {"below NextNumIn", 3U, t107::StoreReading{{4U, 5U}}},
+    }};
+    for (auto const role : kRoles) {
+        for (auto const& v : variants) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{v.name});
+            Engine107 c;
+            bool const up = c.start_at_five(c.cfg(role, true));
+            if (!up) c.rig.stop();
+            ASSERT_TRUE(up) << "setup: Active with NextNumIn 5";
+            std::size_t const events_at_mark = t107::reset_events(*c.sess);
+            auto const o = send_and_read(c, c.rig.msg("5", v.seq, poss_dup_late_122()), "ArmD107");
+            expect_arm_d(o, v.seq, events_at_mark, v.at_on_logout, "ArmD107");
+        }
+    }
+}
+
+// Validation on, a resend outstanding before its deadline: the too-high arm is skipped, so stage
+// 1 refuses the frame above NextNumIn and Arm D ends the session. NextNumIn 2; the Logon at 1,
+// the ResendRequest at 2, the Reject at 3 and the Logout at 4 bring NextNumOut to 5 inside
+// onLogout.
+TEST(ArmD107, AboveNextNumIn_ResendOutstanding_RejectLogoutReset_NoFromAdmin) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        Engine107 c;
+        bool const up = c.start_active(gap_cfg(c, role, true)) && open_gap_at_two(c);
+        if (!up) c.rig.stop();
+        ASSERT_TRUE(up) << "setup: Active, then the gap with a resend outstanding";
+        std::size_t const events_at_mark = t107::reset_events(*c.sess);
+        auto const o = send_and_read(c, c.rig.msg("5", 6, poss_dup_late_122()), "ArmD107Above");
+        expect_arm_d(o, 6U, events_at_mark, t107::StoreReading{{5U, 2U}}, "ArmD107 above");
+    }
+}
+
+// ── T089: the PossDup Logout below NextNumIn at the gap deadline (row D8d; P-2) ─────────────
+
+TEST(Deadline107, PossDupBelow_ResetsNoFromAdmin) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_at_gap_deadline(
+            role, true, t107::logout_answer::accept,
+            [](Engine107& c, seqnum_t /*seq*/) { return c.rig.msg("5", 1, poss_dup_valid_122()); });
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        t107::expect_o5(o.run.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 0,
+                                 .W = t107::written::text,
+                                 .text = std::string{kDeadlineText2},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "Deadline PossDupBelow");
+        std::vector<std::string> names;
+        for (auto const& e : o.run.after) names.push_back(e.which);
+        EXPECT_EQ(names, (std::vector<std::string>{"onLogout"}))
+            << "the callbacks after the peer's Logout";
+    }
+}
+
+// ── T091a: rows outside the class (FR-006) ───────────────────────────────────────────────
+
+// What an Engine107 scene read for a peer Logout after which the session stays Active, read once
+// done() holds: the Reject on the wire, or the advance a sentinel frame sent after it makes
+// (frames are handled in order, so the Logout has been handled by then).
+struct StaysRun {
+    bool setup = false;
+    std::string why;
+    t107::O5 got;
+    seqnum_t next_in = 0;
+    std::string reject;  // the first Reject after the mark
+};
+
+[[nodiscard]] StaysRun send_and_read_stays(
+    Engine107& c, std::string const& frame, std::string const& sentinel,
+    std::function<bool(Engine107&, std::size_t)> const& done) {
+    StaysRun o;
+    auto const mark = c.rig.peer.received.size();
+    int const fa_before = c.app->from_admin_count("5");
+    int const lo_before = c.app->logouts;
+    auto const ev = t107::mark_reset_events(*c.sess);
+    c.rig.peer.send(frame);
+    if (!sentinel.empty()) c.rig.peer.send(sentinel);
+    o.setup = c.rig.run_until([&] { return done(c, mark); });
+    if (!o.setup)
+        o.why = "the frame's positive signal did not arrive; the peer read: " + c.wire_since(mark);
+    (void)t105::drive_bounded(c.rig.ioc, 256);
+    c.rig.settle(std::chrono::milliseconds{20});
+    o.got.ev = t107::reset_events_since(*c.sess, ev);
+    o.got.R = c.store();
+    o.next_in = c.next_in();
+    bool const active = c.rig.state() == fsm_state::Active && !c.rig.peer.read_ended;
+    auto const wire = c.wire_since(mark);
+    // Read before the rig's stop, whose close ends the session and fires onLogout.
+    o.got.fA = c.app->from_admin_count("5") - fa_before;
+    o.got.on_logout = c.app->logouts - lo_before;
+    c.rig.stop();
+    o.got.end = active ? t107::ending::stays_active : t107::ending::eof_at_once;
+    // The sentinel's own frames, if any, are not the Logout's: a Heartbeat is not counted.
+    read_w_rj(all_frames(wire), o.got);
+    o.reject = wire_types(wire).reject;
+    return o;
+}
+
+[[nodiscard]] bool reject_on_wire(Engine107& c, std::size_t mark) {
+    return pr::frames_of_type(c.wire_since(mark), "3").size() == 1U;
+}
+
+// The stage-1 Reject for a refused 122 (371=122, 373=1) naming seq, the session Active.
+void expect_refused_122(StaysRun const& o, seqnum_t seq, t107::StoreReading R, seqnum_t next_in,
+                        std::string_view site) {
+    EXPECT_TRUE(o.setup) << site << ": " << o.why;
+    t107::expect_o5(o.got,
+                    t107::O5{.R = R,
+                             .fA = 0,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 1,
+                             .rj_ref = std::to_string(seq),
+                             .end = t107::ending::stays_active,
+                             .on_logout = 0,
+                             .ev = 0},
+                    site);
+    EXPECT_EQ(t107::field(o.reject, 371), "122") << site << ": the Reject's RefTagID(371)";
+    EXPECT_EQ(t107::field(o.reject, 373), "1") << site << ": the Reject's SessionRejectReason(373)";
+    EXPECT_EQ(o.next_in, next_in) << site << ": NextNumIn";
+}
+
+// [control] Row A6: an acceptor whose store holds NextNumIn 5 refuses the peer's Logon at 1
+// with a Logout and arms its wait before Active (B-104-6); the peer's Logout ends that wait.
+// The session never became Active: no fromAdmin, no event, no reset, no onLogout. The refusal
+// Logout at 1 brings NextNumOut to 2; NextNumIn stays 5.
+TEST(Outside107, PreActiveWait_PeerLogout_NoFromAdmin) {
+    Engine107 c;
+    fixpp::session::memory_store_test_access::set_counter(*c.st->inner,
+                                                          fixpp::session::direction_t::inbound, 5);
+    bool const up = c.rig.start(c.cfg(session_role::acceptor, true)) && c.rig.connect_peer();
+    std::size_t mark = 0;
+    bool refused = false;
+    if (up) {
+        mark = c.rig.peer.received.size();
+        c.rig.peer.send(c.rig.logon(1));
+        refused = c.rig.run_until(
+            [&] { return pr::frames_of_type(c.wire_since(mark), "5").size() == 1U; },
+            std::chrono::seconds{3});
+    }
+    c.sess = c.rig.session();
+    bool open_after = false;
+    t107::StoreReading before;
+    t107::O5 got;
+    std::string wire;
+    if (refused && c.sess) {
+        (void)t105::drive_bounded(c.rig.ioc, 256);
+        c.rig.settle(std::chrono::milliseconds{20});
+        open_after = !c.rig.peer.read_ended && c.rig.state() == fsm_state::Disconnected;
+        before = c.store();
+        int const fa_before = c.app->from_admin_count("5");
+        int const lo_before = c.app->logouts;
+        auto const ev = t107::mark_reset_events(*c.sess);
+        auto const m2 = c.rig.peer.received.size();
+        c.rig.peer.send(c.rig.msg("5", 2));
+        bool const eof = c.peer_eof_at_once("Outside107PreActiveWait", &got.R);
+        got.ev = t107::reset_events_since(*c.sess, ev);
+        wire = c.wire_since(m2);
+        got.fA = c.app->from_admin_count("5") - fa_before;
+        got.on_logout = c.app->logouts - lo_before;
+        got.end = eof ? t107::ending::eof_at_once : t107::ending::stays_active;
+    }
+    c.rig.stop();
+    read_w_rj(all_frames(wire), got);
+    EXPECT_TRUE(refused) << "setup: no too-low Logon refusal";
+    EXPECT_TRUE(open_after) << "setup: the refusal did not arm its wait before Active";
+    EXPECT_EQ(before, (t107::StoreReading{{2U, 5U}})) << "setup: the store before the Logout";
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{2U, 5U},
+                             .fA = 0,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 0,
+                             .ev = 0},
+                    "Outside107 A6");
+}
+
+// [guard: M43] Row D2: 43=Y at NextNumIn 5 with 122 missing, or unparseable: stage 1's Reject
+// consumes 5 (NextNumIn 6), the session stays Active. The Logon at 1 and the Reject at 2 bring
+// NextNumOut to 3.
+TEST(Outside107, PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive) {
+    for (auto const role : kRoles) {
+        for (auto const& v : kRefused122s) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{v.name});
+            Engine107 c;
+            bool const up = c.start_at_five(c.cfg(role, true));
+            if (!up) c.rig.stop();
+            ASSERT_TRUE(up) << "setup: Active with NextNumIn 5";
+            auto const o = send_and_read_stays(c, c.rig.msg("5", 5, v.extra), {}, reject_on_wire);
+            expect_refused_122(o, 5U, t107::StoreReading{{3U, 6U}}, 6U, "Outside107 D2");
+        }
+    }
+}
+
+// [control] Row D6: 43=Y below NextNumIn, at 3, with a valid 122: ignored, nothing written. The
+// Heartbeat at 5 sent after it is the sentinel: NextNumIn 6 once both are handled; NextNumOut
+// stays 2.
+TEST(Outside107, PossDupLogoutBelow_ValidOrigSendingTime_IgnoredStaysActive) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        Engine107 c;
+        bool const up = c.start_at_five(c.cfg(role, true));
+        if (!up) c.rig.stop();
+        ASSERT_TRUE(up) << "setup: Active with NextNumIn 5";
+        auto const o = send_and_read_stays(
+            c, c.rig.msg("5", 3, poss_dup_valid_122()), c.rig.heartbeat(5),
+            [](Engine107& e, std::size_t /*mark*/) { return e.next_in() == 6U; });
+        EXPECT_TRUE(o.setup) << o.why;
+        t107::expect_o5(o.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{2U, 6U},
+                                 .fA = 0,
+                                 .W = t107::written::none,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::stays_active,
+                                 .on_logout = 0,
+                                 .ev = 0},
+                        "Outside107 D6");
+    }
+}
+
+// [guard: M43] Row D7, validation on: 43=Y below NextNumIn, at 3, with 122 missing, or
+// unparseable: stage 1's Reject consumes nothing (NextNumIn 5), the session stays Active.
+TEST(Outside107, PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive) {
+    for (auto const role : kRoles) {
+        for (auto const& v : kRefused122s) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{v.name});
+            Engine107 c;
+            bool const up = c.start_at_five(c.cfg(role, true));
+            if (!up) c.rig.stop();
+            ASSERT_TRUE(up) << "setup: Active with NextNumIn 5";
+            auto const o = send_and_read_stays(c, c.rig.msg("5", 3, v.extra), {}, reject_on_wire);
+            expect_refused_122(o, 3U, t107::StoreReading{{3U, 5U}}, 5U, "Outside107 D7 below");
+        }
+    }
+}
+
+// [guard: M43] Row D7's half above NextNumIn with validation on and a resend outstanding before
+// its deadline (the too-high arm is skipped): 43=Y at 6 with 122 missing, or unparseable: stage
+// 1's Reject consumes nothing (NextNumIn 2), the session stays Active. The Logon at 1, the
+// ResendRequest at 2 and the Reject at 3 bring NextNumOut to 4.
+TEST(Outside107, PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive) {
+    for (auto const role : kRoles) {
+        for (auto const& v : kRefused122s) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{v.name});
+            Engine107 c;
+            bool const up = c.start_active(gap_cfg(c, role, true)) && open_gap_at_two(c);
+            if (!up) c.rig.stop();
+            ASSERT_TRUE(up) << "setup: Active, then the gap with a resend outstanding";
+            auto const o = send_and_read_stays(c, c.rig.msg("5", 6, v.extra), {}, reject_on_wire);
+            expect_refused_122(o, 6U, t107::StoreReading{{4U, 2U}}, 2U, "Outside107 D7 above");
+        }
+    }
+}
 }  // namespace

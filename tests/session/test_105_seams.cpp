@@ -18,6 +18,7 @@
 #include <asio/use_future.hpp>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/fix_time.hpp>
@@ -44,6 +45,7 @@
 #include "session/resend_gap_scene.hpp"
 #include "session/test_105_direct_rig.hpp"
 #include "session/test_105_support.hpp"
+#include "session/test_105_wait_rig.hpp"
 #include "support/engine_test_access.hpp"
 #include "support/log_capture.hpp"
 #include "support/pump_until_ready.hpp"
@@ -1117,6 +1119,93 @@ TEST(LogoutWait105Direct, PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance) 
     EXPECT_EQ(d.app->from_admin_logouts, 0) << "the Logout was delivered";
     EXPECT_EQ(d.app->logouts, 1) << "onLogout";
     (void)d.run(d.s.session->close(fixpp::session::close_mode::terminal), "T143a/close/zero");
+}
+
+// [the ending response's route, MsgSeqNum(34) 0, missing or unparseable; reset_on_logout set]
+// 107 (B126, fixpp#719), ruling R9 (P-1; claim-ok: a ruling id; tasks.md T090, row C6): the
+// knob-on twin of the cell above. The wait ends at once and the session is Disconnected, with no
+// sequence_numbers_reset event, no fromAdmin, nothing written and the store's numbers kept: a
+// MsgSeqNum(34) that is not a positive number gets neither observable of the class (107
+// data-model E-8). The frames with 34 missing or unparseable are built here, since
+// Scene::raw always writes 34.
+namespace t107c6 {
+
+std::vector<std::byte> logout_with_seq_field(t105::DirectRig const& d, std::string_view seq_field) {
+    std::string body = "35=5\x01";
+    if (!seq_field.empty()) body += "34=" + std::string{seq_field} + "\x01";
+    body +=
+        "49=TW\x01"
+        "52=" +
+        d.s.sending_time() +
+        "\x01"
+        "56=ISLD\x01";
+    std::string full =
+        "8=FIX.4.2\x01"
+        "9=" +
+        std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const ch : full) cs += ch;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    full += "10=" + std::string(csbuf.data()) + "\x01";
+    std::vector<std::byte> out;
+    out.reserve(full.size());
+    for (char const ch : full) out.push_back(static_cast<std::byte>(ch));
+    return out;
+}
+
+std::size_t completed_since(t105::DirectRig const& d, std::size_t mark, std::string_view type) {
+    std::size_t n = 0;
+    for (std::size_t i = mark; i < d.bw->recorded.size(); ++i) {
+        auto const& w = d.bw->recorded[i];
+        if (w.completed && fixpp::test_support::extract_tag(w.bytes, 35) == type) ++n;
+    }
+    return n;
+}
+
+}  // namespace t107c6
+
+TEST(Armed107, MsgSeqNumZero_KnobOn_NoReset_NoEvent) {
+    struct Variant {
+        std::string_view name;
+        std::string_view seq_field;  // empty: no MsgSeqNum(34) field
+    };
+    std::array<Variant, 3> const variants{{
+        {"34=0", "0"},
+        {"34 missing", ""},
+        {"34 unparseable", "abc"},
+    }};
+    for (auto const& v : variants) {
+        SCOPED_TRACE(v.name);
+        auto const st = std::make_shared<t105::gate_store_state>();
+        t105::DirectRig d{t143a::session_role::acceptor, [st](SessionConfig& c) {
+                              c.reset_on_logout = true;
+                              c.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+                          }};
+        ASSERT_TRUE(d.to_active()) << "setup";
+        (void)d.s.feed(t143a::stale(d, 2));
+        bool const armed = d.completed("5") == 1U && t143a::phase_of(d) == t143a::phase::armed;
+        bool const open_before = !d.closed();
+        auto const before = t105::store_numbers(*st);  // {inbound, outbound}
+        std::size_t const rec_mark = d.bw->recorded.size();
+        std::size_t const events_before = t105::peer_logout_reset_events_of(*d.s.session);
+        int const fa_before = d.app->from_admin_logouts;
+        int const lo_before = d.app->logouts;
+        (void)d.s.feed(t107c6::logout_with_seq_field(d, v.seq_field));
+        d.s.drain();
+        EXPECT_TRUE(armed && open_before) << "setup: no wait armed after the ending Logout";
+        EXPECT_TRUE(d.closed()) << "the Logout did not end the wait at once";
+        EXPECT_EQ(d.s.state(), fsm_state::Disconnected);
+        EXPECT_EQ(t105::store_numbers(*st), before)
+            << "the store's numbers {inbound, outbound} moved: a reset was made";
+        EXPECT_EQ(t105::peer_logout_reset_events_of(*d.s.session) - events_before, 0U)
+            << "a sequence_numbers_reset event";
+        EXPECT_EQ(d.app->from_admin_logouts - fa_before, 0) << "the Logout was delivered";
+        EXPECT_EQ(t107c6::completed_since(d, rec_mark, "5"), 0U) << "a Logout was written";
+        EXPECT_EQ(t107c6::completed_since(d, rec_mark, "3"), 0U) << "a Reject was written";
+        EXPECT_EQ(d.app->logouts - lo_before, 1) << "onLogout";
+        (void)d.run(d.s.session->close(fixpp::session::close_mode::terminal), "T107c6/close");
+    }
 }
 
 // [the ending response at NextNumIn, check_inbound refusing] NextNumIn at seqnum_max, where no
