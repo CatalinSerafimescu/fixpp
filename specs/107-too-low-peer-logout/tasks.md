@@ -9,7 +9,7 @@ FR-001 to FR-015, SC-001 to SC-004, Clarifications), plan.md (Summary items 1 to
 Structure, Complexity Tracking, the orchestrator rulings, Unsettled, "Deferred to tasks.md"), research.md (F-1 to F-8, the
 **closed enumeration** of received-Logout routes A1 to F1, D1 to D11, Supersession, Risks R1 to R10), data-model.md
 (E-1 to E-13), contracts/too-low-peer-logout-107.md (C-1 to C-9) and quickstart.md (sections 1 to 7). Binding rulings:
-PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R26 and the
+PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R27 and the
 owner's scope answer of 2026-11-28 ("107 - 1": the WHOLE class of R7 stays in 107; nothing is cut back to #719's core and
 no scope follow-up is filed).
 
@@ -84,8 +84,8 @@ reset is cleared without a reset only at the claiming Logout writer's `toAdmin`-
 `inbound_logout_leaf_` and `run_logout_phase1`, and every other return of `run_logout_phase1` keeps D11b's reset
 (data-model E-13, research decision D11, C-9.12, T112). It pins `ClaimedByGracefulClose_Resets` as the unanswered case
 with phase 1's deadline ending the wait (T105), adds M51 arm (e) and widens arm (d) (T122d), gives R24 (2) its vetoed
-twins at D11b and D11c and records D11d as a reading (T106d), and adds R24 (2)'s case to T156's departure row. No new
-task: the new cells are in T106d. Amended: T022, T105, T106c, T106d, T112, T122d, T156 and T177.
+twins at D11b and D11c and records D11d as a reading (T106d), and adds R24 (2)'s case to T156's departure row (its
+keying superseded by R27, below). No new task: the new cells are in T106d. Amended: T022, T105, T106c, T106d, T112, T122d, T156 and T177.
 **Ruling R26 (2026-11-28; Gate A loop instance 2 round 3, Opus N-1 and N-2)** records a vetoed claim's owed Reject in
 the `Session` field that holds the owed reset, set to `none` at the same two writer returns in both writers, and has
 every writer of that Reject read it there; the `run_logout_phase1` out-parameter is dropped (data-model E-13, research
@@ -94,12 +94,22 @@ decision D11, C-9.12, T112). It adds reading (ii)'s twin with the give-up's `toA
 already in flight is reachable once `closing` is committed, and sizes `ClaimedByGracefulClose_Resets`'s close grace for
 its real-time witness, with arm (e) killed only when the witness is met and R fails (T105, T122d). No new task: the new
 cell is in T106d. Amended: T022, T105, T106b, T106d, T112, T122d and T177.
+**Ruling R27 (2026-11-28; after Gate A loop instance 2)** supersedes the exit-keyed parts of R23 (1), R24 (1), R25 and
+R26: the owed outcome (`none`, `reset` or `reject`) becomes actionable when the claiming Logout's writer assigns that
+Logout's MsgSeqNum, at one point per writer (data-model E-13), and every consumer clears an outcome that never became
+actionable, with no reset and no Reject (data-model E-13, research decisions D7 and D11, C-9.12, T112). The replay gate's
+refusal and the build failure now reset nothing, and neither does D11b's reading (i). Every cell of T105 and T106 to
+T106d names where its Logout got, or did not get, its number; T106b's reading-(i) unvetoed cell becomes
+`…_NothingWritten_NoReset`, and T106b gains the replay-gate refusal and force-close cells, T106c a conditional
+build-failure cell. M51's arms are re-keyed: arm (e) becomes a consumer acting on an outcome that never became
+actionable, R25's arm (e) is kept as arm (f), and arm (b) is retired in T124's form (T122d). No new task. Amended: T022,
+T105, T106 to T106d, T112, T115, T121, T122d, T156 and T177.
 Every RED and guard cell is held to the O5 pass below.
 
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
 renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M51 are quickstart §4's; M40 to M42
 (US2's reply, R10's U-14, R10's U-13), M43 (R11), M44 (R13), M45 (R15(1)), M46 (row F1), M47 (R16), M48 (row F1's
-event), M49 (R19), M50 (R20) and M51 (R23; arms (c) to (e) R24 and R25; arm (d) widened again by R26) are *(proposed)*. Where this file and the bundle (as amended by T001)
+event), M49 (R19), M50 (R20) and M51 (R23; arms (c) to (e) R24 and R25; arm (d) widened again by R26; re-keyed, arm (e) replaced and arm (f) added by R27) are *(proposed)*. Where this file and the bundle (as amended by T001)
 differ, the bundle wins and the difference goes to the orchestrator.
 
 **Tests**: required (constitution Article VII §3, §4: TDD, no code without a test). In every story phase the cells
@@ -367,14 +377,16 @@ first shows its known positive. **Blocks every later phase.**
   the evidence file's **owed-reset table**. Its seeds are `send_ending_logout_` (via `inbound_logout_leaf_`),
   `run_logout_phase1` (`close(graceful)`) and `run_liveness_loop_body_`'s give-up. A site with no consumer drops a D11d
   reset silently (research Risk R10). *(Ruling R23 (2).)* For each flag-setting site the table also lists every exit of
-  its ending, each mapped to a consumer or to a clear with no reset (data-model E-13's exit rule), and records whether
+  its ending, each mapped to a consumer or to a clear with no reset (data-model E-13's keying), and records whether
   any path reaches `install_reconnected_transport` with the flag set; D11d's hand-off to the Logout in flight is checked
   first. A path that does goes to the orchestrator, and M33 is then killed on it (T121). The table is re-run at the head
-  with T113a. *(Ruling R25.)* For `run_logout_phase1` the table lists every `co_return` (data-model E-13's exit rule
-  lists them as read at the base): only the `toAdmin`-throw and failed-assign returns clear the flag; each other return,
-  error or success, maps to D11b's consumer in close's body, which runs the reset. Each row also records whether the
-  writer had reached its assign, so the replay gate's refusal and the build failure, which return before `toAdmin`, are
-  visible as the returns that keep the reset by R25's rule rather than by its "ran past assignment" reason.
+  with T113a. *(Ruling R27, superseding R25's keying.)* For each writer of a claiming Logout (`inbound_logout_leaf_`,
+  `run_logout_phase1`; data-model E-13's census) the table lists every `co_return` and records which side of the
+  writer's assignment point it is on (the success of its `seqnum_mgr_.assign_outbound()` await); a record is actionable
+  only past it. Each owner site (`git grep -n 'logout_in_flight_ = true' -- src/session`: the leaf, phase 1,
+  `decide_give_up_`) also records how a claim that lands while that Logout is in flight learns whether its number is
+  already assigned (T112), and which consumer reads the record. Every other `build_logout(` site is recorded with the
+  reason it writes no claiming Logout (outside Active).
   *(Ruling R26; Gate A loop instance 2 round 3, N-1.)* The table's setting sites include the vetoed claims, which record
   `reject` in the same field (data-model E-13), the receipt sub-arm's vetoed claim among them; each of their exits maps
   to a consumer or to a clear to `none`, as for `reset`. For reading (ii) the table records which consumer reads the
@@ -386,8 +398,9 @@ first shows its known positive. **Blocks every later phase.**
   (`include/fixpp/session/session.hpp`), so the give-up's decision and an R-2 ending cannot; `inbound_logout_leaf_`
   writes a `reply` Logout whatever its claim's outcome (its other refusals are the owner test, the Active test and
   `enter_ending_write_`), so the peer's Logout answered during that wait is the first candidate; then every other `logout_in_flight_ = true` site. If no writer can,
-  the return is recorded as unreachable after `closing`, with the reason. If one can, the return reaches close's body
-  before that writer's two returns, so close could act on the field before they clear it: the finding goes to the
+  the return is recorded as unreachable after `closing`, with the reason. If one can, close's body
+  can reach its consumer before that writer's assignment point and clear a record that would have become actionable
+  (ruling R27): the finding goes to the
   orchestrator with the two options, a poll-join at that return as close's own, or a reading in E-13's D11b row.
 - [ ] T023 [P] U-13's silent endings (R10): from a script file,
   `git grep -n -E 'end_session_silently_\(|record_state_transition_\(fsm_state::Disconnected\)' -- src/session/session.cpp`.
@@ -1107,10 +1120,12 @@ every route; the armed route's reset for it is withdrawn.
   Disconnected (after `onLogout`), and the mark's fA (1, at receipt). Each also reads fA 1 over the whole exchange
   (none at the claim), Rj 0, ev 0 (a claiming ending emits none, C-9.6), End the claiming ending's Disconnected with
   `onLogout` 1:
-  - `TooHighLogout107.ClaimedByLaterEnding_Resets` (D11a): Arm B on a too-low order; W too-low Text; R {1, 1}.
-  - `TooHighLogout107.ClaimedByGracefulClose_Resets` (D11b): W close's Logout; R {1, 1} at close's Disconnected.
+  - `TooHighLogout107.ClaimedByLaterEnding_Resets` (D11a): Arm B on a too-low order; W too-low Text, numbered at `inbound_logout_leaf_`'s
+    assignment point (ruling R27); R {1, 1}.
+  - `TooHighLogout107.ClaimedByGracefulClose_Resets` (D11b): W close's Logout, numbered at `run_logout_phase1`'s assignment
+    point before the unanswered wait (ruling R27); R {1, 1} at close's Disconnected.
     *(Ruling R25.)* The unanswered case, with phase 1's deadline ending the wait, so `run_logout_phase1` returns
-    `session_logout_timeout` to close's body, the result M51 arm (e) keys on. On T025's `Rol104` rig (as T106d) with
+    `session_logout_timeout` to close's body, the result M51 arm (f) keys on (R25's arm (e), renamed by R27). On T025's `Rol104` rig (as T106d) with
     `with_clock = true` (the session's clock is the Scene's mock); the peer sends no Logout. *(Ruling R26; Gate A loop
     instance 2 round 3, N-2.)* The close grace is sized for the witness below, not taken from `kBoundT`:
     `logout_timeout_ms = 10000` (a cell-local constant, *(proposed)* `kWitnessGraceMs`), with `Opts104::heartbeat`
@@ -1140,17 +1155,20 @@ every route; the armed route's reset for it is withdrawn.
     arm won. `run_logout_phase1` records no event for its `session_logout_timeout`, so `recent_events()` cannot witness
     it and the real-time bound is the only witness. A run that misses the witness fails the cell and is never read as the
     grace's route: a lane that misses it raises the grace under (b)'s rule and re-runs the cell, and a lane that still misses it
-    after one raise goes to the orchestrator. M51 arm (e)'s kill condition is in T122d.
-  - `TooHighLogout107.ClaimedByGiveUp_Resets` (D11c): W the give-up's Logout; R {1, 1}.
-  - `TooHighLogout107.BoundClaimRefused_LogoutInFlight_Resets` (D11d): the reset is handed to the Logout in flight; W
-    that Logout, once; R {1, 1}.
+    after one raise goes to the orchestrator. M51 arm (f)'s kill condition is in T122d.
+  - `TooHighLogout107.ClaimedByGiveUp_Resets` (D11c): W the give-up's Logout, numbered at the give-up leaf's
+    assignment point; R {1, 1}.
+  - `TooHighLogout107.BoundClaimRefused_LogoutInFlight_Resets` (D11d): the reset is handed to the Logout in flight,
+    numbered at its writer's assignment point; the record is actionable at that point or, when the claim lands after
+    it, at the claim (data-model E-13, ruling R27), and the evidence file records which; W that Logout, once; R {1, 1}.
   - `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset` (B-104-2): a `close()` during the owed reset
-    returns after it, with one reset; W too-low Text; R {1, 1} read at `close()`'s return (ruling R17: the peer may
+    returns after it, with one reset; W too-low Text, numbered at the leaf's assignment point; R {1, 1} read at `close()`'s return (ruling R17: the peer may
     read EOF first).
 
   Today none of these resets (104 DQ-12).
 - [ ] T106 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Vetoed twins (D11a to D11d; I-3 confirmed by R10). In each, the mark's `fromAdmin` rejected at
-  receipt; W the claiming Logout, then Rj 1 with RefSeqNum(45) = S, and R unchanged; fA 1 (at receipt; the rejection
+  receipt; W the claiming Logout, numbered at its writer's assignment point as in its T105 twin (ruling R27, so the
+  `reject` is actionable), then Rj 1 with RefSeqNum(45) = S, and R unchanged; fA 1 (at receipt; the rejection
   recorded), ev 0, End the claiming ending's Disconnected with `onLogout` 1:
   - `TooHighLogout107.ClaimedByLaterEnding_Vetoed_RejectAfterItsLogout_NoReset`;
   - `TooHighLogout107.ClaimedByGracefulClose_Vetoed_RejectAfterItsLogout_NoReset`;
@@ -1158,7 +1176,8 @@ every route; the armed route's reset for it is withdrawn.
   - `TooHighLogout107.BoundClaimRefused_Vetoed_RejectAfterTheLogoutInFlight_NoReset`.
 
   *(Ruling R16, row D11e; Gate A round 1, N-1.)* Two cells for the mark claimed by the peer's resent Logout at
-  NextNumIn, the knob on, the mark's `fromAdmin` rejecting at receipt. The test Application keys its rejection on
+  NextNumIn, the knob on (row D11e records no owed outcome, so ruling R27 does not key it; fixpp's confirming Logout
+  is numbered at `inbound_logout_leaf_`'s assignment point), the mark's `fromAdmin` rejecting at receipt. The test Application keys its rejection on
   the mark, never on the call's order: it rejects the delivery made while the too-high mark is pending (the receipt's,
   at the head; the base makes none), and the resent Logout's delivery, made after the in-sequence arm's claim has set
   the mark to none, follows the cell's own choice below. Each reads W fixpp's confirming Logout, fA 2 (the
@@ -1171,7 +1190,9 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T106a [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R19; Gate A round 2, N-1; data-model E-13's
   sub-arm row.)* The receipt sub-arm's claim of a pending mark, the knob on. The test Application keys its rejection on
   the mark, as in T106 (it rejects the delivery made while the too-high mark is pending), never on the call's order.
-  Each cell's ev is the sub-arm's own (E-3 step 3), not C-9.6's claiming-ending reading. Row D5 with a mark (a mark set
+  Each cell's ev is the sub-arm's own (E-3 step 3), not C-9.6's claiming-ending reading. *(Ruling R27.)* In every cell
+  below the sub-arm's Logout (the too-low or the deadline Text) is numbered at `inbound_logout_leaf_`'s assignment
+  point, so a vetoed claim's `reject` is actionable when the sub-arm reads it; an unvetoed claim records nothing. Row D5 with a mark (a mark set
   by a too-high Logout, then a too-low Logout before the gap deadline, through Arm B):
   - `TooHighLogout107.ClaimedByTooLowLogout_Resets` *(proposed)*: W too-low Text, fA 2 (the receipt, then the too-low
     Logout's own delivery), R {1, 1}, Rj 0, ev 1, End EOF at once with `onLogout` 1. RED on the base on fA and R.
@@ -1212,12 +1233,14 @@ every route; the armed route's reset for it is withdrawn.
   too-high Logout (`r.phase()` pending, as `claims_pending_one_delivery` checks), `close(graceful)` held in its flush
   (`factory->hooks.flush_until`, until `log().flushes_begun` is 1, as
   `ResetOnLogout104.LogonReceivedLogoutWhileClosing_ResetOnceByTheArm` holds it), then `close(terminal)`, then the flush
-  released. Phase 1 never starts. Each cell reads W none from either close, Rj 0 (nothing is written, so a vetoed mark's
+  released. Phase 1 never starts, so no Logout gets a number (ruling R27). Each cell reads W none from either close, Rj 0 (nothing is written, so a vetoed mark's
   Reject is not either: N-3), fA 1 (the receipt), ev 0, End close's own Disconnected with `onLogout` 1, both
   `close()` calls returned:
-  - `TooHighLogout107.ClaimedByGracefulClose_EscalatedDuringItsFlush_NothingWritten_Resets` *(proposed)*: R {1, 1}
-    read at `close(graceful)`'s return (the row is keyed on the mode at the commit of `closing`, so the escalated close
-    still owes the reset). RED on the base on fA and R.
+  - `TooHighLogout107.ClaimedByGracefulClose_EscalatedDuringItsFlush_NothingWritten_NoReset` *(proposed; renamed from
+    `…_NothingWritten_Resets` by ruling R27)*: R unchanged at `close(graceful)`'s return (the row is keyed on the mode
+    at the commit of `closing`, so the escalated close records the owed outcome, but no Logout got a number, so close's
+    body clears it). RED on the base on fA only (today no claim resets: 104 DQ-12); R is guarded by M51 arm (e)
+    (T122d).
   - `TooHighLogout107.ClaimedByGracefulClose_EscalatedDuringItsFlush_Vetoed_NothingWritten_NoReset` *(proposed)*: the
     mark's `fromAdmin` rejects (`AdminCountingApp104`'s Logout reject; the receipt is the only delivery); R unchanged.
     RED on the base on fA.
@@ -1230,7 +1253,8 @@ every route; the armed route's reset for it is withdrawn.
   `GiveUpParams::logout_ms` above the span from the mark's receipt to G, so the mark's bound has not acknowledged by G.
   After the give-up's record at G, `close(graceful)` is called on the session strand and commits `closing`, which claims
   the mark; then the GapFill write is released inside close's real-time grace (`logout_disconnect_timeout_ms`), so the
-  give-up's leaf writes the Logout in flight and its Disconnected ends close's poll-join. Each cell reads W the
+  give-up's leaf writes the Logout in flight, numbered at its assignment point after the release, which makes close's
+  record actionable (ruling R27), and its Disconnected ends close's poll-join. Each cell reads W the
   give-up's Logout once and no Logout of close's, fA 1 (the receipt), ev 0, End the give-up's Disconnected with
   `onLogout` 1, and at most one reset: the give-up's own claim finds the mark `none` and records nothing, and the one
   record, close's, is acted on once by whichever consumer reads the field first (data-model E-13; ruling R26), so there
@@ -1242,20 +1266,50 @@ every route; the armed route's reset for it is withdrawn.
 
   If this rig cannot keep the mark pending through G, or cannot commit `close(graceful)` while the gate is held,
   reading (ii) is recorded as "reading, no cell" in E-13's D11b row with that reason. The row then names the seam a
-  cell would need: a hold between `decide_give_up_` and the claim in `run_liveness_loop_body_`. The force-close
-  reading (the grace runs out before the release, so the best-effort Reject can be lost) has no cell; T156 discloses it.
-  Under M21 at `close(graceful)`'s site each unvetoed cell goes RED (T115); under M34 at that site each vetoed cell
+  cell would need: a hold between `decide_give_up_` and the claim in `run_liveness_loop_body_`. *(Ruling R27.)* The force-close
+  reading, the grace running out before the give-up's leaf reaches its assignment point, has its unvetoed cell below
+  (no reset); its vetoed half has no cell, and T156 discloses that it gets no Reject.
+
+  *(Ruling R27.)* Two cells on this rig and scene for exits before the assignment point, the mark unvetoed. Each reads
+  W no Logout of close's and none of the give-up's, R unchanged at `close()`'s return (a Logout that never got its
+  number resets nothing), Rj 0, fA 1 (the receipt), ev 0, End close's own Disconnected with `onLogout` 1. Each is RED
+  on the base on fA only (today no claim resets: 104 DQ-12), so R is guarded by M51 arm (e) (T122d); under ruling R25
+  each would have read R {1, 1}. The close grace is a small real-time value and the cell's window is derived from it, as
+  `ReplayGate588.R588d_AnswerLongerThanTheGrace_NoLogoutAndTheCloseEnds` derives its own; the GapFill write stays held
+  until `close()` has returned.
+  - `TooHighLogout107.ClaimedByGracefulClose_HeldAtTheReplayGate_GraceRunsOut_NoReset` *(proposed)*: `close(graceful)`
+    committed before G with no mock-clock advance after the mark's receipt, so neither G nor the mark's bound is
+    reached, no give-up is decided and the owner is free: close enters phase 1, which waits for the replay gate the
+    resend walk holds. The grace runs out and phase 1 leaves by the replay gate's refusal, before its owner test,
+    `toAdmin` and its assignment point, so its Logout never got its number.
+  - `TooHighLogout107.ClaimedByGracefulClose_InTheGiveUpWindow_GraceRunsOut_NoReset` *(proposed)*: reading (ii)'s
+    scene, with the GapFill held past close's grace. The give-up's leaf has not reached its assignment point when
+    close's body reads the field, so close clears the record; once the walk ends the leaf finds the session no longer
+    Active, writes nothing, and the give-up's tail finds the field `none`.
+  Their vetoed twins get no cell: close's force-close closes the transport before its body runs, so a Reject written in
+  error cannot reach the wire and Rj 0 holds with and without the defect; the evidence file names them as uncelled,
+  with that reason. A rig that cannot hold either window records that cell as a reading, with the reason, as above.
+  Two neighbours are readings, no cell. The replay gate's refusal by its wake (the walk ends the session, and phase 1
+  finds the state no longer Active, as `ReplayGate588.R588d_GracefulCloseBehindAFailingAnswer_NoLogoutTheCloseEndsAtTheWake`
+  reaches it on 103's `HeldWalk` rig) needs a pending mark on that rig, which the implementer checks here: it is a
+  scene order on an existing rig, so if the mark can be set there, R24 (1)'s standard asks for the cell. Phase 1's
+  build failure needs a seam: its Logout carries no Text, and the session's Logon, built in a buffer of the same size
+  with the same header and more fields, fit (re-derive both buffers and both frames at write time); the seam would be a
+  builder-failure hook for the Logout, recorded with that reason.
+  Under M21 at `close(graceful)`'s site each unvetoed cell that reads R {1, 1} goes RED (T115); under M34 at that site each vetoed cell
   goes RED (T122).
 - [ ] T106c [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R23 (1); Gate A loop instance 2 round 1,
-  N-1; data-model E-13's exit rule.)* A claiming ending whose Logout's `toAdmin` throws, the knob on, the mark
+  N-1; data-model E-13's keying, ruling R27.)* A claiming ending whose Logout's `toAdmin` throws, the knob on, the mark
   unvetoed. The test Application throws from `toAdmin` for an outbound 35=5 only, so route (a)'s ResendRequest and the
   TestRequest pass. `inbound_logout_leaf_` calls `toAdmin` before `assign_outbound` and `store_then_emit`, so the
-  thrown Logout is neither numbered nor stored. Each cell reads W none from the ending, R unchanged, Rj 0, fA 1 (the
+  thrown Logout is neither numbered nor stored: it never reaches the leaf's assignment point, and the record never
+  becomes actionable (ruling R27). Each cell reads W none from the ending, R unchanged, Rj 0, fA 1 (the
   receipt), ev 0 (C-9.6), End the leaf's own Disconnected with `onLogout` 1. Each is RED on the base on fA only (today:
   no receipt delivery); R is the same on the base and at the head, so the R reading is guarded by M51 alone (T122d).
   - `TooHighLogout107.ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` *(proposed)*: row D11a, the mark
     claimed by `send_ending_logout_` (Arm B on a too-low order, as `ClaimedByLaterEnding_Resets`); the leaf's
-    `app_callback_threw` is returned at once, before the consumer. Then `close(graceful)`: its claim finds the mark
+    `app_callback_threw` is returned at once, before the consumer, and the record is left not actionable. Then
+    `close(graceful)`: its claim finds the mark
     `none` and phase 1 does not start (the state is Disconnected), so its body is the next consumer that could read a
     leaked flag. R unchanged at the ending and at `close()`'s return; `close()` writes nothing and adds no `onLogout`.
     The cell runs on a rig that feeds `on_inbound_frame` directly and sees the frame's `app_callback_threw` (the
@@ -1263,8 +1317,8 @@ every route; the armed route's reset for it is withdrawn.
     `stop_pump`), which commits `closing`, so a later `close(graceful)` joins and never reaches its body.
   - `TooHighLogout107.ClaimedByGiveUp_ToAdminThrows_NoReset_CloseAfterNoReset` *(proposed)*: row D11c, on
     `ClaimedByGiveUp_Resets`'s rig; the give-up claims the mark in `run_liveness_loop_body_` and its leaf's `toAdmin`
-    throws, so the leaf records Disconnected and returns `app_callback_threw`. The give-up's own tail is the consumer,
-    so R is read after the liveness loop's exit and again at the return of a following `close(graceful)`; both read R
+    throws, so the leaf records Disconnected and returns `app_callback_threw`. The give-up's own tail is the consumer
+    and finds the record not actionable, so R is read after the liveness loop's exit and again at the return of a following `close(graceful)`; both read R
     unchanged. A rig on which a read pump has closed the session by then reads R at that `close(terminal)`'s return
     instead, recorded with that reason.
 
@@ -1272,12 +1326,24 @@ every route; the armed route's reset for it is withdrawn.
   the vetoed twin of the D11c cell above (ruling R25). A failed
   assign at `send_ending_logout_`'s and the give-up's sites has no cell; those exits are bound by the rule (T112) and by
   T022's owed-reset table, and the evidence file names them as uncelled.
-- [ ] T106d [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Rulings R24, R25 and R26; data-model E-13's exit rule.)* The
+
+  *(Ruling R27.)* The leaf's build failure: `inbound_logout_leaf_` returns success with no `toAdmin` and no assignment
+  when the Logout does not fit its buffer, so `send_ending_logout_` reaches its consumer with a record that is not
+  actionable:
+  - `TooHighLogout107.ClaimedByLaterEnding_LogoutDoesNotFit_NoReset` *(proposed)*: row D11a on
+    `ClaimedByLaterEnding_Resets`'s rig, only if a CompID length lets the session's Logon and every other frame of the
+    scene fit while the too-low Logout, with its Text, does not (measured at write time with `build_logon` and
+    `build_logout` on the rig's config); W none from the ending, R unchanged at the ending and at a following
+    `close(graceful)`'s return, Rj 0, fA 1, ev 0, End the ending's Disconnected with `onLogout` 1. RED on the base on fA
+    only; R is guarded by M51 arm (e) at `send_ending_logout_`'s tail (T122d). If no length does, the exit is a reading,
+    with the seam it would need (a builder-failure hook for the leaf's Logout).
+- [ ] T106d [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Rulings R24, R25 and R26; data-model E-13's keying, ruling R27.)* The
   knob on. Each cell is RED on the base on fA only (today: no receipt delivery); R and Rj are the same on the base and
   at the head, so those readings are guarded by M51 alone (T122d).
   *(R24 (1).)* Row D11b with phase 1's Logout failing in its writer, on T025's `Rol104` rig (as T106b's reading (i)),
   whose `spawn_close(close_mode::graceful)` starts the close, with `AdminCountingApp104`; the mark unvetoed. `run_logout_phase1` calls `toAdmin` before `assign_outbound`
-  and `store_then_emit` and records Disconnected on either error, so the Logout is neither written nor stored. Each
+  and `store_then_emit` and records Disconnected on either error, so the Logout is neither written nor stored: neither reaches phase 1's
+  assignment point (ruling R27; the failed assign is that point's own failure). Each
   cell reads W none from close, R unchanged at `close()`'s return, Rj 0, fA 1 (the receipt), ev 0 (C-9.6), End phase
   1's Disconnected with `onLogout` 1:
   - `TooHighLogout107.ClaimedByGracefulClose_ToAdminThrows_NoReset` *(proposed)*: `AdminCountingApp104`'s
@@ -1290,8 +1356,9 @@ every route; the armed route's reset for it is withdrawn.
   *(R24 (2).)* The vetoed twin of T106c's D11a cell, on its rig and scene, the mark's `fromAdmin` rejecting at
   receipt (keyed on the mark, as in T106):
   - `TooHighLogout107.ClaimedByLaterEnding_Vetoed_ToAdminThrows_NoReject_NoReset` *(proposed)*: W none from the
-    ending, Rj 0 (no Reject follows a Logout that was not written; I-3), R unchanged, fA 1 (the receipt, its rejection
-    recorded), ev 0, End the leaf's own Disconnected with `onLogout` 1 and the frame's `app_callback_threw`. Then
+    ending, Rj 0 (no Reject follows a Logout that never got its number: the leaf's `toAdmin` throw is before its
+    assignment point; I-3, ruling R27), R unchanged, fA 1 (the receipt, its rejection recorded), ev 0, End the leaf's
+    own Disconnected with `onLogout` 1 and the frame's `app_callback_threw`. Then
     `close(graceful)`, as in T106c's cell: it writes nothing and adds no `onLogout`; Rj 0 and R unchanged at
     `close()`'s return.
 
@@ -1316,9 +1383,9 @@ every route; the armed route's reset for it is withdrawn.
   at G, the GapFill released inside close's grace). The mark's `fromAdmin` rejects at receipt
   (`t105::DirectApp::refuse_admin_type` set to "5"; the receipt is the scene's only inbound Logout), and
   `DirectApp::to_admin_hook` throws for an outbound 35=5 only, so the mark's ResendRequest, the TestRequest, the GapFill
-  and a Reject pass through `toAdmin`. Close takes the poll-join; the give-up's leaf throws in `toAdmin`, records
-  Disconnected and sets the field to `none` at that return (data-model E-13), so neither close's body nor the give-up's
-  tail writes the Reject:
+  and a Reject pass through `toAdmin`. Close takes the poll-join; the give-up's leaf throws in `toAdmin`, before its
+  assignment point, and records Disconnected, so the record never becomes actionable (data-model E-13, ruling R27) and
+  neither close's body nor the give-up's tail writes the Reject:
   - `TooHighLogout107.ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_GiveUpToAdminThrows_NoReject_NoReset`
     *(proposed)*: W no Logout from either writer, Rj 0 and R unchanged at `close()`'s return, fA 1 (the receipt, its
     rejection recorded), ev 0, End the give-up leaf's Disconnected with `onLogout` 1. RED on the base on fA only; Rj is
@@ -1337,8 +1404,10 @@ every route; the armed route's reset for it is withdrawn.
   give-up's decision and the replay-gate wait comes before its leaf (T106b's reading (ii) window). A cell there needs
   the mark's bound to fire inside that window, which T106b's rig rules out (`logout_ms` above the span to G). The seam
   a cell would need: a hold on `SeqnumManager`'s lock across the bound's refused claim, released with the outbound
-  counter at `seqnum_max`; or T106b's give-up window with the bound's T inside the held gate. The implementer checks
-  this reading at the head. A writer found with another suspension before those two returns goes to the orchestrator,
+  counter at `seqnum_max`; or T106b's give-up window with the bound's T inside the held gate. *(Ruling R27.)* A refused
+  claim that lands after the Logout in flight reached its assignment point is actionable at once; that is the case
+  T105's `BoundClaimRefused_LogoutInFlight_Resets` reads. The implementer checks
+  this reading at the head. A writer found with another suspension before its assignment point goes to the orchestrator,
   and so does a finding that `t106::GiveUpRig` can fire the mark's bound inside the held gate: that is a parameter of an
   existing rig, not a new seam, so R24 (1)'s standard would then ask for a cell.
 - [ ] T107 [US4] `tests/session/test_107_too_low_peer_logout.cpp` and the named files. Row D11f and U-13 (outside the class):
@@ -1448,12 +1517,12 @@ every route; the armed route's reset for it is withdrawn.
     RefSeqNum(45) = the old S, which breaks row D1. (After `close(terminal)` or `Engine::stop()` the install refuses,
     `closing_or_stopped_()`, so those endings carry no veto to a later connection.) The setter keeps the whole-struct
     assignment. Pinned by T107a's silent-ending pair and M50's arm (b) (T122c).
-  - The acknowledging claims set the field: `reset` when the mark is unvetoed under the knob, *(ruling R26)* `reject`
+  - The acknowledging claims set the field, *(ruling R27)* not yet actionable: `reset` when the mark is unvetoed under the knob, *(ruling R26)* `reject`
     when it is vetoed, and only after moving a pending mark. The vetoed claim's Reject (R2's) is written after its
     Logout by the consumer that reads `reject`. They are: `send_ending_logout_` (D11a), `close(graceful)` (D11b), the liveness give-up (D11c), and the
     bound's refused claim, which hands the flag to the Logout in flight (D11d).
   - Every consumer in T022's owed-reset table, after its own Disconnected, *(ruling R26)* reads the field and sets it to
-    `none` with no suspension between, then runs T033's macro for `reset` or writes the Reject for `reject`. It acts on
+    `none` with no suspension between, then, *(ruling R27)* only for an actionable record, runs T033's macro for `reset` or writes the Reject for `reject`. It acts on
     what the field holds whoever recorded it (D11d's hand-off), so a record is acted on once. A
     pump-frame consumer (`send_ending_logout_`) holds the receipt `pending` from the claim to the reset point
     (B-104-2). `close(graceful)` runs its own reset in its body with no marker.
@@ -1462,26 +1531,30 @@ every route; the armed route's reset for it is withdrawn.
     ending that T023 listed (R10). *(Ruling R20.)* The claims at `close(terminal)` and in `note_engine_stop_` read no
     veto: they have the same outcome for a vetoed and an unvetoed mark (no write, no Logout reset, no Reject;
     data-model E-13; cells T107a).
-  - *(Ruling R23 (1), narrowed by ruling R25; Gate A loop instance 2 rounds 1 and 2, N-1.)* The flag is also cleared
-    with no reset at the claiming Logout writer's `toAdmin`-throw return and its failed-assignment return, at those
-    returns themselves, in both writers: `inbound_logout_leaf_`, whose only error returns these are (`send_ending_logout_`
-    returns them at once, before its consumer, and the give-up's tail finds the flag cleared), and `run_logout_phase1`
-    (`close(graceful)`'s body finds the flag cleared at its reset point). No caller tests a writer's result for the
-    reset. Every other return of `run_logout_phase1` keeps D11b's reset (data-model E-13's list; T022), the unanswered
-    Logout's `session_logout_timeout` among them. A claiming Logout that never got its number because its `toAdmin`
-    threw or its assign failed resets nothing (FR-004, data-model E-3 step 2, research F-5); one whose store or write
-    failed still resets (E-3 step 2, C-2.1). D11b's reading (i), which runs no writer, keeps its reset (T106b). Cells
-    T105's `ClaimedByGracefulClose_Resets`, T106c and T106d; mutant M51 (T122d).
-  - *(Ruling R24, with R25's scope.)* (1) `run_logout_phase1`'s `toAdmin`-throw and failed-assign returns fall under the
-    rule above. (2) A vetoed claim's Reject is written only after its Logout was written: at those two returns no Reject
-    is written, and the session ends with the writer's error (R2's throw rule). *(Ruling R26; Gate A loop instance 2
-    round 3, N-1.)* The gate is the field: a vetoed claim records `reject`, the same two returns set it to `none` in
-    either writer, and every writer of that Reject (close's body, the give-up's tail, `send_ending_logout_`, the
-    in-flight ending at D11d, the receipt sub-arm) writes it only when it reads `reject`. So the gate holds whichever
+  - *(Ruling R27, superseding the exit-keyed rule of rulings R23 (1), R24 (1), R25 and R26.)* A claim's record becomes
+    actionable when the claiming Logout gets its MsgSeqNum: at the success of its writer's `seqnum_mgr_.assign_outbound()`
+    await (in `inbound_logout_leaf_` and in `run_logout_phase1`, data-model E-13's assignment points), or at the claim
+    when the Logout it hands to already had its number. The writer marks it there and nowhere else, and no caller reads a
+    writer's result for it. How a claim learns that the Logout in flight already has its number is settled here, inside
+    the field's member (no `Session` member beyond it; T021 re-reads the size pins), and T022 checks it at every owner
+    site; a design that needs another member goes to the orchestrator. Every consumer acts on an actionable record and
+    sets one that is not to `none` with no reset and no Reject. So a Logout that got its number resets after a store or
+    write failure, an unanswered wait (`run_logout_phase1`'s `session_logout_timeout`) or the cut route, and one that
+    never got its number resets nothing: the `toAdmin` throw, the failed assign, the replay gate's refusal, a build
+    failure, a timer that wins before the assignment, a leaf that writes none with no Logout in flight, and D11b's
+    reading (i), at which no writer runs (FR-004, data-model E-3 step 2, research F-5; R27's departure from R25 for the
+    replay gate's refusal and the build failure). Cells T105's `ClaimedByGracefulClose_Resets`, T106b, T106c and T106d;
+    mutant M51 (T122d).
+  - *(Ruling R24, with R25's scope.)* (1) `run_logout_phase1`'s `toAdmin`-throw and failed-assign returns are before its
+    assignment point, so they fall under the rule above. (2) A vetoed claim's Reject is written only after a Logout that
+    got its number: where none did, no Reject is written, and where the writer returned an error the session ends with
+    it (R2's throw rule). *(Ruling R26; Gate A loop instance 2 round 3, N-1; re-keyed by ruling R27.)* The gate is the
+    field: a vetoed claim records `reject`, and every writer of that Reject (close's body, the give-up's tail, `send_ending_logout_`, the
+    in-flight ending at D11d, the receipt sub-arm) writes it only when it reads an actionable `reject`. So the gate holds whichever
     writer acknowledged the claim, close's poll-join on the give-up's Logout (D11b's reading (ii)) included. No writer's
     result is read for it: R25's `run_logout_phase1` out-parameter is dropped, because nothing else needs it, and the
-    give-up's tail keeps discarding its leaf's result. On reading (i) close's body sets a `reject` to `none` unwritten
-    (no writer ran). Cells T106d; mutant M51 arms (c) to (e) (T122d).
+    give-up's tail keeps discarding its leaf's result. On reading (i) close's body sets a `reset` or a `reject` to
+    `none`, unacted (no writer ran, ruling R27). Cells T106d; mutant M51 arms (c) to (e) (T122d).
   - 105 C-2.8's "a claimed pending too-high mark's receipt does not reset" and 104 DQ-12 are named as superseded for
     D11a to D11d.
   - *(Ruling R16, row D11e; data-model E-13's consumer table.)* `on_inbound_active_logout_`'s claim in Active reads the
@@ -1490,9 +1563,9 @@ every route; the armed route's reset for it is withdrawn.
     (at most one Reject per MsgSeqNum). Every consumer row of E-13 is implemented here or named as unchanged.
   - *(Ruling R19; data-model E-13's sub-arm row.)* The receipt sub-arm's claim at its entry (T043 step 1) reads the
     mark's veto: a vetoed mark suppresses the sub-arm's own reset point (step 7) and writes its Reject (RefSeqNum(45) =
-    S) after the sub-arm's Logout (step 2), before the event; the claim sets no owed reset. *(Ruling R26.)* A vetoed claim
-    records `reject` in the field, which the leaf's two error returns set to `none`; the sub-arm writes the Reject only
-    while it reads `reject` after its leaf returns. A too-high frame at the gap
+    S) after the sub-arm's Logout (step 2), before the event; the claim sets no owed reset. *(Rulings R26, R27.)* A vetoed claim
+    records `reject` in the field, actionable once the leaf assigned its Logout's number; the sub-arm writes the Reject
+    only when it reads an actionable `reject` after its leaf returns. A too-high frame at the gap
     deadline while a too-high mark is pending skips step 4 (no `fromAdmin`; row D12's rule). At most one Reject per
     MsgSeqNum (INV-107-4).
 - [ ] T113 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 103`, `-L 104`, `-L 105`, `session_537_gap_deadline` and the 106
@@ -1522,8 +1595,8 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T115 [US4] In `$M`'s `src/session/session.cpp`: M21: drop the reset at a claim of a pending mark, one claim site per arm. RED:
   `TooHighLogout107.ClaimedByLaterEnding_Resets`, `ClaimedByGracefulClose_Resets`, `ClaimedByGiveUp_Resets` and
   `BoundClaimRefused_LogoutInFlight_Resets`; at `close(graceful)`'s site also T106b's
-  `ClaimedByGracefulClose_EscalatedDuringItsFlush_NothingWritten_Resets` and
-  `ClaimedByGracefulClose_InTheGiveUpWindow_ResetAfterTheGiveUpsLogout`.
+  `ClaimedByGracefulClose_InTheGiveUpWindow_ResetAfterTheGiveUpsLogout` (reading (i)'s unvetoed cell resets nothing
+  since ruling R27, so M21 cannot kill it; M51 arm (e) does).
 - [ ] T116 [US4] In `$M`'s `src/session/session.cpp`: M22: reset at a terminal close, an engine stop or the transport's end while a mark is pending. RED:
   `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset` and `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout`,
   read for the store.
@@ -1537,8 +1610,9 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` and
   `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`.
 - [ ] T121 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: M33 *(ruling R23 (2), superseding R22 (2))*: keep
-  the owed reset across the transport reinstall. No cell by construction: every exit of a flag-setting ending consumes
-  or clears the flag before the reinstall (data-model E-13's exit rule; T112), so the reinstall's clear is defensive,
+  the owed reset across the transport reinstall. No cell by construction: every flag-setting ending reaches a consumer
+  that acts on an actionable record and clears one that is not, before the reinstall (data-model E-13's keying, ruling
+  R27; T112), so the reinstall's clear is defensive,
   and T022's owed-reset table is the witness. Recorded as "no cell by construction" with that reason, by orchestrator
   ruling (R23). T107a's silent-ending pair sets no flag on connection 1 and is not M33's cell. If T022 finds a
   flag-setting path that reaches `install_reconnected_transport` unconsumed, M33 is killed on that path: its cell goes
@@ -1570,31 +1644,43 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` (connection 2: R kept,
   Rj 1). A stop cell that reads Rj 0 under arm (a), its write lost to step 2's close, is recorded with that cause and
   goes to the orchestrator.
-- [ ] T122d [US4] In `$M`'s `src/session/session.cpp`: M51 *(proposed; ruling R23; arms (c) and (d) ruling R24; arm (e) and arm (d)'s widening ruling R25; arm (d)'s second widening ruling R26)*: (a) a claiming ending's
-  leaf-error exit runs the owed reset (at `send_ending_logout_`'s error return, and at the give-up's tail with its
-  leaf's result discarded, as today); (b) `send_ending_logout_`'s leaf-error exit leaves the flag set and does not
-  clear it; (c) `close(graceful)`'s body runs the owed reset after phase 1's `toAdmin` throw or failed assign; (d) a
-  vetoed claim writes its Reject at the writer's error exit, keyed on its own claim's veto and not on the field: at
-  `send_ending_logout_`'s leaf-error exit, in `close(graceful)`'s body after phase 1's `toAdmin` throw, *(ruling R26)*
-  in `close(graceful)`'s body after its poll-join on a give-up's Logout whose `toAdmin` threw, and at the give-up's tail
-  after its leaf's error; (e)
-  `close(graceful)`'s body reads phase 1's result and skips the owed reset on any phase-1 error. RED under arm (a):
-  `TooHighLogout107.ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset
-  at the ending) and `TooHighLogout107.ClaimedByGiveUp_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset after the
-  loop's exit); under arm (b): `TooHighLogout107.ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset
-  at `close()`'s return); under arm (c): `TooHighLogout107.ClaimedByGracefulClose_ToAdminThrows_NoReset` and
+- [ ] T122d [US4] In `$M`'s `src/session/session.cpp`: M51 *(proposed; ruling R23; arms (c) and (d) ruling R24; arm (d)'s widenings rulings R25 and R26; every arm re-keyed, arm (e) replaced and arm (f) added by ruling R27)*: (a)
+  `inbound_logout_leaf_` makes the record actionable before its assignment point (before its `toAdmin` call); (b)
+  `send_ending_logout_`'s leaf-error exit leaves the record set; (c) `run_logout_phase1` makes the record actionable
+  before its assignment point (before its `toAdmin` call); (d) a vetoed claim writes its Reject keyed on its own claim's
+  veto and not on an actionable `reject`: at `send_ending_logout_`'s leaf-error exit, in `close(graceful)`'s body after
+  phase 1's `toAdmin` throw, *(ruling R26)* in `close(graceful)`'s body after its poll-join on a give-up's Logout whose
+  `toAdmin` threw, and at the give-up's tail after its leaf's error; (e) *(ruling R27)* a consumer acts on a record that
+  never became actionable (a reset after a non-assigned exit), one consumer per arm site: `close(graceful)`'s body, the
+  give-up's tail and `send_ending_logout_`'s tail; (f) *(R25's arm (e), kept by ruling R27)* `close(graceful)`'s body
+  reads phase 1's result and skips the owed reset on any phase-1 error. RED under arm (a):
+  `TooHighLogout107.ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset at `close()`'s return) and
+  `TooHighLogout107.ClaimedByGiveUp_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset after the loop's exit); under arm
+  (c): `TooHighLogout107.ClaimedByGracefulClose_ToAdminThrows_NoReset` and
   `TooHighLogout107.ClaimedByGracefulClose_AssignFails_NoReset` (R reset at `close()`'s return); under arm (d):
   `TooHighLogout107.ClaimedByLaterEnding_Vetoed_ToAdminThrows_NoReject_NoReset`,
   `TooHighLogout107.ClaimedByGracefulClose_Vetoed_ToAdminThrows_NoReject_NoReset`,
   `TooHighLogout107.ClaimedByGiveUp_Vetoed_ToAdminThrows_NoReject_NoReset_CloseAfterNoReset` and *(ruling R26)*
-  `TooHighLogout107.ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_GiveUpToAdminThrows_NoReject_NoReset` (Rj 1); under arm (e):
-  `TooHighLogout107.ClaimedByGracefulClose_Resets` (R kept at `close()`'s return, where {1, 1} is pinned; T105). An arm
-  (b) that stays GREEN because `close(graceful)`'s consumer does not read the flag is recorded with that reason and goes
-  to the orchestrator. So is an arm (d) site at which the mutant's Reject is refused after the writer's Disconnected (Rj
-  0 under the mutant). *(Ruling R26; Gate A loop instance 2 round 3, N-2.)* Arm (e) counts as killed only when
-  `ClaimedByGracefulClose_Resets`'s real-time witness is met and R is the expectation that fails. A run in which the
-  witness is missed is neither a kill nor a survival: the cell's grace is raised under T105's rule and the arm is re-run.
-  An arm (e) that stays GREEN with the witness met goes to the orchestrator.
+  `TooHighLogout107.ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_GiveUpToAdminThrows_NoReject_NoReset` (Rj 1); under
+  arm (e) at `close(graceful)`'s body: T106b's `ClaimedByGracefulClose_EscalatedDuringItsFlush_NothingWritten_NoReset`,
+  `ClaimedByGracefulClose_HeldAtTheReplayGate_GraceRunsOut_NoReset` and
+  `ClaimedByGracefulClose_InTheGiveUpWindow_GraceRunsOut_NoReset`, T106d's `ClaimedByGracefulClose_ToAdminThrows_NoReset`
+  and `ClaimedByGracefulClose_AssignFails_NoReset`, and T106c's
+  `ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset at `close()`'s return); at the give-up's tail:
+  T106c's `ClaimedByGiveUp_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset after the loop's exit); at
+  `send_ending_logout_`'s tail: T106c's `ClaimedByLaterEnding_LogoutDoesNotFit_NoReset` (R reset at the ending), and if
+  that cell is a reading, this arm site is recorded as uncelled with its reason; under arm (f):
+  `TooHighLogout107.ClaimedByGracefulClose_Resets` (R kept at `close()`'s return, where {1, 1} is pinned; T105).
+  *(Ruling R27.)* Arm (b) is retired in T124's form, "no cell by construction": at the head `send_ending_logout_`
+  returns the leaf's error before its consumer and leaves the not-actionable record to the next consumer (data-model
+  E-13), so the arm changes nothing; and no later assignment can make that record act, because only the claiming
+  Logout's writer makes a record actionable and that writer stopped before its assignment point. Recorded with that
+  reason for the orchestrator; a T022 finding that a later writer can make such a record actionable gives arm (b) a
+  cell on that path. An arm (d) site at which the mutant's Reject is refused after the writer's Disconnected (Rj 0 under
+  the mutant) goes to the orchestrator. *(Ruling R26; Gate A loop instance 2 round 3, N-2.)* Arm (f) counts as killed
+  only when `ClaimedByGracefulClose_Resets`'s real-time witness is met and R is the expectation that fails. A run in
+  which the witness is missed is neither a kill nor a survival: the cell's grace is raised under T105's rule and the arm
+  is re-run. An arm (f) that stays GREEN with the witness met goes to the orchestrator.
 - [ ] T123 [US4] In `$M`'s `src/session/session.cpp`: M35: no receipt marker at `send_ending_logout_`'s owed reset. RED:
   `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset`.
 - [ ] T124 [US4] In `$M`'s `src/session/session.cpp`: M42 *(proposed; R10, U-13; ruling R23 (3))*: keep the owed flag across a
@@ -1888,9 +1974,11 @@ RED, or a recorded ruling.
       3, N-3)* A vetoed mark ended by a terminal close, an engine stop, the transport's end or a silent ending never
       gets its Reject, since those endings write nothing (ruling R20), nor does one claimed by a `close(graceful)`
       escalated before its Logout (data-model E-13's D11b row, reading (i)), nor one whose Reject would follow the
-      give-up's Logout in flight (reading (ii)) when close's grace runs out first and the force-close leaves the
-      best-effort Reject unwritten, nor one whose claiming Logout's `toAdmin` threw or whose number could not be
-      assigned (ruling R24 (2); added by ruling R25). QuickFIX C++ writes that Reject when the Logout
+      give-up's Logout in flight (reading (ii)) when close's grace runs out after that Logout got its number and the
+      force-close leaves the best-effort Reject unwritten, nor one whose claiming Logout never got its number (ruling
+      R24 (2), added by ruling R25 and re-keyed by ruling R27: its `toAdmin` threw, its number could not be assigned,
+      the replay gate refused it, its build failed, or a timer won before the assignment, close's grace before the
+      give-up's Logout on reading (ii) included). QuickFIX C++ writes that Reject when the Logout
       arrives: `Session::verify` calls `fromCallback` outside its try block (Session.cpp:1032), so the rejecting
       `fromAdmin`'s exception leaves `nextLogout`, and `Session::next`'s `IncorrectTagValue` handler calls
       `generateReject` (Session.cpp:1283; `reference-engines/quickfix-cpp` at `v1.16.0`);
@@ -2089,7 +2177,7 @@ One build or ctest at a time throughout.
   - the C++ `Session` layout change;
   - the `local build` line (T169);
   - the Gate A outcome (T004) and, after it, the Gate B outcome;
-  - the owner-review flags of rulings R1 to R26 and the owner's scope answer;
+  - the owner-review flags of rulings R1 to R27 and the owner's scope answer;
   - the closing keyword for fixpp#719 **only**. `closingIssuesReferences` is read back: a keyword fires inside a
     negation, in the body and in commit messages, so #734, #738 and L-107-1's issue must not be closed.
 
@@ -2170,8 +2258,8 @@ One build or ctest at a time throughout.
 | D8d | yes: + ev, D, R; no fA | T089 | T094 | M12 |
 | D9 | yes: + fA; R8 Reject rule | T101, T125 (in-flight arm) | T110, T128 | M20, M27, M28 |
 | D10 | yes: + fA at receipt; veto | T102, T104 | T111 | M29, M30, M32, M34 |
-| D11a | yes: + R unless vetoed | T105, T106; T106c (R23); T106d (R24 (2)) | T112 | M21, M34, M35, M51 |
-| D11b | yes: + R unless vetoed | T105 (R25: unanswered, phase 1's deadline; R26: the witness grace), T106; T106b (the escalation readings); T106d (R24 (1); R25's vetoed twin; R26's reading-(ii) twin) | T112 | M21, M34, M51 |
+| D11a | yes: + R unless vetoed | T105, T106; T106c (R23; R27's build-failure cell, conditional); T106d (R24 (2)) | T112 | M21, M34, M35, M51 |
+| D11b | yes: + R unless vetoed | T105 (R25: unanswered, phase 1's deadline; R26: the witness grace), T106; T106b (the escalation readings; R27's replay-gate and force-close cells); T106d (R24 (1); R25's vetoed twin; R26's reading-(ii) twin) | T112 | M21, M34, M51 |
 | D11c | yes: + R unless vetoed | T105, T106; T106c (R23); T106d (R25's vetoed twin) | T112 | M21, M34, M51 |
 | D11d | yes: + R unless vetoed | T105, T106; T106d (R25: the writer-error exit a reading, no cell) | T112 | M21, M34 |
 | D11e | yes (R16): the claim reads the veto; at most one Reject per MsgSeqNum; fA counts twice | T104 (rename `…_OneAckFromAdminTwice`), T106 (`ClaimedByInSequenceLogout_Vetoed_*`) | T111, T112 | M32, M47 |
@@ -2203,7 +2291,7 @@ One build or ctest at a time throughout.
 | FR-010 (the class) | every story phase; T144 | Phases 3 to 10 | T145 |
 | FR-011 (no Reject after own Logout) | T062, T074, T125 | T128 | M25, M26, M27, M28 |
 | FR-012 (frame-class exceptions) | T086, T087, T088, T089, T090, T075a, T075b (R13), T075c (R15(1)), T144 | T093, T094, T095, T080a | M12, M16, M23, M24, M44, M45 |
-| FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106 (with R16's D11e cells), T106a (R19), T106b, T106c (R23), T106d (R24, R25), T107, T107a (R20) | T110, T111, T112, T113a, T145 | M20, M21, M22, M29 to M32, M34, M35, M42, M47, M49 to M51 |
+| FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106 (with R16's D11e cells), T106a (R19), T106b, T106c (R23), T106d (R24, R25), R27's re-keyed cells in T106b to T106d, T107, T107a (R20) | T110, T111, T112, T113a, T145 | M20, M21, M22, M29 to M32, M34, M35, M42, M47, M49 to M51 |
 | FR-014 (validation off; R11) | T132, T134, T133 | T138, T093 | M36, M37, M38, M41, M43 |
 | FR-015 (LogonSent reject) | T075 | T080 | M39 |
 | SC-001 (reset on every knob route) | T036, T040 (TOML), T059 | US1, US3 | M1 |

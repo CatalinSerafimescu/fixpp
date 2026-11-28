@@ -25,6 +25,9 @@ ruling R25 narrows both to the writer's `toAdmin`-throw and failed-assign return
 phase 1, an unanswered Logout first, keeps the reset (C-9.12).
 *(Gate A loop instance 2, round 3:)* ruling R26 keys that no-Reject rule on the session, as the reset is, so it holds
 whichever Logout acknowledged the claim, the give-up's Logout that a `close(graceful)` waits for included (C-9.12).
+*(After Gate A loop instance 2:)* ruling R27 keys the owed reset and the owed Reject on the claiming Logout's MsgSeqNum
+assignment instead of on its writer's exits: a Logout that got its number resets or draws its Reject, and one that never
+got it does neither, the replay gate's refusal and a build failure included (C-9.12).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -251,16 +254,15 @@ Notes on the rows:
   PossDup arm (E2-upper)) reads the veto too: no reset at the sub-arm's reset
   point, and the veto's Reject follows the sub-arm's Logout, ahead of any Reject of the frame's own `fromAdmin`. A throw ends the session with
   `app_callback_threw`, with no ResendRequest and no Logout written. No reset owed by a claim survives a
-  `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection. *(Ruling R23:)* a claiming
-  ending whose Logout's `toAdmin` throws or whose number cannot be assigned makes no reset, and the owed reset is
-  cleared at those two returns of its Logout's writer. *(Ruling R24:)* that covers `close(graceful)`'s phase-1 `toAdmin`
-  throw and failed assign. *(Ruling R25:)* nowhere else: every other end of `close(graceful)`'s phase 1 (an unanswered
-  Logout, a store or write failure, the cut route, the replay gate's refusal, a build failure, a missing clock) keeps
-  the reset. When the mark is vetoed, such an ending writes no Reject, *(ruling R26:)* whichever Logout acknowledged the
+  `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection. *(Rulings R23 to R26, re-keyed by ruling R27:)* a reset
+  or a Reject owed by a claim is made only if the claiming Logout got its MsgSeqNum. One that got it resets, or is
+  followed by the vetoed mark's Reject, whatever happens to it after (a store or write failure, an unanswered Logout,
+  the cut route); one that never got it makes no reset and writes no Reject: its `toAdmin` threw, its number could not
+  be assigned, the replay gate refused it, its build failed, a timer won before the assignment, or, for a
+  `close(graceful)` escalated before phase 1 started, no Logout was begun. This holds whichever Logout acknowledged the
   claim (`close(graceful)`'s own, the liveness give-up's Logout that a `close(graceful)` waits for, a later frame's
   ending Logout, or the one in flight at the bound's refused claim), since the Reject follows a written Logout (plan
-  I-3) and none was written; the session ends with the
-  writer's error, as R2 has for a throw. *(Ruling R20:)* the claims at
+  I-3); where the writer returned an error, the session ends with it, as R2 has for a throw. *(Ruling R20:)* the claims at
   `close(terminal)` and in `Engine::stop()` read no veto, and the outcome is the same for a vetoed and an unvetoed mark:
   nothing written, no reset, no Reject. A vetoed mark ended by a terminal close, a stop, the transport's end or a silent
   ending therefore never gets its Reject, since those endings write nothing. No veto carries into a later connection: a

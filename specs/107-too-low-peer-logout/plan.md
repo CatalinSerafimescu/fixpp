@@ -429,6 +429,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 - Loop instance 2, round 1 applied 2026-11-28: Codex P1=0 P2=0 P3=2; Opus post-judging P1=0 P2=2 P3=4; rewrite addresses root causes 1–2 and ruling R23. Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_i2_1_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_i2_1_adversarial_review.md.
 - Loop instance 2, round 2 applied 2026-11-28: Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=1 P3=2; rewrite applies R25 (root causes 1–2). Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_i2_2_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_i2_2_adversarial_review.md.
 - Loop instance 2 closed 2026-11-28 at its rewrite cap: round 3 Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=1 P3=1; R26 takes a hand-edit and one targeted confirmation (loop instance 3). Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_i2_3_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_i2_3_adversarial_review.md.
+- R27 re-keying applied 2026-11-28 before loop instance 3 (targeted confirmation).
 
 ### Round 1 — disagreements
 
