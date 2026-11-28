@@ -5701,7 +5701,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_slow_(
         case kind::sequence_reset:
             return on_inbound_active_sequence_reset_(tic, frame, hdr, route);
         case kind::too_high:
-            return on_inbound_active_too_high_(tic, hdr, slow.next_expected, slow.seq);
+            return on_inbound_active_too_high_(tic, frame, hdr, route, slow.next_expected,
+                                               slow.seq);
         case kind::out_of_sequence:
             return on_inbound_active_out_of_sequence_(tic, frame, hdr, slow.chk_error, route);
         case kind::gap_fill:
@@ -6018,8 +6019,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sequen
 // 103 (research D4.1 route (a)): a too-high ResendRequest is answered first, and a
 // too-high Logout sets the pending-Logout mark.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_high_(
-    bool tic, fixpp::session::detail::FrameHeader const& hdr, seqnum_t next_expected,
-    seqnum_t seq) noexcept {
+    bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+    inbound_route const& route, seqnum_t next_expected, seqnum_t seq) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // fixpp#537 (D-537-8, ruling R-9): a Heartbeat that opens the gap answers a pending
     // TestRequest first, by the in-sequence TestReqID rule. On a mismatch the session has
@@ -6044,7 +6045,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_hi
     // acknowledged at once, with no ResendRequest; otherwise the mark is set before fixpp's own
     // ResendRequest below.
     if (hdr.msg_type == "5") {
-        FIXPP_INBOUND_SPLIT_AWAIT(lo, tic, on_inbound_active_too_high_logout_(tic, seq));
+        FIXPP_INBOUND_SPLIT_AWAIT(lo, tic,
+                                  on_inbound_active_too_high_logout_(tic, frame, hdr, route, seq));
         if (lo) {
             co_return *lo;
         }
@@ -6078,7 +6080,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_hi
 
 // 103 (research D4.2; FR-010, fixpp#577): see session.hpp.
 asio::awaitable<std::optional<fixpp::core::expected_t<void>>>
-Session::on_inbound_active_too_high_logout_(bool tic, seqnum_t seq) noexcept {
+Session::on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte> frame,
+                                            fixpp::session::detail::FrameHeader const& hdr,
+                                            inbound_route const& route, seqnum_t seq) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // 104 (contract RR-2, INV-T): a 35=5 frame reaches this arm in the strand turn of
     // on_inbound_active_'s acking drain test, so the too-high Logout's bound is not acking here.
@@ -6095,14 +6099,39 @@ Session::on_inbound_active_too_high_logout_(bool tic, seqnum_t seq) noexcept {
         // in acknowledge_peer_logout_ or its exit. The spawn and ignored branches below write
         // nothing to the marker: the bound's owed receipt is the 103 mark.
         pending_receipt_owner const receipt_owner{*this};
-        FIXPP_INBOUND_SPLIT_AWAIT(ack, tic, acknowledge_peer_logout_(tic));
+        FIXPP_INBOUND_SPLIT_AWAIT(ack, tic, acknowledge_peer_logout_(tic, frame, &hdr, &route));
         co_return ack;
     }
-    // A second too-high Logout while the mark is set is ignored, as under B-537-1.
+    // A second too-high Logout while the mark is set is ignored, as under B-537-1; 107 (B126,
+    // fixpp#719), ruling R9 (U-7; claim-ok: a ruling id; row D12): it reaches no fromAdmin.
     if (peer_logout_.phase == peer_logout_mark::phase_t::none) {
         peer_logout_ = peer_logout_mark{.seq = seq,
                                         .at = effective_clock_->steady_now(),
                                         .phase = peer_logout_mark::phase_t::pending};
+        // 107 (B126, fixpp#719), ruling R9 (U-7; claim-ok: a ruling id; research decision D11;
+        // data-model E-10's table) supersedes 103 Risk R8's "no fromAdmin": fromAdmin runs here,
+        // after the mark is set (so a send from it is refused, B-103-7) and before the bound is
+        // spawned and fixpp's ResendRequest is written. A reject sets the mark's veto and the
+        // route goes on; a throw clears the mark, records Disconnected and returns
+        // app_callback_threw with nothing written; a late parse failure clears the mark and
+        // closes.
+        if (engine_.application != nullptr) {
+            auto cb_r = parse_and_dispatch_(
+                frame, inbound_parse_buffer, route,
+                [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+            if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+                peer_logout_.phase = peer_logout_mark::phase_t::none;
+                co_return co_await close_on_late_parse_failure_();
+            }
+            if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
+                peer_logout_.phase = peer_logout_mark::phase_t::none;
+                record_state_transition_(fsm_state::Disconnected);
+                co_return std::unexpected(cb_r.error());
+            }
+            if (!cb_r) {
+                peer_logout_.vetoed = true;
+            }
+        }
         // The join counter is incremented before the spawn (liveness_counter_'s FQ-C), by
         // the hold the bound's frame then owns. A spawn that throws leaves no mark set.
         peer_logout_bound_join join{peer_logout_bound_counter_};
@@ -6120,8 +6149,18 @@ Session::on_inbound_active_too_high_logout_(bool tic, seqnum_t seq) noexcept {
 // 103 (research D4.5): see session.hpp. The frame is inbound_logout_leaf_'s, which owns the
 // session's one Logout (D4.6).
 asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_(
-    bool tic) noexcept {
+    bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const* hdr,
+    inbound_route const* route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // 107 (B126, fixpp#719), ruling R9 (I-3; claim-ok: a ruling id; data-model E-10): the bound
+    // (no frame, the mark acking) reads the mark's veto here, before its first suspension.
+    bool const bound_vetoed = route == nullptr &&
+                              peer_logout_.phase == peer_logout_mark::phase_t::acking &&
+                              peer_logout_.vetoed;
+    seqnum_t const mark_seq = peer_logout_.seq;
+    // 107 (B126, fixpp#719), ruling R8 (claim-ok: a ruling id; data-model E-11): read before the
+    // leaf, as on_inbound_active_logout_ reads it.
+    bool const own_logout = own_logout_on_the_wire_();
     const auto st52 = effective_clock_
                           ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                           : SendingTimeStamp{};
@@ -6132,14 +6171,49 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
         }
     }
     emit_event(fixpp::session::session_event_sequence_numbers_reset{.by_peer_request = false});
+    // 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id; R1's order; row D9) supersedes
+    // 103 Risk R8's "no fromAdmin" on the immediate acknowledgement: fromAdmin after the reply and
+    // the event, before Disconnected, with E-3 step 4's endings. A reject writes the best-effort
+    // Reject (RefSeqNum(45) = the frame's MsgSeqNum) after the reply, none while fixpp's own
+    // Logout is on the wire, and suppresses the reset; a throw records Disconnected and
+    // returns app_callback_threw with no reset; a late parse failure closes.
+    bool rejected = bound_vetoed;
+    seqnum_t reject_ref = mark_seq;
+    if (route != nullptr && hdr != nullptr && engine_.application != nullptr) {
+        auto cb_r = parse_and_dispatch_(
+            frame, inbound_parse_buffer, *route,
+            [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+        if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+            release_pending_receipt_();
+            co_return co_await close_on_late_parse_failure_();
+        }
+        if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
+            record_state_transition_(fsm_state::Disconnected);
+            co_return std::unexpected(cb_r.error());
+        }
+        if (!cb_r) {
+            rejected = true;
+            reject_ref = parse_seqnum(hdr->msg_seq_num);
+        }
+    }
+    if (rejected && !own_logout) {
+        const auto rj_st52 =
+            effective_clock_ ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                             : SendingTimeStamp{};
+        FIXPP_INBOUND_SPLIT_AWAIT(
+            r, tic, inbound_reject_best_effort_leaf_(tic, reject_ref, "5", rj_st52.value));
+        if (!r) {
+            co_return r;
+        }
+    }
     if (fsm_state_ != fsm_state::Disconnected) {
         record_state_transition_(fsm_state::Disconnected);
     }
     // 104 (contract RR-1; RR-3, its Disconnected and reset-point steps): arm B's reset point,
     // after its reply, its event and its Disconnected. Shared by the immediate acknowledgement
     // (a pump frame, which set the marker `pending`) and the bound (the 103 mark `acking`; the
-    // marker `none`).
-    if (cfg_.reset_on_logout) {
+    // marker `none`). 107: not after a rejection or the mark's veto.
+    if (!rejected && cfg_.reset_on_logout) {
         FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     co_return fixpp::core::expected_t<void>{};
@@ -6959,8 +7033,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     // no second ResendRequest, and a second one while the mark is set is ignored.
     if (cfg_.validate_sequence_numbers &&
         chk_error == fixpp::core::error::session_seqnum_too_high && hdr.msg_type == "5") {
-        FIXPP_INBOUND_SPLIT_AWAIT(
-            lo, tic, on_inbound_active_too_high_logout_(tic, parse_seqnum(hdr.msg_seq_num)));
+        FIXPP_INBOUND_SPLIT_AWAIT(lo, tic,
+                                  on_inbound_active_too_high_logout_(
+                                      tic, frame, hdr, route, parse_seqnum(hdr.msg_seq_num)));
         if (lo) {
             co_return *lo;
         }

@@ -1560,10 +1560,12 @@ private:
     [[nodiscard]] inbound_result_t on_inbound_active_sequence_reset_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route) noexcept;
-    // fixpp#537 (D-537-8): `hdr` is read for a Heartbeat that opens the gap.
+    // fixpp#537 (D-537-8): `hdr` is read for a Heartbeat that opens the gap. 107 (B126,
+    // fixpp#719), ruling R7 (claim-ok: a ruling id): `frame` and `route` reach a too-high
+    // Logout's fromAdmin (on_inbound_active_too_high_logout_).
     [[nodiscard]] inbound_result_t on_inbound_active_too_high_(
-        bool tic, fixpp::session::detail::FrameHeader const& hdr, seqnum_t next_expected,
-        seqnum_t seq) noexcept;
+        bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+        inbound_route const& route, seqnum_t next_expected, seqnum_t seq) noexcept;
     // 107 (B126, fixpp#719; data-model E-4, E-8): `frame` and `route` reach the receipt
     // sub-arm, to which Arm D and the stage-1 deadline calls hand a refused 35=5 frame.
     [[nodiscard]] inbound_continue_t on_inbound_active_poss_dup_(
@@ -2010,11 +2012,16 @@ private:
     // ── 103 (fixpp#577, research D4.2 to D4.6) — a too-high Logout ─────────────
     // The pending-Logout mark: the too-high Logout's MsgSeqNum S, its arrival time, and
     // the phase (data-model "Pending-Logout mark"). Session strand only.
+    // 107 (B126, fixpp#719), ruling R9 (U-7; claim-ok: a ruling id; data-model E-10, E-13): the
+    // veto, set when the receipt's fromAdmin rejects the too-high Logout; the bound's
+    // acknowledgement then writes no reset and the Reject (RefSeqNum(45) = seq) after its Logout.
+    // Only the setter's whole-struct assignment clears it.
     struct peer_logout_mark {
         enum class phase_t : std::uint8_t { none, pending, acking };
         seqnum_t seq = 0;
         fixpp::core::steady_time_point at;
         phase_t phase = phase_t::none;
+        bool vetoed = false;
     };
     peer_logout_mark peer_logout_;
     // The bound's wake (research D4.4): published by the bound and cleared in its body
@@ -2061,13 +2068,23 @@ private:
     // FR-021's crossing clause), the acknowledgement at once (D4.5), returned as the frame's
     // result; otherwise the mark and its bound when
     // the phase is `none`, and nullopt, so the caller goes on (route (a) to fixpp's own
-    // ResendRequest, route (b) to the frame's end).
+    // ResendRequest, route (b) to the frame's end). 107 (B126, fixpp#719), ruling R7 (claim-ok: a
+    // ruling id; research decision D11; data-model E-10): both callers hand over the frame and
+    // its route. The immediate acknowledgement hands them to acknowledge_peer_logout_; the
+    // mark-setting branch sets the mark, then calls fromAdmin, then spawns the bound.
     [[nodiscard]] asio::awaitable<std::optional<fixpp::core::expected_t<void>>>
-    on_inbound_active_too_high_logout_(bool tic, seqnum_t seq) noexcept;
+    on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte> frame,
+                                       fixpp::session::detail::FrameHeader const& hdr,
+                                       inbound_route const& route, seqnum_t seq) noexcept;
     // The acknowledgement (research D4.5): the in-sequence route's Logout, its event and its
-    // Disconnected.
+    // Disconnected. 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id; R1's order;
+    // data-model E-10): with a frame (the immediate acknowledgement, route set) fromAdmin runs
+    // after the event and before Disconnected; with none (the bound) no fromAdmin runs and the
+    // mark's veto is read instead.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> acknowledge_peer_logout_(
-        bool tic) noexcept;
+        bool tic, std::span<const std::byte> frame = {},
+        fixpp::session::detail::FrameHeader const* hdr = nullptr,
+        inbound_route const* route = nullptr) noexcept;
     // Research D4.3: close_filled_resend_gap_(), then the bound's wake when N passes S.
     void note_inbound_advance_() noexcept;
     // Research D4.6's `pending → none` claim, with the bound's wake.
