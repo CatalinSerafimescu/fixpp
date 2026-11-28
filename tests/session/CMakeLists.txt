@@ -508,6 +508,13 @@ target_link_libraries(session_106_tests PRIVATE fixpp::config_toml)
 target_compile_definitions(session_106_tests PRIVATE
   FIXPP_CONFIG_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/config/fixtures")
 
+# 107-too-low-peer-logout (tasks.md T008): the feature's Session cells, in
+# add_session_105_bucket's shape, so `ctest -L 107 --no-tests=error` selects them. Each cell task
+# appends its cells to its file.
+add_session_105_bucket(session_107_tests "session;107"
+  test_107_too_low_peer_logout.cpp                                      # 107 T008
+)
+
 # 103 T023: test_reset_seqnum_policy_matrix.cpp's AS5 cells use mock_reconnect_factory.hpp's
 # FaultStoreFactory, whose header includes the mock transport.
 set_source_files_properties(test_reset_seqnum_policy_matrix.cpp PROPERTIES
