@@ -338,6 +338,10 @@ reported by its recipe, Risk R7):
 **FR-006: the cell that pins each route outside the class and each "neither" frame class** (spec FR-006; tasks
 traceability, "enumeration rows → tasks"; a cell marked *(proposed)* is written by the task named):
 
+At plan stage a row that points at a task naming its cells counts as FR-006's citation (orchestrator ruling,
+2026-11-28). Rows D3 and D14 (iii) point at T017 and T126; each of those tasks writes the cell names back into its row
+of this table when it runs.
+
 | Row | Pinned by |
 |---|---|
 | A1 | `ResetOnLogout104.NotConnectedLogout_NoReset` (T077); parity `AcceptorFirstFrame` (T144) |

@@ -246,6 +246,7 @@ first shows its known positive. **Blocks every later phase.**
   For every hit, record its enumeration row and whether it asserts the store, a `fromAdmin` count, a Reject after a
   Logout, or the mTLS gate's event. Research D8's class table is the floor. A hit that asserts a `fromAdmin` count on a
   row that changes, and is not in research D8, is added to its story's re-pin task by orchestrator ruling.
+  Write the names of the MsgSeqNum-0 silent ending's cells (row D3) back into plan.md's FR-006 pinning table, row D3.
 - [ ] T018 [P] Callback-order cells (R7, row A7): `git grep -n -E 'CloseExpect|order = \{' -- tests/session`. The known positive is
   `tests/session/test_563_564_callback_send.cpp`. List each cell whose `close(graceful)` is answered by the peer in
   LogoutSent. Such a cell gains a `fromAdmin` entry before `onLogout` (T077). Research D8 expects none, in
@@ -708,7 +709,7 @@ every route; the armed route's reset for it is withdrawn.
   name is kept; the file is the control's, because its seam rig is there.
 - [ ] T091 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified at the head:
   - `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` (C6, knob off);
-  - `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` (C5, fA 0);
+  - `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` (C5, fA 0; assertions unmodified; helper call changed by T061);
   - the D3 silent ending's existing cells, which T017 lists from `MsgSeqNumZero` hits outside the armed route.
   - `LogoutWait105Direct.PeerLogoutAtNextNumIn_CheckInboundRefuses_NotDelivered` (`tests/session/test_105_seams.cpp`,
     `session_105_seam_tests`; row C2);
@@ -939,7 +940,7 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
   - in `tests/session/test_103_too_high_logout_state.cpp`: the LO-5 cells (`Lo5.*`).
 
   Row D14 (iii) (U-10, L-107-1): the 105 W-8 absorb cells (`Absorb` in `tests/session/test_105_logout_wait.cpp`) are
-  unchanged.
+  unchanged. Write their names back into plan.md's FR-006 pinning table, row D14 (iii).
 - [ ] T127 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C6`), read T125 on `$B`, and record.
 - [ ] T128 [US4] `src/session/session.cpp`: widen T065's predicate `own_logout_on_the_wire_`. It becomes
   true on the armed wait, in LogoutSent (folding in T079's direct rule), while the give-up's Logout is in flight,
@@ -1209,7 +1210,9 @@ One build or ctest at a time throughout.
   TU-local counter of global operator new over `plain_engine_rig`'s real Active read pump. It replaces operator new
   for the whole binary, so the reading is a standalone binary of its own:
   `tests/alloc_guard/test_107_receipt_alloc_guard.cpp`, registered in `tests/alloc_guard/CMakeLists.txt` beside the
-  093 entry and under the same sanitizer guard (ctest `alloc_guard_107_receipt` *(proposed)*). Cells
+  093 entry and under the same two guards: the CMake `if(CMAKE_SYSTEM_NAME STREQUAL "Linux")` block in
+  `tests/alloc_guard/CMakeLists.txt`, and the in-source `FIXPP_SANITIZER_REPLACES_NEW` opt-out (ctest
+  `alloc_guard_107_receipt` *(proposed)*). Cells
   `Alloc107Receipt.*` *(proposed)*:
   - first the known positive, in `PumpActiveReadAllocGuard.TheCounterCountsAKnownAllocation`'s pattern;
   - then, after a warm-up frame, the counter armed once the peer has written its Logout to the socket and disarmed
@@ -1218,8 +1221,8 @@ One build or ctest at a time throughout.
     if the rig arms fixpp's wait). Each new route's count must be no greater than row D1's.
 
   Record the counts, each route the rig cannot drive with its reason, and the instrument's blind spots: the count is
-  compiled out under ASan, TSan and MSan, and asio's coroutine frames come from `std::aligned_alloc`, which the
-  counter does not see. A count above row D1's goes to the orchestrator before T166.
+  compiled out under ASan, TSan and MSan, the binary is not built on Windows, and asio's coroutine frames come from
+  `std::aligned_alloc`, which the counter does not see. A count above row D1's goes to the orchestrator before T166.
 - [ ] T164 clang-format on the touched files only (never `specs/`, never `include/fix/c_api/*.h`):
   `git diff --name-only --diff-filter=d origin/main...HEAD -- src include tests | grep -E '\.(cpp|hpp|h)$' | grep -vE '^include/fix/c_api/' | xargs clang-format --dry-run --Werror`.
   A file whose `origin/main` copy fails with the same count is checked with `--lines` over this branch's hunks.
