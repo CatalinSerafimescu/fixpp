@@ -88,6 +88,22 @@ deadline cases into 107 (OR-6, OR-7).
    `fromAdmin` twice, so a too-high Logout that meets the gap deadline while a mark is pending takes row D8b's ending
    with no `fromAdmin` (row D12's rule governs the delivery). Cells tasks T106a, mutant M49 (T122b), the claim-site
    census at the head tasks T113a and T145.
+14. **Rulings R23 to R26 (Gate A loop instance 2).** R23: a claiming ending's exit that writes no Logout clears the owed
+   reset with no reset; M33 is "no cell by construction" (superseding R22 (2)); M42's fallback is keyed on whether its
+   scene sets the flag. R24: that covers `close(graceful)`'s phase-1 error exits, and a vetoed mark whose claiming
+   Logout fails in its writer draws no Reject. R25: both narrowed to the writer's `toAdmin`-throw and failed-assign
+   returns; `ClaimedByGracefulClose_Resets` pinned as the unanswered case. R26: the owed Reject is recorded in the owed
+   reset's strand-only field (`none`, `reset` or `reject`), and that cell gets its real-time witness grace. The
+   exit-keyed parts of R23 (1), R24 (1), R25 and R26 are superseded by R27. Data-model E-13; tasks T106b to T106d,
+   T112, T122d.
+15. **Rulings R27 and R28 (after Gate A loop instance 2).** R27: the owed outcome becomes actionable only when the
+   claiming Logout's writer assigns its MsgSeqNum, one point per writer; a Logout that got its number resets or draws
+   its Reject, one that never got it does neither (the replay gate's refusal and the build failure depart from R25).
+   R28: a claim landing after the Logout in flight has its number is actionable at once (1); reading (i) and reading
+   (ii)'s force-close reset nothing and join T156's departure row (2); a record keyed to a Logout in flight is consumed
+   only once its writer resolves, and when close's grace ends the wait first a reset due at the later assignment is
+   still made and the Reject is not written (3; M51 arm (g)); keying to the in-flight Logout is confirmed (4); the
+   quickstart M34 narrowing is accepted (5). Data-model E-13; tasks T022, T106b, T112, T122d, T156.
 
 ## Technical Context
 

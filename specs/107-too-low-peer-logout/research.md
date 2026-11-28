@@ -506,7 +506,7 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
   failure, a failed inbound persist on the routes that persist (D1, C1), an ending Logout of any kind (reply, r2, r1, or `close(graceful)`'s), a claiming ending's
   included, whose `toAdmin` throws or whose number cannot be assigned (ruling R23), *(ruling R27)* a claiming ending's
   owed reset whenever its Logout never got its MsgSeqNum (also the replay gate's refusal, a build failure, a timer
-  that wins before the assignment, and a `close(graceful)` escalated before phase 1 starts; *(ruling R28 (2))* also, on
+  that wins before the assignment and the writer never assigns, and a `close(graceful)` escalated before phase 1 starts; *(ruling R28 (2))* also, on
   data-model E-13's D11b reading (ii), close's grace running out before the give-up's Logout gets a number it then
   never gets), a receipt `close()` could not wait for, a mark whose receipt `fromAdmin` rejected (its
   veto) at the mark's acknowledgement or claim; and a reset unit that fails, at any reset point, the claim consumers'
@@ -996,7 +996,7 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   mutant M51 arm (g), tasks T122d). So a Logout that got its number
   resets after a store or write failure, an unanswered wait or the cut route, and one that never got its number resets
   nothing and draws no Reject: the `toAdmin` throw, the failed assignment, the replay gate's refusal, the build failure
-  and a timer that wins before the assignment (FR-004, data-model E-3 step 2, F-5, as ruling R25 corrected their
+  and a timer that wins before the assignment and the writer never assigns (FR-004, data-model E-3 step 2, F-5, as ruling R25 corrected their
   reason: "a Logout that never got its number resets nothing"). The replay gate's refusal and the build failure are
   R27's departure from R25, which kept their reset by its rule against that reason; data-model E-13's D11b reading (i),
   at which no writer runs, and reading (ii)'s grace running out before the give-up's assignment, where that leaf then

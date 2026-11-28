@@ -28,8 +28,9 @@ whichever Logout acknowledged the claim, the give-up's Logout that a `close(grac
 *(After Gate A loop instance 2:)* ruling R27 keys the owed reset and the owed Reject on the claiming Logout's MsgSeqNum
 assignment instead of on its writer's exits: a Logout that got its number resets or draws its Reject, and one that never
 got it does neither, the replay gate's refusal and a build failure included (C-9.12).
-*(Ruling R28:)* a reset or Reject owed for a Logout in flight waits for that Logout's writer to assign or fail, even
-past a `close(graceful)`'s grace (C-9.12).
+*(Ruling R28:)* a reset or Reject owed for a Logout in flight waits for that Logout's writer to assign or fail; when a
+`close(graceful)`'s grace ends its wait first, a reset that becomes due at the writer's later assignment is still made,
+and the Reject is not written (C-9.12).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -260,7 +261,7 @@ Notes on the rows:
   or a Reject owed by a claim is made only if the claiming Logout got its MsgSeqNum. One that got it resets, or is
   followed by the vetoed mark's Reject, whatever happens to it after (a store or write failure, an unanswered Logout,
   the cut route); one that never got it makes no reset and writes no Reject: its `toAdmin` threw, its number could not
-  be assigned, the replay gate refused it, its build failed, a timer won before the assignment, or, for a
+  be assigned, the replay gate refused it, its build failed, a timer won before the assignment and the writer never assigned, or, for a
   `close(graceful)` escalated before phase 1 started, no Logout was begun. *(Ruling R28 (3):)* a reset or Reject owed
   for a Logout in flight is settled only once that Logout's writer has assigned its number or failed before assigning,
   by that writer's own completion or by the `close()` that joins it; no other ending, `close(graceful)` included,
