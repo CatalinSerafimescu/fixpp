@@ -160,6 +160,7 @@
 #include <fixpp/session/seqnum.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
+#include <fixpp/session/session_event.hpp>
 #include <fixpp/session/session_fsm.hpp>
 #include <fixpp/wire/offset_table.hpp>
 #include <future>
@@ -172,6 +173,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "plain_engine_rig.hpp"
@@ -2486,6 +2488,7 @@ struct LateKnobs {
     bool acceptor = false;
     bool redeliver_poss_dup = false;
     bool validate_sequence_numbers = true;
+    bool reset_on_logout = false;  // 107 T038
 };
 
 // A session over a FileStore in its own temporary directory, with a counting
@@ -2504,6 +2507,7 @@ struct LateCell {
         }
         cfg.redeliver_poss_dup = knobs.redeliver_poss_dup;
         cfg.validate_sequence_numbers = knobs.validate_sequence_numbers;
+        cfg.reset_on_logout = knobs.reset_on_logout;
         cfg.store_factory = std::make_shared<FileStoreFactory>(file_cfg());
         sess = std::make_unique<Session>(fix.engine, cfg);
     }
@@ -2550,7 +2554,10 @@ struct LateCell {
 
     // Releases the session, reopens the store and reads its durable NextNumIn.
     // Returns 0 when the store cannot be reopened or read (reported as a failure).
-    [[nodiscard]] seqnum_t durable_next_inbound() {
+    [[nodiscard]] seqnum_t durable_next_inbound() { return durable_next(direction_t::inbound); }
+
+    // The same read for either direction (107 T038 reads NextNumOut too).
+    [[nodiscard]] seqnum_t durable_next(direction_t dir) {
         release();
         FileStoreFactory factory{file_cfg()};
         auto minted =
@@ -2562,8 +2569,8 @@ struct LateCell {
         MessageStore& store = **minted;
         auto fut = asio::co_spawn(
             fix.ioc,
-            [&store]() -> asio::awaitable<fixpp::core::expected_t<seqnum_t>> {
-                co_return co_await store.next_seqnum(direction_t::inbound, false);
+            [&store, dir]() -> asio::awaitable<fixpp::core::expected_t<seqnum_t>> {
+                co_return co_await store.next_seqnum(dir, false);
             },
             asio::use_future);
         if (!fixpp::test_support::pump_until_ready(fix.ioc, fut,
@@ -2577,7 +2584,7 @@ struct LateCell {
         drain_ready(fix.ioc);
         auto const r = fut.get();
         if (!r.has_value()) {
-            ADD_FAILURE() << "LateCell: next_seqnum(inbound, false) failed on the reopened store";
+            ADD_FAILURE() << "LateCell: next_seqnum(dir, false) failed on the reopened store";
             return 0;
         }
         return *r;
@@ -2719,6 +2726,59 @@ TEST(UnparseableFrameDisposition, LateSite_Active_Logout_FromAdmin_Closes) {
     }
     expect_late_close(c, make_raw_frame("5", 2, filler(kLateFillerFields)), Target::from_admin, 2,
                       "Logout fromAdmin");
+}
+
+// 107-too-low-peer-logout (tasks.md T038; data-model E-3, step 4): the peer's Logout below
+// NextNumIn, without 43=Y, under reset_on_logout, that frames but fails the dictionary parse.
+// The too-low Logout is written at step 2 and the sequence_numbers_reset event emitted at step 3,
+// before the parse; the late parse failure then closes the session (092 contract C-6) with no
+// fromAdmin call and no reset. NextNumIn 5 by the peer's Heartbeats at 2, 3 and 4; the Logout at
+// 3 is numbered 2, so the durable numbers are NextNumOut 3 and NextNumIn 5 when no reset runs.
+TEST(TooLowPeerLogout107, LateParseFailure_NoReset) {
+    LateCell c{{.reset_on_logout = true}};
+    c.fix.open_to_active(*c.sess);
+    if (::testing::Test::HasFatalFailure()) {
+        return;
+    }
+    for (std::uint32_t q = 2; q <= 4; ++q) {
+        c.fix.feed(*c.sess, make_raw_frame("0", q));
+    }
+    ASSERT_EQ(session_test_access::seqnum_mgr(*c.sess).next_inbound_unsafe(), 5U)
+        << "setup: NextNumIn";
+    auto const reset_events = [&c] {
+        std::size_t n = 0;
+        for (auto const& e : c.sess->recent_events()) {
+            if (auto const* r =
+                    std::get_if<fixpp::session::session_event_sequence_numbers_reset>(&e)) {
+                n += static_cast<std::size_t>(!r->by_peer_request);
+            }
+        }
+        return n;
+    };
+    std::size_t const events_before = reset_events();
+    int const admin_before = c.app->from_admin;
+    session_test_access::lower_inbound_entry_cap(*c.sess, fixpp::wire::default_max_offset_entries);
+    c.fix.feed(*c.sess, make_raw_frame("5", 3, filler(kLateFillerFields)));
+
+    // The verdict, captured before release() closes a session left open.
+    bool const open_after = c.sess->is_open();
+    fsm_state const state_after = c.sess->state();
+    auto const logouts = c.fix.sent_of_type("5");
+    std::size_t const rejects = c.fix.sent_of_type("3").size();
+    int const admin_calls = c.app->from_admin - admin_before;
+    std::size_t const events = reset_events() - events_before;
+
+    EXPECT_FALSE(open_after) << "End: the late parse failure did not close the session";
+    EXPECT_EQ(static_cast<int>(state_after), static_cast<int>(fsm_state::Disconnected));
+    EXPECT_EQ(admin_calls, 0) << "fA: fromAdmin was called for the unparseable Logout";
+    EXPECT_EQ(logouts.size(), 1U) << "W: the too-low Logout was not written once";
+    EXPECT_EQ(logouts.empty() ? std::string{} : extract_tag(logouts.front(), 58),
+              "MsgSeqNum too low, expecting 5 but received 3")
+        << "W: the Logout's Text(58)";
+    EXPECT_EQ(rejects, 0U) << "Rj: a late parse failure sends no Reject(35=3)";
+    EXPECT_EQ(events, 1U) << "ev: the sequence_numbers_reset event of step 3";
+    EXPECT_EQ(c.durable_next(direction_t::outbound), 3U) << "R: the durable NextNumOut";
+    EXPECT_EQ(c.durable_next(direction_t::inbound), 5U) << "R: the durable NextNumIn";
 }
 
 // fromAdmin on an in-sequence Heartbeat in Active. Its persist follows the dispatch.

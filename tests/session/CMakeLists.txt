@@ -514,6 +514,9 @@ target_compile_definitions(session_106_tests PRIVATE
 add_session_105_bucket(session_107_tests "session;107"
   test_107_too_low_peer_logout.cpp                                      # 107 T008
 )
+# 107 T040: TooLowPeerLogout107.Toml_ResetOnLogout_Resets drives the SessionConfig load_toml_config
+# returns.
+target_link_libraries(session_107_tests PRIVATE fixpp::config_toml)
 
 # 103 T023: test_reset_seqnum_policy_matrix.cpp's AS5 cells use mock_reconnect_factory.hpp's
 # FaultStoreFactory, whose header includes the mock transport.

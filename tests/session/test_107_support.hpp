@@ -70,13 +70,17 @@ struct CallbackEntry {
     std::string which;          // "fromAdmin <MsgType>", "onLogout" or "onLogon"
     StoreReading store;         // the store's numbers at the call, when the cell set a reader
     bool own_logout_on_wire{};  // whether the session's own Logout was on the wire at the call
+    std::optional<fixpp::session::fsm_state> state;  // the session's state, when read
+    std::optional<std::size_t> events;  // the reset events in the session's ring, when read
 };
 
 // Counts fromAdmin by MsgType and records the callback order. fromAdmin for 35=5 answers as
 // `on_logout` says; every other administrative message is accepted. The readers are the
-// cell's: `read_store` returns the store's numbers and `own_logout_on_wire` whether the
-// session's own Logout is on the wire. Each is called inside the callback, on the session's
-// executor, so it must not suspend or pump.
+// cell's: `read_store` returns the store's numbers, `own_logout_on_wire` whether the
+// session's own Logout is on the wire, `read_state` the session's state and `read_events` the
+// reset events in its ring. Each is called inside the callback, on the session's executor, so
+// it must not suspend or pump. `inside_logout_from_admin`, when set, runs inside fromAdmin for
+// 35=5 after the call is recorded and before its answer.
 class App107 : public rgs::GapApp {
 public:
     logout_answer on_logout = logout_answer::accept;
@@ -89,6 +93,9 @@ public:
     std::vector<CallbackEntry> order;
     std::function<StoreReading()> read_store;
     std::function<bool()> own_logout_on_wire;
+    std::function<fixpp::session::fsm_state()> read_state;
+    std::function<std::size_t()> read_events;
+    std::function<void()> inside_logout_from_admin;
 
     fixpp::core::expected_t<void> fromAdmin(
         const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
@@ -97,6 +104,7 @@ public:
         ++from_admin_by_type[type];
         record("fromAdmin " + type);
         if (type != "5") return {};
+        if (inside_logout_from_admin) inside_logout_from_admin();
         switch (on_logout) {
             case logout_answer::accept:
                 return {};
@@ -131,10 +139,13 @@ public:
 
 private:
     void record(std::string which) {
-        order.push_back(CallbackEntry{.which = std::move(which),
-                                      .store = read_store ? read_store() : StoreReading{},
-                                      .own_logout_on_wire =
-                                          own_logout_on_wire ? own_logout_on_wire() : false});
+        order.push_back(CallbackEntry{
+            .which = std::move(which),
+            .store = read_store ? read_store() : StoreReading{},
+            .own_logout_on_wire = own_logout_on_wire ? own_logout_on_wire() : false,
+            .state =
+                read_state ? std::optional<fixpp::session::fsm_state>{read_state()} : std::nullopt,
+            .events = read_events ? std::optional<std::size_t>{read_events()} : std::nullopt});
     }
 };
 

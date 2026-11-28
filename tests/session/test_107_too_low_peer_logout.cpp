@@ -9,17 +9,46 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+#include <asio/buffer.hpp>
+#include <asio/co_spawn.hpp>
+#include <asio/socket_base.hpp>
+#include <asio/use_future.hpp>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <fixpp/config/toml_config_loader.hpp>
+#include <fixpp/core/error.hpp>
+#include <fixpp/session/admin_messages.hpp>
+#include <fixpp/session/seqnum.hpp>
+#include <fixpp/session/session.hpp>
+#include <fixpp/session/session_config.hpp>
+#include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
 #include <vector>
 
+// session/plain_engine_rig.hpp first: test_104_rigs.hpp reads the macro it defines.
+#include "session/plain_engine_rig.hpp"
 #include "session/resend_gap_scene.hpp"
+#include "session/test_104_rigs.hpp"
+#include "session/test_104_support.hpp"
+#include "session/test_105_direct_rig.hpp"
+#include "session/test_105_support.hpp"
+#include "session/test_105_wait_rig.hpp"
 #include "session/test_107_support.hpp"
+#include "support/hooked_store.hpp"
 #include "support/seqnum_manager_test_access.hpp"
+#include "support/session_executor_of.hpp"
 #include "support/session_test_access.hpp"
 
 namespace {
@@ -128,6 +157,902 @@ TEST(Outside107, B2a_KnownPositive_InSequenceLogout_FromAdminEventAndReset) {
         << "the sequence_numbers_reset event";
     EXPECT_EQ(m.next_inbound_unsafe(), 1U) << "NextNumIn after the reset";
     EXPECT_EQ(m.next_outbound_unsafe(), 1U) << "the outbound number after the reset";
+}
+
+// ════════════════════════════════════════════════════════════════════════════════════════
+// User Story 1 (tasks.md T036 to T040): the peer's Logout below NextNumIn, no 43=Y, sequence
+// validation on, no ending wait armed, in Active or AwaitingResend before the gap deadline.
+//
+// Every scene but AwaitingResend's and the LogonReceived one brings NextNumIn to 5 with the
+// peer's Heartbeats at 2, 3 and 4, then the peer sends its Logout at 3. The session has written
+// its Logon only, so NextNumOut is 2 before the Logout and 3 after it: the two numbers differ,
+// so a swap of R's halves cannot pass. R is {NextNumOut, NextNumIn}. Each expectation is spelled
+// out in the cell.
+// ════════════════════════════════════════════════════════════════════════════════════════
+
+namespace pr = fixpp::test_support::plain_rig;
+namespace t104 = fixpp::test_support::t104;
+namespace t105 = fixpp::test_support::t105;
+using fixpp::session::close_mode;
+using fixpp::session::session_role;
+using fixpp::session::SessionConfig;
+
+constexpr std::array<session_role, 2> kRoles{session_role::initiator, session_role::acceptor};
+
+[[nodiscard]] std::string_view role_name(session_role r) {
+    return r == session_role::initiator ? "initiator" : "acceptor";
+}
+
+// The too-low Text(58) at NextNumIn 5 for a frame at 3, and at NextNumIn 2 for a frame at 1.
+constexpr std::string_view kTooLow53 = "MsgSeqNum too low, expecting 5 but received 3";
+constexpr std::string_view kTooLow21 = "MsgSeqNum too low, expecting 2 but received 1";
+
+// The direct rigs' waits for a held store call: below HookedStore's kHoldBound, so the hold
+// is still in place when the wait ends.
+constexpr auto kHoldWindow =
+    std::chrono::duration_cast<std::chrono::milliseconds>(fixpp::test_support::kHoldBound) / 4;
+
+[[nodiscard]] t107::StoreReading out_in(std::optional<t104::Numbers104> const& n) {
+    if (!n) return std::nullopt;
+    return std::pair<seqnum_t, seqnum_t>{n->out, n->in};
+}
+
+// Every whole frame in wire, in order.
+[[nodiscard]] std::vector<std::string> all_frames(std::string_view wire) {
+    std::vector<std::string> out;
+    std::size_t pos = 0;
+    while (true) {
+        auto const start = wire.find("8=FIX", pos);
+        if (start == std::string_view::npos) break;
+        auto const cs = wire.find(
+            "\x01"
+            "10=",
+            start);
+        if (cs == std::string_view::npos) break;
+        auto const end = wire.find('\x01', cs + 4);
+        if (end == std::string_view::npos) break;
+        out.emplace_back(wire.substr(start, end + 1 - start));
+        pos = end + 1;
+    }
+    return out;
+}
+
+[[nodiscard]] std::string frame_text(std::span<const std::byte> b) {
+    return std::string{reinterpret_cast<const char*>(b.data()), b.size()};
+}
+
+// The O5 readings W and Rj from the frames the session wrote after a mark.
+void read_w_rj(std::vector<std::string> const& frames, t107::O5& got) {
+    auto const p = t107::read_peer(frames, false);
+    got.W = t107::written_of(p);
+    got.text = p.logout_text;
+    got.Rj = p.rejects;
+    got.rj_ref = p.reject_ref_seq;
+}
+
+// ── The Engine scene: plain_rig over loopback, a GateStore, App107 ─────────────────────────
+
+struct Engine107 {
+    std::shared_ptr<t107::App107> app = std::make_shared<t107::App107>();
+    pr::Rig rig{app};
+    std::shared_ptr<t105::gate_store_state> st = std::make_shared<t105::gate_store_state>();
+    std::shared_ptr<fixpp::session::Session> sess;
+    std::size_t mark = 0;  // the peer's wire mark before the Logout
+
+    [[nodiscard]] SessionConfig cfg(session_role role, bool knob) {
+        auto c = rig.cfg(role);
+        c.reset_on_logout = knob;
+        c.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+        return c;
+    }
+    // The store's numbers as {NextNumOut, NextNumIn}, read synchronously (t105::store_numbers).
+    [[nodiscard]] t107::StoreReading store() const {
+        auto const p = t105::store_numbers(*st);  // {inbound, outbound}
+        return std::pair<seqnum_t, seqnum_t>{p.second, p.first};
+    }
+    [[nodiscard]] seqnum_t next_in() const {
+        return sess ? session_test_access::seqnum_mgr(*sess).next_inbound_unsafe() : 0U;
+    }
+    // Whether a Logout of the session's is in what the peer has read since the mark or in the
+    // bytes waiting unread in the peer's socket (peeked, not consumed).
+    [[nodiscard]] bool own_logout_on_wire() {
+        std::string seen = rig.peer.received.substr(std::min(mark, rig.peer.received.size()));
+        std::error_code ec;
+        std::size_t const n = rig.peer.sock.available(ec);
+        if (!ec && n > 0) {
+            std::string buf(n, '\0');
+            std::size_t const got =
+                rig.peer.sock.receive(asio::buffer(buf), asio::socket_base::message_peek, ec);
+            if (!ec) seen.append(buf.data(), got);
+        }
+        return !pr::frames_of_type(seen, "5").empty();
+    }
+    // Active, the Logon handled and read by the peer, then the readers installed.
+    [[nodiscard]] bool start_active(SessionConfig c) {
+        bool const loop_on = t105::liveness_on(c);
+        if (!(rig.start(std::move(c)) && rig.to_active() &&
+              t105::run_until_logon_handled(rig, loop_on) && rig.run_until([this] {
+                  return !pr::frames_of_type(rig.peer.received, "A").empty();
+              }))) {
+            return false;
+        }
+        sess = rig.session();
+        if (!sess) return false;
+        app->read_store = [this] { return store(); };
+        app->read_state = [this] { return sess->state(); };
+        app->read_events = [this] { return t107::reset_events(*sess); };
+        app->own_logout_on_wire = [this] { return own_logout_on_wire(); };
+        return true;
+    }
+    // start_active, then the peer's Heartbeats at 2, 3 and 4: NextNumIn 5.
+    [[nodiscard]] bool start_at_five(SessionConfig c) {
+        if (!start_active(std::move(c))) return false;
+        for (std::uint32_t q = 2; q <= 4; ++q) rig.peer.send(rig.heartbeat(q));
+        return rig.run_until([this] { return next_in() == 5U; });
+    }
+    // The peer's read ends in EOF within t105::kWallCap with the mock clock still; the store is
+    // read at the first pass that sees the read ended.
+    [[nodiscard]] bool eof_at_once(const char* site, t107::StoreReading* at_eof) {
+        bool const ended = t105::pump_until_peer_read_ends(
+            rig.ioc,
+            [&] {
+                if (rig.peer.read_ended && at_eof != nullptr && !at_eof->has_value()) {
+                    *at_eof = store();
+                }
+                return rig.peer.read_ended;
+            },
+            t105::kWallCap, site);
+        return ended && t105::ended_in_eof(rig.peer, site);
+    }
+    [[nodiscard]] std::string wire_since(std::size_t m) const {
+        return rig.peer.received.substr(std::min(m, rig.peer.received.size()));
+    }
+};
+
+// What an Engine scene read for the peer's Logout.
+struct EngineRun {
+    bool setup = false;
+    std::string why;
+    t107::O5 got;
+    int rejections_returned = 0;
+    std::string wire;                        // what the peer read after the mark
+    std::vector<t107::CallbackEntry> after;  // the callbacks after the mark
+    std::size_t events_before = 0;           // the reset events in the ring at the mark
+};
+
+// Engine107 with the knob and fromAdmin's answer; arm, when set, runs before the Logout at 3 is
+// sent.
+[[nodiscard]] EngineRun run_engine_too_low(session_role role, bool knob, t107::logout_answer answer,
+                                           std::function<void(Engine107&)> const& arm = {}) {
+    Engine107 c;
+    EngineRun o;
+    c.app->on_logout = answer;
+    o.setup = c.start_at_five(c.cfg(role, knob));
+    if (!o.setup) {
+        o.why = "setup: Active with NextNumIn 5";
+        c.rig.stop();
+        return o;
+    }
+    if (arm) arm(c);
+    c.mark = c.rig.peer.received.size();
+    std::size_t const cb_mark = c.app->order.size();
+    int const fa_before = c.app->from_admin_count("5");
+    int const lo_before = c.app->logouts;
+    auto const ev = t107::mark_reset_events(*c.sess);
+    o.events_before = ev.count;
+    c.rig.peer.send(c.rig.msg("5", 3));
+    bool const eof = c.eof_at_once("TooLowPeerLogout107", &o.got.R);
+    o.got.ev = t107::reset_events_since(*c.sess, ev);
+    o.wire = c.wire_since(c.mark);
+    o.after.assign(c.app->order.begin() + static_cast<std::ptrdiff_t>(cb_mark), c.app->order.end());
+    c.rig.stop();
+    o.got.fA = c.app->from_admin_count("5") - fa_before;
+    o.got.on_logout = c.app->logouts - lo_before;
+    o.got.end = eof ? t107::ending::eof_at_once : t107::ending::stays_active;
+    o.rejections_returned = c.app->logout_rejections_returned;
+    read_w_rj(all_frames(o.wire), o.got);
+    return o;
+}
+
+// ── T036: the knob pairs (row D5; FR-002, FR-003; SC-001) ──────────────────────────────────
+
+TEST(TooLowPeerLogout107, KnobOn_ResetsAtTheReceipt) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_engine_too_low(role, true, t107::logout_answer::accept);
+        ASSERT_TRUE(o.setup) << o.why;
+        t107::expect_o5(o.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kTooLow53},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "KnobOn");
+        // onLogout on the pre-reset numbers: one past the Logout, and NextNumIn not advanced.
+        bool saw_on_logout = false;
+        for (auto const& e : o.after) {
+            if (e.which != "onLogout") continue;
+            saw_on_logout = true;
+            EXPECT_EQ(e.store, (t107::StoreReading{{3U, 5U}})) << "the store's numbers in onLogout";
+        }
+        EXPECT_TRUE(saw_on_logout) << "no onLogout after the Logout";
+    }
+}
+
+TEST(TooLowPeerLogout107, KnobOff_KeepsTheNumbers) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_engine_too_low(role, false, t107::logout_answer::accept);
+        ASSERT_TRUE(o.setup) << o.why;
+        // C-2.2: NextNumIn unchanged, NextNumOut one past the Logout.
+        t107::expect_o5(o.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 5U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kTooLow53},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "KnobOff");
+    }
+}
+
+// The store's numbers behind a GateStore as {NextNumOut, NextNumIn} (t105::store_numbers reads
+// {inbound, outbound}). A GateStore reports itself persistent, so the session persists its inbound
+// advances into it.
+[[nodiscard]] t107::StoreReading gate_out_in(t105::gate_store_state& st) {
+    auto const p = t105::store_numbers(st);
+    return std::pair<seqnum_t, seqnum_t>{p.second, p.first};
+}
+
+// The direct Session forms: DirectRig with a GateStore and the knob set by its tweak. "EOF at
+// once" reads here as the transport closed with the frame's handling. The roles' NextNumOut
+// before the Logout differ in this rig; to re-read it, print the MsgTypes of d.bw->recorded.
+void direct_knob(session_role role, bool knob) {
+    SCOPED_TRACE(role_name(role));
+    auto const st = std::make_shared<t105::gate_store_state>();
+    t105::DirectRig d{role, [knob, st](SessionConfig& c) {
+                          c.reset_on_logout = knob;
+                          c.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+                      }};
+    ASSERT_TRUE(d.to_active()) << "setup";
+    for (std::uint32_t q = 2; q <= 4; ++q) (void)d.s.feed(d.s.heartbeat(q));
+    ASSERT_EQ(d.s.next_in(), 5U) << "setup: NextNumIn";
+    std::size_t const rec_mark = d.bw->recorded.size();
+    int const fa_before = d.app->from_admin_logouts;
+    int const lo_before = d.app->logouts;
+    auto const ev = t107::mark_reset_events(*d.s.session);
+    auto const r = d.s.feed(d.s.frame("5", 3));
+    d.s.drain();
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    t107::O5 got;
+    got.ev = t107::reset_events_since(*d.s.session, ev);
+    got.R = gate_out_in(*st);
+    std::vector<std::string> frames;
+    for (std::size_t i = rec_mark; i < d.bw->recorded.size(); ++i) {
+        if (d.bw->recorded[i].completed) frames.push_back(frame_text(d.bw->recorded[i].bytes));
+    }
+    read_w_rj(frames, got);
+    got.fA = d.app->from_admin_logouts - fa_before;
+    got.on_logout = d.app->logouts - lo_before;
+    got.end = d.closed() && d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                                   : t107::ending::stays_active;
+    seqnum_t const out_after_logout = role == session_role::initiator ? 4U : 3U;
+    t107::expect_o5(got,
+                    t107::O5{.R = knob ? std::pair<seqnum_t, seqnum_t>{1U, 1U}
+                                       : std::pair<seqnum_t, seqnum_t>{out_after_logout, 5U},
+                             .fA = 1,
+                             .W = t107::written::text,
+                             .text = std::string{kTooLow53},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 1},
+                    knob ? "Direct KnobOn" : "Direct KnobOff");
+    (void)d.run(d.s.session->close(close_mode::terminal), "close");
+}
+
+TEST(TooLowPeerLogout107Direct, KnobOn_Resets) {
+    for (auto const role : kRoles) direct_knob(role, true);
+}
+TEST(TooLowPeerLogout107Direct, KnobOff_KeepsTheNumbers) {
+    for (auto const role : kRoles) direct_knob(role, false);
+}
+
+// ── T037: the order and the send refusal (D2; C-3.1, C-3.4, C-3.5; Risk R2) ───────────────
+
+TEST(TooLowPeerLogout107, Order_LogoutThenFromAdminThenOnLogoutThenReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_engine_too_low(role, true, t107::logout_answer::accept);
+        ASSERT_TRUE(o.setup) << o.why;
+        std::vector<std::string> names;
+        for (auto const& e : o.after) names.push_back(e.which);
+        std::vector<std::string> const want_names{"fromAdmin 5", "onLogout"};
+        EXPECT_EQ(names, want_names) << "the callbacks after the peer's Logout";
+        if (names == want_names) {
+            auto const& fa = o.after[0];
+            EXPECT_TRUE(fa.own_logout_on_wire) << "fromAdmin ran before the too-low Logout's write";
+            EXPECT_EQ(fa.state, std::optional<fsm_state>{fsm_state::Active})
+                << "the state inside fromAdmin";
+            EXPECT_EQ(fa.events, std::optional<std::size_t>{o.events_before + 1U})
+                << "the reset event was not emitted once before fromAdmin";
+            EXPECT_EQ(fa.store, (t107::StoreReading{{3U, 5U}})) << "the store inside fromAdmin";
+            EXPECT_EQ(o.after[1].store, (t107::StoreReading{{3U, 5U}}))
+                << "the store inside onLogout: the reset ran before it";
+        }
+        t107::expect_o5(o.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kTooLow53},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "Order");
+    }
+}
+
+struct SendOutcome {
+    bool done = false;
+    bool threw = false;
+    std::optional<fixpp::core::error> err;
+};
+
+TEST(TooLowPeerLogout107, SendFromFromAdmin_Refused) {
+    static constexpr std::string_view kPayload =
+        "35=D\x01"
+        "11=107-SEND\x01"
+        "55=AAA\x01";
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const outcome = std::make_shared<SendOutcome>();
+        auto const payload = std::make_shared<std::vector<std::byte>>(pr::to_bytes(kPayload));
+        bool attempted = false;
+        auto const o =
+            run_engine_too_low(role, true, t107::logout_answer::accept, [&](Engine107& c) {
+                c.app->inside_logout_from_admin = [&attempted, &c, outcome, payload] {
+                    attempted = true;
+                    asio::co_spawn(
+                        c.sess->executor().underlying(), c.sess->send(*payload),
+                        [outcome, payload](std::exception_ptr ep, fixpp::core::expected_t<void> r) {
+                            outcome->done = true;
+                            outcome->threw = static_cast<bool>(ep);
+                            if (!ep && !r) outcome->err = r.error();
+                        });
+                };
+            });
+        ASSERT_TRUE(o.setup) << o.why;
+        EXPECT_TRUE(attempted) << "fromAdmin was not called, so no send was made from it";
+        EXPECT_TRUE(outcome->done) << "the send from fromAdmin did not complete";
+        EXPECT_FALSE(outcome->threw);
+        EXPECT_EQ(
+            outcome->err,
+            std::optional<fixpp::core::error>{fixpp::core::error::session_invalid_state_for_send})
+            << "the send from fromAdmin was not refused";
+        EXPECT_TRUE(pr::frames_of_type(o.wire, "D").empty())
+            << "an application frame reached the wire: " << o.wire;
+        t107::expect_o5(o.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kTooLow53},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "SendFromFromAdmin");
+    }
+}
+
+// ── T038: fromAdmin's endings (D3, R2; C-3.2, C-3.3; data-model E-3) ──────────────────────
+
+TEST(TooLowPeerLogout107, FromAdminRejects_RejectAfterTheLogout_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_engine_too_low(role, true, t107::logout_answer::reject);
+        ASSERT_TRUE(o.setup) << o.why;
+        EXPECT_EQ(o.rejections_returned, 1) << "fromAdmin did not return its rejection";
+        // NextNumOut one past the Logout and the Reject; NextNumIn unchanged; no reset.
+        t107::expect_o5(o.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{4U, 5U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kTooLow53},
+                                 .Rj = 1,
+                                 .rj_ref = "3",
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "FromAdminRejects");
+        auto const lo = o.wire.find(
+            "\x01"
+            "35=5\x01");
+        auto const rj = o.wire.find(
+            "\x01"
+            "35=3\x01");
+        EXPECT_TRUE(lo != std::string::npos && rj != std::string::npos && lo < rj)
+            << "the Reject is not after the Logout: " << o.wire;
+    }
+}
+
+// Direct: a resend_gap Scene with a GateStore and App107, so on_inbound_frame's result is read.
+TEST(TooLowPeerLogout107, FromAdminThrows_AppCallbackThrew_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto app = std::make_shared<t107::App107>();
+        app->on_logout = t107::logout_answer::throw_;
+        auto const st = std::make_shared<t105::gate_store_state>();
+        rgs::Scene s{rgs::Options{.role = role, .app = app}};
+        s.cfg.reset_on_logout = true;
+        s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+        s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+        ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+        for (std::uint32_t q = 2; q <= 4; ++q) (void)s.feed(s.heartbeat(q));
+        ASSERT_EQ(s.next_in(), 5U) << "setup: NextNumIn";
+        auto const mark = s.sent.size();
+        int const lo_before = app->logouts;
+        auto const ev = t107::mark_reset_events(*s.session);
+        auto const r = s.feed(s.logout(3));
+        t107::O5 got;
+        got.ev = t107::reset_events_since(*s.session, ev);
+        got.R = gate_out_in(*st);
+        read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+        got.fA = app->from_admin_count("5");
+        got.on_logout = app->logouts - lo_before;
+        got.end = !r.has_value() && r.error() == fixpp::core::error::app_callback_threw &&
+                          s.state() == fsm_state::Disconnected
+                      ? t107::ending::app_callback_threw
+                      : t107::ending::stays_active;
+        t107::expect_o5(got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 5U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kTooLow53},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::app_callback_threw,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "FromAdminThrows");
+    }
+}
+
+// ── T039: the reply endings, in the helper shape of ResetOnLogout104.ReplyEndings_* ─────────
+// (research F-5; C-1.5, C-2.1). On the direct Rol104 rig "EOF at once" reads as Disconnected
+// with the frame's handling returning, and R as the HookedStore's numbers read after the frame.
+
+enum class reply_end : std::uint8_t {
+    to_admin_throw,
+    assign_failure,
+    store_failure,
+    write_failure,
+    does_not_fit
+};
+
+// The least TargetCompID length whose too-low Logout (NextNumIn 5, a frame at 3, numbered 3)
+// does not fit inbound_logout_leaf_'s buffer while the Logon does; 0 when none does (B5's
+// measurement in test_103_too_low_logout.cpp, over a large buffer).
+[[nodiscard]] std::size_t overflowing_length(std::string const& st) {
+    constexpr std::size_t kLeafBuffer = 256;
+    for (std::size_t len = 1; len < kLeafBuffer; ++len) {
+        std::string const t(len, 'P');
+        std::array<std::byte, 4096> big{};
+        auto const lo = fixpp::session::build_logout(big, 3, "ISLD", t, kTooLow53, "FIX.4.2", st);
+        if (lo && lo->size() > kLeafBuffer) {
+            std::array<std::byte, 4096> big2{};
+            auto const lg = fixpp::session::build_logon(
+                big2, 1, "ISLD", t, "FIX.4.2", static_cast<int>(rgs::kHeartBtInt.count()), st);
+            return lg && lg->size() <= kLeafBuffer ? len : 0U;
+        }
+    }
+    return 0U;
+}
+
+void reply_ending_107(session_role const role, reply_end const end) {
+    SCOPED_TRACE(role_name(role));
+    bool const resets = end == reply_end::store_failure || end == reply_end::write_failure ||
+                        end == reply_end::does_not_fit;
+    t104::Rol104 r{t104::Opts104{.role = role,
+                                 .store = end == reply_end::store_failure
+                                              ? t104::store_kind::refusing
+                                              : t104::store_kind::hooked}};
+    auto& s = r.s;
+    std::string peer = "TW";
+    if (end == reply_end::does_not_fit) {
+        std::size_t const len = overflowing_length(s.sending_time());
+        ASSERT_NE(len, 0U) << "setup: no TargetCompID length fits the Logon and not the Logout";
+        peer = std::string(len, 'P');
+        s.cfg.target_comp_id = peer;
+        s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+        r.app->session = s.session.get();
+    }
+    auto from_peer = [&](std::string_view type, std::uint32_t seq, std::string_view extra = {}) {
+        return rgs::Scene::raw(type, seq, peer, s.sending_time(), extra);
+    };
+    {
+        auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                  s.session->open(), asio::use_future);
+        ASSERT_TRUE(s.pump_until([&] { return rgs::Scene::ready(fut); })) << "setup: open()";
+        ASSERT_TRUE(fut.get().has_value()) << "setup: open() failed";
+    }
+    (void)s.feed(from_peer("A", 1,
+                           "98=0\x01"
+                           "108=" +
+                               std::to_string(rgs::kHeartBtInt.count()) + "\x01"));
+    ASSERT_EQ(s.state(), fsm_state::Active) << "setup: Active";
+    for (std::uint32_t q = 2; q <= 4; ++q) (void)s.feed(from_peer("0", q));
+    ASSERT_EQ(s.next_in(), 5U) << "setup: NextNumIn";
+    auto const mark = s.sent.size();
+    switch (end) {
+        case reply_end::to_admin_throw:
+            r.app->throw_on_logout_to_admin = true;
+            break;
+        case reply_end::assign_failure:
+            fixpp::session::seqnum_manager_test_access::set_counters(
+                session_test_access::seqnum_mgr(*s.session), 5U, fixpp::session::seqnum_max);
+            break;
+        case reply_end::store_failure:
+            r.ctl.refuse_next_store = t104::refuse_mode::io_failure;
+            break;
+        case reply_end::write_failure:
+            r.ctl.throw_next_write = true;
+            break;
+        case reply_end::does_not_fit:
+            break;
+    }
+    auto const ev = t107::mark_reset_events(*s.session);
+    int const fa_before = r.app->from_admin_count("5");
+    int const lo_before = r.app->on_logout_calls;
+    auto const res = s.feed(from_peer("5", 3));
+    t107::O5 got;
+    got.ev = t107::reset_events_since(*s.session, ev);
+    got.fA = r.app->from_admin_count("5") - fa_before;
+    got.on_logout = r.app->on_logout_calls - lo_before;
+    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+    bool const disconnected = s.state() == fsm_state::Disconnected;
+    if (end == reply_end::to_admin_throw) {
+        EXPECT_FALSE(res.has_value()) << "the toAdmin throw's error was not returned";
+        if (!res) EXPECT_EQ(res.error(), fixpp::core::error::app_callback_threw);
+        got.end = disconnected ? t107::ending::app_callback_threw : t107::ending::stays_active;
+    } else if (end == reply_end::assign_failure) {
+        EXPECT_FALSE(res.has_value()) << "the assign error was not returned";
+        got.end = disconnected ? t107::ending::eof_at_once : t107::ending::stays_active;
+    } else {
+        EXPECT_TRUE(res.has_value()) << "the frame's handling returned an error";
+        got.end = disconnected && res.has_value() ? t107::ending::eof_at_once
+                                                  : t107::ending::stays_active;
+    }
+    if (end == reply_end::store_failure) {
+        EXPECT_EQ(r.ctl.refuse_next_store, t104::refuse_mode::none)
+            << "the Logout's store was not refused";
+    }
+    if (end == reply_end::write_failure) {
+        EXPECT_FALSE(r.ctl.throw_next_write) << "the Logout's write was not attempted";
+    }
+    // The reset point's unit, read before any close(): reset_to(1, 1) once, or no reset call.
+    EXPECT_EQ(r.reset_tos().size(), resets ? 1U : 0U) << "reset_to calls at the frame";
+    EXPECT_EQ(r.log().reset_calls, 0) << "a reset() call";
+    got.R = out_in(r.store_numbers(end == reply_end::store_failure ? t104::store_kind::refusing
+                                                                   : t104::store_kind::hooked));
+    // Reset: {1, 1}. No reset: the Logout was never numbered, so the store's NextNumOut is the
+    // one after the Logon; the assign failure's manager holds seqnum_max, which the store never
+    // saw.
+    t107::O5 const want{
+        .R = resets ? std::pair<seqnum_t, seqnum_t>{1U, 1U} : std::pair<seqnum_t, seqnum_t>{2U, 5U},
+        .fA = resets ? 1 : 0,
+        .W = t107::written::none,
+        .text = {},
+        .Rj = 0,
+        .rj_ref = {},
+        .end = end == reply_end::to_admin_throw ? t107::ending::app_callback_threw
+                                                : t107::ending::eof_at_once,
+        .on_logout = 1,
+        .ev = resets ? 1U : 0U};
+    t107::expect_o5(got, want, "ReplyEndings");
+    r.spawn_close(close_mode::terminal);
+    EXPECT_TRUE(r.close_returned_within(t104::kReleaseBudget)) << "close() did not return";
+}
+
+TEST(TooLowPeerLogout107, ReplyEndings_ToAdminThrow) {
+    for (auto const role : kRoles) reply_ending_107(role, reply_end::to_admin_throw);
+}
+TEST(TooLowPeerLogout107, ReplyEndings_AssignFailure) {
+    for (auto const role : kRoles) reply_ending_107(role, reply_end::assign_failure);
+}
+TEST(TooLowPeerLogout107, ReplyEndings_StoreFailure) {
+    for (auto const role : kRoles) reply_ending_107(role, reply_end::store_failure);
+}
+TEST(TooLowPeerLogout107, ReplyEndings_WriteFailure) {
+    for (auto const role : kRoles) reply_ending_107(role, reply_end::write_failure);
+}
+TEST(TooLowPeerLogout107, ReplyEndings_DoesNotFit) {
+    for (auto const role : kRoles) reply_ending_107(role, reply_end::does_not_fit);
+}
+
+// ── T040 ───────────────────────────────────────────────────────────────────────────────────
+
+// Row D5 in AwaitingResend: the peer's Heartbeat at 5 opens a gap from 2 (fixpp's
+// ResendRequest), then its Logout at 1, before the gap's deadline (the mock clock still).
+TEST(TooLowPeerLogout107, AwaitingResendBeforeTheDeadline_Resets) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        Engine107 c;
+        bool const up = c.start_active(c.cfg(role, true));
+        bool outstanding = false;
+        if (up) {
+            auto const m = c.rig.peer.received.size();
+            c.rig.peer.send(c.rig.heartbeat(5));
+            bool const gap = c.rig.run_until(
+                [&] { return pr::frames_of_type(c.wire_since(m), "2").size() == 1U; });
+            outstanding =
+                gap && session_test_access::resend_outstanding(*c.sess) && c.next_in() == 2U;
+        }
+        t107::O5 got;
+        bool eof = false;
+        int lo_before = 0;
+        int fa_before = 0;
+        std::string wire;
+        if (outstanding) {
+            c.mark = c.rig.peer.received.size();
+            lo_before = c.app->logouts;
+            fa_before = c.app->from_admin_count("5");
+            auto const ev = t107::mark_reset_events(*c.sess);
+            c.rig.peer.send(c.rig.msg("5", 1));
+            eof = c.eof_at_once("AwaitingResend", &got.R);
+            got.ev = t107::reset_events_since(*c.sess, ev);
+            wire = c.wire_since(c.mark);
+        }
+        c.rig.stop();
+        ASSERT_TRUE(up) << "setup: Active";
+        ASSERT_TRUE(outstanding) << "setup: no resend outstanding at NextNumIn 2";
+        got.fA = c.app->from_admin_count("5") - fa_before;
+        got.on_logout = c.app->logouts - lo_before;
+        got.end = eof ? t107::ending::eof_at_once : t107::ending::stays_active;
+        read_w_rj(all_frames(wire), got);
+        t107::expect_o5(got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kTooLow21},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "AwaitingResend");
+    }
+}
+
+// C-2.5; B-104-2; Risk R1: the receipt's reset unit is held in its reset_to (HookedStore's
+// on_reset hold, released by the cell); a close() begun during the hold returns only after the
+// unit. R is read at close()'s return (ruling R17).
+TEST(TooLowPeerLogout107, CloseDuringTheReceipt_WaitsForTheReset) {
+    bool reset_held = false;  // declared before the rig: the store's hook writes it
+    t104::Rol104 r{session_role::initiator};
+    r.factory->hooks.on_reset = [&reset_held] { reset_held = true; };
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    for (std::uint32_t q = 2; q <= 4; ++q) (void)s.feed(s.heartbeat(q));
+    ASSERT_EQ(s.next_in(), 5U) << "setup: NextNumIn";
+    auto const mark = s.sent.size();
+    auto const ev = t107::mark_reset_events(*s.session);
+    auto frame_fut = s.feed_spawn(s.logout(3));
+    bool const held = s.pump_until([&] { return reset_held; }, kHoldWindow);
+    r.spawn_close(close_mode::terminal);
+    bool const close_before_release = s.pump_until([&] { return r.close_run.done; }, kHoldWindow);
+    r.ctl.released = true;
+    bool const close_returned = r.close_returned_within(t104::kReleaseBudget);
+    auto const at_return = out_in(r.store_numbers(t104::store_kind::hooked));
+    (void)s.pump_until([&] { return rgs::Scene::ready(frame_fut); }, t104::kReleaseBudget);
+
+    EXPECT_TRUE(held) << "no reset unit was held at the receipt";
+    EXPECT_FALSE(close_before_release) << "close() returned during the receipt's held unit";
+    EXPECT_TRUE(close_returned) << "close() did not return after the release";
+    EXPECT_FALSE(r.log().hold_timed_out) << "the hold ended by its bound, not its release";
+    bool finished_before_return = false;
+    for (auto const& w : r.close_run.writes_at_return) {
+        finished_before_return = finished_before_return || w.op == "reset_to 1 1";
+    }
+    EXPECT_TRUE(finished_before_return) << "the reset_to had not finished when close() returned";
+    EXPECT_EQ(r.reset_tos().size(), 1U) << "the reset was not made once";
+    t107::O5 got;
+    got.R = at_return;
+    got.ev = t107::reset_events_since(*s.session, ev);
+    got.fA = r.app->from_admin_count("5");
+    got.on_logout = r.app->on_logout_calls;
+    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+    got.end = close_returned && !close_before_release ? t107::ending::close_after_wait
+                                                      : t107::ending::stays_active;
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                             .fA = 1,
+                             .W = t107::written::text,
+                             .text = std::string{kTooLow53},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 1},
+                    "CloseDuringTheReceipt");
+}
+
+// SC-001's TOML route (D6): the SessionConfig the Engine runs is load_toml_config's output for a
+// document with reset_on_logout = true, completed only with what the loader leaves to the host
+// (the executor) and the rig's plumbing (the dictionary pointer, the initial transport_send;
+// plain_rig's start sets the endpoint), as EstablishmentTimeoutQ16's TOML cell does, and with a
+// GateStore in place of the document's memory store, so the store's numbers can be read.
+TEST(TooLowPeerLogout107, Toml_ResetOnLogout_Resets) {
+    auto const path =
+        std::filesystem::temp_directory_path() /
+        ("fixpp_107_reset_on_logout_" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".toml");
+    {
+        std::ofstream out{path};
+        out << "[clock]\nkind = \"system\"\n"
+               "[store]\nkind = \"memory\"\n"
+               "[dictionary]\nkind = \"path\"\npath = \"" FIXPP_DICT_DATA_DIR
+               "/FIX42.xml\"\n"
+               "[[session]]\n"
+               "sender_comp_id = \"ISLD\"\n"
+               "target_comp_id = \"TW\"\n"
+               "begin_string = \"FIX.4.2\"\n"
+               "role = \"initiator\"\n"
+               "heartbeat_interval = \"30s\"\n"
+               "reset_seqnum_policy = \"bilateral_lenient\"\n"
+               "reset_on_logout = true\n"
+               "[session.transport]\nkind = \"plaintext\"\nhost = \"127.0.0.1\"\nport = 1\n"
+               "[session.security_profile]\nkind = \"insecure_plain_tcp\"\n";
+    }
+    auto app = std::make_shared<t107::App107>();
+    pr::Rig rig{app};
+    fixpp::config::LoadOptions opts;
+    opts.engine_executor = rig.ioc.get_executor();
+    auto loaded = fixpp::config::load_toml_config(path, opts);
+    std::error_code rm_ec;
+    std::filesystem::remove(path, rm_ec);
+    std::string diagnostics;
+    if (!loaded) {
+        for (auto const& d : loaded.error()) {
+            diagnostics += " [" + d.key_path + ": " + d.message + "]";
+        }
+    }
+    ASSERT_TRUE(loaded.has_value()) << "the TOML document did not load:" << diagnostics;
+    ASSERT_EQ(loaded->sessions.size(), 1U);
+    ASSERT_EQ(loaded->engine.dictionaries.size(), 1U);
+    SessionConfig cfg = loaded->sessions[0].config;
+    EXPECT_TRUE(cfg.reset_on_logout) << "the loader did not set reset_on_logout";
+    cfg.executor_override = rig.ioc.get_executor();
+    cfg.dictionary = loaded->engine.dictionaries.front();
+    cfg.transport_send = [](std::span<const std::byte>) {};
+    auto const st = std::make_shared<t105::gate_store_state>();
+    cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+
+    bool const up = rig.start(std::move(cfg)) && rig.to_active();
+    auto const sess = rig.session();
+    bool at_five = false;
+    t107::O5 got;
+    bool eof = false;
+    std::string wire;
+    if (up && sess) {
+        for (std::uint32_t q = 2; q <= 4; ++q) rig.peer.send(rig.heartbeat(q));
+        at_five = rig.run_until(
+            [&] { return session_test_access::seqnum_mgr(*sess).next_inbound_unsafe() == 5U; });
+    }
+    if (at_five) {
+        auto const mark = rig.peer.received.size();
+        auto const ev = t107::mark_reset_events(*sess);
+        rig.peer.send(rig.msg("5", 3));
+        eof = t105::pump_until_peer_read_ends(
+                  rig.ioc, [&] { return rig.peer.read_ended; }, t105::kWallCap, "Toml") &&
+              t105::ended_in_eof(rig.peer, "Toml");
+        got.ev = t107::reset_events_since(*sess, ev);
+        got.R = gate_out_in(*st);
+        wire = rig.peer.received.substr(mark);
+    }
+    rig.stop();
+    ASSERT_TRUE(up && sess) << "setup: the TOML-loaded initiator did not reach Active";
+    ASSERT_TRUE(at_five) << "setup: NextNumIn 5";
+    got.fA = app->from_admin_count("5");
+    got.on_logout = app->logouts;
+    got.end = eof ? t107::ending::eof_at_once : t107::ending::stays_active;
+    read_w_rj(all_frames(wire), got);
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                             .fA = 1,
+                             .W = t107::written::text,
+                             .text = std::string{kTooLow53},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 1},
+                    "Toml");
+}
+
+// Row F1 (Gate A round 1, F-5): the setup of
+// ResetOnLogout104.LogonReceivedLogoutWhileClosing_ResetOnceByTheArm, the acceptor's Logon arm
+// superseded with the state LogonReceived and close(graceful) held in its flush, before phase 1;
+// then the peer's Logout at 1, below NextNumIn 2, without 43=Y. inbound_logout_leaf_ writes in
+// Active only, the event is emitted in Active only, and onLogout fires only on an edge out of
+// Active. R is read at close()'s return (ruling R17).
+TEST(TooLowPeerLogout107, LogonReceived_TooLowLogout_FromAdminOnce_Resets) {
+    bool flush_released = false;  // declared before the session: the flush hook reads it
+    t104::Rol104 r{session_role::acceptor};
+    r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
+    auto& s = r.s;
+    struct release_on_exit {
+        bool* f;
+        ~release_on_exit() { *f = true; }
+    } const release_flush{&flush_released};
+    auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                   s.session->open(), asio::use_future);
+    ASSERT_TRUE(s.pump_until([&] { return rgs::Scene::ready(open_fut); }))
+        << "setup: open() did not return";
+    ASSERT_TRUE(open_fut.get().has_value()) << "setup: open() failed";
+    r.ctl.hold_next_store = true;
+    auto logon_fut = s.feed_spawn(s.logon(1));
+    ASSERT_TRUE(s.pump_until([&] { return !r.log().store_events.empty(); }, kHoldWindow))
+        << "setup: the reply Logon's store was not held";
+    ASSERT_EQ(s.state(), fsm_state::LogonReceived) << "setup: not in LogonReceived";
+    r.spawn_close(close_mode::graceful);
+    ASSERT_TRUE(s.pump_until([&] { return r.log().flushes_begun == 1; }, kHoldWindow))
+        << "setup: close(graceful) did not reach its flush";
+    r.ctl.released = true;
+    ASSERT_TRUE(s.pump_until([&] { return rgs::Scene::ready(logon_fut); }, kHoldWindow))
+        << "setup: the Logon arm did not return";
+    ASSERT_EQ(s.state(), fsm_state::LogonReceived)
+        << "setup: the Logon arm's superseded exit left " << rgs::state_name(s.state());
+    ASSERT_EQ(s.next_in(), 2U) << "setup: NextNumIn";
+    auto const mark = s.sent.size();
+    auto const ev = t107::mark_reset_events(*s.session);
+    int const fa_before = r.app->from_admin_count("5");
+    auto lo_fut = s.feed_spawn(s.logout(1));
+    bool const frame_returned =
+        s.pump_until([&] { return rgs::Scene::ready(lo_fut); }, kHoldWindow);
+    bool const close_before_flush = r.close_run.done;
+    flush_released = true;
+    bool const close_returned = r.close_returned_within(t104::kReleaseBudget);
+    auto const at_return = out_in(r.store_numbers(t104::store_kind::hooked));
+
+    EXPECT_TRUE(frame_returned) << "the Logout's frame did not return";
+    EXPECT_FALSE(close_before_flush) << "close() returned while its flush was held";
+    EXPECT_TRUE(close_returned) << "close() did not return after the flush";
+    bool finished_before_return = false;
+    for (auto const& w : r.close_run.writes_at_return) {
+        finished_before_return = finished_before_return || w.op == "reset_to 1 1";
+    }
+    EXPECT_TRUE(finished_before_return) << "no reset_to(1, 1) had finished when close() returned";
+    t107::O5 got;
+    got.R = at_return;
+    got.ev = t107::reset_events_since(*s.session, ev);
+    got.fA = r.app->from_admin_count("5") - fa_before;
+    got.on_logout = r.app->on_logout_calls;
+    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+    got.end = s.state() == fsm_state::Disconnected && close_returned
+                  ? t107::ending::close_after_wait
+                  : t107::ending::stays_active;
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 0,
+                             .ev = 0},
+                    "LogonReceived");
 }
 
 }  // namespace

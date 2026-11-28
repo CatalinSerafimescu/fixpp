@@ -1931,14 +1931,28 @@ TEST_P(LogoutWait105, R1WriteHeld_PeerLogoutArrives_Engine_LogoutCompleteThenEof
 // Without PossDupFlag(43)=Y it draws the too-low Logout, with the base's Text(58), and arms no
 // wait: the frame the wait would wait for has arrived. The connection closes after the write,
 // with the clock still, where a wait would hold it open until the bound on the mock clock.
-// NextNumIn is not advanced, fromAdmin is not called and no receipt reset is made, although
-// WaitCell sets reset_on_logout.
+// 107 (B126, fixpp#719) supersedes "fromAdmin is not called and no receipt reset is made": the
+// frame is a receipt (107 research decisions D1 to D4). After the Logout's write the
+// sequence_numbers_reset event is emitted once and fromAdmin is called once; onLogout follows,
+// and under WaitCell's reset_on_logout the numbers are reset before the close. NextNumIn is still
+// not advanced by the frame: no inbound persist is made for it.
 // ════════════════════════════════════════════════════════════════════════════════════════
 
 // The Text(58) of the too-low Logout at NextNumIn 3 for a frame at 2, spelled out here.
 constexpr std::string_view kTooLowText32 =
     "\x01"
     "58=MsgSeqNum too low, expecting 3 but received 2\x01";
+
+// The sequence_numbers_reset{by_peer_request = false} events in the session's ring.
+[[nodiscard]] std::size_t peer_logout_reset_events(fixpp::session::Session const& s) {
+    std::size_t n = 0;
+    for (auto const& e : s.recent_events()) {
+        if (auto const* r = std::get_if<fixpp::session::session_event_sequence_numbers_reset>(&e)) {
+            n += static_cast<std::size_t>(!r->by_peer_request);
+        }
+    }
+    return n;
+}
 
 TEST_P(LogoutWait105, PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce) {
     WaitCell c;
@@ -1952,15 +1966,21 @@ TEST_P(LogoutWait105, PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce) {
     bool eof = false;
     std::optional<std::pair<seqnum_t, seqnum_t>> store_at_eof;
     std::optional<fsm_state> state_at_eof;
-    seqnum_t next_in_at_eof = 0;
+    std::size_t persists = 0;
+    std::optional<std::size_t> events;
     if (advanced) {
         mark = c.rig.peer.received.size();
+        auto const call_mark = c.st->calls.size();
+        auto const s = c.rig.session();
+        std::size_t const events_before = s ? peer_logout_reset_events(*s) : 0U;
         c.rig.peer.send(c.rig.msg("5", 2));
         eof = c.eof_at_once("PeerLogoutBelowNextNumIn", &store_at_eof);
         state_at_eof = c.rig.state();
-        next_in_at_eof = c.next_in();
+        persists = c.inbound_persists_since(call_mark);
+        if (s) events = peer_logout_reset_events(*s) - events_before;
     }
     auto const logouts_written = pr::frames_of_type(c.wire_since(mark), "5");
+    std::size_t const rejects_written = c.count_since(mark, "3");
     c.rig.stop();
     EXPECT_TRUE(advanced) << "setup: the Heartbeat at 2 did not advance NextNumIn";
     EXPECT_EQ(logouts_written.size(), 1U) << "the too-low Logout was not written once";
@@ -1970,10 +1990,12 @@ TEST_P(LogoutWait105, PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce) {
         << (logouts_written.empty() ? std::string{} : logouts_written.front());
     EXPECT_TRUE(eof) << "no EOF at once after the too-low Logout: a wait was armed";
     EXPECT_EQ(state_at_eof, std::optional<fsm_state>{fsm_state::Disconnected});
-    EXPECT_EQ(next_in_at_eof, 3U) << "NextNumIn moved for the Logout below it";
-    EXPECT_EQ(store_at_eof, (std::optional<std::pair<seqnum_t, seqnum_t>>{{3U, 3U}}))
-        << "the store's numbers at EOF: a reset was made, or a number moved";
-    EXPECT_EQ(c.app->from_admin_logouts, 0) << "fromAdmin for the Logout below NextNumIn";
+    EXPECT_EQ(persists, 0U) << "NextNumIn advanced for the Logout below it";
+    EXPECT_EQ(store_at_eof, (std::optional<std::pair<seqnum_t, seqnum_t>>{{1U, 1U}}))
+        << "the store's numbers at EOF: no receipt reset was made";
+    EXPECT_EQ(rejects_written, 0U) << "a Reject was written for the Logout below NextNumIn";
+    EXPECT_EQ(c.app->from_admin_logouts, 1) << "fromAdmin for the Logout below NextNumIn";
+    EXPECT_EQ(events, std::optional<std::size_t>{1U}) << "the sequence_numbers_reset events";
     EXPECT_EQ(c.app->logouts, 1) << "onLogout";
 }
 
@@ -1983,6 +2005,7 @@ TEST(LogoutWait105Direct, PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitClosedAtOnc
     t105::DirectRig d{session_role::acceptor};
     ASSERT_TRUE(d.to_active()) << "setup";
     (void)d.s.feed(d.s.heartbeat(2));
+    std::size_t const events_before = peer_logout_reset_events(*d.s.session);
     (void)d.s.feed(d.s.frame("5", 2));
     d.s.drain();
     std::string text;
@@ -1995,7 +2018,11 @@ TEST(LogoutWait105Direct, PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitClosedAtOnc
     EXPECT_EQ(text, "MsgSeqNum too low, expecting 3 but received 2");
     EXPECT_EQ(d.s.state(), fsm_state::Disconnected) << "a wait was armed";
     EXPECT_TRUE(d.closed()) << "the connection was not closed at once";
-    EXPECT_EQ(d.app->from_admin_logouts, 0) << "fromAdmin for the Logout below NextNumIn";
+    EXPECT_EQ(d.completed("3"), 0U) << "a Reject was written for the Logout below NextNumIn";
+    EXPECT_EQ(d.app->from_admin_logouts, 1) << "fromAdmin for the Logout below NextNumIn";
+    EXPECT_EQ(d.app->logouts, 1) << "onLogout";
+    EXPECT_EQ(peer_logout_reset_events(*d.s.session) - events_before, 1U)
+        << "the sequence_numbers_reset events";
     (void)d.run(d.s.session->close(fixpp::session::close_mode::terminal), "close");
 }
 
