@@ -16,7 +16,7 @@ The batch is S3a in `phases/phase-4/issue-batches.md` (parent repo), B126, filed
 
 - **FIX Session Layer (November 2020, with errata), §4.8.1 "Ordered message processing" (PDF p. 33–34):** "The FIX session should be terminated if the incoming message MsgSeqNum(34) is less than NextNumIn and PossDupFlag(43) is not set to 'Y', except if the message is the SequenceReset(35=4) with the GapFillFlag(123) set to 'N' (Sequence Reset). A Logout(35=5) message should be sent with the Text(58) field set to indicate that the value in MsgSeqNum(34) is less than NextNumIn when PossDupFlag(43) is not set to 'Y' and SessionStatus(1409) set to 9 (received MsgSeqNum(34) is too low.), followed by terminating the transport layer connection." The only named exception is a non-gap-fill SequenceReset; **a Logout is not excepted.**
 - **FIX Session Test Cases (June 2020), scenario 2(c)** "MsgSeqNum(34) lower than expected without PossDupFlag(43) set to Y. Exception: SequenceReset(35=4)": send a Logout with the Text "MsgSeqNum too low, expecting X but received Y", optionally wait for the Logout response ("likely will have inaccurate MsgSeqNum(34)") or 2 seconds, then disconnect. Again no exception for a Logout.
-- **§4.10 state table, precedence 15 "Receive Logout(35=5) message"** (PDF p. 43; a reading, re-derived in the local FIX-SL copy that research.md's "Sources" names): names only the too-HIGH case (send a ResendRequest); it does not carve the too-low case out of §4.8.1.
+- **§4.10 state table, precedence 15 "Receive Logout(35=5) message"** (PDF p. 43; a reading, re-derived in the local FIX-SL copy that research.md's "The documents" names): names only the too-HIGH case (send a ResendRequest); it does not carve the too-low case out of §4.8.1.
 - **ResetOnLogout is not a FIX concept.** The documents define no sequence reset on a Logout exchange; it is an engine configuration (fixpp's `reset_on_logout`, QuickFIX's `ResetOnLogout`). The documents are silent on whether such a configured reset applies when the session ends on a too-low Logout.
 - **The documents say nothing about application callbacks** (fixpp's `fromAdmin`, QuickFIX's `fromAdmin`).
 
@@ -61,7 +61,7 @@ rejecting `fromAdmin` draws no Reject (FIX 4.4 Vol. 2, p. 25).
 
 ## Normative References
 
-Pages are the local PDFs' (research.md, "Sources"); each was re-derived from their extracted text.
+Pages are the local PDFs' (research.md, "The documents", which names each file and, for FIX 4.4, its edition); each was re-derived from their extracted text.
 - FIX Session Layer with Errata, November 2020: §4.5.3 (missing sequence number, p. 27), §4.6 (Logout, p. 29),
   §4.8.1 (ordered message processing, pp. 33–34), §4.8.7 (PossDup, p. 39), §4.8.8 Table 3 (p. 39), §4.10 precedence 15
   (p. 43), §9.4 (Reject, p. 65).
@@ -187,6 +187,28 @@ step 9 checklist audit's blocker (`checklists/state-machine.md` CHK006); R14 rec
   and Arm D's ending opening a `pending_receipt_owner` (E-2; tasks T093). The pre-existing silent ending on a BeginString
   or CompID mismatch in Active is filed as fixpp#738 (ruling R14).
 
+### Session 2026-11-28 (Gate A round 1)
+
+Orchestrator rulings R16 and R17 under the owner's delegation, recorded in the parent repository's
+`decisions/speckit/107-too-low-peer-logout-owner-rulings.md`; flagged for the owner's review at merge. The other points
+are the round-1 rewrite's (plan, "Gate A").
+
+- Q: A too-high Logout's mark whose `fromAdmin` rejected at receipt is claimed later by the peer's resent Logout at
+  NextNumIn (row D11e): is there a reset, and how many Rejects? → A: The claim reads the mark's rejection, so no reset
+  follows (FR-013), and the session still ends. The resent Logout's own `fromAdmin` delivery stands (ruling R10's
+  `…_OneAckFromAdminTwice`). At most one Reject is written per MsgSeqNum: if that delivery also rejects and a Reject
+  for the same number was already written, no second Reject is written. Row D11e changes, with its own RED cell and
+  mutant (ruling R16; FR-013; tasks T106, T122a).
+- Q: With a `close()` running concurrently, does the peer read EOF only after the owed or receipt reset? → A: No.
+  `close()` closes the transport before it waits for the liveness loop, the bound and 104's reset wait, so the peer may
+  read EOF before the reset completes; `close()` returns after it. That is the base's order under B-104-2, and the
+  bundle states it instead of promising the reset precedes EOF; nothing changes in behaviour (ruling R17; contract
+  C-2.1, data-model INV-107-5 and E-13).
+- Q: Is "stage-1-refused" a reading of the frame's OrigSendingTime(122), or an event of stage 1? → A: An event of stage
+  1, on a route that runs it (data-model E-8). LogoutSent and LogonSent run no stage 1, so there a 43=Y Logout at or
+  above NextNumIn is a readable Logout whatever its 122 (ruling R15(1)); FR-012, US4 scenario 4 and INV-107-6 point at
+  E-8, and tasks T075c pins the asymmetry in both states.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A session configured to reset on Logout resets when the peer's Logout is too low (Priority: P1)
@@ -263,9 +285,12 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
    `Engine::stop()` or the transport's end while the mark is pending keeps the numbers. *(Ruling R9:)* on the 103 mark
    route `fromAdmin` sees the Logout when it arrives, before fixpp's ResendRequest; when it rejects, nothing is reset at
    the acknowledgement or the claim.
-4. **Given** the frame is a PossDup Logout below NextNumIn, or one stage 1 refuses, **When** the session ends on it,
-   **Then** the numbers reset under the knob and `fromAdmin` is not called, on every route, LogoutSent and LogonSent
-   included (ruling R13).
+4. **Given** the frame is a PossDup Logout below NextNumIn, **When** the session ends on it, **Then** the numbers reset
+   under the knob and `fromAdmin` is not called, on every route, LogoutSent and LogonSent included (ruling R13).
+   **Given** a PossDup Logout that stage 1 refuses, on a route that runs stage 1 (data-model E-8: the class is an event
+   of stage 1, not a reading of the frame's OrigSendingTime(122)), **When** the session ends on it, **Then** the same.
+   In LogoutSent and LogonSent, which run no stage 1, a PossDup Logout at or above NextNumIn is a readable Logout
+   whatever its 122: `fromAdmin` sees it once and the numbers reset under the knob (ruling R15(1)).
 5. **Given** the frame's MsgSeqNum(34) is missing, unparseable or 0, **When** it arrives, with or without fixpp's
    ending wait armed, or in LogoutSent or LogonSent (ruling R13), **Then** the session ends with no `fromAdmin` and no
    reset.
@@ -329,7 +354,8 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
 - **FR-012** *(ruling R7, the exceptions)*: These frame classes MUST get one disposition on every route that ends on
   them, and B&L MUST state each reason, as research decision D9's table gives it: a PossDup Logout below NextNumIn:
   the reset, no `fromAdmin` (FIX-SL §4.8.7, p. 39); a PossDup Logout that stage 1 refuses (OrigSendingTime(122)
-  missing, unparseable or later than SendingTime(52)): the reset, no `fromAdmin` (FIX-SL §9.4, p. 65); a Logout whose
+  missing, unparseable or later than SendingTime(52)), on a route that runs stage 1, as data-model E-8 defines the
+  class: the reset, no `fromAdmin` (FIX-SL §9.4, p. 65); a Logout whose
   MsgSeqNum(34) is missing, unparseable or 0: neither (FIX-SL §4.5.3, p. 27, for a missing one; FIX 4.4 Vol. 1, p. 14,
   "SeqNum: … Value must be positive", for 0 or an unparseable one); a Logout whose identity the session refuses
   (BeginString, CompIDs, mTLS): neither, as today, a correctness exception with no FIX document cited (B-106-1's rule:
@@ -339,6 +365,9 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   frame that fits two classes takes the one data-model E-8's precedence gives. *(Ruling R13:)* LogoutSent and LogonSent
   are routes of this requirement too: their Logout arms classify the frame by MsgSeqNum(34) and PossDupFlag(43) for the
   reset and `fromAdmin` only, and the frame ends the wait or the arm as 104 DQ-14 gives it. FR-012 has no exception.
+  A route that runs no stage 1 (the armed wait, LogoutSent, LogonSent) has no stage-1-refused frame: there a 43=Y
+  Logout at or above NextNumIn is a readable Logout whatever its 122, with `fromAdmin` once and the reset under the
+  knob, while in Active stage 1 refuses the same bytes (ruling R15(1), disclosed in B&L; contract C-9.7).
 - **FR-013** *(ruling R7, the too-high Logout; point settled by ruling R9)*: A too-high peer Logout MUST reach
   `fromAdmin` once on every route that ends on it. On the 103 mark route it MUST run at receipt, after the mark is set
   (so a send from inside it is refused, B-103-7) and before fixpp's ResendRequest, and nowhere later; a second too-high
@@ -346,7 +375,10 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   mark's acknowledgement or claim, its Reject written after the Logout that acknowledges or claims the mark (plan I-3, confirmed by ruling R10: the mark is set only while no Logout of fixpp's is in flight and no close or stop has begun, so the peer's Logout came first, fixpp's Logout is the response, and FR-011 does not apply); a throwing one MUST end the session with
   `app_callback_threw`, with nothing written and no bound left; a late parse failure of the frame MUST clear the mark
   and close the session (092 contract C-6), with nothing written, no bound and no reset. The ending that claims a pending mark (FR-010's list)
-  MUST make the reset under the knob at its Disconnected, after `onLogout`, unless the mark carries a veto; a
+  MUST make the reset under the knob at its Disconnected, after `onLogout`, unless the mark carries a veto;
+  *(ruling R16)* so MUST the peer's resent Logout at NextNumIn that claims the mark (row D11e): a vetoed mark gets no
+  reset there, the session still ends, that Logout's own `fromAdmin` delivery stands, and at most one Reject is written
+  per MsgSeqNum (no second Reject for the same number when that delivery also rejects); a
   `close(terminal)`, `Engine::stop()`, the transport's end or a transport reinstall MUST NOT, and MUST leave no reset
   owed to a later connection (research decision D11, plan U-8).
 - **FR-014** *(ruling R9, U-11)*: With `validate_sequence_numbers` off and no ending wait armed, a peer Logout off

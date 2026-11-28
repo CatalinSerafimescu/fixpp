@@ -82,11 +82,18 @@ LogonSent; the event of step 3 has been emitted and stands.
   `fromAdmin` is refused.
 - INV-107-3: NextNumIn is never advanced on the route; the only number change is the reset unit's.
 - INV-107-4: at most one Logout is written for the frame (the leaf's owner test), and at most one Reject (step 4).
-- INV-107-5: the peer reads EOF only after step 7 has run or been skipped (the close is released at the frame's exit).
+  *(Ruling R16:)* at most one Reject per MsgSeqNum across the mark's veto and a later delivery of the same number
+  (row D11e, E-13).
+- INV-107-5 *(stated per ruling R17)*: with no `close()` or `Engine::stop()` begun, the peer reads EOF only after step 7
+  has run or been skipped (the close is released at the frame's exit). A `close()` begun while the frame's receipt is
+  `pending` closes the transport before it waits for the liveness loop, the bound and 104's reset wait, so the peer may
+  read EOF before the reset completes; `close()` returns only after it (B-104-2's semantics, unchanged by 107).
 - INV-107-6 *(rewritten by ruling R7)*: on every route of research's closed enumeration that ends on the received
   Logout, `fromAdmin` is called exactly when E-8's frame-class table says so, whatever the route; in particular never
-  for a PossDup Logout below NextNumIn, one stage 1 refuses, or one whose MsgSeqNum(34) is missing, unparseable or 0.
-  *(Ruling R13:)* LogoutSent and LogonSent included (E-9); there is no exception to this invariant.
+  for a PossDup Logout below NextNumIn, one stage 1 refuses (on a route that runs stage 1, as E-8 defines the class),
+  or one whose MsgSeqNum(34) is missing, unparseable or 0. *(Ruling R13:)* LogoutSent and LogonSent included (E-9);
+  there is no exception to this invariant. Neither runs stage 1, so there a 43=Y Logout at or above NextNumIn is E-8's
+  first row whatever its OrigSendingTime(122): `fromAdmin` once (ruling R15(1)).
 - INV-107-8 (ruling R7): the reset is made exactly when E-8's table says so and `fromAdmin` neither rejected nor threw.
 - INV-107-9 (ruling R8): no Reject is written after a Logout of fixpp's own that is not a response (E-11).
 - INV-107-7: the armed branch (E-7) writes no Logout; fixpp's own Logout was written before the wait was armed.
@@ -112,7 +119,7 @@ meeting the deadline takes E-3 too, without step 4 (E-8: the reset, no `fromAdmi
 
 | Surface | Change |
 |---|---|
-| C ABI | none: version stays 1.19 |
+| C ABI | none in symbols; the version stays 1.19 or becomes 1.20 BREAKING-behaviour by ruling R4's two branches (tasks T146; contract C-5.1) |
 | C++ public API, layout | no public change; *(ruling R9)* `Session`'s layout changes: the too-high mark gains the veto and `Session` the owed claim reset (E-10, E-13), with the private member functions of research decision D11 |
 | TOML | none |
 | Python | none |
@@ -147,7 +154,7 @@ route reads its row here; research's closed enumeration names the routes of each
 |---|---|---|
 | a readable Logout, identity admitted, MsgSeqNum(34) valid, not PossDup below NextNumIn, not refused by stage 1 | yes, unless `fromAdmin` rejected or threw | yes, once |
 | PossDupFlag(43)=Y below NextNumIn (any 122 on the armed route and, by ruling R13, in LogoutSent and LogonSent; a valid 122 at the deadline) | yes | no |
-| PossDupFlag(43)=Y refused by stage 1 (OrigSendingTime(122) missing, unparseable or later than SendingTime(52)) | yes | no |
+| PossDupFlag(43)=Y refused by stage 1, on a route that runs stage 1 (rows D4 and D8c, and ruling R11's validation-off half of D4): an event of stage 1 (OrigSendingTime(122) missing, unparseable or later than SendingTime(52)), not a reading of the frame's 122 | yes | no |
 | MsgSeqNum(34) missing, unparseable or 0 | no | no |
 | an identity the session refuses; an unreadable frame; an acceptor's first frame | no | no |
 
@@ -209,6 +216,9 @@ Logout has arrived (step 9 audit; accepted by ruling R14 for Gate A).
   no frame); it reads the veto.
 - Claimed by an ending of fixpp's (a later frame's `send_ending_logout_`, `close(graceful)`, the liveness give-up, the
   bound's refused claim): that ending's Disconnected, then under the knob, unless vetoed, the reset (E-13).
+- *(Ruling R16, row D11e)* Claimed by the peer's resent Logout at NextNumIn (`on_inbound_active_logout_`'s claim): the
+  claim reads the veto, so a vetoed mark gets no reset and the session ends; that Logout's own `fromAdmin` delivery
+  stands; at most one Reject per MsgSeqNum (E-13).
 - Ended by `close(terminal)`, `Engine::stop()` or the transport while pending: no reset, nothing owed (outside the class;
   `fromAdmin` ran at receipt).
 
@@ -249,22 +259,35 @@ above NextNumIn, with OrigSendingTime(122) missing or unparseable it draws Rejec
 then research row D4's handling (E-8's stage-1-refused class: the reset under the knob, no `fromAdmin`). Every other
 frame keeps the knob-off arm's deliver-without-advance.
 
-## E-13. The owed claim reset (ruling R9, plan U-8; research decision D11)
+## E-13. The owed claim reset (ruling R9, plan U-8; research decision D11), by consumer (Gate A round 1; rulings R16, R17)
 
 | Field | Where | Written by | Read by |
 |---|---|---|---|
-| the veto | the too-high mark (`Session::peer_logout_mark`, a struct nested in `Session` in `include/fixpp/session/session.hpp`, so `Session`'s size pins cover it) | the receipt's rejecting `fromAdmin` (E-10) | the bound's acknowledgement; each claiming site |
+| the veto | the too-high mark (`Session::peer_logout_mark`, a struct nested in `Session` in `include/fixpp/session/session.hpp`, so `Session`'s size pins cover it) | the receipt's rejecting `fromAdmin` (E-10) | every consumer below that acknowledges or claims the mark |
 | the owed reset | `Session`, session strand only | an acknowledging claim of a pending, unvetoed mark under the knob: `send_ending_logout_`, `close(graceful)`, the liveness give-up, and the bound's refused claim (for the Logout in flight) | the claiming or in-flight ending's tail, after its Disconnected |
 
-| Event | Effect on the owed reset |
-|---|---|
-| the consuming ending's Disconnected | the reset-point sequence (shared with `acknowledge_peer_logout_`), then cleared |
-| `close(terminal)`, `Engine::stop()`, the transport reinstall, an exception exit that clears the mark, another frame's silent ending (plan U-13, ruling R10) | cleared, no reset |
-| `close()` begun while an inbound pump frame owes it | waits: that frame holds the receipt `pending` (E-2) from its claim to its reset point (B-104-2) |
-| `close(graceful)` owes it itself | run in close's body after its Disconnected; no marker, so close never waits on itself |
+One row per consumer of the mark's veto or of the owed reset. The claim sites are re-derived with
+`git grep -n claim_peer_logout_none_ -- src include` (tasks T016, T022); a site no row names is a missed consumer,
+reported (research Risk R7). "Reject" is the vetoed mark's best-effort Reject, RefSeqNum(45) = S, the too-high Logout's
+MsgSeqNum; at most one Reject is written per MsgSeqNum (ruling R16, INV-107-4).
+
+| Consumer | Veto | Reset | Reject | EOF order |
+|---|---|---|---|---|
+| `send_ending_logout_`'s claim (a later frame's ending, row D11a) | read | owed under the knob unless vetoed; run after its Disconnected through the shared reset-point sequence; the frame holds the receipt `pending` from the claim to its reset point (E-2) | vetoed: after its Logout | the close is released at the frame's exit, after the reset; a concurrent `close()`: the last row |
+| `close()`'s claim at the commit of `closing`, graceful (row D11b) | read | owed under the knob unless vetoed; run in close's body with no marker, after close's Disconnected (phase 1's, or close's own `record_state_transition_(fsm_state::Disconnected)`) and before `root_cancel_.emit`, so before `close_async` | vetoed: after close's Logout | the reset precedes the transport close |
+| `close()`'s claim, terminal (row D11f) | not read | cleared, no reset | none | as today |
+| the liveness give-up's claim in `run_liveness_loop_body_` (row D11c) | read | owed under the knob unless vetoed; run in the liveness coroutine after the give-up's Disconnected, before its close | vetoed: after the give-up's Logout | the reset precedes the give-up's close; a concurrent `close()` or `stop()`: the last row |
+| the bound's refused claim (row D11d) | read | handed to the Logout in flight, whose ending runs it after its Disconnected | vetoed: after the Logout in flight | that ending's; a concurrent `close()` or `stop()`: the last row |
+| the bound's acknowledgement (row D10; not a claim) | read | at the acknowledgement's reset point unless vetoed (E-10) | vetoed: after the bound's Logout | the bound's; a concurrent `close()` or `stop()`: the last row |
+| *(ruling R16)* `on_inbound_active_logout_`'s claim in Active (the peer's resent Logout at NextNumIn, row D11e) | read | the arm's own reset point (row D1's), suppressed when the mark is vetoed; no owed reset is set | vetoed: one Reject after fixpp's confirming Logout; the resent Logout's own `fromAdmin` delivery stands, and if it rejects too no second Reject is written for the same MsgSeqNum | row D1's: released at the frame's exit, after the reset point; a concurrent `close()`: the last row |
+| `note_engine_stop_`'s claim (`Engine::stop()`, row D11f) | not read | cleared, no reset | none | as today |
+| `close(terminal)`, the transport reinstall, an exception exit that clears the mark, another frame's silent ending (plan U-13, ruling R10) | not read | cleared, no reset | none | as today |
+| *(ruling R17)* a `close()` or `Engine::stop()` begun while an owed or receipt reset is outstanding: an inbound pump frame's (receipt `pending`), the give-up's or the bound's | — | unchanged: the reset runs once | unchanged | `close()` returns after the reset (the joins of the liveness loop and the bound, then 104's reset wait); it closes the transport (`root_cancel_.emit`, then `close_async`) before those joins, so the peer may read EOF before the reset completes (B-104-2's semantics, unchanged by 107) |
 
 Invariant INV-107-10: no owed reset outlives the connection whose mark it came from (104 RR-2); measured by tasks T107's
 two cells, a reconnect after `close(terminal)` and after a silent ending, each reading the numbers on both connections.
-The consuming ending runs the owed reset before it closes the connection, so the peer reads EOF only after the reset ran
-or was skipped (INV-107-5's rule): `close(graceful)` in its body before its terminal part, the give-up before its close
-(step 9 audit; accepted by ruling R14 for Gate A).
+With no concurrent `close()` or `stop()`, the consuming ending runs the owed reset before it closes the connection, so
+the peer reads EOF after the reset ran or was skipped (INV-107-5's rule): `close(graceful)` in its body before
+`root_cancel_.emit`, the give-up before its close (step 9 audit; accepted by ruling R14 for Gate A). With one, the
+last row of the table holds (ruling R17): no cell reads "R at EOF" across a concurrent `close()`; it reads R at
+`close()`'s return (tasks, O5).

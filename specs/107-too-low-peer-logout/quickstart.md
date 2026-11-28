@@ -35,7 +35,9 @@ Each is a recipe; record its output in tasks.md, not here.
   too-high Logout the one that fails the parse at receipt). *(Widened by the step 9 audit:)* run it also at the gap
   deadline (rows D8a and D8b: a resend outstanding past its deadline, the peer's too-low and too-high Logout), on the
   immediate acknowledgement of a too-high Logout (row D9: `logout_disconnect_timeout_ms` 0), and with a Logout of
-  fixpp's in flight (row D14 (ii): the give-up's; row D15: `fixpp_session_close`'s). Equal results keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
+  fixpp's in flight (row D14 (ii): the give-up's; row D15: `fixpp_session_close`'s). *(Gate A round 1, N-3:)* each head
+  arm first shows its route was reached and its parse failed (tasks T029's reach witness); an arm that cannot is "not
+  reached", never "equal". Equal results on every reached arm keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
   BREAKING-behaviour for that edge, with its `version.h` entry.
 - **The closed enumeration's recipe (ruling R7):** `git grep -n '"5"' -- src include`,
   `git grep -n claim_peer_logout_none_ -- src include` and `git grep -n 'enter_ending_write_(' -- src`; map every hit to
@@ -85,6 +87,9 @@ its rig does not reach the route.
    E2-upper, with E2-lower's control); the two U-7 re-pins edited first, RED on the base.
 6. *(Ruling R13:)* the frame classes in LogoutSent and LogonSent (tasks T075a, T075b): the 34 = 0 cells with the knob on
    RED on the base (today's reset), the rest [guard] cells GREEN on the base and RED under M44.
+7. *(Gate A round 1:)* ruling R15(1)'s pins in LogoutSent and LogonSent (tasks T075c, RED on the base on `fromAdmin`);
+   row F1's LogonReceived cell on the 104 rig (tasks T040); ruling R16's two row-D11e cells (tasks T106). Every RED or
+   guard cell states all five observables and ev (tasks, "The O5 pass").
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
 
@@ -113,7 +118,7 @@ its rig does not reach the route.
 | M21 *(R7)*: drop the reset at a claim of a pending mark (each claim site in turn) | `TooHighLogout107.ClaimedByLaterEnding_Resets`, `TooHighLogout107.ClaimedByGracefulClose_Resets`, `TooHighLogout107.ClaimedByGiveUp_Resets` |
 | M22 *(R7)*: reset at a terminal close, an engine stop or the transport's end while a mark is pending | `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset`, `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout` (read for the store) |
 | M23 *(R7, P-1)*: keep the armed route's reset for a MsgSeqNum(34) of 0 | `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent` |
-| M24 *(R7, P-3)*: give the Arm-D Logout `fromAdmin`, or drop its reset | `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin` |
+| M24 *(R7, P-3)*: give the Arm-D Logout `fromAdmin`, or drop its reset | `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin`, `ArmD107.AboveNextNumIn_ResendOutstanding_RejectLogoutReset_NoFromAdmin` *(proposed)* |
 | M25 *(R8)*: write the best-effort Reject on the armed in-sequence route | `Armed107.AtNextNumIn_FromAdminRejects_NoReject_NoReset` |
 | M26 *(R8)*: write the Reject in LogoutSent | `LogoutSent107.FromAdminRejects_NoReject_NoReset` |
 | M27 *(R8)*: key the Reject suppression on the armed wait only (not the give-up's or close's Logout in flight) | `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`, `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject`, `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject` |
@@ -134,6 +139,9 @@ its rig does not reach the route.
 | M42 *(R10, U-13)*: keep the owed claim reset across another frame's silent ending | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed)* |
 | M43 *(R11)*: route a stage-1-refused 43=Y Logout above NextNumIn with validation off to the sub-arm, in two arms: (a) stage 1 moved after the PossDup arm; (b) stage 1 bypassed for every 35=5 frame | `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` and `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin` under each arm; under arm (b) also `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` *(proposed)* and `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed)* and `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed)*, at least: arm (b) reaches stage 1's other Logout cells too |
 | M44 *(R13)*: skip the frame classification in the Logout arms of LogoutSent and LogonSent, in two arms: (a) LogoutSent; (b) LogonSent's arm S | arm (a): `LogoutSent107.MsgSeqNumZero_WaitEnds_NoFromAdmin_NoReset` *(proposed)*, `LogoutSent107.PossDupBelowNextNumIn_WaitEnds_NoFromAdmin_Reset` *(proposed)*; arm (b): `LogonSent107.KnobOn_MsgSeqNumZero_NoFromAdmin_NoReset`, `LogonSent107.KnobOff_MsgSeqNumZero_NoFromAdmin_NoReset`, `LogonSent107.KnobOn_PossDupBelowNextNumIn_NoFromAdmin_Reset`, `LogonSent107.KnobOff_PossDupBelowNextNumIn_NoFromAdmin_NoReset` (all *(proposed)*) |
+| M45 *(R15(1))*: the cold arms read OrigSendingTime(122) and treat a 43=Y Logout at or above NextNumIn with a missing, unparseable or late 122 as stage-1-refused (no `fromAdmin`), in two arms: (a) LogoutSent; (b) LogonSent's arm S | arm (a): `LogoutSent107.PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset`; arm (b): `LogonSent107.KnobOn_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset`, `LogonSent107.KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_NoReset` (all *(proposed)*) |
+| M46 *(row F1)*: the sub-arm admits Active only, so a too-low Logout in LogonReceived keeps `send_ending_logout_` | `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets` *(proposed)* |
+| M47 *(R16, row D11e)*, two arms: (a) the in-sequence Logout's claim ignores the mark's veto; (b) the cap of one Reject per MsgSeqNum removed | arm (a): `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryAccepts_OneRejectNoReset`; arm (b): `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryRejects_OneRejectNoReset` (both *(proposed)*) |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).
@@ -152,7 +160,10 @@ Owner scope (as 106): targeted runs by label or binary on each lane, plus ONE fu
   `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`); `session_101_tests` (the row-B2 control
   `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut`); and the allocation reading's own entry (tasks T163a,
   `alloc_guard_107_receipt` *(proposed)*; the binary is built on Linux only and its count is compiled out under ASan,
-  TSan and MSan, so it reads on the Linux lanes without those sanitizers). Re-derive each name from the CMake files at tasks time;
+  TSan and MSan, so it reads on the Linux lanes without those sanitizers); in a Linux Release tree, Article XV §1's
+  per-message witness (tasks T163b): `alloc_guard_aligned_new_positive_control_mallocnesia` first, then
+  `alloc_guard_544_wa_active_heartbeat_mallocnesia` and `alloc_guard_544_wb_active_app_message_mallocnesia`.
+  Re-derive each name from the CMake files at tasks time;
   plus every entry whose test sources the branch touches.
 - ASan, UBSan, TSan: the same targeted binaries.
 - The whole pytest suite (the C ABI binding is unchanged; this proves it).

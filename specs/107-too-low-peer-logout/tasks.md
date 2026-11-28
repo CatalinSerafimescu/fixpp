@@ -9,7 +9,7 @@ FR-001 to FR-015, SC-001 to SC-004, Clarifications), plan.md (Summary items 1 to
 Structure, Complexity Tracking, the orchestrator rulings, Unsettled, "Deferred to tasks.md"), research.md (F-1 to F-8, the
 **closed enumeration** of 43 received-Logout routes A1 to F1, D1 to D11, Supersession, Risks R1 to R10), data-model.md
 (E-1 to E-13), contracts/too-low-peer-logout-107.md (C-1 to C-9) and quickstart.md (sections 1 to 7). Binding rulings:
-PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R15 and the
+PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R17 and the
 owner's scope answer of 2026-11-28 ("107 - 1": the WHOLE class of R7 stays in 107; nothing is cut back to #719's core and
 no scope follow-up is filed).
 
@@ -38,9 +38,17 @@ confirms contract C-9.6's reading of the claiming endings' event, accepts the au
 (data-model E-9 with T074 and T079, E-13, E-2 with T093), keeps R4's InFlight cells, and files the pre-existing
 BeginString or CompID silent ending as fixpp#738 (batch B106).
 
+**Gate A round 1 (2026-11-28) and rulings R16, R17** postdate `b67566f0`; the round-1 rewrite applied the Opus
+adversarial review's five root causes and rulings R16 and R17 to the bundle and this file (plan "Gate A"). R16 (row
+D11e): the peer's resent Logout's claim reads the mark's veto, no reset, at most one Reject per MsgSeqNum. R17: a
+concurrent `close()` closes the transport before the reset completes; cells read R at `close()`'s return. New tasks,
+lettered so no ID moves: T054a (M46, row F1), T075c (ruling R15(1)'s pins in LogoutSent and LogonSent), T085b (M45),
+T122a (M47, row D11e) and T163b (Article XV §1's per-message witness). New cells: row F1's in T040, row D11e's in T106.
+The O5 pass (below) restated every RED and guard cell's five values.
+
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
-renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M44 are quickstart §4's; M40 to M42
-(US2's reply, R10's U-14, R10's U-13), M43 (R11) and M44 (R13) are *(proposed)*. Where this file and the bundle (as amended by T001)
+renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M47 are quickstart §4's; M40 to M42
+(US2's reply, R10's U-14, R10's U-13), M43 (R11), M44 (R13), M45 (R15(1)), M46 (row F1) and M47 (R16) are *(proposed)*. Where this file and the bundle (as amended by T001)
 differ, the bundle wins and the difference goes to the orchestrator.
 
 **Tests**: required (constitution Article VII §3, §4: TDD, no code without a test). In every story phase the cells
@@ -69,7 +77,16 @@ cells (rows D3, D14 (iii), D12, D11f and U-13).
    `onLogout` saw the pre-reset numbers.
 
 The cell also asserts the `sequence_numbers_reset{by_peer_request = false}` event count (**ev**) wherever research's
-enumeration row names it. NextNumIn is stated in words ("NextNumIn unchanged", "NextNumIn advanced by one"); research's
+enumeration row names it.
+
+**The O5 pass (Gate A round 1, root cause 3).** Every RED or [guard] cell of a changing row states all five values and
+ev, in the cell or in its task's preamble line ("Each cell reads …"); a value neither states is a defect of this
+file, reported to the orchestrator before the RED reading, never filled at write time. A cell that imports another
+cell's values ("O5 as T036's") restates every value that differs in its state: W and `onLogout` outside Active, ev
+in LogoutSent and LogonSent. **fA** counts every call of `fromAdmin` for 35=5, a rejecting or throwing one included;
+on a reject ending the rig's Application also records that it returned the rejection, so "called and no Reject"
+cannot read the same as "never called". *(Ruling R17:)* in a cell with a concurrent `close()` or `Engine::stop()`, R
+is read at `close()`'s return, not at EOF (data-model E-13, last row). NextNumIn is stated in words ("NextNumIn unchanged", "NextNumIn advanced by one"); research's
 enumeration abbreviates the advance as **adv**, which this file does not use.
 
 ## Execution rules (apply to every task)
@@ -189,6 +206,8 @@ A cell that stays GREEN under its mutant is reported as vacuous, is not counted,
   - A bundle change that Gate A makes re-runs T002, and re-reads every task of this file that cites the changed clause.
   - Gate A reviews research decision D6's C-ABI reading (plan Constitution Check, X §6/§7).
   - **No task of Phase 1 onward starts before Gate A has converged.**
+  - Round 1 (2026-11-28): applied in the commit "107: Gate A round 1 applied (root causes 1-5, R16, R17)" (plan "Gate
+    A"); the T002 re-run over it is owed before round 2.
 - [ ] T005 **(orchestrator)** Record the user's `/plan` sign-off, the fourth control of plan's Constitution Check
   (Appendix A, XI §7, XII §9). It is satisfied by the owner's pre-approval under the 2026-11-27 delegation ("Yes,
   please run 107 end-to-end", read with the 106 precedent). Record it with its date, its words, the bundle head after
@@ -312,6 +331,13 @@ first shows its known positive. **Blocks every later phase.**
 
   Default: lift the 105 and 104 rigs, and place the late-parse cells in the owning file. A placed cell is named in its
   story's RED task with its binary.
+
+  Row F1's rig (Gate A round 1, F-5): `ResetOnLogout104.LogonReceivedLogoutWhileClosing_ResetOnceByTheArm` already
+  drives LogonReceived. It holds the reply Logon's store, starts `close(graceful)` and holds it in its flush (before
+  phase 1), releases the Logon arm (which returns superseded, still in LogonReceived), then feeds the peer's Logout.
+  Record whether that rig is lifted or T040's cell is placed in `tests/session/test_104_reset_on_logout.cpp`, and
+  whether the rig can also hold `close(graceful)`'s phase-1 Logout in flight with the state still LogonReceived (T040's
+  second arm).
 - [ ] T026 [P] B&L census (research decision D7), on the LIVE file before any edit:
   `grep -n -E 'B-104-1|B-103-7|B-103-10|B-103-14|B-103-15|B-105-2|B-537-2|Risk R8|C-2\.8|DQ-12|DQ-14' spec/behaviors-and-limitations.md`.
   Its known positive is B-104-1's line. Rule each hit as amended (T152 to T155), unaffected (with the reason) or
@@ -332,7 +358,9 @@ first shows its known positive. **Blocks every later phase.**
   - `application_lifecycle_019` (binary `application_lifecycle_019_test`) and `capi_inbound_frame_dispositions` (the
     binary that compiles `inbound_frame_dispositions_c7_witness_test.cpp`);
   - `session_101_tests` (row B2's control) and the allocation reading's entry, `alloc_guard_107_receipt` *(proposed;
-    T163a)*, once it exists.
+    T163a)*, once it exists;
+  - in a Linux Release tree only, the per-message witness of T163b: `alloc_guard_aligned_new_positive_control_mallocnesia`,
+    `alloc_guard_544_wa_active_heartbeat_mallocnesia` and `alloc_guard_544_wb_active_app_message_mallocnesia`.
 
   Record the list as **the targeted set**. Every lane of Phase 13 reads it.
 - [ ] T029 The R4 base half (ruling R4; quickstart §1; contract C-9.3, C-9.10, C-9.13; plan U-3; MANDATORY).
@@ -357,6 +385,12 @@ first shows its known positive. **Blocks every later phase.**
     before the arm (research decision D6); the cells run with inbound validation off on every route either way.
   - **The control.** A twin of each scene fed a parseable Logout records the base's returns beside it; on `$B` it must
     read the same as the unparseable scene.
+  - **The reach witness (Gate A round 1, N-3).** A C scene that misses its route also reads "equal", so each head arm
+    first asserts that its route was reached and its parse failed. Use the first that works, recorded per arm: the
+    test's `CSession` wrapper reaching the underlying `Session` (its late-parse close or its FSM visit history); else an
+    internal-access seam; else a counted log record of the late-parse close read beside
+    `fixpp_session_garbled_frame_count`. Show the witness reads non-zero on one arm before believing it. An arm that
+    cannot show its reach is recorded "not reached", never "equal".
   - **Recording.** Run the cells on `$B` (commit `C0` overlaid) and record every return value. They are GREEN on the
     base by construction. T146 reads them at the head.
 - [ ] T030 [P] `src/session/session.cpp`: Hot path (Article VIII §2; plan: "no bench owed"). Record the names of the hot-path functions:
@@ -427,42 +461,58 @@ to the re-pinned 105 T143b cells.
   - `TooLowPeerLogout107.KnobOff_KeepsTheNumbers` (Engine, both roles): R unchanged (C-2.2: NextNumIn unchanged,
     NextNumOut one past the Logout), fA 1, W too-low Text, Rj 0, End EOF at once, ev 1. RED on fA and ev.
   - `TooLowPeerLogout107Direct.KnobOn_Resets` and `TooLowPeerLogout107Direct.KnobOff_KeepsTheNumbers` (direct
-    `Session`, both roles): the same O5 values.
+    `Session`, both roles): the same O5 values, the state being Active: R {1, 1} and R unchanged (C-2.2), fA 1, W
+    too-low Text, Rj 0, End closed at once with `onLogout` 1, ev 1.
 - [ ] T037 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. The order and the send refusal (D2; C-3.1,
   C-3.4, C-3.5; Risk R2):
   - `TooLowPeerLogout107.Order_LogoutThenFromAdminThenOnLogoutThenReset`: inside `fromAdmin` the too-low Logout is
     on the wire and the state is Active; inside `onLogout` the store holds the old numbers; at EOF they are reset;
-    ev 1 before `fromAdmin`.
+    ev 1 before `fromAdmin`. O5 (knob on): R {1, 1}, fA 1, W too-low Text, Rj 0, End EOF at once with `onLogout` 1.
   - `TooLowPeerLogout107.SendFromFromAdmin_Refused`: `Session::send` called in `fromAdmin` returns
-    `session_invalid_state_for_send`, and no application frame is on the wire.
+    `session_invalid_state_for_send`, and no application frame is on the wire. O5 (knob on): R {1, 1}, fA 1, W too-low
+    Text only, Rj 0, End EOF at once with `onLogout` 1, ev 1.
 
   RED on the base: no `fromAdmin` call.
 - [ ] T038 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. `fromAdmin`'s endings (D3, R2; C-3.2,
   C-3.3; data-model E-3):
   - `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset`: W too-low Text, then Rj 1 with RefSeqNum(45)
-    M, then EOF; R unchanged under the knob; fA 1; NextNumIn unchanged.
+    M, then EOF; R unchanged under the knob; fA 1 (the rejection recorded); NextNumIn unchanged; End EOF at once with
+    `onLogout` 1; ev 1.
   - `TooLowPeerLogout107.FromAdminThrows_AppCallbackThrew_NoReset` (direct): W too-low Text, Rj 0, End
-    `app_callback_threw` and Disconnected, R unchanged.
+    `app_callback_threw` and Disconnected with `onLogout` 1, R unchanged, fA 1 (the throwing call), ev 1.
   - `TooLowPeerLogout107.LateParseFailure_NoReset`: a too-low Logout that frames but fails the dictionary parse; End
-    the late-parse close, R unchanged, fA 0. It is written in the file T025 chose for the late-parse rig, with that
-    binary's filter.
+    the late-parse close, R unchanged, fA 0, W too-low Text (written at step 2, before the parse), Rj 0, ev 1 (E-3:
+    step 3's event stands). It is written in the file T025 chose for the late-parse rig, with that binary's filter.
 - [ ] T039 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. The reply endings, in the helper shape of
   `ResetOnLogout104.ReplyEndings_*` (research F-5; C-1.5, C-2.1):
-  - `TooLowPeerLogout107.ReplyEndings_ToAdminThrow` and `ReplyEndings_AssignFailure`: R unchanged (no reset).
+  - `TooLowPeerLogout107.ReplyEndings_ToAdminThrow` and `ReplyEndings_AssignFailure`: R unchanged (no reset); the
+    route returns at step 2 (data-model E-3), so fA 0, ev 0, Rj 0, W none, End Disconnected with `onLogout` 1 and
+    `app_callback_threw` or the assign error returned.
   - `ReplyEndings_StoreFailure`, `ReplyEndings_WriteFailure` and `ReplyEndings_DoesNotFit` (long CompIDs, B5's fit
-    helper): R {1, 1} (reset).
+    helper): R {1, 1} (reset); the route goes on after step 2, so fA 1, ev 1, Rj 0, End EOF at once with `onLogout` 1.
 
   Each also records W (none, or written) and End. RED on the base: the reset-cell readings.
 - [ ] T040 [US1] `tests/session/test_107_too_low_peer_logout.cpp`:
-  - `TooLowPeerLogout107.AwaitingResendBeforeTheDeadline_Resets` (row D5 in AwaitingResend): O5 as T036's KnobOn.
+  - `TooLowPeerLogout107.AwaitingResendBeforeTheDeadline_Resets` (row D5 in AwaitingResend): R {1, 1}, fA 1, W
+    too-low Text, Rj 0, End EOF at once with `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.CloseDuringTheReceipt_WaitsForTheReset` (C-2.5; B-104-2; Risk R1): a `close()` begun while
     the receipt's reset unit is held in its store call (the 104 rig's hold) returns after the unit, with the reset made
-    once.
+    once. R {1, 1} read at `close()`'s return (ruling R17: the peer may read EOF first), fA 1, W too-low Text, Rj 0,
+    End `close()` returns after the unit, `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.Toml_ResetOnLogout_Resets`: a session loaded from TOML with `reset_on_logout = true` gives
-    R {1, 1} (SC-001's TOML route; D6).
-  - Row F1, *(proposed)* `TooLowPeerLogout107.LogonReceived_TooLowLogout_SameAsActive`: a superseded acceptor Logon arm
-    left in LogonReceived gives T036's KnobOn O5. If T025 finds no rig that can drive LogonReceived, the row is
-    recorded as covered by construction (one sub-arm per route), by orchestrator ruling.
+    R {1, 1} (SC-001's TOML route; D6), fA 1, W too-low Text, Rj 0, End EOF at once with `onLogout` 1, ev 1.
+  - Row F1 (Gate A round 1, F-5), *(proposed)* `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets`,
+    on T025's LogonReceived rig (`ResetOnLogout104.LogonReceivedLogoutWhileClosing_ResetOnceByTheArm`'s setup) with
+    the knob on, the peer's Logout below NextNumIn without 43=Y. Unconditional: no "covered by construction" escape.
+    Its oracle per window (research row F1, a reading derived from source):
+    - with `close(graceful)` held in its flush, before phase 1: W none (`inbound_logout_leaf_` writes in Active only),
+      fA 1, Rj 0, ev 0 (the in-sequence arm emits it in Active only), R {1, 1} read at `close()`'s return (R17), End
+      Disconnected with `onLogout` 0 (it fires only on an edge out of Active), `close()` returns after the reset;
+    - as a second arm, if T025 found the rig can hold `close(graceful)`'s phase-1 Logout in flight with the state still
+      LogonReceived: row D15's oracle (W none, fA 1, R {1, 1}; a rejecting `fromAdmin`: Rj 0, R unchanged, R8). An arm
+      the rig cannot drive is recorded with its reason and goes to the orchestrator.
+
+    RED on the base on fA and R (today the frame takes `send_ending_logout_`: no `fromAdmin`, no reset).
 - [ ] T041 [US1] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C1`). Read T035 to T040 on `$B`, with `session_107_tests`, `session_105_tests`
   and the late-parse binary overlaid. Record per cell its RED reason or its guard status, the test count and the skip
   count.
@@ -522,6 +572,9 @@ to the re-pinned 105 T143b cells.
 - [ ] T053 [US1] In `$M`'s `src/session/session.cpp`: M8: drop the event. RED: `KnobOn_*` and `KnobOff_*`.
 - [ ] T054 [US1] In `$M`'s `src/session/session.cpp`: M10: reset on a `toAdmin` throw or a failed assign (ignore the leaf's error). RED:
   `ReplyEndings_ToAdminThrow` and `ReplyEndings_AssignFailure`.
+- [ ] T054a [US1] In `$M`'s `src/session/session.cpp`: M46 *(proposed; Gate A round 1, row F1)*: the sub-arm admits
+  Active only, so a too-low Logout in LogonReceived keeps `send_ending_logout_`. RED:
+  `TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets` (fA 0, R unchanged).
 
 **Checkpoint**: US1 is GREEN and every US1 mutant is RED. The MVP route is in place.
 
@@ -575,19 +628,24 @@ and the C route is unchanged.
 
   Both are RED on R and fA.
 - [ ] T060 [US3] `tests/session/test_107_too_low_peer_logout.cpp` (rows D8a, D8b; FR-008; C-9.1):
-  - `TooLowPeerLogout107.AtTheGapDeadline_DeadlineLogoutThenReset`: O5 as T059's D8a.
+  - `TooLowPeerLogout107.AtTheGapDeadline_DeadlineLogoutThenReset`: O5 as T059's D8a (the same state): R {1, 1}, fA 1,
+    W deadline Text, Rj 0, End EOF at once with `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.AboveAtTheGapDeadline_KnobOff_NumbersKept_EventOnce` (Engine, both roles): W deadline Text,
-    ev 1, fA 1 (R7; T001 reconciles research decision D8's R5-era 0), R unchanged.
-  - `TooLowPeerLogout107Direct.AboveAtTheGapDeadline_Resets`: T059's D8b reading on a direct Session.
+    ev 1, fA 1 (R7; T001 reconciles research decision D8's R5-era 0), R unchanged, Rj 0, End EOF at once with
+    `onLogout` 1.
+  - `TooLowPeerLogout107Direct.AboveAtTheGapDeadline_Resets`: T059's D8b reading on a direct Session: R {1, 1}, fA 1,
+    W deadline Text, Rj 0, End closed at once with `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.AboveAtTheGapDeadline_OnLogoutBeforeReset`: inside `onLogout` the store holds the old
-    numbers.
+    numbers; O5 as T059's D8b: R {1, 1} at EOF, fA 1, W deadline Text, Rj 0, End EOF at once with `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.AboveAtTheGapDeadline_FromAdminRejects_RejectAfterTheDeadlineLogout_NoReset` *(proposed)*:
-    W deadline Text, then Rj 1 (R2: fixpp's Logout is the response), R unchanged.
+    W deadline Text, then Rj 1 (R2: fixpp's Logout is the response), R unchanged, fA 1 (the rejection recorded), End
+    EOF at once with `onLogout` 1, ev 1.
 - [ ] T061 [US3] `tests/session/test_105_logout_wait.cpp` (105 T042 cells; research decision D8). Re-pins, through T032's
   helper arguments:
   - `LogoutWait105.TooLow_PeerLogoutBelowNextNumIn_EndsWaitAndResets` (C3): fA 0 → 1; R reset, W none (fixpp's own
-    Logout already sent), no persist, EOF and `onLogout` 1 unchanged.
-  - `LogoutWait105.GapDeadline_PeerLogoutAboveNextNumIn_EndsWaitAndResets` (C4): fA 0 → 1, no longer a control.
+    Logout already sent), no persist, EOF and `onLogout` 1 unchanged, Rj 0, ev 1.
+  - `LogoutWait105.GapDeadline_PeerLogoutAboveNextNumIn_EndsWaitAndResets` (C4): fA 0 → 1, no longer a control; R
+    reset, W none, Rj 0, End the wait ends, EOF and `onLogout` 1, ev 1.
   - `LogoutWait105.SendingTimeReject_PeerLogoutInSequence_EndsWait`, `LogoutWait105.OrigSendingTimeReject_PeerLogoutEndsWait`
     and `LogoutWait105.PeerLogoutPossDupY_AtNextNumIn_EndsWait` (C1): only their helper call changes; fA stays 1.
   - `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` (C5): only its helper call changes; fA stays 0. Its
@@ -597,18 +655,23 @@ and the C route is unchanged.
 - [ ] T062 [US3] `tests/session/test_107_too_low_peer_logout.cpp` (rows C1, C3, C4, C7; FR-009, FR-011;
   C-9.2, C-9.8):
   - `TooLowPeerLogout107.Armed_TooLow_FromAdminAfterOwnLogout` (C3): inside `fromAdmin` fixpp's own Logout is on the
-    wire, no reply follows, and the store holds the old numbers; `onLogout` after it; R reset at EOF.
-  - `Armed107.TooLow_FromAdminRejects_NoReject_NoReset` (C3, R8): Rj 0, R unchanged, End: the wait ends.
+    wire, no reply follows, and the store holds the old numbers; `onLogout` after it; R reset at EOF. O5: R {1, 1},
+    fA 1, W none, Rj 0, End the wait ends, EOF and `onLogout` 1, ev 1.
+  - `Armed107.TooLow_FromAdminRejects_NoReject_NoReset` (C3, R8): Rj 0, R unchanged, End: the wait ends, `onLogout` 1;
+    fA 1 (the rejection recorded), W none, ev 1.
   - `Armed107.AtNextNumIn_FromAdminRejects_NoReject_NoReset` (C1, R8): Rj 0 (today a best-effort Reject; U-6, no cell
-    pins it), R unchanged.
-  - `Armed107.Above_FromAdminOnce` (C4): fA 1, R reset, W none.
+    pins it), R unchanged; fA 1 (the rejection recorded), W none, End the wait ends, `onLogout` 1, ev 1, NextNumIn
+    advanced by one.
+  - `Armed107.Above_FromAdminOnce` (C4): fA 1, R reset, W none, Rj 0, End the wait ends, `onLogout` 1, ev 1.
   - `Armed107.ValidationOff_FromAdminOnce` (C7): validation off, below without 43=Y and above with any 43; fA 1,
-    R reset.
+    R reset, W none, Rj 0, End the wait ends, `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.Armed_TooLow_FromAdminThrows_AppCallbackThrew_NoReset` (direct): End `app_callback_threw`,
-    R unchanged.
-  - `TooLowPeerLogout107.Armed_TooLow_LateParseFailure_NoReset`, in T025's late-parse file.
+    R unchanged; fA 1 (the throwing call), W none, Rj 0, ev 1.
+  - `TooLowPeerLogout107.Armed_TooLow_LateParseFailure_NoReset`, in T025's late-parse file: End the late-parse close,
+    R unchanged, fA 0, W none, Rj 0, ev 1.
   - `TooLowPeerLogout107.ArmedAndUnarmed_SameNumbers` (SC-002's pair; C-2.4): one too-low Logout with and without the
-    wait armed gives the same R and the same fA count at EOF.
+    wait armed gives the same R and the same fA count at EOF; Rj 0 on both, W too-low Text unarmed and none armed, End
+    EOF with `onLogout` 1 on both, ev 1 on both.
 - [ ] T063 [US3] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C2`). Read T059 to T062 on `$B` and record each RED reason. The C1 Reject
   cell's RED is "Rj 1".
 
@@ -674,16 +737,24 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
     own Active→LogoutSent edge, data-model E-9) and before Disconnected, W none, Rj 0, End: phase 1 woken and
     Disconnected. Each ending cell below also reads End "phase 1 woken" (`close()` returns without waiting out its
     grace; step 9 audit, accepted by ruling R14 for Gate A).
-  - `LogoutSent107.FromAdminRejects_NoReject_NoReset` (R8): Rj 0, R unchanged.
-  - `LogoutSent107.FromAdminThrows_AppCallbackThrew_NoReset` (direct): End `app_callback_threw`, R unchanged.
-  - `LogoutSent107.LateParseFailure_Closes_NoReset`, in T025's late-parse file: End the close, R unchanged.
+  - `LogoutSent107.FromAdminRejects_NoReject_NoReset` (R8): Rj 0, R unchanged, fA 1 (the rejection recorded).
+  - `LogoutSent107.FromAdminThrows_AppCallbackThrew_NoReset` (direct): End `app_callback_threw`, R unchanged, fA 1
+    (the throwing call), Rj 0.
+  - `LogoutSent107.LateParseFailure_Closes_NoReset`, in T025's late-parse file: End the close, R unchanged, fA 0, Rj 0.
+
+  Every cell of this task reads W none and ev 0 (LogoutSent writes no Logout and emits no event, data-model E-9), and
+  `onLogout` 1, fired at fixpp's own Active→LogoutSent edge before the peer's Logout.
 - [ ] T075 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3; C-9.5):
-  - `LogonSent107.KnobOn_FromAdminOnce_ThenReset`: fA 1, R {1, 1}, W none (104 DQ-9 kept), Rj 0.
-  - `LogonSent107.KnobOff_FromAdminOnce_NoReset`: fA 1, R unchanged. RED: today `interpret_logon` refuses the frame
-    as a non-Logon.
-  - `LogonSent107.FromAdminRejects_NoReject_NoReset` (U-9): Rj 0, R unchanged, End Disconnected.
-  - `LogonSent107.FromAdminThrows_AppCallbackThrew_NoReset`: End `app_callback_threw`, R unchanged.
-  - `LogonSent107.LateParseFailure_Closes_NoReset`, in T025's late-parse file.
+  - `LogonSent107.KnobOn_FromAdminOnce_ThenReset`: fA 1, R {1, 1}, W none (104 DQ-9 kept), Rj 0, End Disconnected.
+  - `LogonSent107.KnobOff_FromAdminOnce_NoReset`: fA 1, R unchanged, Rj 0, End Disconnected. RED: today
+    `interpret_logon` refuses the frame as a non-Logon.
+  - `LogonSent107.FromAdminRejects_NoReject_NoReset` (U-9): Rj 0, R unchanged, End Disconnected, fA 1 (the rejection
+    recorded).
+  - `LogonSent107.FromAdminThrows_AppCallbackThrew_NoReset`: End `app_callback_threw`, R unchanged, fA 1 (the
+    throwing call), Rj 0.
+  - `LogonSent107.LateParseFailure_Closes_NoReset`, in T025's late-parse file: End the close, R unchanged, fA 0, Rj 0.
+
+  Every cell of this task reads W none and ev 0 (data-model E-9) and `onLogout` 0 (the session never logged on).
 - [ ] T075a [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row A7; C-9.4, C-9.7; ruling R13, the frame
   classes in LogoutSent). Knob on. Each cell also reads End "phase 1 woken" and Disconnected (the frame ends the wait
   whatever its class, 104 DQ-14's ending), W none, Rj 0, ev 0, NextNumIn unchanged:
@@ -707,9 +778,21 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
     base; its spurious hit under M44 is fA 1.
   - [guard: M44] `LogonSent107.KnobOff_PossDupBelowNextNumIn_NoFromAdmin_NoReset` *(proposed)*: the same frame, knob
     off: fA 0, R unchanged. Its spurious hit under M44 is fA 1.
+- [ ] T075c [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3, A7; C-9.4, C-9.5, C-9.7; ruling
+  R15(1); Gate A round 1, F-3). The pins of R15(1)'s asymmetry, which T156 cites: neither cold arm runs stage 1, so a
+  43=Y Logout at or above NextNumIn there is a readable Logout whatever its OrigSendingTime(122). Each cell feeds 43=Y,
+  34 at or above NextNumIn, with three arms for 122: missing, unparseable, and later than SendingTime(52). Each reads
+  W none, Rj 0, ev 0, NextNumIn unchanged:
+  - `LogoutSent107.PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset` *(proposed)* (A7): knob on: fA 1,
+    R {1, 1}, End phase 1 woken and Disconnected, `onLogout` 1 (fixpp's own edge); with a knob-off arm: fA 1, R
+    unchanged. RED on the base on fA (no `fromAdmin` in LogoutSent today).
+  - `LogonSent107.KnobOn_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset` *(proposed)* (A2): identity
+    admitted; fA 1, R {1, 1}, End Disconnected with `onLogout` 0. RED on the base on fA.
+  - `LogonSent107.KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_NoReset` *(proposed)* (A3): fA 1,
+    R unchanged, End Disconnected with `onLogout` 0. RED on the base on fA (`interpret_logon` refuses it today).
 - [ ] T076 [US4] `tests/session/test_104_reset_on_logout.cpp` (`session_104_tests`; rows A3, A4; I-2). Re-pin
   `ResetOnLogout104.LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged`: knob off, refused identity → the gate's event
-  1, fA 0, R unchanged. Today there is no gate event. The name is kept, as research decision D8 rules ("despite its name"), with
+  1, fA 0, R unchanged, W none, Rj 0, ev 0, End Disconnected with `onLogout` 0. Today there is no gate event. The name is kept, as research decision D8 rules ("despite its name"), with
   a comment naming "107, ruling R9 (I-2)".
 - [ ] T077 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified at the head:
   - `ResetOnLogout104.Answered_ResetAtReceipt` (A7) and `ResetOnLogout104.LogonSentLogout_Resets` (A2), whose
@@ -720,7 +803,7 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
     `fromAdmin` entry after `onLogout` instead (data-model E-9), RED first.
   - *(Ruling R13:)* confirm that each control above feeds its Logout a valid MsgSeqNum(34) and no PossDupFlag(43)=Y.
     One that does not changes its reading under T080a: it is a re-pin, not a control, and goes to the orchestrator.
-- [ ] T078 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C3`), read T074 to T076 (T075a and T075b included) on `$B`, and record.
+- [ ] T078 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C3`), read T074 to T076 (T075a, T075b and T075c included) on `$B`, and record.
 
 ### Implementation
 
@@ -741,7 +824,8 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
   a 34 missing, unparseable or 0 skips `fromAdmin` and the reset; a 43=Y frame below NextNumIn, with any 122, skips
   `fromAdmin` and keeps the reset under the knob. The ending does not change: Disconnected, and in LogoutSent phase 1
   woken, whatever the class; NextNumIn is not advanced; no CompID, SendingTime or OrigSendingTime check is added (104
-  DQ-14). `on_inbound_logout_sent_`'s comment "The frame's MsgSeqNum is not read" is superseded, naming "107 (B126,
+  DQ-14). The classification never reads OrigSendingTime(122): a 43=Y frame at or above NextNumIn is a readable Logout
+  whatever its 122 (ruling R15(1); T075c). `on_inbound_logout_sent_`'s comment "The frame's MsgSeqNum is not read" is superseded, naming "107 (B126,
   fixpp#719), ruling R13" (research Supersession).
 - [ ] T081 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `session_563_564_callback_send` and the
   `application_lifecycle_019_test` ctest are GREEN. Commit `H3`, then `codegraph sync`.
@@ -761,6 +845,14 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
   A3 and A7 instances of `Parity107.PossDupBelow_*` and `Parity107.MsgSeqNumInvalid_*`. Each MsgSeqNum(34) cell's
   reading is recorded per variant (34 = 0, missing, unparseable); a variant that reads GREEN under M44 is vacuous for
   that variant only, and goes to the orchestrator.
+- [ ] T085b [US4] In `$M`'s `src/session/session.cpp`: M45 *(proposed; ruling R15(1); Gate A round 1, F-3)*: the
+  wrong "fix" US4 scenario 4 used to invite. The cold arms read OrigSendingTime(122) and treat a 43=Y Logout at or
+  above NextNumIn whose 122 is missing, unparseable or later than 52 as stage-1-refused (no `fromAdmin`), in two
+  arms: (a) LogoutSent's Logout branch; (b) arm S's Logout branch. RED under arm (a):
+  `LogoutSent107.PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset`; under arm (b):
+  `LogonSent107.KnobOn_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset` and
+  `LogonSent107.KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_NoReset` (fA 0 instead of 1). Each
+  122 arm's reading is recorded; one that reads GREEN is vacuous for that arm and goes to the orchestrator.
 
 ---
 
@@ -778,20 +870,22 @@ every route; the armed route's reset for it is withdrawn.
   `LogoutWait105Direct.PeerPossDupLogoutLateOrigSendingTime_RejectThenLogoutClosedAtOnce`, with the reset assertion
   per T024.
 - [ ] T087 [US4] `tests/session/test_107_too_low_peer_logout.cpp`:
-  - `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin` (row D4, at and below NextNumIn): Rj 1, then the Logout, then
-    ev 1 and R {1, 1}; fA 0.
+  - `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin` (row D4, at and below NextNumIn): Rj 1, then the Logout (W
+    plain), then ev 1 and R {1, 1}; fA 0; End EOF at once with `onLogout` 1.
   - `ArmD107.AboveNextNumIn_ResendOutstanding_RejectLogoutReset_NoFromAdmin` *(proposed)* (row D4's half above
     NextNumIn with validation on and a resend outstanding, where the too-high arm is skipped): the knob on, a resend
-    outstanding before its deadline, 43=Y above NextNumIn, 122 later than 52: Rj 1 (371=122, 373=10), then the Logout,
-    ev 1, R {1, 1}; fA 0. RED on the base on R and ev, as the cell above.
+    outstanding before its deadline, 43=Y above NextNumIn, 122 later than 52: Rj 1 (371=122, 373=10), then the Logout
+    (W plain), ev 1, R {1, 1}; fA 0; End EOF at once with `onLogout` 1. RED on the base on R and ev, as the cell above.
 - [ ] T088 [US4] `tests/session/test_105_logout_wait.cpp` (row D8c). Re-pin
   `LogoutWait105.PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait`: W deadline Text unchanged;
-  R {1, 1}; fA 0; ev 1. Through T032's split helper, which keeps no reset only for routes outside the class.
+  R {1, 1}; fA 0; ev 1; Rj 0; End EOF at once with `onLogout` 1. Through T032's split helper, which keeps no reset only for routes outside the class.
 - [ ] T089 [US4] `tests/session/test_107_too_low_peer_logout.cpp`: `Deadline107.PossDupBelow_ResetsNoFromAdmin`
-  (row D8d, 43=Y with a valid 122 below NextNumIn at the deadline): W deadline Text, R {1, 1}, fA 0, Rj 0, ev 1.
+  (row D8d, 43=Y with a valid 122 below NextNumIn at the deadline): W deadline Text, R {1, 1}, fA 0, Rj 0, ev 1, End
+  EOF at once with `onLogout` 1.
 - [ ] T090 [US4] `tests/session/test_105_seams.cpp` (`session_105_seam_tests`; row C6; P-1), beside its knob-off
   control: `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent`. The wait is armed, the knob on, 34 = 0 (and as arms:
-  missing, unparseable). The wait ends; R unchanged; ev 0; fA 0. RED: today R is reset and ev is 1. The research decision D8
+  missing, unparseable). The wait ends; R unchanged; ev 0; fA 0; W none; Rj 0; End the wait ends, Disconnected with
+  `onLogout` 1. RED: today R is reset and ev is 1. The research decision D8
   name is kept; the file is the control's, because its seam rig is there.
 - [ ] T091 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified at the head:
   - `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` (C6, knob off);
@@ -853,7 +947,8 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T099 [US4] In `$M`'s `src/session/session.cpp`: M23 (P-1): keep the armed route's reset for a MsgSeqNum(34) of 0. RED:
   `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent`.
 - [ ] T100 [US4] In `$M`'s `src/session/session.cpp`: M24 (P-3): two arms, giving the Arm-D Logout `fromAdmin`, then dropping its reset. RED:
-  `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin`.
+  `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin` and `ArmD107.AboveNextNumIn_ResendOutstanding_RejectLogoutReset_NoFromAdmin`
+  under each arm (Gate A round 1, F-7: the resend-outstanding entrance reaches the same Arm D).
 
 ---
 
@@ -870,23 +965,29 @@ every route; the armed route's reset for it is withdrawn.
 ### RED cells (write first; `tests/session/test_107_too_low_peer_logout.cpp` unless named)
 
 - [ ] T101 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D9 (immediate acknowledgement):
-  - `TooHighLogout107.ImmediateAck_FromAdminAfterReply`: W plain, then ev, then fA 1, then D; R {1, 1}; Rj 0.
-  - `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`: W plain, then Rj 1, R unchanged.
+  - `TooHighLogout107.ImmediateAck_FromAdminAfterReply`: W plain, then ev, then fA 1, then D; R {1, 1}; Rj 0; End EOF
+    with `onLogout` 1.
+  - `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`: W plain, then Rj 1, R unchanged; fA 1
+    (the rejection recorded), End EOF with `onLogout` 1, ev 1.
 
   The in-flight arm of row D9 (R8) is written in T125, because it needs both T110 and T128.
 - [ ] T102 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D10 (the mark; U-7):
   - `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`: inside `fromAdmin` the mark is set and no
     ResendRequest is on the wire; fA 1 over the whole exchange; the acknowledgement's W plain and R {1, 1} later. It
     runs two arms, the bound acknowledging when NextNumIn passes S (the mock clock not advanced to T) and the bound
-    expiring at T, and asserts which one acknowledged, so a reading the other event satisfies is caught.
-  - `TooHighLogout107.Mark_SendFromFromAdmin_Refused`: `session_invalid_state_for_send` (B-103-7).
+    expiring at T, and asserts which one acknowledged, so a reading the other event satisfies is caught. Rj 0, ev 1 at
+    the acknowledgement (never at receipt, C-9.6), End EOF after the acknowledgement with `onLogout` 1.
+  - `TooHighLogout107.Mark_SendFromFromAdmin_Refused`: `session_invalid_state_for_send` (B-103-7); then the
+    acknowledgement's O5 as the cell above: fA 1, W plain, R {1, 1}, Rj 0, End EOF with `onLogout` 1, ev 1.
   - `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset` (I-3): the bound's plain Logout, then Rj 1 with
-    RefSeqNum(45) = S, and R unchanged.
+    RefSeqNum(45) = S, and R unchanged; fA 1 (at receipt; the rejection recorded), End EOF with `onLogout` 1, ev 1 at
+    the acknowledgement.
   - `TooHighLogout107.Mark_FromAdminThrows_AppCallbackThrew_NothingWritten` (direct): End `app_callback_threw`; no
-    ResendRequest, no Logout, no bound.
-  - `TooHighLogout107.Mark_LateParseFailure_Closes_NoBound`, in T025's late-parse file: End the close, mark cleared.
+    ResendRequest, no Logout, no bound: W none, fA 1 (the throwing call), Rj 0, ev 0, R unchanged.
+  - `TooHighLogout107.Mark_LateParseFailure_Closes_NoBound`, in T025's late-parse file: End the close, mark cleared;
+    W none, fA 0, Rj 0, ev 0, R unchanged.
 - [ ] T103 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D12: `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin`: a second too-high Logout while the
-  mark is pending; fA stays 1. It is [guard: M31] once T111 lands; on the base it is RED on the first receipt's fA.
+  mark is pending; fA stays 1; W none for the second frame, Rj 0, R and End as the first mark's acknowledgement. It is [guard: M31] once T111 lands; on the base it is RED on the first receipt's fA.
   Write its name back into plan.md's FR-006 pinning table, row D12 (ruling R12).
 - [ ] T104 [US4] Re-pins (rows D10, D11e; U-7; R10 confirms the R9 re-pins):
   - In `tests/session/test_103_too_high_logout_state.cpp` (`session_103_tests`), rename
@@ -900,27 +1001,44 @@ every route; the armed route's reset for it is withdrawn.
     rewritten. The one Logout, the claim and the one `reset_to` are unchanged.
   - Every further cell that T020 listed (a mark set and a `fromAdmin` count read) changes by one, RED first.
 - [ ] T105 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Rows D11a to D11d (the take-over; U-8). Each cell reads R at the claiming ending's
-  Disconnected (after `onLogout`), and the mark's fA (1, at receipt):
+  Disconnected (after `onLogout`), and the mark's fA (1, at receipt). Each also reads fA 1 over the whole exchange
+  (none at the claim), Rj 0, ev 0 (a claiming ending emits none, C-9.6), End the claiming ending's Disconnected with
+  `onLogout` 1:
   - `TooHighLogout107.ClaimedByLaterEnding_Resets` (D11a): Arm B on a too-low order; W too-low Text; R {1, 1}.
   - `TooHighLogout107.ClaimedByGracefulClose_Resets` (D11b): W close's Logout; R {1, 1} at close's Disconnected.
   - `TooHighLogout107.ClaimedByGiveUp_Resets` (D11c): W the give-up's Logout; R {1, 1}.
-  - `TooHighLogout107.BoundClaimRefused_LogoutInFlight_Resets` (D11d): the reset is handed to the Logout in flight.
+  - `TooHighLogout107.BoundClaimRefused_LogoutInFlight_Resets` (D11d): the reset is handed to the Logout in flight; W
+    that Logout, once; R {1, 1}.
   - `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset` (B-104-2): a `close()` during the owed reset
-    returns after it, with one reset.
+    returns after it, with one reset; W too-low Text; R {1, 1} read at `close()`'s return (ruling R17: the peer may
+    read EOF first).
 
   Today none of these resets (104 DQ-12).
 - [ ] T106 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Vetoed twins (D11a to D11d; I-3 confirmed by R10). In each, the mark's `fromAdmin` rejected at
-  receipt; W the claiming Logout, then Rj 1 with RefSeqNum(45) = S, and R unchanged:
+  receipt; W the claiming Logout, then Rj 1 with RefSeqNum(45) = S, and R unchanged; fA 1 (at receipt; the rejection
+  recorded), ev 0, End the claiming ending's Disconnected with `onLogout` 1:
   - `TooHighLogout107.ClaimedByLaterEnding_Vetoed_RejectAfterItsLogout_NoReset`;
   - `TooHighLogout107.ClaimedByGracefulClose_Vetoed_RejectAfterItsLogout_NoReset`;
   - `TooHighLogout107.ClaimedByGiveUp_Vetoed_RejectAfterItsLogout_NoReset`;
   - `TooHighLogout107.BoundClaimRefused_Vetoed_RejectAfterTheLogoutInFlight_NoReset`.
+
+  *(Ruling R16, row D11e; Gate A round 1, N-1.)* Two cells for the mark claimed by the peer's resent Logout at
+  NextNumIn, the knob on, the mark's `fromAdmin` rejecting at receipt. Each reads W fixpp's confirming Logout, fA 2 (the
+  receipt, then the resent Logout's own delivery, R10), R unchanged (the claim reads the veto), Rj 1 with RefSeqNum(45)
+  = S after the confirming Logout, NextNumIn advanced by one, End EOF with `onLogout` 1, ev 1 (row D1's):
+  - `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryAccepts_OneRejectNoReset` *(proposed)*. RED on
+    the base on fA, R and Rj (today: fA 1, the reset made, Rj 0).
+  - `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryRejects_OneRejectNoReset` *(proposed)*: the resent
+    Logout's `fromAdmin` rejects too; still Rj 1, not 2 (at most one Reject per MsgSeqNum). RED on the base on fA.
 - [ ] T107 [US4] `tests/session/test_107_too_low_peer_logout.cpp` and the named files. Row D11f and U-13 (outside the class):
   - [guard: M33] `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater`: `close(terminal)` while pending, then a reconnect;
-    R kept on both connections (104 RR-2; Risk R10).
+    R kept on both connections (104 RR-2; Risk R10); fA 1 (at receipt, and none at the end: Gate A round 1, F-8), W
+    none, Rj 0, ev 0, End the terminal close with `onLogout` 1.
   - [guard: M42] `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed; R10, U-13)*: a CompID-mismatch frame
-    while pending, then a reconnect; R kept, no owed reset. If T023 finds no silent ending reachable between a claim
-    and its consumer, this cell pins only "numbers kept", and the owed-flag clear is ruled defensive (orchestrator).
+    while pending, then a reconnect; R kept, no owed reset; fA 1 (at receipt, and none at the end: Gate A round 1,
+    F-8), W none, Rj 0, ev 0, End the silent ending with `onLogout` 1. If T023 finds no silent ending reachable
+    between a claim and its consumer, this cell pins only "numbers kept", and the owed-flag clear is ruled defensive
+    (orchestrator).
   - [control] `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset` and
     `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout` keep R. A `fromAdmin` count that T020 finds in either
     becomes 1 (U-7), RED first.
@@ -982,6 +1100,10 @@ every route; the armed route's reset for it is withdrawn.
     ending that T023 listed (R10).
   - 105 C-2.8's "a claimed pending too-high mark's receipt does not reset" and 104 DQ-12 are named as superseded for
     D11a to D11d.
+  - *(Ruling R16, row D11e; data-model E-13's consumer table.)* `on_inbound_active_logout_`'s claim in Active reads the
+    mark's veto: a vetoed mark suppresses that arm's own reset point and writes its Reject (RefSeqNum(45) = S) after the
+    confirming Logout; the arm's own rejecting `fromAdmin` writes no second Reject for a MsgSeqNum already Rejected
+    (at most one Reject per MsgSeqNum). Every consumer row of E-13 is implemented here or named as unchanged.
 - [ ] T113 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 103`, `-L 104`, `-L 105`, `session_537_gap_deadline` and the 106
   labels `-L 106` (the give-up and the claim) are GREEN. Re-read T021's size pins. Commit `H5`, then `codegraph sync`.
 
@@ -1008,6 +1130,11 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater`.
 - [ ] T122 [US4] In `$M`'s `src/session/session.cpp`: M34: ignore the mark's veto at a claim, one site per arm. RED: the four `*_Vetoed_*` cells of T106 and
   `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset`.
+- [ ] T122a [US4] In `$M`'s `src/session/session.cpp`: M47 *(proposed; ruling R16, row D11e)*, two arms: (a) the
+  in-sequence Logout arm's claim ignores the mark's veto (it resets); (b) the cap of one Reject per MsgSeqNum is removed
+  (a second Reject for S when the resent Logout's `fromAdmin` also rejects). RED under arm (a):
+  `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryAccepts_OneRejectNoReset` (R reset); under arm (b):
+  `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryRejects_OneRejectNoReset` (Rj 2).
 - [ ] T123 [US4] In `$M`'s `src/session/session.cpp`: M35: no receipt marker at `send_ending_logout_`'s owed reset. RED:
   `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset`.
 - [ ] T124 [US4] In `$M`'s `src/session/session.cpp`: M42 *(proposed; R10, U-13)*: keep the owed flag across a silent ending. RED:
@@ -1023,14 +1150,21 @@ phase 1), a peer Logout that ends the session reaches `fromAdmin` and resets as 
 rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the response, R2's Reject stays.
 
 - [ ] T125 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows D14 (i), D15):
-  - `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject` (D14 (i)): W none (the leaf writes none), Rj 0, R unchanged.
-  - `CloseInFlight107.InSequenceLogout_FromAdminRejects_NoReject` (D15, at NextNumIn): Rj 0, R unchanged.
-  - `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject` (D15, below): Rj 0, R unchanged.
+  Each cell reads W none (the leaf writes none: fixpp's own Logout is in flight), ev 1 (the event of the matching Active
+  route, emitted in Active), and End Disconnected with `onLogout` 1:
+  - `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject` (D14 (i)): W none (the leaf writes none), Rj 0, R
+    unchanged; fA 1, with the rig's record that the application returned the rejection.
+  - `CloseInFlight107.InSequenceLogout_FromAdminRejects_NoReject` (D15, at NextNumIn): Rj 0, R unchanged; fA 1, with
+    the rejection recorded.
+  - `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject` (D15, below): Rj 0, R unchanged; fA 1, with the rejection
+    recorded (Gate A round 1, F-6: on the base no `fromAdmin` runs on this route, so the cell is RED on fA, and after
+    the implementation M27 turns it RED on the Reject).
   - `CloseInFlight107.TooLowLogout_FromAdminOnce_Resets` *(proposed)* (D15, below, accepting): the leaf writes none;
-    fA 1; R {1, 1}.
+    fA 1; R {1, 1}; Rj 0.
   - `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject` (D14 (ii), D15 above; R8): a too-high
     Logout acknowledged at once while a Logout of fixpp's is in flight (the give-up's, then `close(graceful)`'s, as two
-    arms); W none, Rj 0, R unchanged.
+    arms); W none, Rj 0, R unchanged; fA 1, with the rejection recorded (Gate A round 1, F-6: RED on the base on fA,
+    since the base's route calls no `fromAdmin`).
 - [ ] T126 [US4] [control] Unmodified (D1; R2's Reject stays; research decision D8's last re-pin row; T019):
   - in `tests/session/test_104_reset_on_logout.cpp`: `ResetOnLogout104.CloseNotHeldWhenReceiptEndsWithoutUnit_FromAdminThrow`,
     `ResetOnLogout104.ReceiptEndsBeforeResetPoint_NoReset_*` and `ResetOnLogout104.CloseOutThenFromAdminReject_*`;
@@ -1066,10 +1200,14 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
 - [ ] T132 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E1; both roles):
   - `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets`, below and above NextNumIn: W plain (no Text), ev 1,
     fA 1 after the reply, NextNumIn unchanged, `onLogout` 1 on the pre-reset numbers, R {1, 1}, Rj 0, End EOF.
-  - `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept`: the same, with R unchanged.
-  - `ValidationOff107.FromAdminRejects_RejectAfterReply_NoReset`: W plain, then Rj 1, R unchanged.
-  - `ValidationOff107.FromAdminThrows_AppCallbackThrew_NoReset` (direct).
-  - `ValidationOff107.LateParseFailure_Closes_NoReset`, in T025's late-parse file.
+  - `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept`: the same (W plain, ev 1, fA 1, Rj 0, End EOF with
+    `onLogout` 1), with R unchanged.
+  - `ValidationOff107.FromAdminRejects_RejectAfterReply_NoReset`: W plain, then Rj 1, R unchanged; fA 1 (the rejection
+    recorded), End EOF with `onLogout` 1, ev 1.
+  - `ValidationOff107.FromAdminThrows_AppCallbackThrew_NoReset` (direct): W plain, ev 1, fA 1 (the throwing call), Rj
+    0, R unchanged, End `app_callback_threw` and Disconnected with `onLogout` 1.
+  - `ValidationOff107.LateParseFailure_Closes_NoReset`, in T025's late-parse file: W plain, ev 1, fA 0, Rj 0, R
+    unchanged, End the late-parse close.
 
   RED: today fA 1 and the session stays Active.
 - [ ] T133 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E2-lower; R10):
@@ -1079,14 +1217,14 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
 - [ ] T134 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E2-upper, R10 U-14; rows D4 and D7's
   validation-off halves, ruling R11):
   - `ValidationOff107.PossDupLogoutAbove_EndsAndResets` *(proposed)*: 43=Y with a valid 122, above NextNumIn; O5 as
-    T132's KnobOn (W plain, fA 1, R {1, 1}), with a knob-off arm (R unchanged). RED: today it is ignored and stays
-    Active.
+    T132's KnobOn (W plain, fA 1, R {1, 1}, Rj 0, ev 1, End EOF with `onLogout` 1), with a knob-off arm (R
+    unchanged). RED: today it is ignored and stays Active.
   - [guard: M43] `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` (row D7's validation-off
     half): 43=Y above NextNumIn, 122 missing, and as an arm unparseable: Rj 1 (371=122, 373=1), W none, fA 0, R
     unchanged, NextNumIn unchanged, End stays Active. GREEN on the base.
   - `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin` (row D4's validation-off
-    half): 43=Y above NextNumIn, 122 later than 52: Rj 1 (371=122, 373=10), then the Logout, ev 1, fA 0, R {1, 1}
-    under the knob, End EOF. RED on the base on R and ev, as `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin`.
+    half): 43=Y above NextNumIn, 122 later than 52: Rj 1 (371=122, 373=10), then the Logout (W plain), ev 1, fA 0, R
+    {1, 1} under the knob, End EOF with `onLogout` 1. RED on the base on R and ev, as `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin`.
 - [ ] T135 [US4] **(read; settled by ruling R11)** `src/session/session.cpp`, read only (rows E2-upper, D4, D7).
   Ruling R11 took research's section "T135" option (A): stage 1 runs before the validation-off PossDup and knob-off
   arms. So a 43=Y Logout above NextNumIn whose 122 is missing or unparseable is row D7's, and one whose 122 is later
@@ -1161,7 +1299,7 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   changing row of the map in the "Traceability: enumeration rows → tasks" table below has a GREEN cell at the head
   (`--gtest_list_tests` of the head binaries). A new hit is a missed row, reported (Risk R7).
 
-**Checkpoint**: the whole class (R7, as scoped by the owner's "107 - 1") is GREEN, and every mutant M1 to M44 has its
+**Checkpoint**: the whole class (R7, as scoped by the owner's "107 - 1") is GREEN, and every mutant M1 to M47 has its
 RED, or a recorded ruling.
 
 ---
@@ -1169,9 +1307,11 @@ RED, or a recorded ruling.
 ## Phase 12: The C ABI (ruling R4), surfaces and records (research decisions D6, D7; contract C-5, C-7, C-8)
 
 - [ ] T146 The R4 head half (MANDATORY). Run T029's `Capi107Edge.*` cells, unmodified, at `H8`
-  (`capi_recovery_liveness`), on every route T029 names. Record every `fixpp_session_close` return, every
+  (`capi_recovery_liveness`), on every route T029 names. Each arm first reads T029's reach witness (its route reached
+  and its parse failed); an arm without it is recorded "not reached", never "equal", and goes to the orchestrator
+  before the first labelled push (Gate A round 1, N-3). Record every `fixpp_session_close` return, every
   `fixpp_session_send` return and every `fixpp_session_is_established` reading beside the base's.
-  - **All equal:** OR-5 stands (no C-ABI change; `version.h` untouched at 1.19), and T147 to T149 are recorded as N/A.
+  - **All equal, every arm reached:** OR-5 stands (no C-ABI change; `version.h` untouched at 1.19), and T147 to T149 are recorded as N/A.
   - **Any difference:** the change is C-ABI **1.20 BREAKING-behaviour** for that edge (ruling R4). The differing
     cell is re-pinned to the head's value with a comment naming "107, ruling R4, C-ABI 1.20". T147 to T149 run, and
     the orchestrator is told before the first labelled push.
@@ -1246,7 +1386,11 @@ RED, or a recorded ruling.
     (104 DQ-14), so there a 43=Y Logout at or above NextNumIn is processed as a Logout whatever its OrigSendingTime(122)
     holds (the reset under the knob, `fromAdmin` once), while in Active stage 1 refuses the same bytes (no
     `fromAdmin`). Its grounds: R15(1); R8, which in LogoutSent already bars the Reject that stage 1 would write (FIX 4.4
-    Vol. 2 p. 25); and U-9, since in LogonSent the session never became Active. For application authors it states what `fromAdmin` sees per route (contract C-3.6). It cites the
+    Vol. 2 p. 25); and U-9, since in LogonSent the session never became Active. Its pins are T075c's three cells
+    (`LogoutSent107.PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_Reset` and its two LogonSent twins). It
+    states ruling R16's rule for row D11e (no reset after a vetoed mark's claim; at most one Reject per MsgSeqNum) and
+    ruling R17's order (a concurrent `close()` may let the peer read EOF before the reset; `close()` returns after it,
+    B-104-2). For application authors it states what `fromAdmin` sees per route (contract C-3.6). It cites the
     cells by name and ctest (`session_107_tests` and the re-pinned binaries).
   - Its **Departures from QuickFIX** table has one row per item of research decision D7's list, in final wording:
     - the too-low reply (FIX-SL §4.8.1, FIX-TC 2(c));
@@ -1348,6 +1492,16 @@ One build or ctest at a time throughout.
   Record the counts, each route the rig cannot drive with its reason, and the instrument's blind spots: the count is
   compiled out under ASan, TSan and MSan, the binary is not built on Windows, and asio's coroutine frames come from
   `std::aligned_alloc`, which the counter does not see. A count above row D1's goes to the orchestrator before T166.
+  This reading is evidence, not the Article XV §1 witness: it cannot see the family the sub-arm's frame comes from
+  (plan, Constitution Check; Gate A round 1, F-2). T163b is the witness.
+- [ ] T163b Article XV §1's per-message witness (plan, Constitution Check, post-design row VIII §5, XV §1; Gate A round
+  1, F-2). In a Linux Release tree on `/mnt/wsl/fixppbuild` at the head (the mallocnesia interceptor registers under
+  Release only, `fixpp_add_release_mallocnesia_test` in `tests/alloc_guard/CMakeLists.txt`), run first the known
+  positive `alloc_guard_aligned_new_positive_control_mallocnesia` (it must report its `aligned_alloc`), then
+  `alloc_guard_544_wa_active_heartbeat_mallocnesia` and `alloc_guard_544_wb_active_app_message_mallocnesia`, which
+  must read zero. Re-derive the three names from the CMake file first; a count of 0 tests fails the step. Record the
+  tree, the preset, the commit and each result in the evidence file. A non-zero window goes to the orchestrator before
+  T166.
 - [ ] T164 clang-format on the touched files only (never `specs/`, never `include/fix/c_api/*.h`):
   `git diff --name-only --diff-filter=d origin/main...HEAD -- src include tests | grep -E '\.(cpp|hpp|h)$' | grep -vE '^include/fix/c_api/' | xargs clang-format --dry-run --Werror`.
   A file whose `origin/main` copy fails with the same count is checked with `--lines` over this branch's hunks.
@@ -1412,7 +1566,7 @@ One build or ctest at a time throughout.
   - the C++ `Session` layout change;
   - the `local build` line (T169);
   - the Gate A outcome (T004) and, after it, the Gate B outcome;
-  - the owner-review flags of rulings R1 to R15 and the owner's scope answer;
+  - the owner-review flags of rulings R1 to R17 and the owner's scope answer;
   - the closing keyword for fixpp#719 **only**. `closingIssuesReferences` is read back: a keyword fires inside a
     negation, in the body and in commit messages, so #734, #738 and L-107-1's issue must not be closed.
 
@@ -1449,7 +1603,7 @@ One build or ctest at a time throughout.
      - every FR and SC maps to a landed cell and a landed implementation (the FR/SC table below, re-read cell by cell
        against `--gtest_list_tests`);
      - every changing enumeration row maps to a GREEN cell (the enumeration table);
-     - every mutant M1 to M44 maps to a recorded RED or a named ruling;
+     - every mutant M1 to M47 maps to a recorded RED or a named ruling;
      - every item of plan.md "Deferred to tasks.md" maps to its task;
      - every contract clause maps to a landed cell or its named instrument;
   3. every feature-owned OFFICIAL catalogue row is `done`, with its `coverage-index.md` entry (T181).
@@ -1464,12 +1618,12 @@ One build or ctest at a time throughout.
 | Row | Changes? | Cells (RED or re-pin) | Implementation | Mutants / note |
 |---|---|---|---|---|
 | A1 | no | control `ResetOnLogout104.NotConnectedLogout_NoReset` (T077); parity `AcceptorFirstFrame` (T144) | — | exception, both halves |
-| A2 | yes: + fA; frame classes (R13) | T075 (`LogonSent107.KnobOn_*`, reject, throw, late parse), T075b | T080, T080a | M19, M39, M44 |
-| A3 | yes: arm S whatever the knob, + fA; frame classes (R13) | T075 (`KnobOff_FromAdminOnce_NoReset`), T076, T075b (knob-off guards) | T080, T080a | M19, M44 |
+| A2 | yes: + fA; frame classes (R13); R15(1) | T075 (`LogonSent107.KnobOn_*`, reject, throw, late parse), T075b, T075c | T080, T080a | M19, M39, M44, M45 |
+| A3 | yes: arm S whatever the knob, + fA; frame classes (R13); R15(1) | T075 (`KnobOff_FromAdminOnce_NoReset`), T076, T075b (knob-off guards), T075c | T080, T080a | M19, M44, M45 |
 | A4 | yes: gate event with either knob | T076 | T080 | M19 |
 | A5 | no | parity `Unreadable` (T144) | — | exception |
 | A6 | no | control `LogoutWait105Acceptor.PreActiveTooLowLogon_PeerLogoutEndsWaitNoReset` (T091); `Outside107.PreActiveWait_PeerLogout_NoFromAdmin` (T091a) | — | outside the class |
-| A7 | yes: + fA; no Reject (R8); frame classes (R13) | T074, T075a | T079, T080a | M18, M26, M44 |
+| A7 | yes: + fA; no Reject (R8); frame classes (R13); R15(1) | T074, T075a, T075c | T079, T080a | M18, M26, M44, M45 |
 | B1 | no | parity `IdentityRefused` (T144) | — | exception; BeginString departure in T156; the silent ending is fixpp#738 (R14) |
 | B2 | no | control `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut` (`session_101_tests`; T091) | — | outside the class |
 | B3 | no | parity `Unreadable` | — | exception |
@@ -1497,7 +1651,7 @@ One build or ctest at a time throughout.
 | D11b | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
 | D11c | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
 | D11d | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
-| D11e | no (re-pin only: fA counts twice) | T104 (rename `…_OneAckFromAdminTwice`) | T111 | M32 |
+| D11e | yes (R16): the claim reads the veto; at most one Reject per MsgSeqNum; fA counts twice | T104 (rename `…_OneAckFromAdminTwice`), T106 (`ClaimedByInSequenceLogout_Vetoed_*`) | T111, T112 | M32, M47 |
 | D11f | numbers no; fA at receipt yes | T107 (incl. controls) | T112 (clears) | M22, M33 |
 | D12 | no (pinned) | T103 | T111 | M31 |
 | D13 | no | control `TooHighLogout107.LogoutWhileTheBoundAcks_Drained_NoSecondFromAdmin` (T108a) | — | outside the class |
@@ -1507,7 +1661,7 @@ One build or ctest at a time throughout.
 | E1 | yes: the session ends | T132 | T138 | M36, M37 |
 | E2-upper | yes (R10, U-14) | T134 (`ValidationOff107.PossDupLogoutAbove_EndsAndResets`); the bytes stage 1 refuses are rows D4 and D7 (R11; T135 settled) | T138 | M41, M43 |
 | E2-lower | no | T133 [guard] | — | M38 |
-| F1 | yes, by construction | T040 (LogonReceived cell or ruling) | T043 | — |
+| F1 | yes: + fA, R; no write, no ev, `onLogout` 0 (Gate A round 1) | T040 (`TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets`, on the 104 LogonReceived rig, T025) | T043 | M46 |
 | U-13 (no row; R10) | numbers no | T107 (`SilentEndingWhilePending_*`, J_ control) | T112 | M42 |
 
 ## Traceability: FR/SC → tasks
@@ -1525,8 +1679,8 @@ One build or ctest at a time throughout.
 | FR-009 (armed wait) | T061, T062, T090 | T065, T095 | M11, M14, M15, M17, M23 |
 | FR-010 (the class) | every story phase; T144 | Phases 3 to 10 | T145 |
 | FR-011 (no Reject after own Logout) | T062, T074, T125 | T128 | M25, M26, M27, M28 |
-| FR-012 (frame-class exceptions) | T086, T087, T088, T089, T090, T075a, T075b (R13), T144 | T093, T094, T095, T080a | M12, M16, M23, M24, M44 |
-| FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106, T107 | T110, T111, T112 | M20, M21, M22, M29 to M35, M42 |
+| FR-012 (frame-class exceptions) | T086, T087, T088, T089, T090, T075a, T075b (R13), T075c (R15(1)), T144 | T093, T094, T095, T080a | M12, M16, M23, M24, M44, M45 |
+| FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106 (with R16's D11e cells), T107 | T110, T111, T112 | M20, M21, M22, M29 to M35, M42, M47 |
 | FR-014 (validation off; R11) | T132, T134, T133 | T138, T093 | M36, M37, M38, M41, M43 |
 | FR-015 (LogonSent reject) | T075 | T080 | M39 |
 | SC-001 (reset on every knob route) | T036, T040 (TOML), T059 | US1, US3 | M1 |
@@ -1535,7 +1689,7 @@ One build or ctest at a time throughout.
 | SC-004 (kept behaviours; re-pins) | all [control] tasks; all re-pin tasks | — | T169 |
 | Ruling R4 (C-ABI edge) | T029, T146 | T147, T148, T149 (conditional) | T150 |
 | Session layout (R9) | T021 | T112 | T151, T168, T170 |
-| Plan constraint: no allocation between the parse and `fromAdmin` beyond the in-sequence path's | T163a | — | T163a's known-positive arm |
+| Plan Constitution Check VIII §5, XV §1 (PASS by reading; Gate A round 1) | T163b (the W-A and W-B Release windows), T163a (evidence) | — | T163b's `alloc_guard_aligned_new_positive_control_mallocnesia`; T163a's known-positive arm |
 | Supersession | — | T044, T064, T065, T079, T080, T110, T112, T138 | T027, T161 |
 
 ## Traceability: mutants → tasks
@@ -1558,6 +1712,9 @@ One build or ctest at a time throughout.
 | M14 | T070 | M28 | T131 | M42 *(proposed, R10)* | T124 |
 | | | | | M43 *(proposed, R11)* | T143a |
 | | | | | M44 *(proposed, R13)* | T085a |
+| | | | | M45 *(proposed, R15(1))* | T085b |
+| | | | | M46 *(proposed, row F1)* | T054a |
+| | | | | M47 *(proposed, R16)* | T122a |
 
 ## Traceability: plan.md "Deferred to tasks.md" → tasks
 
@@ -1585,28 +1742,28 @@ One build or ctest at a time throughout.
 | C-2.4 | T062 (`ArmedAndUnarmed_SameNumbers`) | T065 |
 | C-2.5 | T040 (`CloseDuringTheReceipt_*`) | T043 |
 | C-3.1 to C-3.5 | T037, T038 | T043 |
-| C-3.6 | T037, T062, T074, T075, T102 | T043, T065, T079, T080, T111 |
+| C-3.6 | T037, T062, T074, T075, T102, T040 (row F1) | T043, T065, T079, T080, T111 |
 | C-4.1 to C-4.5 | the [control] tasks; C-4.1's R11 half: T134 | — |
-| C-5.1, C-5.2 | T015, T150, T146 | T156 surfaces line |
+| C-5.1, C-5.2 | T015, T150, T029 and T146 (R4's two branches, with the reach witness) | T156 surfaces line; conditional T147 to T149 |
 | C-6 (no new code or record) | — | T173, review at T178 |
 | C-7 | — | T156 Departures table, T154 |
 | C-8.5 | T126 (D14 (iii)) | T157 |
 | C-9.1 | T059, T060 | T064 |
 | C-9.2 | T061, T062, T090 | T065, T095 |
 | C-9.3, C-9.10, C-9.13 | T029, T146 | conditional T147 to T149 |
-| C-9.4 | T074, T075a | T079, T080a |
-| C-9.5 | T075, T076, T075b | T080, T080a |
+| C-9.4 | T074, T075a, T075c | T079, T080a |
+| C-9.5 | T075, T076, T075b, T075c | T080, T080a |
 | C-9.6 | T101, T102, T103, T105 | T110, T111, T112 |
-| C-9.7 | T086, T087, T088, T089, T090, T134 (R11), T075a, T075b (R13) | T093, T094, T095, T080a |
+| C-9.7 | T086, T087, T088, T089, T090, T134 (R11), T075a, T075b (R13), T075c (R15(1)) | T093, T094, T095, T080a |
 | C-9.8 | T062, T074, T125 | T128 |
 | C-9.9 | T144 | — |
 | C-9.11 | T132, T134 | T138 |
-| C-9.12 | T106, T102, T107 | T112 |
+| C-9.12 | T106 (with R16's D11e cells), T102, T107 | T112 |
 
 ## Dependencies and execution order
 
 **Before the stories**
-- **Phase 0 (orchestrator)**: T001 → T001a → T002 → T003 → T001b → T002 (re-run) → T004 → T005. Gate A converged blocks Phase 1.
+- **Phase 0 (orchestrator)**: T001 → T001a → T002 → T003 → T001b → T002 (re-run) → T004 (round 1 → its rewrite → T002 re-run → round 2) → T005. Gate A converged blocks Phase 1.
 - **Phases**: 1 → 2 → 3 (US1) → 4 (US2) → 5 (US3) → 6 to 11 (US4 a to f) → 12 → 13.
 
 **The stories, in order**
