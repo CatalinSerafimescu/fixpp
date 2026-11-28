@@ -753,8 +753,12 @@ to the re-pinned 105 T143b cells.
   RED: `TooLowPeerLogout107.Order_LogoutThenFromAdminThenOnLogoutThenReset`.
 - [X] T050 [US1] In `$M`'s `src/session/session.cpp`: M5: call `fromAdmin` before the Logout's leaf (QuickFIX's order, against R1). RED:
   `TooLowPeerLogout107.SendFromFromAdmin_Refused` and `Order_*`.
-- [ ] T051 [US1] In `$M`'s `src/session/session.cpp`: M6: no receipt owner at the entry. RED: `TooLowPeerLogout107.CloseDuringTheReceipt_WaitsForTheReset`
+- [X] T051 [US1] In `$M`'s `src/session/session.cpp`: M6: no receipt owner at the entry. RED: `TooLowPeerLogout107.CloseDuringTheReceipt_WaitsForTheReset`
   (and the Debug assertion of `enter_receipt_reset_point_`).
+  *(Ruling R32 (1):)* done with both readings. Debug: the assertion of `enter_receipt_reset_point_` aborts (exit 134), M6's
+  recorded witness. Release (`$M`'s `linux-clang-release`, the assertion compiled out): GREEN under M6, since `close()`'s
+  wait condition `reset_unit_in_flight_` alone keeps it waiting, so M6 is equivalent outside Debug. Both readings are in
+  the evidence file (US1's mutant table and its release addendum).
 - [ ] T052 [US1] In `$M`'s `src/session/session.cpp`: M7: widen the predicate (drop the PossDupFlag term, then the too-low term, as two arms). RED: the
   FR-006 controls of T091 and T136, and `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait`.
   *(Ruling R31 (5):)* open until T064, T065, T091 and T136 exist; M7 is re-read then.
@@ -1968,7 +1972,8 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
 - [ ] T129 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `-L 103` and `session_admin_emit_toadmin_coverage` are
   GREEN. Commit `H6`, then `codegraph sync`.
 - [ ] T130 [US4] In `$M`'s `src/session/session.cpp`: M27: key the Reject suppression on the armed wait only. RED: `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`,
-  `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject` and `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject`.
+  `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject`, `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject`
+  and T128a's cell *(ruling R32 (3))*.
 - [ ] T131 [US4] In `$M`'s `src/session/session.cpp`: M28: suppress the Reject where fixpp's Logout is the response. RED:
   `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset` and
   `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`.
@@ -2509,13 +2514,13 @@ One build or ctest at a time throughout.
 | D11f | numbers no; fA at receipt yes; the same outcome vetoed and unvetoed (R20) | T107 (incl. controls); T107a (R20) | T112 (clears; no veto read, R20) | M22, M50 |
 | D12 | no (pinned); at the gap deadline D8b's ending with no fA (R19) | T103; T106a (at the deadline) | T111; T112 (R19) | M31, M49 |
 | D13 | no | control `TooHighLogout107.LogoutWhileTheBoundAcks_Drained_NoSecondFromAdmin` (T108a) | — | outside the class |
-| D14 (i, ii) | yes: no Reject (R8) | T125 | T128 | M27 |
+| D14 (i, ii) | yes: no Reject (R8) | T125; for (ii), T128a *(ruling R32 (3))* | T128 | M27 |
 | D14 (iii) | no | control 105 `Absorb` cells (T126) | — | L-107-1 (T157) |
 | D15 | yes: no Reject; fA and R as Active | T125 | T128 | M27 |
 | E1 | yes: the session ends | T132 | T138 | M36, M37 |
 | E2-upper | yes (R10, U-14) | T134 (`ValidationOff107.PossDupLogoutAbove_EndsAndResets`); the bytes stage 1 refuses are rows D4 and D7 (R11; T135 settled) | T138 | M41, M43 |
 | E2-lower | no | T133 [guard] | — | M38 |
-| F1 | yes: + fA, R; no write, no ev, `onLogout` 0 (Gate A round 1) | T040 (`TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets`, on the 104 LogonReceived rig, T025) | T043 | M46, M48 |
+| F1 | yes: + fA, R; no write, no ev, `onLogout` 0 (Gate A round 1) | T040 (`TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets`, on the 104 LogonReceived rig, T025); T128a, the rejecting variant *(ruling R32 (3); RED under M27)* | T043 | M46, M48 |
 | U-13 (no row; R10) | numbers no | T107 (`SilentEndingWhilePending_*`, J_ control); T107a (the stale-veto pair, R20) | T112 | M42, M50 |
 
 ## Traceability: FR/SC → tasks
