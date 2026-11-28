@@ -44,7 +44,7 @@ D11e): the peer's resent Logout's claim reads the mark's veto, no reset, at most
 concurrent `close()` closes the transport before the reset completes; cells read R at `close()`'s return. New tasks,
 lettered so no ID moves: T054a (M46, row F1), T075c (ruling R15(1)'s pins in LogoutSent and LogonSent), T085b (M45),
 T122a (M47, row D11e) and T163b (Article XV §1's per-message witness). New cells: row F1's in T040, row D11e's in T106.
-The O5 pass (below) restated every RED and guard cell's five values.
+Every RED and guard cell is held to the O5 pass below.
 
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
 renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M47 are quickstart §4's; M40 to M42
@@ -454,7 +454,8 @@ to the re-pinned 105 T143b cells.
   - The 105 T143b banner comment is rewritten to name "107 (B126, fixpp#719)".
 
   Re-pin `LogoutWait105Direct.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitClosedAtOnce`: fA 0 → 1, with R per T024
-  (a reset assertion only if `DirectRig` sets the knob).
+  (a reset assertion only if `DirectRig` sets the knob); W too-low Text, Rj 0, End closed at once with `onLogout` 1,
+  ev 1.
 - [ ] T036 [US1] `tests/session/test_107_too_low_peer_logout.cpp`. Row D5 knob pairs (FR-002, FR-003; SC-001):
   - `TooLowPeerLogout107.KnobOn_ResetsAtTheReceipt` (Engine, both roles): R {1, 1}, fA 1, W too-low Text, Rj 0, End
     EOF at once with `onLogout` 1 on the pre-reset numbers, ev 1. RED on the store, fA and ev.
@@ -868,7 +869,7 @@ every route; the armed route's reset for it is withdrawn.
   `LogoutWait105.PeerPossDupLogoutLateOrigSendingTime_RejectThenLogoutNoWaitEofAtOnce`: Rj 1 (371=122, 373=10) then
   W plain Logout, unchanged; R {1, 1} under the knob (was unchanged); fA 0; ev 1; End EOF at once. Also re-pin
   `LogoutWait105Direct.PeerPossDupLogoutLateOrigSendingTime_RejectThenLogoutClosedAtOnce`, with the reset assertion
-  per T024.
+  per T024 and the Engine cell's other values: Rj 1 then W plain, fA 0, ev 1, End closed at once with `onLogout` 1.
 - [ ] T087 [US4] `tests/session/test_107_too_low_peer_logout.cpp`:
   - `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin` (row D4, at and below NextNumIn): Rj 1, then the Logout (W
     plain), then ev 1 and R {1, 1}; fA 0; End EOF at once with `onLogout` 1.
@@ -987,7 +988,8 @@ every route; the armed route's reset for it is withdrawn.
   - `TooHighLogout107.Mark_LateParseFailure_Closes_NoBound`, in T025's late-parse file: End the close, mark cleared;
     W none, fA 0, Rj 0, ev 0, R unchanged.
 - [ ] T103 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D12: `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin`: a second too-high Logout while the
-  mark is pending; fA stays 1; W none for the second frame, Rj 0, R and End as the first mark's acknowledgement. It is [guard: M31] once T111 lands; on the base it is RED on the first receipt's fA.
+  mark is pending; fA stays 1; W none for the second frame, Rj 0; the first mark's acknowledgement then gives R
+  {1, 1}, ev 1 and End EOF with `onLogout` 1. It is [guard: M31] once T111 lands; on the base it is RED on the first receipt's fA.
   Write its name back into plan.md's FR-006 pinning table, row D12 (ruling R12).
 - [ ] T104 [US4] Re-pins (rows D10, D11e; U-7; R10 confirms the R9 re-pins):
   - In `tests/session/test_103_too_high_logout_state.cpp` (`session_103_tests`), rename
@@ -1000,6 +1002,10 @@ every route; the armed route's reset for it is withdrawn.
     from fA 1 to 2. The helper's comment ("only the in-sequence Logout's arm hands the frame to fromAdmin") is
     rewritten. The one Logout, the claim and the one `reset_to` are unchanged.
   - Every further cell that T020 listed (a mark set and a `fromAdmin` count read) changes by one, RED first.
+
+  Per the O5 pass, each re-pin states row D1's values beside the changed fA (the mark unvetoed): W one Logout (fixpp's
+  confirming), Rj 0, ev 1, End EOF with `onLogout` 1, NextNumIn advanced by one; R as row D1 gives it (the reset under
+  the knob), asserted only where the cell already reads the store, since a re-pin adds no store reading.
 - [ ] T105 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Rows D11a to D11d (the take-over; U-8). Each cell reads R at the claiming ending's
   Disconnected (after `onLogout`), and the mark's fA (1, at receipt). Each also reads fA 1 over the whole exchange
   (none at the claim), Rj 0, ev 0 (a claiming ending emits none, C-9.6), End the claiming ending's Disconnected with
@@ -1023,7 +1029,10 @@ every route; the armed route's reset for it is withdrawn.
   - `TooHighLogout107.BoundClaimRefused_Vetoed_RejectAfterTheLogoutInFlight_NoReset`.
 
   *(Ruling R16, row D11e; Gate A round 1, N-1.)* Two cells for the mark claimed by the peer's resent Logout at
-  NextNumIn, the knob on, the mark's `fromAdmin` rejecting at receipt. Each reads W fixpp's confirming Logout, fA 2 (the
+  NextNumIn, the knob on, the mark's `fromAdmin` rejecting at receipt. The test Application keys its rejection on
+  the mark, never on the call's order: it rejects the delivery made while the too-high mark is pending (the receipt's,
+  at the head; the base makes none), and the resent Logout's delivery, made after the in-sequence arm's claim has set
+  the mark to none, follows the cell's own choice below. Each reads W fixpp's confirming Logout, fA 2 (the
   receipt, then the resent Logout's own delivery, R10), R unchanged (the claim reads the veto), Rj 1 with RefSeqNum(45)
   = S after the confirming Logout, NextNumIn advanced by one, End EOF with `onLogout` 1, ev 1 (row D1's):
   - `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryAccepts_OneRejectNoReset` *(proposed)*. RED on

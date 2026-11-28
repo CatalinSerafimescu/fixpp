@@ -19,9 +19,9 @@ base-equivalence recipe ("Execution rules").
 
 ## C-1. The wire is unchanged (FR-001, SC-003)
 
-*(Scope, Gate A round 1:)* C-1 to C-3.5 are row D5's: E-1's frame with no ending wait armed. Every other route's
-values are C-3.6's and C-9's, with research's closed enumeration row for that route; where a clause below says
-"never", "exactly one" or "after", it binds row D5 only.
+*(Scope, Gate A round 1:)* C-1 to C-3.5 are E-1's frame's, row D5 and, at the gap deadline, row D8a (C-1.1's second
+sentence); C-2.4 is the cross-route parity clause. Every other route's values are C-3.6's and C-9's, with research's
+closed enumeration row for that route.
 
 - C-1.1 Exactly one Logout is written for the frame, with Text(58) "MsgSeqNum too low, expecting N but received M" (N
   the NextNumIn the frame was checked against, M its MsgSeqNum as parsed); no Text-less reply Logout. While a resend is
