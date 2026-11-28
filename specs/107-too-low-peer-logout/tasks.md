@@ -1186,14 +1186,14 @@ every route; the armed route's reset for it is withdrawn.
 
 ### RED cells (write first; `tests/session/test_107_too_low_peer_logout.cpp` unless named)
 
-- [ ] T101 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D9 (immediate acknowledgement):
+- [X] T101 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D9 (immediate acknowledgement):
   - `TooHighLogout107.ImmediateAck_FromAdminAfterReply`: W plain, then ev, then fA 1, then D; R {1, 1}; Rj 0; End EOF
     with `onLogout` 1.
   - `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`: W plain, then Rj 1, R unchanged; fA 1
     (the rejection recorded), End EOF with `onLogout` 1, ev 1.
 
   The in-flight arm of row D9 (R8) is written in T125, because it needs both T110 and T128.
-- [ ] T102 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D10 (the mark; U-7):
+- [X] T102 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D10 (the mark; U-7):
   - `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`: inside `fromAdmin` the mark is set and no
     ResendRequest is on the wire; fA 1 over the whole exchange; the acknowledgement's W plain and R {1, 1} later. It
     runs two arms, the bound acknowledging when NextNumIn passes S (the mock clock not advanced to T) and the bound
@@ -1208,11 +1208,11 @@ every route; the armed route's reset for it is withdrawn.
     ResendRequest, no Logout, no bound: W none, fA 1 (the throwing call), Rj 0, ev 0, R unchanged.
   - `TooHighLogout107.Mark_LateParseFailure_Closes_NoBound`, in T025's late-parse file: End the close, mark cleared;
     W none, fA 0, Rj 0, ev 0, R unchanged.
-- [ ] T103 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D12: `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin`: a second too-high Logout while the
+- [X] T103 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Row D12: `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin`: a second too-high Logout while the
   mark is pending; fA stays 1; W none for the second frame, Rj 0; the first mark's acknowledgement then gives R
   {1, 1}, ev 1 and End EOF with `onLogout` 1. It is [guard: M31] once T111 lands; on the base it is RED on the first receipt's fA.
   Write its name back into plan.md's FR-006 pinning table, row D12 (ruling R12).
-- [ ] T104 [US4] Re-pins (rows D10, D11e; U-7; R10 confirms the R9 re-pins):
+- [X] T104 [US4] Re-pins (rows D10, D11e; U-7; R10 confirms the R9 re-pins):
   - In `tests/session/test_103_too_high_logout_state.cpp` (`session_103_tests`), rename
     `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminOnce` to
     `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice`. The `fromAdmin` count for 35=5 becomes 2
@@ -1685,10 +1685,10 @@ every route; the armed route's reset for it is withdrawn.
   Each vetoed cell goes RED under M50 (T122c); its unvetoed twin stays GREEN there, and one that goes RED is a rig
   defect, reported. *(Ruling R23 (2), superseding R22 (2):)* the silent-ending pair is not M33's cell, since its connection 1 sets no owed
   flag (T121). Write the six names back into plan.md's FR-006 pinning table, rows D11f and U-13 (ruling R12).
-- [ ] T108 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-read by T020 for a `fromAdmin` count, otherwise unmodified:
+- [X] T108 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-read by T020 for a `fromAdmin` count, otherwise unmodified:
   `TooHighLogout103.*`, `ResetOnLogout104.TooHighLogout_ResetAtAcknowledgement`, `Crossing103.*` and
   `TooLowLogoutMark103.B7_*`. A count found is re-pinned here, RED first.
-- [ ] T108a [US4] [control] `tests/session/test_107_too_low_peer_logout.cpp` (row D13; outside the class; FR-006):
+- [X] T108a [US4] [control] `tests/session/test_107_too_low_peer_logout.cpp` (row D13; outside the class; FR-006):
   `TooHighLogout107.LogoutWhileTheBoundAcks_Drained_NoSecondFromAdmin` *(proposed)*. The setup of
   `TooHighLogoutState103.Acking_InSequenceFrameDrained_NextNumInUnchanged` (the bound's acknowledgement held in its
   store), which drains a Heartbeat, with a Logout at NextNumIn in its place: the frame is drained; NextNumIn unchanged;
@@ -1699,7 +1699,7 @@ every route; the armed route's reset for it is withdrawn.
 
 ### Implementation
 
-- [ ] T110 [US4] `src/session/session.cpp`: `on_inbound_active_too_high_logout_` is handed the frame and its route
+- [X] T110 [US4] `src/session/session.cpp`: `on_inbound_active_too_high_logout_` is handed the frame and its route
   (from both callers, route (a) and route (b)).
   - The immediate acknowledgement hands the frame to `acknowledge_peer_logout_`, which calls `fromAdmin` after the
     reply and the event, before Disconnected (R1).
@@ -1709,7 +1709,7 @@ every route; the armed route's reset for it is withdrawn.
 
   The comments at `on_inbound_active_too_high_logout_` (declaration and mark branch) and `acknowledge_peer_logout_`
   name "107 (B126, fixpp#719), ruling R7", and state the frame each caller hands over.
-- [ ] T111 [US4] `src/session/session.cpp`: the mark-setting branch only (phase `none`), in research decision D11's order:
+- [X] T111 [US4] `src/session/session.cpp`: the mark-setting branch only (phase `none`), in research decision D11's order:
   1. Set the mark.
   2. Call `fromAdmin` through `parse_and_dispatch_`.
   3. Spawn the bound.
@@ -1828,7 +1828,7 @@ every route; the armed route's reset for it is withdrawn.
 
 ### Mutant arms (in `$M` at `H5`)
 
-- [ ] T114 [US4] In `$M`'s `src/session/session.cpp`: M20: drop `fromAdmin` from the immediate acknowledgement. RED:
+- [X] T114 [US4] In `$M`'s `src/session/session.cpp`: M20: drop `fromAdmin` from the immediate acknowledgement. RED:
   `TooHighLogout107.ImmediateAck_FromAdminAfterReply`.
 - [ ] T115 [US4] In `$M`'s `src/session/session.cpp`: M21: drop the reset at a claim of a pending mark, one claim site per arm. RED:
   `TooHighLogout107.ClaimedByLaterEnding_Resets`, `ClaimedByGracefulClose_Resets`, `ClaimedByGiveUp_Resets` and
@@ -1838,11 +1838,11 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T116 [US4] In `$M`'s `src/session/session.cpp`: M22: reset at a terminal close, an engine stop or the transport's end while a mark is pending. RED:
   `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset` and `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout`,
   read for the store.
-- [ ] T117 [US4] In `$M`'s `src/session/session.cpp`: M29: call the mark route's `fromAdmin` before the mark is set. RED:
+- [X] T117 [US4] In `$M`'s `src/session/session.cpp`: M29: call the mark route's `fromAdmin` before the mark is set. RED:
   `TooHighLogout107.Mark_SendFromFromAdmin_Refused`.
-- [ ] T118 [US4] In `$M`'s `src/session/session.cpp`: M30: spawn the bound before `fromAdmin`. RED:
+- [X] T118 [US4] In `$M`'s `src/session/session.cpp`: M30: spawn the bound before `fromAdmin`. RED:
   `TooHighLogout107.Mark_FromAdminThrows_AppCallbackThrew_NothingWritten`.
-- [ ] T119 [US4] In `$M`'s `src/session/session.cpp`: M31: call `fromAdmin` outside the mark-setting branch. RED:
+- [X] T119 [US4] In `$M`'s `src/session/session.cpp`: M31: call `fromAdmin` outside the mark-setting branch. RED:
   `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin`.
 - [ ] T120 [US4] In `$M`'s `src/session/session.cpp`: M32: call `fromAdmin` again at the bound's acknowledgement. RED:
   `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` and
