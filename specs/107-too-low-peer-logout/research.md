@@ -13,7 +13,10 @@ below ("The closed enumeration") and decided in D9; R8 removes the Reject after 
 earlier decision here and the enumeration differ, the enumeration holds. **Ruling R9 (2026-11-27)** confirms P-1 to
 P-3, I-1 and I-2, and settles U-7 and U-9 to U-12: U-7 puts the mark route's `fromAdmin` at receipt, U-11 brings the
 validation-off Logout into the class (row E1), and U-10 stays outside it as a limitation. U-8's mechanism is decided
-in D11, with the plan's I-3 and its new points U-13 and U-14.
+in D11, with the plan's I-3 and its new points U-13 and U-14. **Ruling R10 (2026-11-27)** confirms I-3 (a vetoed
+mark's Reject is written after the Logout that acknowledges or claims the mark), keeps U-13 outside the class (as
+D11f), and includes U-14: row E2 splits into E2-upper (in the class, E1's route) and E2-lower (outside it, ignored).
+The section "T135" below records the point R10 leaves open: the same PossDup Logout when stage 1 refuses it.
 
 **Sources, in the owner's order (2026-11-27):**
 1. The official FIX documents: FIX Session Layer, November 2020 with errata (FIX-SL), and FIX Session Layer Test Cases,
@@ -180,8 +183,13 @@ parent repository; the three call `fromAdmin` inside `Session::verify`, `Session
 | D14 | Active, the liveness give-up's Logout being written (`ending_in_progress_`; kind r1, which arms no wait): (i) at NextNumIn; (ii) above, not at the deadline; (iii) below without 43=Y, or any frame at the deadline | (i), (ii) yes; (iii) no: the give-up's D ends it | (i) D1's route, the leaf writing none; (ii) D9's immediate acknowledgement; (iii) `send_ending_logout_` absorbs it (W-8): nothing; no fA, R | (i) and (ii): as D1 and D9 after 107, and reject on reject: **no Reject** (R8: the give-up's Logout is fixpp's own); (iii) unchanged | not comparable (no give-up ending in QuickFIX) | (iii) outside the class: the end was decided by the give-up before the frame (105 C-2 W-8); the gap against (i) is U-10, ruled by R9: outside the class, recorded as limitation L-107-1 (D7) |
 | D15 | Active during `close(graceful)`'s phase 1, its Logout in flight (close uses no 105 wait, so nothing is absorbed): at NextNumIn; below without 43=Y; above | yes | D1's, D5's (the leaf writing none) and D9's routes | as D1, D5 and D9 after 107, the leaf writing none; reject on reject: **no Reject** (R8) | C++ and J: their `sentLogout` branch (no reply), fA, reset | none |
 | E1 | Active, validation off, out of sequence, no 43=Y, no wait armed (the knob-off arm) | today no; after 107 yes (U-11, ruling R9) | fA; no adv; stays Active | **the session ends** (U-11, R9; decision D11): the plain reply Logout, kind reply, no Text; **ev; fA** after the reply (R1); no adv (028 S4); **D; R** unless fA rejected or threw; reject on reject: R2's Reject after the reply, none when fixpp's own Logout was in flight (R8); throw: `app_callback_threw`, no R; late parse failure: the close, no R | no number check for a Logout: fA, reply, reset, disconnect | none (U-11, R9: a peer's Logout that leaves the session Active is a correctness defect; QuickFIX ends it) |
-| E2 | Active, validation off, out of sequence, 43=Y past stage 1 | no | ignored (the PossDup arm precedes the knob-off arm) | unchanged | processed | outside the class; its half above NextNumIn is plan U-14 (U-11 read with U-12) |
+| E2-upper | Active, validation off, above NextNumIn, 43=Y past stage 1, no wait armed | today no; after 107 yes (U-14, ruling R10) | ignored (the PossDup arm precedes the knob-off arm); stays Active | **the session ends** as E1 (U-14, R10; decision D11): the plain reply Logout, kind reply, no Text; **ev; fA** after the reply (R1); no adv; **D; R** unless fA rejected or threw; E1's reject, throw and late-parse endings | processed (no number check for a Logout): fA, reply, reset, disconnect; J after `validatePossDup` passes | none (U-14, R10: validation off means no sequence check, and the frame is a Logout; U-11 read with U-12) |
+| E2-lower | Active, validation off, below NextNumIn, 43=Y past stage 1 | no | ignored (the PossDup arm) | unchanged | processed | outside the class: a possible duplicate (FIX-SL §4.8.7, p. 39; P-2); ruling R10 |
 | F1 | LogonReceived (the acceptor's Logon arm returned before its Active edge, superseded) | yes | the Active arm's routes; at NextNumIn `on_inbound_active_logout_`'s LogonReceived row: no reply, no ev, fA, persist, D, R | the Active rows after 107 apply by construction (one sub-arm per route) | not comparable | none |
+
+With validation off, a 43=Y Logout above NextNumIn that stage 1 refuses (122 missing, unparseable or later than 52)
+is not E2-upper's frame: stage 1 runs before the PossDup and knob-off arms. Its placement is the section "T135" below,
+a proposal pending the orchestrator's ruling.
 
 Routes counted by sequence class collapse where the code does not read the class: LogonSent and LogoutSent
 do not read MsgSeqNum(34) (A2, A3, A7); the response test reads it only to split C1 from C2 to C7.
@@ -456,7 +464,7 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
   no-reset list keeps the early endings, now naming them for every route (a `fromAdmin` throw or reject, a late parse
   failure, a failed inbound persist, a reply whose `toAdmin` throws or whose number cannot be assigned, a receipt
   `close()` could not wait for); "a too-high Logout left unacknowledged" narrows to D11f's terminal close, engine stop
-  and transport end (and plan U-13's silent endings, while that point is open); "a Logout in LogonSent on an mTLS session whose identity is not authorised" now holds with either
+  and transport end, and plan U-13's silent endings (outside the class, ruling R10); "a Logout in LogonSent on an mTLS session whose identity is not authorised" now holds with either
   knob. The armed route's reset for a 34 of 0 or missing is withdrawn (D9 P-1). The event sentence states which routes
   emit it (the Active arm, the acknowledgements, the new receipt routes; not LogonSent or LogoutSent). Its "Against
   QuickFIX" sentence names 104's departures that survive (DQ-9, DQ-10, DQ-11, DQ-13; DQ-14 for the checks only) and
@@ -464,7 +472,7 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
 - **B-103-7.** "The too-high Logout reaches no `fromAdmin`" and "QuickFIX C++ calls `fromAdmin` at receipt; fixpp does
   not (Risk R8)" are **retired**: the too-high Logout reaches `fromAdmin` once (D9; on the mark route at receipt, U-7,
   ruling R9), and a rejecting or throwing one suppresses its reset. On the mark route a rejecting one's veto is carried
-  to the acknowledgement, where its Reject follows the acknowledging or claiming Logout (I-3, decision D11). 103 Risk R8 is named as lifted by 107's ruling R7.
+  to the acknowledgement, where its Reject follows the acknowledging or claiming Logout (I-3, confirmed by ruling R10; decision D11). 103 Risk R8 is named as lifted by 107's ruling R7.
 - **B-103-10.** "there is no `fromAdmin`, no `fromApp` and no event" gains the exception: when the frame is the peer's
   own Logout, the receipt of B-104-1 follows (D5): the event, `fromAdmin` after the Logout's write, Disconnected, and
   under `reset_on_logout` the reset; a rejecting `fromAdmin` draws a Reject after the Logout and no reset. Its T143b
@@ -509,18 +517,21 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
   - a too-high Logout's bounded recovery (103's departure, re-worded), with `fromAdmin` at receipt as QuickFIX C++
     calls it (U-7, ruling R9); a rejecting one's Reject follows the acknowledging or claiming Logout, and the session
     still ends (the engines Reject at once and stay logged on; I-3);
-  - a pending too-high mark ended by a terminal close, an engine stop or the transport keeps the numbers (D11f; the
-    engines reset at receipt); its `fromAdmin` ran at receipt;
+  - a pending too-high mark ended by a terminal close, an engine stop, the transport or *(ruling R10, U-13)* another
+    frame's silent ending keeps the numbers (D11f; the engines reset at receipt); its `fromAdmin` ran at receipt;
   - *(ruling R9, U-11)* with sequence validation off, an out-of-sequence Logout ends the session (E1), as the engines
     do; what departs is `fromAdmin` after the reply (R1) and NextNumIn not advanced (028 S4; QuickFIX C++ advances,
     QuickFIX/J only in sequence, QuickFIX/Go does not);
-  - with sequence validation off, a PossDup Logout is ignored (E2; the engines process it), pending plan U-14.
+  - with sequence validation off, a PossDup Logout below NextNumIn is ignored (E2-lower; the engines process it); one
+    above NextNumIn that stage 1 passed ends the session as E1 does (E2-upper, ruling R10, U-14), with E1's
+    departures (R1's order; NextNumIn not advanced).
 - **Limitations:** none from R5, R7 or R8. **Ruling R9 (U-10):** one row, **L-107-1**, conditions only: a peer Logout
   that arrives while the liveness give-up's Logout is being written, and that the give-up's ending absorbs (below
   NextNumIn without 43=Y, or any Logout at the gap deadline), gets no `fromAdmin` and no reset, while a Logout at or
   above NextNumIn at the same moment gets both; the give-up's ending owns the end (105 C-2 W-8; enumeration D14 (iii)).
-  It names a follow-up issue, filed with the B&L edit (its number written in then). A point the orchestrator later
-  keeps out of 107 (plan U-13, U-14) becomes a row the same way.
+  It names a follow-up issue, filed with the B&L edit (its number written in then). Ruling R10 keeps
+  plan U-13 outside the class as D11f is: it is disclosed in FR-006, B-104-1's no-reset list and the D11f Departures
+  row, not as a limitation; U-14 is included (E2-upper).
 - **Surfaces (ruling R9):** the 107 section states that the C ABI is unchanged at 1.19 (subject to R4's check, which
   now also covers the mark route's parse, D6) and that the C++ `Session` layout changes (the mark's veto and the owed
   claim reset, decision D11), as B-106-6 states 106's.
@@ -543,7 +554,7 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
 | `ThornyRecoveryFixture.Qfj750_LogoutTooLowSeqnumStillDisconnects` (`interop_thorny_recovery_us2_tests`) | Disconnected | unchanged and passing unmodified (it asserts Disconnected only); its header comment is re-read for a "no reset" or "no callback" claim |
 | `expect_response` (helper of the T042 cells) | ties `from_admin_logouts` to `at_next_num_in` (1 at NextNumIn, else 0) | the `fromAdmin` expectation becomes its own argument, so each caller states it; since rulings R7 and R8 the reset and the Reject count too |
 | `LogoutWait105.TooLow_PeerLogoutBelowNextNumIn_EndsWaitAndResets` | armed: reset, `fromAdmin` 0 | `fromAdmin` 1 (FR-009, OR-7); reset, no reply, no persist, EOF and one `onLogout` unchanged; the armed half of SC-002's pair |
-| `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` | armed, 43=Y below NextNumIn: reset, `fromAdmin` 0, no Reject | only its helper call changes; `fromAdmin` stays 0 (43=Y is outside E-1) |
+| `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` | armed, 43=Y below NextNumIn: reset, `fromAdmin` 0, no Reject | only its helper call changes; `fromAdmin` stays 0: the control of row C5, which is in the class (the session ends and resets) and takes D9's `fromAdmin` exception for a PossDup Logout below NextNumIn (P-2) |
 | `LogoutWait105.GapDeadline_PeerLogoutAboveNextNumIn_EndsWaitAndResets` | armed, above NextNumIn: reset, `fromAdmin` 0 | *(superseded by ruling R7:)* `fromAdmin` 1, re-pinned, the class table below (C4) |
 | `LogoutWait105.SendingTimeReject_PeerLogoutInSequence_EndsWait`, `LogoutWait105.OrigSendingTimeReject_PeerLogoutEndsWait`, `LogoutWait105.PeerLogoutPossDupY_AtNextNumIn_EndsWait` | armed, at NextNumIn: `fromAdmin` 1 | only their helper call changes |
 | `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` (`tests/session/test_105_seams.cpp`) | armed, 34=0: the wait ends, NextNumIn kept, `fromAdmin` 0 | unchanged and passing unmodified: the control for FR-009's "not 0" term; its knob-on twin, new, pins P-1's "no reset" (C6) |
@@ -582,7 +593,8 @@ names are proposals; the 105 Engine and direct rigs are reused.
   reach).
 - Ruling R5's routes (D5):
   - `TooLowPeerLogout107.AboveAtTheGapDeadline_KnobOff_NumbersKept_EventOnce` (Engine, both roles): the deadline's Logout,
-    the event once, `fromAdmin` 0, the store unchanged. RED: the event.
+    the event once, `fromAdmin` 1 (ruling R7, as the re-pin table below; it was 0 under R5), the store unchanged. RED:
+    the event and `fromAdmin`.
   - `TooLowPeerLogout107Direct.AboveAtTheGapDeadline_Resets`: the re-pinned Above cell's reading on a direct Session.
   - `TooLowPeerLogout107.AboveAtTheGapDeadline_OnLogoutBeforeReset`: inside `onLogout` the store holds the old numbers.
   - `TooLowPeerLogout107.Armed_TooLow_FromAdminAfterOwnLogout`: inside `fromAdmin` fixpp's own Logout is on the wire, no
@@ -626,7 +638,7 @@ that read no `fromAdmin` (`TooHighLogout103.*`, `ResetOnLogout104.TooHighLogout_
 | `HookedStoreRecord104.ResetAndResetToRecordedApart` (`session_104_tests`) | — | *(corrected under ruling R9)* not a mark cell: the HookedStore record's self-test, five store-double arms with no Session and no `fromAdmin` | unchanged and passing unmodified; the 104 cell this row meant is the next one |
 | `ResetOnLogout104.ClaimsAPendingBound_OneResetByTheArm_OneDelivery` (`session_104_tests`, helper `claims_pending_one_delivery`) | D10, D11e | a too-high Logout's mark, then a GapFill past S and the in-sequence Logout in one delivery: `fromAdmin` for 35=5 once, the helper's comment saying only the in-sequence arm reaches it | twice (U-7, R9); the comment rewritten; the one Logout, the claim and the one `reset_to` unchanged |
 | `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset`, `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout` | D11f | no reset | no reset, unchanged; a `fromAdmin` count the census finds in either becomes 1 (U-7, R9) |
-| `TooHighLogoutState103.J_WrongCompIdWhilePending_CounterZeroWithNoClockMove` | none (plan U-13) | a pending mark, then another frame's silent ending | unchanged pending U-13; it asserts no store reading and no `fromAdmin` count |
+| `TooHighLogoutState103.J_WrongCompIdWhilePending_CounterZeroWithNoClockMove` | none (plan U-13; outside the class, ruling R10) | a pending mark, then another frame's silent ending | unchanged and passing unmodified: it asserts no store reading and no `fromAdmin` count; U-13's numbers are pinned by the new `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` below |
 | `ValidationCompatToggles.D5_KnobOff_FaultyLogout_CounterAdvances`, `W7Admin.D5_SequenceChecksOff` | A5; not a Logout | knob-off cells that read as E1 by name: a garbled Logout at NextNumIn, and a TestRequest | unchanged and passing unmodified: neither is a readable out-of-sequence Logout, so no cell pins E1 today (re-derive with quickstart §1) |
 | `CallbackSend.*StartsClose_Graceful*` (`CloseExpect`, `tests/session/test_563_564_callback_send.cpp`) and `ApplicationLifecycle` test 4 (`tests/session/test_application_lifecycle.cpp`) | A7 | `close(graceful)`'s wait ended by the clock, no peer Logout in LogoutSent | unchanged: no confirming Logout reaches LogoutSent in them; a cell where the peer confirms would gain a `fromAdmin` entry before `onLogout` |
 | `ResetOnLogout104.CloseNotHeldWhenReceiptEndsWithoutUnit_FromAdminThrow`, `ResetOnLogout104.ReceiptEndsBeforeResetPoint_NoReset_*`, `ResetOnLogout104.CloseOutThenFromAdminReject_*`, `AdminEmitToAdminCoverageTest.Reject_LogoutVeto`, `AdminEmitToAdminCoverageTest.Reject_LogoutVeto_Throw`, the LO-5 cells of `tests/session/test_103_too_high_logout_state.cpp` | D1 | an in-sequence Logout with no ending in progress: the reply, then `fromAdmin`'s throw or reject (a Reject after the reply) | unchanged: fixpp's Logout is the response, so R2's Reject stays (D10) |
@@ -673,8 +685,14 @@ that read no `fromAdmin` (`TooHighLogout103.*`, `ResetOnLogout104.TooHighLogout_
   reply with no Text, the event, `fromAdmin` once after the reply, NextNumIn unchanged, one `onLogout` with the pre-reset
   numbers, store {1, 1} at EOF); `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept`;
   `ValidationOff107.FromAdminRejects_RejectAfterReply_NoReset`; `ValidationOff107.FromAdminThrows_AppCallbackThrew_NoReset`
-  (direct); `ValidationOff107.LateParseFailure_Closes_NoReset`; the control `ValidationOff107.PossDupLogout_Ignored_StaysActive`
-  (E2, unchanged pending U-14).
+  (direct); `ValidationOff107.LateParseFailure_Closes_NoReset`.
+- E2-lower and E2-upper (U-14, ruling R10): the control `ValidationOff107.PossDupLogoutBelow_Ignored_StaysActive`
+  (renamed from `ValidationOff107.PossDupLogout_Ignored_StaysActive` by R10's split: 43=Y with a valid 122, below
+  NextNumIn; ignored, the session stays, `fromAdmin` 0); and `ValidationOff107.PossDupLogoutAbove_EndsAndResets`
+  *(proposed)*: 43=Y with a valid 122, above NextNumIn, E1's readings, with a knob-off arm; RED on the base (ignored,
+  stays Active). The stage-1-refused frame above NextNumIn waits for the section "T135"'s ruling.
+- U-13 (ruling R10): `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed)*: a frame failing the
+  CompID check while a mark is pending, then a reconnect; the numbers kept on both connections, no owed reset.
 - SC-002: the parity cell of the first frame class gains E1 and D10 among its routes.
 
 **C ABI.** No RED cell is possible (D6). `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce` passing
@@ -692,7 +710,7 @@ class gets one disposition on every route that ends on it (SC-002):
 
 | Frame class | Reset | `fromAdmin` | Reason | Rows |
 |---|---|---|---|---|
-| a readable Logout, identity admitted, 34 valid, not 43=Y below NextNumIn, not refused by stage 1 | yes | yes | R7; QuickFIX calls `fromAdmin` for every Logout it processes and resets | A2, A3, A7, C1, C3, C4, C7, D1, D5, D8a, D8b, D9, D10, D11a–d, D14 (i, ii), D15, E1 (ruling R9), F1 |
+| a readable Logout, identity admitted, 34 valid, not 43=Y below NextNumIn, not refused by stage 1 | yes | yes | R7; QuickFIX calls `fromAdmin` for every Logout it processes and resets | A2, A3, A7, C1, C3, C4, C7, D1, D5, D8a, D8b, D9, D10, D11a–d, D14 (i, ii), D15, E1 (ruling R9), E2-upper (ruling R10), F1 |
 | 43=Y below NextNumIn (any 122 on the armed route; a valid 122 at the deadline) | yes | **no** | a possible duplicate: FIX-SL §4.8.7 (p. 39) and 021 row 6, which already keep it from the application on every route | C5, D8d |
 | 43=Y refused by stage 1 (122 missing, unparseable, or later than 52) | yes | **no** | the session layer refuses the frame: a Reject is for a message that "cannot be properly processed" (FIX-SL §9.4, p. 65) | D4, D8c |
 | 34 missing, unparseable or 0 | **no** | **no** | missing: FIX-SL §4.5.3 (p. 27), "a serious application error" that terminates the connection; 0 or unparseable: not a valid MsgSeqNum (FIX 4.4 Vol. 1, p. 14: "SeqNum: … Value must be positive"), the correctness reason of fixpp's MsgSeqNum-0 ending; the frame is not processed as a Logout | C6, D3 |
@@ -701,8 +719,9 @@ class gets one disposition on every route that ends on it (SC-002):
 | the first frame of an acceptor | no | no | the Logon must be first (FIX-SL §4.8.8 Table 3, p. 39); no session exists | A1 |
 
 **Routes outside the class** (the Logout does not end the session): A6, B2, D2, D6, D7, D11f, D12, D13,
-D14 (iii), E2. FR-006 keeps each, except that D11f's `fromAdmin` now runs at receipt (U-7, ruling R9), before the
-session knows how it ends; its numbers are kept. *(Ruling R9, U-11: E1 left this list.)*
+D14 (iii), E2-lower, and plan U-13's silent endings (no row; as D11f, ruling R10). FR-006 keeps each, except that
+D11f's and U-13's `fromAdmin` now runs at receipt (U-7, ruling R9), before the session knows how it ends; their
+numbers are kept. *(Ruling R9, U-11: E1 left this list. Ruling R10, U-14: E2's upper half left it.)*
 
 **Parity decisions R7 forces** (each flagged for the orchestrator; the table states the choice; all three
 confirmed by ruling R9):
@@ -793,7 +812,7 @@ bound nor a claim site calls `fromAdmin` again. Ruling R9's reason: the session 
 hazard (a send overtaking the ending Logout) does not arise; QuickFIX calls `fromAdmin` at the same point. Because
 the call precedes the ending, D11f's endings have delivered it too; they stay outside the class, numbers kept.
 
-**The veto at the acknowledgement (plan I-3, flagged).** A vetoed mark suppresses the reset wherever the mark is
+**The veto at the acknowledgement (plan I-3, confirmed by ruling R10).** A vetoed mark suppresses the reset wherever the mark is
 acknowledged or claimed, and its Reject (RefSeqNum(45) the mark's S) is the best-effort Reject of R2, written after the
 Logout that acknowledges or claims the mark: the bound's (D10), a later frame's ending through `send_ending_logout_`
 (D11a), `close(graceful)`'s (D11b), the liveness give-up's (D11c), and the Logout in flight at the bound's refused
@@ -803,7 +822,7 @@ peer, not fixpp, is the logout initiator; fixpp's Logout is the response (103 D4
 Logout (D11e) drops the veto with its claim; its own `fromAdmin` decides its reset and Reject (D1). A terminal close,
 a stop or the transport (D11f) writes nothing. Alternative: the Reject at receipt, where QuickFIX writes it (its
 `fromAdmin` catch), the mark carrying only the veto, so nothing is written after a Logout of fixpp's; not taken,
-because the U-7 candidate R9 chose defers it, and left to the orchestrator (plan I-3).
+because the U-7 candidate R9 chose defers it; ruling R10 confirmed the placement above (plan I-3).
 
 **The take-over's reset (U-8, designed here).** The observable is the enumeration's: under the knob, unless the mark
 carries a veto, the reset at the claiming ending's Disconnected, after `onLogout`.
@@ -822,11 +841,11 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   give-up and an in-flight ending outside a pump frame enter the reset point with the marker `none`, as the bound does.
 - Nothing is owed, and the flag is cleared with no reset, wherever the mark is cleared without an acknowledgement:
   `close(terminal)`, `Engine::stop()`, the transport reinstall, the exception exits that clear the mark (the bound's
-  handler, the spawn's catch, the receipt's throw), and plan U-13's silent endings until that point is ruled. A flag that
+  handler, the spawn's catch, the receipt's throw), and plan U-13's silent endings, as ruled by R10 (outside the class, as D11f). A flag that
   survived them would reset a later connection's numbers, which 104 RR-2 forbids (Risk R10).
 - The mark's veto and the owed flag are the C++ layout change of D6 (as amended by R9).
 
-**The validation-off Logout (U-11, included).** With `validate_sequence_numbers` off and no wait armed, the knob-off
+**The validation-off Logout (U-11, included; U-14, included by ruling R10).** With `validate_sequence_numbers` off and no wait armed, the knob-off
 arm hands a 35=5 frame without 43=Y, at any number off NextNumIn, to D4's receipt sub-arm, where today it delivers it
 and stays Active:
 1. D4 step 1 (the receipt owner, the pending mark claimed), without step 0: the knob-off arm has no W-8 absorption
@@ -839,13 +858,171 @@ and stays Active:
 5. no persist: NextNumIn not advanced (028 S4's deliver-without-advance, unchanged for every other frame);
 6. Disconnected; 7. under the knob, unless rejected or thrown, the reset point; 8. the close at the frame's exit.
 QuickFIX ends the session on such a Logout (no number check for a Logout: `fromAdmin`, a plain reply, the reset), so
-only R1's order and NextNumIn depart (D7). The route is not C-reachable (D6). A PossDup Logout with validation off
-(E2) keeps today's route, ignored by the PossDup arm before the knob-off arm; its half above NextNumIn is plan U-14.
+only R1's order and NextNumIn depart (D7). The route is not C-reachable (D6). *(Ruling R10, U-14:)* a PossDup Logout
+above NextNumIn with validation off that stage 1 passed (E2-upper) takes the same steps: the PossDup arm, which runs
+before the knob-off arm, hands a 35=5 frame above NextNumIn to them instead of ignoring it, and the endings are E1's.
+Below NextNumIn (E2-lower) the PossDup arm still ignores it (FIX-SL §4.8.7, P-2). Stage 1 runs before both arms, so
+a frame it refuses never reaches them (section "T135").
 
 **U-12 (the literal reading rejected).** No change: a PossDup Logout at or above NextNumIn is processed (rows D1, C1,
 C4, D8b, D9, D10), as FIX-TC 2(e) says: "if already received then ignore, otherwise accept and process".
 
 **U-10 (outside the class).** D14 (iii) is unchanged and recorded as limitation L-107-1 (D7).
+
+## T135 — PossDup Logout above NextNumIn, validation off, OrigSendingTime missing/late: findings and proposal
+
+**The point** (tasks.md T135; enumeration E2-upper; ruling R10, U-14). With sequence validation off and no ending wait
+armed, a peer Logout with PossDupFlag(43)=Y and MsgSeqNum(34) above NextNumIn, whose OrigSendingTime(122) is missing,
+present but unparseable, or later than SendingTime(52): does stage 1's OrigSendingTime check run first, or is the
+Logout processed per U-14? Readings at `b93b8a28` (the branch changes no `src/`), by symbol; re-derive with
+`codegraph_explore` or `git grep -n '<symbol>'`. This section proposes; the orchestrator rules.
+
+**The knob.** `SessionConfig::validate_sequence_numbers` (`include/fixpp/session/session_config.hpp`, default true;
+TOML key `validate_sequence_numbers`, read in `src/config/scalar_mappers.cpp`; no C setter, quickstart §1). Off
+(028 S2, S4): Guard (4) of `Session::on_inbound_active_` skips the too-high arm, so no ResendRequest, no
+AwaitingResend and no 103 mark; `on_inbound_active_out_of_sequence_` skips its 103 ResendRequest and Logout branches
+and Arm B, and its knob-off arm delivers a refused frame without advancing NextNumIn. `SeqnumManager::check_inbound`
+still classifies the number. The knob gates neither stage 1 nor the PossDup arm.
+
+**fixpp, validation off (the point's frame).** In `Session::on_inbound_active_`: the response test applies only with a
+wait armed; Guard (3) exempts 35=5; Guard (4) parses MsgSeqNum(34), skips the too-high arm on its
+`cfg_.validate_sequence_numbers` term, then runs stage 1 (`on_inbound_active_poss_dup_`) for every 43=Y frame
+other than 35=4, **before** `check_inbound`. Only when stage 1 returns `nullopt` (122 validated) does the frame
+reach `check_inbound` and `on_inbound_active_out_of_sequence_`, where the PossDup arm precedes the knob-off arm. So
+stage 1 runs first. Its arms, for a number above NextNumIn:
+- **122 missing (Arm C) or present and unparseable (RC#1):** `resend_gap_deadline_` first, which cannot fire: no
+  resend is outstanding with the knob off, because `ReconnectFsm::enter_awaiting_resend`'s only caller is
+  `on_inbound_active_too_high_`, reached only through the knob-gated too-high arm (recipe:
+  `git grep -n 'enter_awaiting_resend(' -- src`, then read the caller's guard). Then `consume_rejected_seqnum_`,
+  whose `check_inbound` refuses a number above NextNumIn, so nothing is consumed. Then one Reject (371=122, 373=1).
+  The session stays Active: no Logout, no event, no `fromAdmin`, no reset. These are row D7's observables; the frame
+  does not end the session.
+- **122 later than 52 (Arm D):** `consume_rejected_seqnum_` (nothing consumed), one Reject (371=122, 373=10), then
+  `send_ending_logout_`, which arms no wait for the peer's own Logout (105 T143c); the session ends. Today there is no
+  event, no `fromAdmin` and no reset. This is row D4's route and frame class, which after 107 resets under the knob
+  and reaches no `fromAdmin` (D9, P-3).
+- **122 parses, 52 does not:** stage 1 falls through (Arm D's comment: only 35=3 and 35=5 reach it, Guard (3) having
+  ended any other type); the frame is E2-upper's.
+
+So T135's "If it runs, the frame is stage-1-refused (D9's class: reset, no `fromAdmin`)" holds for the late-122
+half. The missing or unparseable half does not end the session.
+
+**fixpp, validation on (the same bytes), for contrast.**
+- No resend outstanding: the too-high arm precedes stage 1, so the frame goes to `on_inbound_active_too_high_` and
+  `on_inbound_active_too_high_logout_` (the 103 mark or the immediate acknowledgement, rows D9 and D10). 122 is never
+  read: the frame is processed as a Logout and, after 107, reaches `fromAdmin` (R7).
+- A resend outstanding: the too-high arm is skipped on its `is_awaiting_resend()` term and stage 1 runs. A missing
+  122 meets the deadline (D8c) or draws Arm C's Reject; a late one takes Arm D (row D4 names "unless a resend is
+  outstanding").
+- Fixpp's ending wait armed: the response test precedes stage 1 (C4, at any 122).
+
+**The documents.**
+- FIX-TC §4.5.1, Scenario 2 "Receive Message Standard Header" (PDF p. 9), applies to every received message:
+  - (g) "PossDupFlag(43) set to Y and OrigSendingTime(122) not specified": "Send Reject(35=3) message with
+    SessionRejectReason(373) set to 1 (Required tag missing)" and "Increment NextNumIn". No MsgSeqNum(34) condition.
+  - (f) "OrigSendingTime(122) specified is greater than SendingTime(52) and MsgSeqNum(34) as expected": a Reject with
+    373=10, "Increment NextNumIn", and optionally a Logout and the disconnect. Stated for the expected number only.
+- FIX 4.4 Vol. 2's test cases 2(f) and 2(g) (p. 40) and FIXT 1.1's (`FIX_Transport_1.1.doc`, read with `catdoc`)
+  say the same.
+- The header tables: FIX-SL p. 63 and FIX 4.4 Vol. 2 p. 13. 122 is "Required for message retransmitted as a result of
+  a ResendRequest".
+- FIX-TC Scenario 13 (p. 14): "Receive valid Logout(35=5) request message unsolicited" draws the acknowledgement. A
+  PossDup Logout that fails Scenario 2's header test is not a valid one.
+- FIX-SL §9.4 (p. 65): a Reject is for a message "received but cannot be properly processed".
+- Silent on a mode that turns off the sequence check (an engine setting, not a FIX concept), so silent on how that
+  mode orders against the 122 check.
+- FIX-SL §4.8.8 Table 3 (p. 39) has a Logout above NextNumIn draw a ResendRequest before the acknowledgement. The knob
+  forgoes that by design (028).
+- 2(g)'s "Increment NextNumIn" presumes a frame at NextNumIn. fixpp#423's rule consumes only in sequence, and with
+  the knob off nothing advances off NextNumIn (028 S4), so here nothing is consumed.
+
+**The engines** (read-only checkouts in the parent's `reference-engines/`, versions as above).
+- **QuickFIX C++** (`src/C++/Session.cpp`): `Session::nextLogout` calls `Session::verify(logout, false, false)`.
+  It reads no number, and `Session::doPossDup`, the only 122 check, is reached only from `Session::doTargetTooLow`,
+  that is, only on `verify`'s `checkTooLow` path, which a Logout never takes.
+  - So C++ processes this frame whatever its 122: `fromAdmin` in `verify`, the reply, the increment, the reset
+    under ResetOnLogout, and the disconnect.
+  - C++ has no ValidateSequenceNumbers setting (no match under `src/C++`), so there is no "validation off"
+    equivalent. Its Logout path behaves as validation off would for every Logout.
+- **QuickFIX/J** (`quickfixj-core/src/main/java/quickfix/Session.java`): `Session.nextLogout` calls
+  `Session.verify(logout, false, false)`.
+  - The too-high and too-low block is skipped, but `if (isPossibleDuplicate(msg) && !validatePossDup(msg))` sits
+    outside it. It runs at any number and whatever `ValidateSequenceNumbers`, which only feeds the two check
+    arguments of `Session.verify(Message)`.
+  - `Session.validatePossDup`:
+    - 122 > 52: `generateReject` (373=10, RefTagID 122) and `generateLogout(BAD_ORIG_TIME_TEXT)`, then `false`. No
+      `fromAdmin`, no reset and no disconnect in `nextLogout`.
+    - 122 missing, with `RequiresOrigSendingTime` (default true, `DefaultSessionFactory`; QFJ-703): a Reject with
+      373=1, then `false`, and the session stays logged on. With the setting N, the frame passes and is processed.
+  - So J's order is fixpp's.
+- **QuickFIX/Go** (`in_session.go`, `session.go`): `inSession.handleLogout` calls
+  `session.verifySelect(msg, false, false, true)`.
+  - It has no 122 check. Go's 122 check is in `inSession.doTargetTooLow`, reached only on a too-low refusal of
+    `verify`.
+  - It processes the frame: `fromAdmin`, the reply, the reset.
+  - It has no sequence-validation setting (`config/configuration.go`).
+
+**The candidates.**
+- **(A) Stage 1 first, as at the base for every knob setting.** The missing or unparseable half draws a Reject
+  (373=1), consumes nothing and keeps the session Active: outside the class, with D7's observables. The late half
+  draws a Reject (373=10) and the Logout, and ends the session: D4's frame class, the reset under the knob and no
+  `fromAdmin`. No code change: T138 changes the PossDup arm, which stage 1 precedes.
+- **(B) Skip stage 1 for a 35=5 frame above NextNumIn with validation off**, as the too-high arm does with validation
+  on. The frame is then processed per U-14 (E2-upper): the plain reply, `fromAdmin` and the reset. This is QuickFIX
+  C++'s and Go's result.
+
+**Proposed ruling: (A).** With validation off, stage 1 runs before the PossDup and knob-off arms, as it does at the
+base. A PossDup Logout above NextNumIn whose 122 is missing or unparseable draws Reject(373=1) and the session stays
+Active (outside the class). One whose 122 is later than 52 draws Reject(373=10), then the Logout, and ends the session
+with D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
+1. **The documents first.** FIX-TC 2(g) Rejects a PossDup message without 122 with no MsgSeqNum condition, and a
+   Logout that fails it is not Scenario 13's "valid" Logout. Validation off removes the sequence check (028), not the
+   header check. 2(f) is stated for the expected number, but fixpp already applies Arm D off it (below NextNumIn, and
+   above it while a resend is outstanding, row D4). (A) keeps one disposition for the frame class wherever stage 1
+   runs (SC-002, D9).
+2. **Correctness.** The missing-122 Reject is not U-11's defect, which was a peer's Logout silently ignored: the peer
+   receives a Reject naming tag 122 and can send a well-formed Logout. The late-122 frame ends the session, as 2(f)'s
+   optional Logout and disconnect allow.
+3. **QuickFIX.**
+   - QuickFIX/J gives the same order whatever `ValidateSequenceNumbers`.
+   - The departure from QuickFIX C++, the drop-in target, is the one D7 already records for D4 (Arm D's Logout resets
+     and reaches no `fromAdmin`, where QuickFIX C++ and Go process it).
+   - The owner rule's second step (QuickFIX where the documents are silent) does not reach this point, because 2(g)
+     speaks to it.
+   - **Name for B&L:** C++ checks no 122 on a Logout on any route.
+     - 122 missing or unparseable: fixpp Rejects and stays Active, where C++ processes the Logout (`fromAdmin`, the
+       reply, the reset).
+     - 122 later than 52: fixpp Rejects, writes its Logout, resets under the knob and calls no `fromAdmin`.
+   - Do this by widening D7's existing D4 Departures row to "at or below NextNumIn, or above it with validation off or
+     a resend outstanding", and adding the missing-122 half to the same row. Add no new row.
+
+**If ruled (A):**
+- **Enumeration.**
+  - Row D4's condition gains "or above it with sequence validation off".
+  - Row D7's gains "or, with validation off, above NextNumIn".
+  - Both keep their dispositions, and no row is added (R7's closed enumeration).
+- **Cells proposed for T134.**
+  - `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive`. Asserts Rj 1 (373=1), W none, fA 0,
+    R unchanged, NextNumIn unchanged, stays Active. GREEN on the base: a guard of the mutant below.
+  - `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin`. Asserts Rj 1 (373=10),
+    then the Logout, ev 1, fA 0, R {1, 1} under the knob, EOF. RED on the base: R and ev, as
+    `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin`.
+- **Mutant** *(proposed)*: T138's change routes a stage-1-refused 43=Y Logout above NextNumIn with validation off to
+  the sub-arm (stage 1 moved after the PossDup arm, or bypassed for 35=5). Both cells go RED.
+
+**Under (B):**
+- The two cells read E2-upper's values instead.
+- Stage 1 gains a 35=5, validation-off, above-NextNumIn bypass.
+- B&L records a departure from QuickFIX/J and from FIX-TC 2(g).
+
+**Observation for the orchestrator (not proposed for 107).** With validation on and no resend outstanding, and on the
+armed wait, these bytes never reach stage 1, because the too-high arm and the response test run before it. A PossDup
+Logout above NextNumIn with a missing or late 122 is therefore processed as a Logout there (C4, D9, D10), and after 107
+it reaches `fromAdmin`. Two things follow:
+- The too-high arm runs before stage 1 by the 021 order: the stage-1 comment in `Session::on_inbound_active_` says
+  "forward gaps still ResendRequest per engine parity — user decision 2026-06-04". So "refused by stage 1" depends on
+  the route above NextNumIn today.
+- (A) does not create that dependence; (B) would extend it to validation off.
 
 ## Supersession (each named in the code comment that changes it)
 
@@ -882,6 +1059,10 @@ C4, D8b, D9, D10), as FIX-TC 2(e) says: "if already received then ignore, otherw
   `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminOnce` ("fromAdmin once, for the resent frame"):
   rewritten with their re-pins (D8).
 
+- *(Ruling R10:)* the PossDup arm's "Admin possdup: always silently ignore (row 6)" (021 T005, Stage 2) for a Logout
+  above NextNumIn with sequence validation off: superseded by D11 (U-14); the new comment names "107 (B126, fixpp#719),
+  ruling R10".
+
 ## Risks
 
 - **R1. The receipt and `close()`.** A receipt opened without its owner at entry trips `enter_receipt_reset_point_`'s
@@ -897,8 +1078,8 @@ C4, D8b, D9, D10), as FIX-TC 2(e) says: "if already received then ignore, otherw
   those sites and quickstart §4's M12, M14 and M17.
 - **R6. A reset on a frame FR-006 freezes** (risk, not ruling R6). Routing every 35=5 frame at the deadline site to the
   sub-arm would also reset the PossDup Logout there. *(Amended by ruling R7:)* the PossDup Logout at the deadline now
-  resets (D8c, D8d); the risk becomes a reset or `fromAdmin` on a frame outside the class (D6, D7, E2, D14 (iii), and
-  D11f's reset; E1 left the list with ruling R9). Bound by the outside-the-class controls and the parity cells.
+  resets (D8c, D8d); the risk becomes a reset or `fromAdmin` on a frame outside the class (D6, D7, E2-lower, D14 (iii),
+  and D11f's and U-13's reset; E1 left the list with ruling R9, E2-upper with ruling R10). Bound by the outside-the-class controls and the parity cells.
 - **R7. A route the enumeration missed.** Bound by the enumeration's recipe (every MsgType-5 test, every mark claim,
   every ending write) run again at tasks time; a site the recipe finds that no row covers is a defect of this table,
   reported, not a scope change.

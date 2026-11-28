@@ -13,8 +13,8 @@ PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout
 owner's scope answer of 2026-11-28 ("107 - 1": the WHOLE class of R7 stays in 107; nothing is cut back to #719's core and
 no scope follow-up is filed).
 
-**Ruling R10 postdates the bundle.** The bundle still lists I-3, U-13 and U-14 as open. This file follows R10 where it
-settles them, and T001 asks the orchestrator to apply R10 to the bundle before `/speckit-analyze` and Gate A:
+**Ruling R10 postdates the bundle as read at `47cf929b`,** which listed I-3, U-13 and U-14 as open. This file follows
+R10 where it settles them, and T001 applied R10 to the bundle before `/speckit-analyze` and Gate A:
 - **I-3 confirmed**: on every mark route a vetoed mark's Reject is written after the Logout that acknowledges or claims
   the mark (research D11; the cells of T102 and T106 stand).
 - **U-13 outside the class**, like D11f: a pending mark ended by another frame's silent ending keeps its numbers, owes
@@ -79,7 +79,7 @@ enumeration row names it.
 **Test scope** (owner, as for 106; binding)
 - Targeted runs only. The targeted set is T028's list:
   - quickstart §5's binaries;
-  - the binaries that research D8's controls live in, which quickstart §5 omits: `session_admin_emit_toadmin_coverage`, `session_563_564_callback_send`, the ctest of `application_lifecycle_019_test`, the binary of `CapiC7Witness` (`tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`) and `session_099_routing_tests`;
+  - the binaries that research D8's controls live in, which quickstart §5 omits: `session_admin_emit_toadmin_coverage`, `session_563_564_callback_send`, the ctest `application_lifecycle_019` (binary `application_lifecycle_019_test`), the ctest `capi_inbound_frame_dispositions` (binary `capi_inbound_frame_dispositions_test`, which compiles the `CapiC7Witness` cells of `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`) and `session_099_routing_tests`;
   - every binary whose test sources the branch touches. Derive these: `git diff --name-only "$(git merge-base HEAD origin/main)" HEAD -- tests` mapped to the ctest entries of each file's CMake target.
 - The sanitizer lanes (asan, ubsan, tsan) run the same targeted set. Never `-L session`, never a full suite.
 - Exactly **one** full `ctest`, on `linux-clang-debug` in `$V` (T169), as the last test run before the labelled push.
@@ -126,7 +126,7 @@ A cell that stays GREEN under its mutant is reported as vacuous, is not counted,
 
 ## Phase 0: Pre-implementation gates (orchestrator; docs only; blocks Phase 1)
 
-- [ ] T001 **(orchestrator)** Apply ruling R10 to the bundle in `specs/107-too-low-peer-logout/` (docs only; the
+- [X] T001 **(orchestrator)** Apply ruling R10 to the bundle in `specs/107-too-low-peer-logout/` (docs only; the
   implementer does not edit the bundle):
   - **spec.md**:
     - FR-006 discloses U-13: a pending mark ended by another frame's silent ending keeps its numbers, owes no reset, and its `fromAdmin` ran at receipt.
@@ -291,7 +291,8 @@ first shows its known positive. **Blocks every later phase.**
   - `session_099_routing_tests`;
   - `capi_recovery_liveness` and `interop_thorny_recovery_us2_tests`;
   - `session_admin_emit_toadmin_coverage` and `session_563_564_callback_send`;
-  - the ctests of `application_lifecycle_019_test` and of `inbound_frame_dispositions_c7_witness_test.cpp`.
+  - `application_lifecycle_019` (binary `application_lifecycle_019_test`) and `capi_inbound_frame_dispositions` (the
+    binary that compiles `inbound_frame_dispositions_c7_witness_test.cpp`).
 
   Record the list as **the targeted set**. Every lane of Phase 13 reads it.
 - [ ] T029 The R4 base half (ruling R4; quickstart §1; contract C-9.3, C-9.10, C-9.13; plan U-3; MANDATORY).
@@ -941,7 +942,8 @@ stays ignored (E2-lower).
   missing, unparseable or later than 52. Determine whether stage 1 runs before the validation-off ignore. If it runs,
   the frame is stage-1-refused (D9's class: reset, no `fromAdmin`). If it does not, the frame is E2-upper's. Record the
   reading. The orchestrator rules on the cell to add to T134 (proposed
-  `ValidationOff107.PossDupLogoutAbove_BadOrigSendingTime_<Reading>`) before T138.
+  `ValidationOff107.PossDupLogoutAbove_BadOrigSendingTime_<Reading>`) before T138. The plan-time reading and a
+  proposed ruling are research.md's section "T135"; the implementer re-reads them on `$B`.
 - [ ] T136 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified: `W7Admin.D5_SequenceChecksOff` (`session_099_routing_tests`) and
   `ValidationCompatToggles.D5_KnobOff_FaultyLogout_CounterAdvances` (`session_validation_compat_toggles`). Neither
   feeds a readable out-of-sequence Logout.

@@ -86,7 +86,7 @@ meeting the deadline takes E-3 too, without step 4 (E-8: the reset, no `fromAdmi
 | Knob | Surface | Effect here |
 |---|---|---|
 | `reset_on_logout` | C++ `SessionConfig`, TOML (no C setter, research F-7) | step 7 runs |
-| `validate_sequence_numbers` | C++, TOML (no C setter) | off, no wait armed: *(ruling R9, U-11)* a Logout without 43=Y takes E-3 with the plain reply (E-12); a PossDup one stays ignored (plan U-14); off, wait armed: E-7 with `fromAdmin` (ruling R7) |
+| `validate_sequence_numbers` | C++, TOML (no C setter) | off, no wait armed: *(ruling R9, U-11)* a Logout without 43=Y takes E-3 with the plain reply (E-12); *(ruling R10, U-14)* a PossDup one that stage 1 passed takes E-12 above NextNumIn and stays ignored below it; off, wait armed: E-7 with `fromAdmin` (ruling R7) |
 | `logout_disconnect_timeout_ms` | C++, TOML, C | limits step 2's write (105 D-e); no wait follows (kind reply) |
 
 ## E-6. Surfaces (research D6)
@@ -156,7 +156,7 @@ Neither writes a Logout or emits the event; neither reads MsgSeqNum(34) (104 DQ-
   | `fromAdmin` | The mark | Written | Later |
   |---|---|---|---|
   | accepts | pending, no veto | as today | the acknowledgement or claim resets under the knob |
-  | rejects | pending, **veto** set | as today | no reset at the acknowledgement or claim; the best-effort Reject (RefSeqNum(45) = S) after the acknowledging or claiming Logout, by R2: the peer's Logout came first on every mark route (plan I-3) |
+  | rejects | pending, **veto** set | as today | no reset at the acknowledgement or claim; the best-effort Reject (RefSeqNum(45) = S) after the acknowledging or claiming Logout, by R2: the peer's Logout came first on every mark route (plan I-3, confirmed by ruling R10) |
   | throws | cleared before the spawn; no bound | nothing (no ResendRequest, no Logout) | Disconnected; `app_callback_threw` returned |
   | late parse failure | cleared | nothing | `close_on_late_parse_failure_` |
 
@@ -174,11 +174,12 @@ Active, LogoutSent, the liveness give-up's Logout in flight, `close(graceful)`'s
 `fromAdmin` writes no Reject; the receipt is marked rejected (no reset) and the session ends. Otherwise (fixpp's Logout
 is the response to the frame) the best-effort Reject after that Logout stays (ruling R2).
 
-## E-12. The validation-off Logout (ruling R9, U-11; research D11)
+## E-12. The validation-off Logout (ruling R9, U-11; ruling R10, U-14; research D11)
 
-The predicate: MsgType(35) 5; `check_inbound` refused it (off NextNumIn); PossDupFlag(43) not `Y`;
-`validate_sequence_numbers` off; no ending wait armed. Read in the knob-off arm of
-`on_inbound_active_out_of_sequence_`, which hands such a frame to E-3 instead of delivering it and staying Active.
+The predicate: MsgType(35) 5; `check_inbound` refused it (off NextNumIn); PossDupFlag(43) not `Y`, or *(ruling
+R10, U-14)* `Y` with the number above NextNumIn and stage 1 passed; `validate_sequence_numbers` off; no ending wait
+armed. Read in the knob-off arm of `on_inbound_active_out_of_sequence_`, and for the 43=Y frame in the PossDup arm
+that precedes it; each hands such a frame to E-3 instead of delivering or ignoring it and staying Active.
 
 | E-3 step | For this frame |
 |---|---|
@@ -190,8 +191,9 @@ The predicate: MsgType(35) 5; `check_inbound` refused it (off NextNumIn); PossDu
 | 5 | no persist: NextNumIn not advanced (028 S4) |
 | 6 to 8 | as E-3 |
 
-A PossDup Logout with validation off keeps the PossDup arm's ignore (plan U-14). Every other frame keeps the knob-off
-arm's deliver-without-advance.
+A PossDup Logout below NextNumIn with validation off keeps the PossDup arm's ignore (E2-lower; FIX-SL §4.8.7). Stage 1
+runs before both arms, so a 43=Y Logout it refuses never reaches E-12; its disposition is research's section "T135"
+(pending). Every other frame keeps the knob-off arm's deliver-without-advance.
 
 ## E-13. The owed claim reset (ruling R9, plan U-8; research D11)
 

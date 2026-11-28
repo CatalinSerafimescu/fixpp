@@ -55,7 +55,8 @@ Each is a recipe; record its output in tasks.md, not here.
   sets the Logout owner is an ending whose tail must consume or clear the owed reset (research D11), or a D11d reset
   is dropped silently; each is mapped to its consumer in tasks.md.
 - **U-13's silent endings:** `git grep -n -E 'end_session_silently_\(|record_state_transition_\(fsm_state::Disconnected\)' -- src/session/session.cpp`;
-  each site that can run while a mark is pending is a route of plan U-13 (no reset, nothing owed), recorded in tasks.md.
+  each site that can run while a mark is pending is a route of plan U-13 (ruled by R10: outside the class, no reset,
+  nothing owed), recorded in tasks.md.
 - **Prove the census can see a hit:** run the cells grep against `b93b8a28` and confirm it reports
   `LogoutWait105.PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitEofAtOnce`.
 
@@ -74,8 +75,8 @@ its rig does not reach the route.
 4. *(Ruling R7:)* the class re-pins and new cells of research D8, one cell per enumeration row that changes, and the
    parity cells of SC-002, one per frame class of research D9. Each re-pin RED on the base first.
 5. *(Ruling R9:)* research D8's R9 cells: the mark's receipt (D10, D12), the claim sites with their vetoed twins
-   (D11a to D11d, D11f), LogonSent's throw and late parse failure, and the validation-off Logout (E1, with E2's
-   control); the two U-7 re-pins edited first, RED on the base.
+   (D11a to D11d, D11f), LogonSent's throw and late parse failure, and the validation-off Logout (E1 and, since ruling R10,
+   E2-upper, with E2-lower's control); the two U-7 re-pins edited first, RED on the base.
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
 
@@ -95,7 +96,7 @@ its rig does not reach the route.
 | M12 *(re-aimed by ruling R7, which gives a too-high Logout `fromAdmin`)*: drop the PossDup-below-NextNumIn exclusion at the deadline site | `Deadline107.PossDupBelow_ResetsNoFromAdmin` |
 | M13: the deadline site keeps `send_ending_logout_` for a too-high Logout (OR-6) | `LogoutWait105.PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce`, `AboveAtTheGapDeadline_*` |
 | M14: drop the 43=Y term on the armed branch | `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait` |
-| M15: reset on the armed branch despite a reject | `Armed_TooLow_FromAdminRejects_NoReset` |
+| M15: reset on the armed branch despite a reject | `Armed107.TooLow_FromAdminRejects_NoReject_NoReset` (renamed by ruling R8 from `TooLowPeerLogout107.Armed_TooLow_FromAdminRejects_NoReset`) |
 | M16: route the deadline site's PossDup Logout to the sub-arm (drop its 43=Y term) | `LogoutWait105.PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait` |
 | M17: drop the armed branch's "MsgSeqNum(34) not 0" term | `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` |
 | M18 *(R7)*: drop `fromAdmin` from LogoutSent | `LogoutSent107.FromAdminOnce_ThenDisconnected_ThenReset`, the A7 parity cell |
@@ -118,8 +119,11 @@ its rig does not reach the route.
 | M35 *(R9, U-8)*: no receipt marker at `send_ending_logout_`'s owed reset | `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset` |
 | M36 *(R9, U-11)*: keep the knob-off arm's delivery for a Logout (the session stays) | `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets`, `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept` |
 | M37 *(R9, U-11)*: advance NextNumIn on the validation-off Logout, or write the too-low Text | `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets` |
-| M38 *(R9, U-11)*: route a PossDup Logout with validation off to the sub-arm | `ValidationOff107.PossDupLogout_Ignored_StaysActive` |
+| M38 *(R9, U-11; re-aimed by ruling R10)*: route a PossDup Logout **below** NextNumIn with validation off to the sub-arm | `ValidationOff107.PossDupLogoutBelow_Ignored_StaysActive` (renamed from `ValidationOff107.PossDupLogout_Ignored_StaysActive` by R10's split) |
 | M39 *(R9, U-9)*: write a Reject in LogonSent | `LogonSent107.FromAdminRejects_NoReject_NoReset` |
+| M40 *(US2's reply)*: the sub-arm writes `acknowledge_peer_logout_`'s plain reply in place of the too-low Logout | `TooLowPeerLogout107.Reply_OneTooLowLogoutNoPlainReplyNo1409` *(proposed)*, the re-pinned T143b cells, `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce` |
+| M41 *(R10, U-14)*: keep the PossDup arm's ignore for a Logout above NextNumIn with validation off | `ValidationOff107.PossDupLogoutAbove_EndsAndResets` *(proposed)* |
+| M42 *(R10, U-13)*: keep the owed claim reset across another frame's silent ending | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed)* |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).
@@ -127,10 +131,16 @@ timestamp).
 ## 5. Test scope, sanitizers and the one full run
 
 Owner scope (as 106): targeted runs by label or binary on each lane, plus ONE full `ctest` on `linux-clang-debug`.
-- Targeted: `session_107_tests`, `session_105_tests`, `session_104_tests`, `session_103_tests`, `session_537_gap_deadline`,
-  `capi_recovery_liveness`, `interop_thorny_recovery_us2_tests`, `session_inbound_poss_dup_tolerance`,
-  `session_unparseable_frame_disposition`, and since ruling R9 the binaries of `test_validation_compat_toggles.cpp` and
-  `test_099_dispatch_sites.cpp` (re-derive the exact ctest names from the CMake files).
+- Targeted: `session_107_tests`, `session_105_tests`, `session_105_seam_tests`, `session_104_tests`, `session_103_tests`,
+  `session_537_gap_deadline`, `capi_recovery_liveness`, `interop_thorny_recovery_us2_tests`,
+  `session_inbound_poss_dup_tolerance`, `session_unparseable_frame_disposition`; since ruling R9
+  `session_validation_compat_toggles` and `session_099_routing_tests` (the entry that compiles
+  `test_099_dispatch_sites.cpp`); and the entries that hold research D8's other controls:
+  `session_admin_emit_toadmin_coverage`, `session_563_564_callback_send`, `application_lifecycle_019` (binary
+  `application_lifecycle_019_test`) and `capi_inbound_frame_dispositions` (binary
+  `capi_inbound_frame_dispositions_test`, which compiles the `CapiC7Witness` cells of
+  `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`). Re-derive each name from the CMake files at tasks time;
+  plus every entry whose test sources the branch touches.
 - ASan, UBSan, TSan: the same targeted binaries.
 - The whole pytest suite (the C ABI binding is unchanged; this proves it).
 - MSVC: the new test target and the touched ones built with `-k 0` before the first labelled push.
