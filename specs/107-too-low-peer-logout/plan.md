@@ -83,7 +83,8 @@ deadline cases into 107 (OR-6, OR-7).
    and R-7 (`B-544-1`, `L-497-1`): the received-Logout endings are ungated once-per-connection work with no zero
    claimed (`L-497-1` condition (7), tasks T157a); the frames are found by recipe (Technical Context, Constraints); the
    route witness is tasks T163c, the per-message regression guard tasks T163b. R19: every site that claims a pending
-   too-high mark reads its veto, the receipt sub-arm's included (data-model E-13); no received frame reaches
+   too-high mark reads its veto (as scoped by ruling R20: where the veto can change an outcome), the receipt sub-arm's
+   included (data-model E-13); no received frame reaches
    `fromAdmin` twice, so a too-high Logout that meets the gap deadline while a mark is pending takes row D8b's ending
    with no `fromAdmin` (row D12's rule governs the delivery). Cells tasks T106a, mutant M49 (T122b), the claim-site
    census at the head tasks T113a and T145.
@@ -386,7 +387,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 | D3 | the MsgSeqNum-0 silent ending's existing cells that T017 lists (T091) |
 | D6 | `Outside107.PossDupLogoutBelow_ValidOrigSendingTime_IgnoredStaysActive` *(proposed; T091a)* |
 | D7 | validation on: `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)*; validation off, above NextNumIn (R11): `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` (T134); validation on, above NextNumIn with a resend outstanding: `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)* |
-| D11f, U-13 | T107's cells and controls |
+| D11f, U-13 | T107's cells and controls; T107a's vetoed and unvetoed pairs at `close(terminal)` and `Engine::stop()` (ruling R20) |
 | D12 | T103; at the gap deadline the frame is row D8b's with no `fromAdmin` (ruling R19), pinned by T106a |
 | D13 | `TooHighLogout107.LogoutWhileTheBoundAcks_Drained_NoSecondFromAdmin` *(proposed; T108a)* |
 | D14 (iii) | the 105 `Absorb` cells (T126) |
@@ -423,6 +424,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 
 - Round 1 applied 2026-11-28: Codex P1=4 P2=4 P3=1; Opus post-judging P1=1 P2=8 P3=5; rewrite addresses root causes 1–5 and rulings R16, R17. Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_adversarial_review.md.
 - Round 2 applied 2026-11-28: Codex P1=1 P2=1 P3=1; Opus post-judging P1=0 P2=2 P3=5; rewrite addresses root causes 1–2 and rulings R18, R19. Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_2_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_2_adversarial_review.md.
+- Round 3 (loop instance 1) closed 2026-11-28 at the rewrite cap: Codex P1=1 P2=0 P3=0; Opus post-judging P1=0 P2=1 P3=3. R20 settles Codex F-1; R21 takes the targeted re-run. The R20 pass is applied in this commit ("107: R20 pass (Gate A loop instance 1 residue)"). Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_3_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_3_adversarial_review.md.
 
 ### Round 1 — disagreements
 

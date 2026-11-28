@@ -223,7 +223,8 @@ are the round-2 rewrite's (plan, "Gate A").
   run-thread rig through the reset unit (ruling R18; plan, Constitution Check; tasks T157a, T163c).
 - Q: The receipt sub-arm claims a pending too-high mark at its entry (Arm B, the gap deadline, the knob-off and PossDup
   arms). Does its claim read the mark's veto, and does a too-high Logout that meets the gap deadline while the mark is
-  pending reach `fromAdmin`? → A: Every site that claims the mark reads the veto: a vetoed mark gets no reset at the
+  pending reach `fromAdmin`? → A: Every site that claims the mark reads the veto (as scoped by ruling R20: where the veto
+  can change an outcome): a vetoed mark gets no reset at the
   sub-arm's reset point, and its Reject (RefSeqNum(45) = the mark's MsgSeqNum) is written after the sub-arm's Logout
   (I-3). No received frame reaches `fromAdmin` twice: the mark's receipt already delivered the too-high Logout (row
   D10), so where rows D8b and D12 match one frame, row D12's rule governs the delivery and the frame takes row D8b's
@@ -400,7 +401,7 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   MUST make the reset under the knob at its Disconnected, after `onLogout`, unless the mark carries a veto;
   *(ruling R16)* so MUST the peer's resent Logout at NextNumIn that claims the mark (row D11e): a vetoed mark gets no
   reset there, the session still ends, that Logout's own `fromAdmin` delivery stands, and at most one Reject is written
-  per MsgSeqNum (no second Reject for the same number when that delivery also rejects); *(ruling R19)* so MUST every other site that claims the mark, the receipt sub-arm's claim at Arm B, the
+  per MsgSeqNum (no second Reject for the same number when that delivery also rejects); *(ruling R19)* so MUST every other site that claims the mark (as scoped by ruling R20: where the veto can change an outcome), the receipt sub-arm's claim at Arm B, the
   gap deadline and the knob-off and PossDup arms included (a vetoed mark gets no reset at the sub-arm's reset point, its
   Reject written after the sub-arm's Logout), and a too-high Logout that meets the gap deadline while the mark is pending
   MUST NOT reach `fromAdmin` (the mark's receipt delivered it; FR-008); a
