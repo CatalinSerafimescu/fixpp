@@ -1584,16 +1584,15 @@ private:
     // armed: an armed wait routes a 35=5 frame to on_inbound_ending_response_ first.
     [[nodiscard]] bool is_receipt_too_low_logout_(
         fixpp::session::detail::FrameHeader const& hdr) const noexcept;
-    // 107 (B126, fixpp#719; research decisions D1 to D5; data-model E-2 to E-4): the receipt sub-arm
-    // for is_receipt_too_low_logout_'s frame, and at the gap deadline for that frame or a too-high
-    // Logout without PossDupFlag(43)=Y (data-model E-1b), which resend_gap_deadline_ hands it with
-    // the deadline's Text(58); beside on_inbound_active_logout_. Absorbed during an
-    // ending in progress (W-8); otherwise it owns the receipt, claims a pending too-high mark,
-    // writes the Logout through inbound_logout_leaf_ (the reply kind; text is its Text(58)),
-    // emits the sequence_numbers_reset event in Active, calls fromAdmin (a reject adds the
-    // best-effort Reject), records Disconnected and, under reset_on_logout unless fromAdmin
-    // rejected or threw, runs FIXPP_RECEIVED_LOGOUT_RESET_POINT. It persists nothing and does not
-    // advance NextNumIn.
+    // 107 (B126, fixpp#719; research decisions D1 to D5; data-model E-2 to E-4): the receipt
+    // sub-arm for is_receipt_too_low_logout_'s frame, and at the gap deadline for that frame or a
+    // too-high Logout without PossDupFlag(43)=Y (data-model E-1b), which resend_gap_deadline_ hands
+    // it with the deadline's Text(58); beside on_inbound_active_logout_. Absorbed during an ending
+    // in progress (W-8); otherwise it owns the receipt, claims a pending too-high mark, writes the
+    // Logout through inbound_logout_leaf_ (the reply kind; text is its Text(58)), emits the
+    // sequence_numbers_reset event in Active, calls fromAdmin (a reject adds the best-effort
+    // Reject), records Disconnected and, under reset_on_logout unless fromAdmin rejected or threw,
+    // runs FIXPP_RECEIVED_LOGOUT_RESET_POINT. It persists nothing and does not advance NextNumIn.
     [[nodiscard]] inbound_result_t on_inbound_active_too_low_logout_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route, std::string_view sending_time, std::string_view text) noexcept;

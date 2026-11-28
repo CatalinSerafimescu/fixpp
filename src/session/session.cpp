@@ -5816,10 +5816,9 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_ga
     // 107 (B126, fixpp#719; data-model E-1b, E-4): the receipt sub-arm, with the deadline's
     // Logout as its step 2's; the text and the stamp live in this frame across its await.
     if (receipt_route != nullptr) {
-        FIXPP_INBOUND_SPLIT_AWAIT(
-            lo, tic,
-            on_inbound_active_too_low_logout_(tic, receipt_frame, hdr, *receipt_route, st52.value,
-                                              text));
+        FIXPP_INBOUND_SPLIT_AWAIT(lo, tic,
+                                  on_inbound_active_too_low_logout_(
+                                      tic, receipt_frame, hdr, *receipt_route, st52.value, text));
         co_return lo;
     }
     // 105 (research D2 item 1): an R-2 ending, through send_ending_logout_, which claims a
@@ -6870,11 +6869,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     // sub-arm with the deadline's Logout. The PossDup Logout at the deadline keeps the deadline's
     // own ending here.
     {
-        bool const deadline_receipt =
-            is_receipt_too_low_logout_(hdr) ||
-            (cfg_.validate_sequence_numbers &&
-             chk_error == fixpp::core::error::session_seqnum_too_high && hdr.msg_type == "5" &&
-             hdr.poss_dup_flag != "Y");
+        bool const deadline_receipt = is_receipt_too_low_logout_(hdr) ||
+                                      (cfg_.validate_sequence_numbers &&
+                                       chk_error == fixpp::core::error::session_seqnum_too_high &&
+                                       hdr.msg_type == "5" && hdr.poss_dup_flag != "Y");
         FIXPP_INBOUND_SPLIT_AWAIT(
             expired, tic,
             resend_gap_deadline_(tic, hdr, frame, deadline_receipt ? &route : nullptr));
