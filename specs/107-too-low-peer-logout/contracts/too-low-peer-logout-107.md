@@ -260,7 +260,8 @@ Notes on the rows:
   `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection. *(Rulings R23 to R26, re-keyed by ruling R27:)* a reset
   or a Reject owed by a claim is made only if the claiming Logout got its MsgSeqNum. One that got it resets, or is
   followed by the vetoed mark's Reject, whatever happens to it after (a store or write failure, an unanswered Logout,
-  the cut route); one that never got it makes no reset and writes no Reject: its `toAdmin` threw, its number could not
+  the cut route), except where `close()`'s reset wait expires first (B-104-2's bound; B-104-1's "a receipt `close()`
+  could not wait for"; data-model E-13, "What follows"); one that never got it makes no reset and writes no Reject: its `toAdmin` threw, its number could not
   be assigned, the replay gate refused it, its build failed, a timer won before the assignment and the writer never assigned, or, for a
   `close(graceful)` escalated before phase 1 started, no Logout was begun. *(Ruling R28 (3):)* a reset or Reject owed
   for a Logout in flight is settled only once that Logout's writer has assigned its number or failed before assigning,

@@ -356,7 +356,7 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
 - **LogoutSent and LogonSent, a Logout whose MsgSeqNum(34) is missing, unparseable or 0, or a PossDup Logout below NextNumIn** *(ruling R13)*: the frame still ends LogoutSent's wait (`close()` is woken) and LogonSent's arm, as today (104 DQ-14). The first gets no `fromAdmin` and no reset; the second, with any OrigSendingTime(122), gets the reset under the knob and no `fromAdmin`. Neither arm runs stage 1, so a PossDup Logout at or above NextNumIn there is processed as a readable Logout whatever its 122 (FR-012; data-model E-8, E-9).
 - **A too-low Logout while AwaitingResend**: same path as Active (Arm B); covered by Story 1.
 - **mTLS / identity refusal**: the identity gates run before the sequence check (106 D1); a refused identity never reaches this path. Unchanged.
-- **The frame's Logout does not fit the 256-byte Logout buffer** (very long CompIDs; the too-low Logout, the deadline's Logout or the plain reply): the session still ends; the reset rule must not depend on the write having succeeded (contract C-1.5, C-2.1).
+- **The frame's Logout does not fit the 256-byte Logout buffer** (very long CompIDs; the too-low Logout, the deadline's Logout or the plain reply): the session still ends; the frame's own receipt reset must not depend on the write having succeeded (contract C-1.5, C-2.1). A claim's owed reset or Reject follows FR-013 instead: a Logout that does not fit never gets its MsgSeqNum, so it makes neither (rulings R27, R28).
 - **onLogout ordering**: onLogout must see the numbers before the reset, as on every other received-Logout reset (B-104-1).
 - **A peer Logout while fixpp's liveness give-up Logout is being written**: at NextNumIn or above it, the routes above apply (no Reject on a rejecting `fromAdmin`, ruling R8); otherwise the conditions of limitation L-107-1 apply, stated once and quoted in contract C-8.5, research decision D7 and tasks T157: with sequence validation on, a peer Logout that arrives while the liveness give-up's Logout is being written, and that the give-up's ending absorbs (below NextNumIn without PossDupFlag(43)=Y, or any Logout at the gap deadline), gets no `fromAdmin` and no reset, while a Logout at or above NextNumIn at the same moment gets both. With sequence validation off no Logout is absorbed: the knob-off arm has no W-8 absorption and no resend is ever outstanding, so such a Logout takes row E1's route (data-model E-12 step 0). The absorbed Logout is outside the class (plan U-10, ruling R9): the give-up's ending owns the end (105 C-2 W-8).
 - **A store failure during the reset unit**: handled as on the other received-Logout reset points (104's reset unit: logged, not retried, 104 contract RT-4; a persistent store that refused keeps its pre-reset numbers until the next reset, L-104-2); no new failure mode.
@@ -423,7 +423,8 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   mark's acknowledgement or claim, its Reject written after the Logout that acknowledges or claims the mark (plan I-3, confirmed by ruling R10: the mark is set only while no Logout of fixpp's is in flight and no close or stop has begun, so the peer's Logout came first, fixpp's Logout is the response, and FR-011 does not apply); a throwing one MUST end the session with
   `app_callback_threw`, with nothing written and no bound left; a late parse failure of the frame MUST clear the mark
   and close the session (092 contract C-6), with nothing written, no bound and no reset. The ending that claims a pending mark (FR-010's list)
-  MUST make the reset under the knob at its Disconnected, after `onLogout`, unless the mark carries a veto;
+  MUST make the reset under the knob at its Disconnected, after `onLogout`, unless the mark carries a veto
+  *(subject to the number-assignment condition below, rulings R27, R28)*;
   *(ruling R16)* so MUST the peer's resent Logout at NextNumIn that claims the mark (row D11e): a vetoed mark gets no
   reset there, the session still ends, that Logout's own `fromAdmin` delivery stands, and at most one Reject is written
   per MsgSeqNum (no second Reject for the same number when that delivery also rejects); *(ruling R19)* so MUST every other site that claims the mark (as scoped by ruling R20: where the veto can change an outcome), the receipt sub-arm's claim at Arm B, the
@@ -435,7 +436,8 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   data-model E-13.)* A reset or a vetoed mark's Reject owed by the claim of an ending of fixpp's (FR-010's list), and the
   veto Reject of the receipt sub-arm's claim, are owed only once the claiming Logout gets its MsgSeqNum: at its writer's assignment, or
   at the claim when that Logout already has its number. A claiming Logout that got its number resets, or is followed by
-  the Reject, whatever happens to it after; one that never gets its number makes neither the reset nor the Reject
+  the Reject, whatever happens to it after, except where `close()`'s reset wait expires first (B-104-2's bound;
+  B-104-1's "a receipt `close()` could not wait for"; data-model E-13, "What follows"); one that never gets its number makes neither the reset nor the Reject
   (contract C-9.12 and data-model E-13 place each exit). An outcome keyed to a Logout in flight whose writer is
   unresolved MUST stay pending until that writer assigns or fails before assigning, and no other ending,
   `close(graceful)` included, may discard it meanwhile. When `close(graceful)`'s grace ends its wait first, a reset
