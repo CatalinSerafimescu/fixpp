@@ -216,6 +216,10 @@ TEST(OneMsgType101, W101_26_AThenDThenA_FixtOff_Initiator) {
 }
 
 // ── W101-27: US3 scenario 8, controls (the recorded endings, unchanged) ──────────────────
+//
+// 107 (B126, fixpp#719), rulings R7 and R33 (claim-ok: the Supersession table's required ruling
+// ids): the LogoutSent clause is re-pinned, since the peer's Logout confirming close(graceful) now
+// reaches fromAdmin (row A7); every other clause is the ending 101 recorded.
 
 // The ending of one frame on a fresh session, as `describe` prints it.
 std::string control(const Spec& sp, Arm arm,
@@ -240,7 +244,7 @@ TEST(OneMsgType101, W101_27_OneMsgType_Fix44Validating) {
               "sent: none");
     EXPECT_EQ(control(spec(Kind::fix44), Arm::LogoutSent,
                       [](const Rig101& r) { return r.frame("5", 2); }),
-              "LogoutSent->Disconnected | in 2->2 | out# 3->3 | fromApp=0 fromAdmin=0 toAdmin=0 "
+              "LogoutSent->Disconnected | in 2->2 | out# 3->3 | fromApp=0 fromAdmin=1 toAdmin=0 "
               "toApp=0 | sent: none");
 }
 TEST(OneMsgType101, W101_27_OneMsgType_FixtOff) {
@@ -258,7 +262,7 @@ TEST(OneMsgType101, W101_27_OneMsgType_FixtOff) {
         "Active->Active | in 2->3 | out# 2->2 | fromApp=1 fromAdmin=0 toAdmin=0 toApp=0 | sent: "
         "none");
     EXPECT_EQ(control(off, Arm::LogoutSent, [](const Rig101& r) { return r.frame("5", 2); }),
-              "LogoutSent->Disconnected | in 2->2 | out# 3->3 | fromApp=0 fromAdmin=0 toAdmin=0 "
+              "LogoutSent->Disconnected | in 2->2 | out# 3->3 | fromApp=0 fromAdmin=1 toAdmin=0 "
               "toApp=0 | sent: none");
 }
 

@@ -1029,6 +1029,12 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
   fixpp#719), ruling R13" (research Supersession).
 - [ ] T081 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `session_563_564_callback_send` and the
   `application_lifecycle_019_test` ctest are GREEN. Commit `H3`, then `codegraph sync`.
+  *(Ruling R33:)* the gate also runs `session_101_tests`, and its re-pins are GREEN at the head, each by its
+  `--gtest_filter`: `UnaskedResetAck104.Mtls_Unauthorised_NoReset` (`session_104_tests`), whose authorised twin counts
+  the mTLS gate's event only from a mark taken after its first connection ends (the T013 census row on that twin's
+  comment read "not this route": a census miss); `OneMsgType101.W101_27_OneMsgType_Fix44Validating` and
+  `OneMsgType101.W101_27_OneMsgType_FixtOff` (`session_101_tests`), re-pinned to fromAdmin=1 for the LogoutSent Logout
+  (R7, row A7). The twin is shown RED under a seeded event on its admitted path.
 
 ### Mutant arms (in `$M` at `H3`)
 
