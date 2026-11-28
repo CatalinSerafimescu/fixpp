@@ -208,8 +208,8 @@ Logout has arrived (step 9 audit; accepted by ruling R14 for Gate A).
 
   | `fromAdmin` | The mark | Written | Later |
   |---|---|---|---|
-  | accepts | pending, no veto | as today | the acknowledgement or claim resets under the knob |
-  | rejects | pending, **veto** set | as today | no reset at the acknowledgement or claim; the best-effort Reject (RefSeqNum(45) = S) after the acknowledging or claiming Logout, by R2: the peer's Logout came first on every mark route (plan I-3, confirmed by ruling R10) |
+  | accepts | pending, no veto | as today | the acknowledgement or claim resets under the knob; *(rulings R27, R28)* a claim only once its claiming Logout has its MsgSeqNum (E-13) |
+  | rejects | pending, **veto** set | as today | no reset at the acknowledgement or claim; the best-effort Reject (RefSeqNum(45) = S) after the acknowledging or claiming Logout, by R2: the peer's Logout came first on every mark route (plan I-3, confirmed by ruling R10); *(rulings R27, R28)* after a claiming Logout only once it has its MsgSeqNum, and not once the transport is gone (E-13) |
   | throws | cleared before the spawn; no bound | nothing (no ResendRequest, no Logout) | Disconnected; `app_callback_threw` returned |
   | late parse failure | cleared | nothing | `close_on_late_parse_failure_` |
 
@@ -217,7 +217,8 @@ Logout has arrived (step 9 audit; accepted by ruling R14 for Gate A).
   ending (ruling R19; E-13's sub-arm row). The bound's acknowledgement calls none (it has
   no frame); it reads the veto.
 - Claimed by an ending of fixpp's (a later frame's `send_ending_logout_`, `close(graceful)`, the liveness give-up, the
-  bound's refused claim): that ending's Disconnected, then under the knob, unless vetoed, the reset (E-13).
+  bound's refused claim): that ending's Disconnected, then under the knob, unless vetoed, the reset (E-13), *(rulings
+  R27, R28)* only once the claiming Logout has its MsgSeqNum.
 - *(Ruling R16, row D11e)* Claimed by the peer's resent Logout at NextNumIn (`on_inbound_active_logout_`'s claim): the
   claim reads the veto, so a vetoed mark gets no reset and the session ends; that Logout's own `fromAdmin` delivery
   stands; at most one Reject per MsgSeqNum (E-13).

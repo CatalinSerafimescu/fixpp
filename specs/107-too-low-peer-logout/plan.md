@@ -53,7 +53,7 @@ deadline cases into 107 (OR-6, OR-7).
    PossDup Logout below NextNumIn or one stage 1 refuses: the reset, no `fromAdmin`; MsgSeqNum(34) missing,
    unparseable or 0, a refused identity, an unreadable frame, an acceptor's first frame: neither). New in the class:
    LogoutSent and LogonSent gain `fromAdmin` (LogonSent with either knob); the too-high Logout gains `fromAdmin` on
-   every route (103 Risk R8 lifted); the ending that claims a pending too-high mark gains the reset; the PossDup and
+   every route (103 Risk R8 lifted); the ending that claims a pending too-high mark gains the reset (once its claiming Logout has its MsgSeqNum, item 15); the PossDup and
    Arm-D Logouts at their endings gain the reset; the armed route's reset for a MsgSeqNum(34) of 0 is withdrawn.
    *(Ruling R9:)* the validation-off out-of-sequence Logout (enumeration E1) joins the class and ends the session;
    *(ruling R10, U-14)* so does the validation-off PossDup Logout above NextNumIn that stage 1 passed (E2-upper).
@@ -63,7 +63,8 @@ deadline cases into 107 (OR-6, OR-7).
 10. **Ruling R9 (research decision D11).** The 103 mark's `fromAdmin` runs at receipt, after the mark is set and before
    fixpp's ResendRequest (U-7); a rejecting one's veto travels with the mark, so the acknowledgement or the claim makes
    no reset, and its Reject follows the Logout that acknowledges or claims the mark (I-3, confirmed by ruling R10). The ending
-   that claims a pending mark owes the reset, decided at the claiming site and consumed after its Disconnected (U-8).
+   that claims a pending mark owes the reset, decided at the claiming site and consumed after its Disconnected (U-8);
+   *(rulings R27, R28, item 15)* it is acted on only once the claiming Logout has its MsgSeqNum.
    LogonSent's rejecting `fromAdmin` writes no Reject (U-9). With sequence validation off, an out-of-sequence Logout
    without 43=Y takes the receipt sub-arm with a plain reply and ends the session (U-11). U-10 stays outside the class
    as limitation L-107-1; U-12's literal reading is rejected (no change). *(Ruling R10:)* I-3 confirmed; U-13 outside
@@ -342,7 +343,9 @@ The sub-arm claims the pending too-high mark at its entry for all four callers, 
   a vetoed claim's owed Reject instead; data-model E-13); the consuming ending runs the shared
   reset-point sequence after its own Disconnected. A pump-frame consumer holds the receipt `pending` so `close()` waits
   for it (B-104-2); `close(graceful)` runs its own with no marker, so it never waits on itself. Terminal endings, the
-  stop, the transport reinstall and the exception exits clear the flag with no reset. A cell per claim site, with a
+  stop, the transport reinstall and the exception exits clear the flag with no reset. *(Rulings R27, R28; data-model
+  E-13.)* The flag is acted on only once the claiming Logout has its MsgSeqNum, a consumer clears one that never
+  became actionable, and one keyed to a Logout in flight waits for that Logout's writer. A cell per claim site, with a
   vetoed twin (research decision D8).
 - **U-9, LogonSent's `fromAdmin` endings.** A reject writes no Reject and makes no reset, the session never having
   become Active; a throw ends with `app_callback_threw`, no reset; a late parse failure closes, no reset.

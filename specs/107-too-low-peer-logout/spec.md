@@ -231,6 +231,25 @@ are the round-2 rewrite's (plan, "Gate A").
   ending (the deadline's Logout, the event, Disconnected, the reset under the knob unless vetoed) with no `fromAdmin`
   (ruling R19; FR-006, FR-008, FR-013; data-model E-13; tasks T106a, T122b).
 
+### Session 2026-11-28 (R26–R28)
+
+Orchestrator rulings R26 to R28 under the owner's delegation, recorded in the parent repository's
+`decisions/speckit/107-too-low-peer-logout-owner-rulings.md`; flagged for the owner's review at merge. R27 supersedes
+the exit-keyed parts of rulings R23 (1), R24 (1), R25 and R26.
+
+- Q: Where is a vetoed claim's owed Reject recorded? → A: In the same strand-only `Session` field as the owed reset
+  (`none`, `reset` or `reject`), read there by every writer of that Reject, whichever Logout acknowledged the claim
+  (ruling R26; data-model E-13).
+- Q: When is a claim's reset, or a vetoed mark's Reject, owed? → A: Only once the claiming Logout gets its MsgSeqNum,
+  at one assignment point per writer. One that got its number resets, or draws the Reject, whatever happens to it
+  after; one that never gets it makes neither, the replay gate's refusal and a build failure included (ruling R27;
+  FR-013; contract C-9.12; tasks T105, T106b to T106d).
+- Q: What happens to an outcome keyed to a Logout still in flight? → A: A claim landing after that Logout has its
+  number is actionable at once. Otherwise the outcome stays pending until that Logout's writer assigns or fails before
+  assigning, and no other ending discards it meanwhile. When `close(graceful)`'s grace ends its wait first, a reset that
+  becomes due at the later assignment is still made, and the Reject is not written, since the transport is gone
+  (ruling R28; FR-013, SC-001, SC-002; tasks T106b, T106d).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A session configured to reset on Logout resets when the peer's Logout is too low (Priority: P1)
@@ -303,7 +322,12 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
    session whose identity is not authorised, nothing is delivered and nothing resets, with either knob.
 3. **Given** a too-high peer Logout acknowledged at once, or at its 103 bound, or by another ending of fixpp's that
    claims its pending mark (the gap deadline, `close(graceful)`, the liveness give-up), **When** the session ends,
-   **Then** `fromAdmin` has seen the Logout once and the numbers are reset under the knob; a `close(terminal)`, an
+   **Then** `fromAdmin` has seen the Logout once and the numbers are reset under the knob, on a claim only once the
+   claiming Logout gets its MsgSeqNum *(rulings R27, R28)*: a claiming Logout that never gets its number makes no reset
+   and draws no Reject for a vetoed mark; an outcome keyed to a claiming Logout whose writer has not yet resolved stays
+   pending until that writer assigns or fails, and a reset that becomes due after `close(graceful)`'s grace has ended
+   its wait is still made, its Reject not written once the transport is gone (FR-013; contract C-9.12; tasks T105, T106b
+   to T106d); a `close(terminal)`, an
    `Engine::stop()` or the transport's end while the mark is pending keeps the numbers. *(Ruling R9:)* on the 103 mark
    route `fromAdmin` sees the Logout when it arrives, before fixpp's ResendRequest; when it rejects, nothing is reset at
    the acknowledgement or the claim.
@@ -363,7 +387,8 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   the armed wait at any number, Arm B, the gap deadline for every frame class, the Arm-D Logout after its Reject, the
   too-high Logout acknowledged at once or at its bound, and the ending of fixpp's that claims a pending too-high mark
   (the gap deadline or another `send_ending_logout_` caller, `close(graceful)`, the liveness give-up, and the 103
-  bound's refused claim, which hands the reset to the Logout in flight, row D11d), and *(ruling R9)*
+  bound's refused claim, which hands the reset to the Logout in flight, row D11d; *(rulings R27, R28)* each subject to
+  FR-013's number-assignment condition), and *(ruling R9)*
   the out-of-sequence Logout with sequence validation off (FR-014), and *(ruling R10, U-14)* the PossDup one above
   NextNumIn with sequence validation off that stage 1 passed. On routes where fixpp writes a Logout for the
   frame, `fromAdmin` MUST run after that Logout (ruling R1), except on the 103 mark route and the endings that claim
@@ -406,7 +431,16 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   Reject written after the sub-arm's Logout), and a too-high Logout that meets the gap deadline while the mark is pending
   MUST NOT reach `fromAdmin` (the mark's receipt delivered it; FR-008); a
   `close(terminal)`, `Engine::stop()`, the transport's end or a transport reinstall MUST NOT, and MUST leave no reset
-  owed, and no veto, to a later connection (research decision D11, plan U-8).
+  owed, and no veto, to a later connection (research decision D11, plan U-8). *(Rulings R27 and R28; contract C-9.12;
+  data-model E-13.)* A reset or a vetoed mark's Reject owed by the claim of an ending of fixpp's (FR-010's list), and the
+  veto Reject of the receipt sub-arm's claim, are owed only once the claiming Logout gets its MsgSeqNum: at its writer's assignment, or
+  at the claim when that Logout already has its number. A claiming Logout that got its number resets, or is followed by
+  the Reject, whatever happens to it after; one that never gets its number makes neither the reset nor the Reject
+  (contract C-9.12 and data-model E-13 place each exit). An outcome keyed to a Logout in flight whose writer is
+  unresolved MUST stay pending until that writer assigns or fails before assigning, and no other ending,
+  `close(graceful)` included, may discard it meanwhile. When `close(graceful)`'s grace ends its wait first, a reset
+  that becomes due at the writer's later assignment MUST still be made, and the Reject MUST NOT be written, since the
+  transport is gone (tasks T105, T106b to T106d).
 - **FR-014** *(ruling R9, U-11)*: With `validate_sequence_numbers` off and no ending wait armed, a peer Logout off
   NextNumIn without PossDupFlag(43)=Y MUST end the session as a receipt: one plain reply Logout (no Text: the sequence check whose result §4.8.1's Text
   reports is off; research decision D11), the
@@ -439,8 +473,8 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
 
 ### Measurable Outcomes
 
-- **SC-001**: With `reset_on_logout` on, after a too-low peer Logout, or a too-high one at the gap deadline, or (ruling R7) any received Logout that ends the session and whose frame class resets (FR-010, FR-012), the next session starts from the initial sequence numbers on every route a peer can drive that can set the knob (Engine initiator, Engine acceptor, direct Session, a TOML-configured session) — zero manual resets needed. The C ABI and Python have no `reset_on_logout` surface (ruling R6); the C route is SC-003's.
-- **SC-002** *(widened by ruling R7)*: For every frame class of research decision D9, on every route of the closed enumeration that ends on that frame, the session resets or not depending only on the knob and on `fromAdmin`'s result, and `fromAdmin` is reached or not depending only on the frame class, never on the route (the state, an ending wait, the gap deadline, the 103 mark, another ending's claim): the parity cells read the same stored numbers, the same `fromAdmin` count and, for a rejecting `fromAdmin`, the Reject count FR-011 gives that route. The reply written, the event and NextNumOut may differ by route, as each row's "After 107" states; with `reset_on_logout` off "the same stored numbers" means the same NextNumIn, since NextNumOut moves with what the route writes (contract C-2.2). *(Ruling R11:)* the stage-1-refused class's membership depends on `validate_sequence_numbers` and on whether a resend is outstanding, for a PossDup(43=Y) Logout above NextNumIn with OrigSendingTime(122) later than SendingTime(52): with validation off, or with validation on and a resend outstanding (the too-high arm is skipped then, so stage 1 runs), it is stage-1-refused (row D4); with validation on and no resend outstanding the same bytes take the too-high arm and are a readable Logout (rows C4, D9, D10), so the parity cells key those instances on validation off or a resend outstanding (tasks T144).
+- **SC-001**: With `reset_on_logout` on, after a too-low peer Logout, or a too-high one at the gap deadline, or (ruling R7) any received Logout that ends the session and whose frame class resets (FR-010, FR-012; *(rulings R27, R28)* for an ending of fixpp's that claims a pending too-high mark, only once its claiming Logout gets its MsgSeqNum, FR-013; tasks T105, T106b to T106d), the next session starts from the initial sequence numbers on every route a peer can drive that can set the knob (Engine initiator, Engine acceptor, direct Session, a TOML-configured session) — zero manual resets needed. The C ABI and Python have no `reset_on_logout` surface (ruling R6); the C route is SC-003's.
+- **SC-002** *(widened by ruling R7)*: For every frame class of research decision D9, on every route of the closed enumeration that ends on that frame, the session resets or not depending only on the knob and on `fromAdmin`'s result, and `fromAdmin` is reached or not depending only on the frame class, never on the route (the state, an ending wait, the gap deadline, the 103 mark, another ending's claim): the parity cells read the same stored numbers, the same `fromAdmin` count and, for a rejecting `fromAdmin`, the Reject count FR-011 gives that route. *(Rulings R27, R28.)* This parity holds subject to FR-013's number-assignment condition: on a route where an ending of fixpp's claims a pending too-high mark, the reset and a vetoed mark's Reject also depend on whether the claiming Logout got its MsgSeqNum, and an outcome keyed to an unresolved writer waits for it (tasks T105, T106b to T106d). The reply written, the event and NextNumOut may differ by route, as each row's "After 107" states; with `reset_on_logout` off "the same stored numbers" means the same NextNumIn, since NextNumOut moves with what the route writes (contract C-2.2). *(Ruling R11:)* the stage-1-refused class's membership depends on `validate_sequence_numbers` and on whether a resend is outstanding, for a PossDup(43=Y) Logout above NextNumIn with OrigSendingTime(122) later than SendingTime(52): with validation off, or with validation on and a resend outstanding (the too-high arm is skipped then, so stage 1 runs), it is stage-1-refused (row D4); with validation on and no resend outstanding the same bytes take the too-high arm and are a readable Logout (rows C4, D9, D10), so the parity cells key those instances on validation off or a resend outstanding (tasks T144).
 - **SC-003**: For row D5 (the too-low Logout with no ending wait armed), the reply on the wire is unchanged: exactly one Logout carrying the too-low Text, then the close, on the Engine, the direct Session and the C ABI. The other routes' replies are their enumeration rows' (research's closed enumeration).
 - **SC-004**: Every behaviour FR-006 keeps is unchanged, shown by its existing cells passing with their assertions unmodified (a control whose helper call changes only through tasks T032's behaviour-neutral helper split keeps its expected values, for example tasks T061's and T091's C5 control); the cells that pinned the old behaviour of a route in the class are re-pinned (research decision D8, both tables).
 

@@ -222,7 +222,7 @@ Notes on the rows:
   emits none, as at the base (rows D11a to D11d; the closed enumeration's reading, confirmed by ruling R14, Gate A
   checks it). The ending of fixpp's that claims a pending mark (another frame's ending
   Logout, `close(graceful)`, the liveness give-up, the bound's refused claim) resets under the knob at its Disconnected,
-  unless that `fromAdmin` rejected.
+  unless that `fromAdmin` rejected, and *(rulings R27, R28)* only once its claiming Logout gets its MsgSeqNum (C-9.12).
 - C-9.7 The frame classes (research decision D9; the stage-1-refused class as data-model E-8 defines it, an event on a
   route that runs stage 1): a PossDup Logout below NextNumIn, and one stage 1 refuses (with
   sequence validation off too, above NextNumIn: ruling R11), reset where the session ends on them and reach no

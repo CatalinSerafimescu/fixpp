@@ -1090,6 +1090,8 @@ every route; the armed route's reset for it is withdrawn.
   while the mark is pending reaches none.
 - An ending of fixpp's that claims a pending mark resets under the knob at its Disconnected, unless the mark carries
   `fromAdmin`'s veto. In that case the Reject follows the claiming Logout (I-3) and no reset is made.
+  *(Rulings R27, R28.)* Either is owed only once the claiming Logout gets its MsgSeqNum: one that never gets it makes
+  neither, and an outcome keyed to an unresolved writer waits for it (data-model E-13; T105, T106b to T106d).
 - A terminal close, a stop, a transport end or a silent ending (U-13) owes nothing and keeps the numbers.
 
 ### RED cells (write first; `tests/session/test_107_too_low_peer_logout.cpp` unless named)
