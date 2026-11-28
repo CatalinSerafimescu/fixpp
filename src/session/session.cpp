@@ -6898,10 +6898,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     // advances NextNumIn; 103 research D6). It does not read chk_error (§4.7), and it runs
     // ahead of Arm B and of the Heartbeat
     // and PossDup arms, so ahead of the PossDup redelivery's fromApp. 107 (B126, fixpp#719;
-    // data-model E-1b, E-4): the peer's Logout without PossDupFlag(43)=Y, with sequence
-    // validation on, below NextNumIn (row D8a, is_receipt_too_low_logout_'s frame) or above it
-    // (row D8b), is handed to the deadline as a receipt, so past the deadline it takes the receipt
-    // sub-arm with the deadline's Logout. 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id;
+    // data-model E-1b, E-4): the peer's Logout, with sequence validation on, below NextNumIn
+    // without PossDupFlag(43)=Y (row D8a, is_receipt_too_low_logout_'s frame) or above it (row
+    // D8b), is handed to the deadline as a receipt, so past the deadline it takes the receipt
+    // sub-arm with the deadline's Logout. 107 (B126, fixpp#719), ruling R34 (1) (claim-ok: a
+    // ruling id; data-model E-8 row 1): above NextNumIn a 43=Y Logout is handed over too, with
+    // fromAdmin: a 43=Y frame reaches here only once stage 1 has validated its
+    // OrigSendingTime(122). 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id;
     // P-2, row D8d; data-model E-4, E-8) supersedes "the PossDup Logout at the deadline keeps the
     // deadline's own ending" for a PossDupFlag(43)=Y Logout below NextNumIn: it takes the sub-arm
     // too, without fromAdmin (a possible duplicate).
@@ -6910,10 +6913,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         bool const poss_dup_below_logout = cfg_.validate_sequence_numbers && hdr.msg_type == "5" &&
                                            hdr.poss_dup_flag == "Y" && seq != 0 &&
                                            seq < seqnum_mgr_.next_inbound_unsafe();
-        bool const deadline_receipt = is_receipt_too_low_logout_(hdr) || poss_dup_below_logout ||
-                                      (cfg_.validate_sequence_numbers &&
-                                       chk_error == fixpp::core::error::session_seqnum_too_high &&
-                                       hdr.msg_type == "5" && hdr.poss_dup_flag != "Y");
+        bool const deadline_receipt =
+            is_receipt_too_low_logout_(hdr) || poss_dup_below_logout ||
+            (cfg_.validate_sequence_numbers &&
+             chk_error == fixpp::core::error::session_seqnum_too_high && hdr.msg_type == "5");
         FIXPP_INBOUND_SPLIT_AWAIT(
             expired, tic,
             resend_gap_deadline_(tic, hdr, frame, deadline_receipt ? &route : nullptr,
