@@ -2511,6 +2511,37 @@ TEST(Deadline107, PossDupBelow_ResetsNoFromAdmin) {
     }
 }
 
+// ── T094a: the PossDup Logout above NextNumIn at the gap deadline (row D8b's 43=Y half;
+// ruling R34 (1)) ─────────────────────────────────────────────────────────────────────────────
+
+// A PossDupFlag(43)=Y Logout whose OrigSendingTime(122) stage 1 validates reaches the deadline
+// as row D8b's frame: data-model E-8 row 1 gives it fromAdmin.
+TEST(Deadline107, PossDupAbove_ValidOrigSendingTime_FromAdminResets) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_at_gap_deadline(role, true, t107::logout_answer::accept,
+                                           [](Engine107& c, seqnum_t seq) {
+                                               return c.rig.msg("5", seq, poss_dup_valid_122());
+                                           });
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        t107::expect_o5(o.run.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kDeadlineText2},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "Deadline PossDupAbove");
+        std::vector<std::string> names;
+        for (auto const& e : o.run.after) names.push_back(e.which);
+        EXPECT_EQ(names, (std::vector<std::string>{"fromAdmin 5", "onLogout"}))
+            << "the callbacks after the peer's Logout";
+    }
+}
+
 // ── T091a: rows outside the class (FR-006) ───────────────────────────────────────────────
 
 // What an Engine107 scene read for a peer Logout after which the session stays Active, read once

@@ -2070,16 +2070,31 @@ TEST_P(LogoutWait105, PeerLogoutBelowNextNumInAtGapDeadline_DeadlineLogoutNoWait
 }
 
 // With PossDupFlag(43)=Y and no OrigSendingTime(122), above NextNumIn: the PossDup arm's
-// deadline site, which writes no Reject at the deadline.
+// deadline site, which writes no Reject at the deadline. 107 (B126, fixpp#719), ruling R34 (2)
+// (claim-ok: a ruling id): a second arm feeds an unparseable 122, which reaches RC#1's deadline
+// call instead of Arm C's.
 // 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id; row D8c) supersedes "no reset" here:
 // stage 1 refused the frame, so the deadline's Logout is followed by the sequence_numbers_reset
 // event, Disconnected and, under WaitCell's reset_on_logout, the reset, with no fromAdmin (107
 // data-model E-4, E-8).
 TEST_P(LogoutWait105, PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait) {
-    auto const o = run_logout_at_gap_deadline(
-        GetParam(), [](WaitCell& c, seqnum_t seq) { return c.rig.msg("5", seq, "43=Y\x01"); });
-    expect_gap_deadline_logout_no_wait(o, gap_store::reset_to_one, 0, "PossDupNoOrigSendingTime",
-                                       1U);
+    struct Arm {
+        const char* name;
+        std::string extra;
+    };
+    std::array<Arm, 2> const arms{{
+        {"PossDupNoOrigSendingTime", "43=Y\x01"},
+        {"PossDupUnparseableOrigSendingTime",
+         "43=Y\x01"
+         "122=NOT-A-TIME\x01"},
+    }};
+    for (auto const& arm : arms) {
+        SCOPED_TRACE(arm.name);
+        auto const o = run_logout_at_gap_deadline(GetParam(), [&arm](WaitCell& c, seqnum_t seq) {
+            return c.rig.msg("5", seq, arm.extra);
+        });
+        expect_gap_deadline_logout_no_wait(o, gap_store::reset_to_one, 0, arm.name, 1U);
+    }
 }
 
 // The OrigSendingTime Reject's site: the peer's Logout at NextNumIn with PossDupFlag(43)=Y and
