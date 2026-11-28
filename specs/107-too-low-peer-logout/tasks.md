@@ -815,7 +815,7 @@ and the C route is unchanged.
 
 ### RED cells for US3 (write first)
 
-- [ ] T059 [US3] `tests/session/test_105_logout_wait.cpp` (`session_105_tests`, both roles; research decision D8).
+- [X] T059 [US3] `tests/session/test_105_logout_wait.cpp` (`session_105_tests`, both roles; research decision D8).
   Re-pins:
   - `LogoutWait105.PeerLogoutBelowNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce` (row D8a) gets its own
     expectation: R {1, 1}, fA 1, W deadline Text, Rj 0, End EOF at once, ev 1.
@@ -823,7 +823,7 @@ and the C route is unchanged.
     {2, written + 1}), fA 1, W deadline Text, Rj 0, End EOF at once with NextNumIn 2 and `onLogout` 1, ev 1.
 
   Both are RED on R and fA.
-- [ ] T060 [US3] `tests/session/test_107_too_low_peer_logout.cpp` (rows D8a, D8b; FR-008; C-9.1):
+- [X] T060 [US3] `tests/session/test_107_too_low_peer_logout.cpp` (rows D8a, D8b; FR-008; C-9.1):
   - `TooLowPeerLogout107.AtTheGapDeadline_DeadlineLogoutThenReset`: O5 as T059's D8a (the same state): R {1, 1}, fA 1,
     W deadline Text, Rj 0, End EOF at once with `onLogout` 1, ev 1.
   - `TooLowPeerLogout107.AboveAtTheGapDeadline_KnobOff_NumbersKept_EventOnce` (Engine, both roles): W deadline Text,
@@ -836,7 +836,7 @@ and the C route is unchanged.
   - `TooLowPeerLogout107.AboveAtTheGapDeadline_FromAdminRejects_RejectAfterTheDeadlineLogout_NoReset` *(proposed)*:
     W deadline Text, then Rj 1 (R2: fixpp's Logout is the response), R unchanged, fA 1 (the rejection recorded), End
     EOF at once with `onLogout` 1, ev 1.
-- [ ] T061 [US3] `tests/session/test_105_logout_wait.cpp` (105 T042 cells; research decision D8). Re-pins, through T032's
+- [X] T061 [US3] `tests/session/test_105_logout_wait.cpp` (105 T042 cells; research decision D8). Re-pins, through T032's
   helper arguments:
   - `LogoutWait105.TooLow_PeerLogoutBelowNextNumIn_EndsWaitAndResets` (C3): fA 0 → 1; R reset, W none (fixpp's own
     Logout already sent), no persist, EOF and `onLogout` 1 unchanged, Rj 0, ev 1.
@@ -848,7 +848,7 @@ and the C route is unchanged.
     [control] reading is T091's.
 
   105 T042's banner "fromAdmin called for the peer's Logout only at NextNumIn" is rewritten.
-- [ ] T062 [US3] `tests/session/test_107_too_low_peer_logout.cpp` (rows C1, C3, C4, C7; FR-009, FR-011;
+- [X] T062 [US3] `tests/session/test_107_too_low_peer_logout.cpp` (rows C1, C3, C4, C7; FR-009, FR-011;
   C-9.2, C-9.8):
   - `TooLowPeerLogout107.Armed_TooLow_FromAdminAfterOwnLogout` (C3): inside `fromAdmin` fixpp's own Logout is on the
     wire, no reply follows, and the store holds the old numbers; `onLogout` after it; R reset at EOF. O5: R {1, 1},
@@ -868,12 +868,12 @@ and the C route is unchanged.
   - `TooLowPeerLogout107.ArmedAndUnarmed_SameNumbers` (SC-002's pair; C-2.4): one too-low Logout with and without the
     wait armed gives the same R and the same fA count at EOF; Rj 0 on both, W too-low Text unarmed and none armed, End
     EOF with `onLogout` 1 on both, ev 1 on both.
-- [ ] T063 [US3] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C2`). Read T059 to T062 on `$B` and record each RED reason. The C1 Reject
+- [X] T063 [US3] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C2`). Read T059 to T062 on `$B` and record each RED reason. The C1 Reject
   cell's RED is "Rj 1".
 
 ### Implementation for US3
 
-- [ ] T064 [US3] `src/session/session.cpp`: the deadline site at the head of `on_inbound_active_out_of_sequence_`
+- [X] T064 [US3] `src/session/session.cpp`: the deadline site at the head of `on_inbound_active_out_of_sequence_`
   (`resend_gap_deadline_`'s caller). Past the deadline, a 35=5 frame without 43=Y, below (D8a) or above (D8b)
   NextNumIn, is handed to the sub-arm, which runs its steps 1 to 8 with the deadline's Logout (its Text, no wait, kind
   reply) as step 2's Logout (data-model E-4), `fromAdmin` after the write (R1, R7). The site writes no Logout of its
@@ -884,7 +884,7 @@ and the C route is unchanged.
   - *(Ruling R19.)* The sub-arm's claim of a pending mark here reads its veto, and a too-high frame (D8b) that meets
     the deadline while a too-high mark is pending reaches no `fromAdmin` (row D12's rule: the mark's receipt delivered
     the too-high Logout). Both land with the mark's receipt and veto, in T112; cells T106a, mutant M49 (T122b).
-- [ ] T065 [US3] `src/session/session.cpp`:
+- [X] T065 [US3] `src/session/session.cpp`:
   - In `on_inbound_ending_response_`'s off-NextNumIn branch, call `fromAdmin` (through `parse_and_dispatch_`) between
     the event and Disconnected for C3, C4 and C7. Its endings: a reject writes no Reject (R8) and no reset; a throw
     gives `app_callback_threw` and no reset; a late parse failure gives the close and no reset.
@@ -896,24 +896,24 @@ and the C route is unchanged.
   The comment "Off NextNumIn, acknowledge_peer_logout_'s shape, with no number consumed, no persist and no fromAdmin"
   is superseded for this frame and names "107 (B126, fixpp#719), ruling R5". `on_inbound_active_logout_`'s
   "fromAdmin reject on Logout: emit Reject(35=3) but still disconnect" is narrowed, naming ruling R8.
-- [ ] T066 [US3] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 105` (with `session_105_seam_tests`), `-L 104`, `-L 103` and
+- [X] T066 [US3] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 105` (with `session_105_seam_tests`), `-L 104`, `-L 103` and
   `session_537_gap_deadline` are GREEN. Record the counts. Commit `H2`, then `codegraph sync`.
 
 ### Mutant arms for US3 (in `$M` at `H2`)
 
-- [ ] T067 [US3] In `$M`'s `src/session/session.cpp`: M9: the deadline site keeps `send_ending_logout_` for a too-low Logout. RED:
+- [X] T067 [US3] In `$M`'s `src/session/session.cpp`: M9: the deadline site keeps `send_ending_logout_` for a too-low Logout. RED:
   `TooLowPeerLogout107.AtTheGapDeadline_DeadlineLogoutThenReset` and the re-pinned D8a cell.
-- [ ] T068 [US3] In `$M`'s `src/session/session.cpp`: M13: the deadline site keeps `send_ending_logout_` for a too-high Logout (OR-6). RED:
+- [X] T068 [US3] In `$M`'s `src/session/session.cpp`: M13: the deadline site keeps `send_ending_logout_` for a too-high Logout (OR-6). RED:
   `LogoutWait105.PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce` and `AboveAtTheGapDeadline_*`.
-- [ ] T069 [US3] In `$M`'s `src/session/session.cpp`: M11: delete the armed branch's `fromAdmin` call (OR-7). RED:
+- [X] T069 [US3] In `$M`'s `src/session/session.cpp`: M11: delete the armed branch's `fromAdmin` call (OR-7). RED:
   `LogoutWait105.TooLow_PeerLogoutBelowNextNumIn_EndsWaitAndResets`, `Armed_TooLow_*` and `ArmedAndUnarmed_SameNumbers`.
-- [ ] T070 [US3] In `$M`'s `src/session/session.cpp`: M14: drop the 43=Y term on the armed branch. RED: `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait`.
-- [ ] T071 [US3] In `$M`'s `src/session/session.cpp`: M15: reset on the armed branch despite a reject. RED: `Armed107.TooLow_FromAdminRejects_NoReject_NoReset`
+- [X] T070 [US3] In `$M`'s `src/session/session.cpp`: M14: drop the 43=Y term on the armed branch. RED: `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait`.
+- [X] T071 [US3] In `$M`'s `src/session/session.cpp`: M15: reset on the armed branch despite a reject. RED: `Armed107.TooLow_FromAdminRejects_NoReject_NoReset`
   (research decision D8 called it `Armed_TooLow_FromAdminRejects_NoReset` before R8 renamed it).
-- [ ] T072 [US3] In `$M`'s `src/session/session.cpp`: M17: drop the armed branch's "MsgSeqNum(34) not 0" term. RED:
+- [X] T072 [US3] In `$M`'s `src/session/session.cpp`: M17: drop the armed branch's "MsgSeqNum(34) not 0" term. RED:
   `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` (`tests/session/test_105_seams.cpp`,
   `session_105_seam_tests`) [control at the head].
-- [ ] T073 [US3] In `$M`'s `src/session/session.cpp`: M25 (R8): write the best-effort Reject on the armed in-sequence route. RED:
+- [X] T073 [US3] In `$M`'s `src/session/session.cpp`: M25 (R8): write the best-effort Reject on the armed in-sequence route. RED:
   `Armed107.AtNextNumIn_FromAdminRejects_NoReject_NoReset`.
 
 **Checkpoint**: one too-low Logout gives one reading, armed or not, before or past the deadline (C-2.4).
