@@ -99,7 +99,7 @@ ruling R10 the PossDup arm of `on_inbound_active_out_of_sequence_`),
 `include/fixpp/session/session.hpp` (its declaration; since R9 the mark's veto and the owed claim reset, a layout
 change); tests; B&L.
 
-No NEEDS CLARIFICATION remains: research.md resolves each point, the orchestrator ruled on the points with a real choice
+No NEEDS CLARIFICATION remains at plan level (T135 is a tasks-stage hold, below): research.md resolves each point, the orchestrator ruled on the points with a real choice
 (R1 to R9), U-4 to U-6 are settled by R7 and R8, U-7 and U-9 to U-12 by R9 (U-11 widens the class by ruling, to
 enumeration row E1), and U-8's mechanism is research D11. I-3, U-13 and U-14 are settled by ruling R10 (U-14 adds row E2's
 upper half to the class). One point R10 leaves open, a PossDup Logout with validation off that stage 1 refuses, is

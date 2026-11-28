@@ -916,6 +916,15 @@ half. The missing or unparseable half does not end the session.
   outstanding").
 - Fixpp's ending wait armed: the response test precedes stage 1 (C4, at any 122).
 
+**Observation for the orchestrator (not proposed for 107).** With validation on and no resend outstanding, and on the
+armed wait, these bytes never reach stage 1, because the too-high arm and the response test run before it. A PossDup
+Logout above NextNumIn with a missing or late 122 is therefore processed as a Logout there (C4, D9, D10), and after 107
+it reaches `fromAdmin`. Two things follow:
+- The too-high arm runs before stage 1 by the 021 order: the stage-1 comment in `Session::on_inbound_active_` says
+  "forward gaps still ResendRequest per engine parity — user decision 2026-06-04". So "refused by stage 1" depends on
+  the route above NextNumIn today.
+- (A) does not create that dependence; (B) would extend it to validation off.
+
 **The documents.**
 - FIX-TC §4.5.1, Scenario 2 "Receive Message Standard Header" (PDF p. 9), applies to every received message:
   - (g) "PossDupFlag(43) set to Y and OrigSendingTime(122) not specified": "Send Reject(35=3) message with
@@ -1014,15 +1023,6 @@ with D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
 - The two cells read E2-upper's values instead.
 - Stage 1 gains a 35=5, validation-off, above-NextNumIn bypass.
 - B&L records a departure from QuickFIX/J and from FIX-TC 2(g).
-
-**Observation for the orchestrator (not proposed for 107).** With validation on and no resend outstanding, and on the
-armed wait, these bytes never reach stage 1, because the too-high arm and the response test run before it. A PossDup
-Logout above NextNumIn with a missing or late 122 is therefore processed as a Logout there (C4, D9, D10), and after 107
-it reaches `fromAdmin`. Two things follow:
-- The too-high arm runs before stage 1 by the 021 order: the stage-1 comment in `Session::on_inbound_active_` says
-  "forward gaps still ResendRequest per engine parity — user decision 2026-06-04". So "refused by stage 1" depends on
-  the route above NextNumIn today.
-- (A) does not create that dependence; (B) would extend it to validation off.
 
 ## Supersession (each named in the code comment that changes it)
 
