@@ -1141,7 +1141,7 @@ every route; the armed route's reset for it is withdrawn.
   Logout, then the event, Disconnected and the reset, with no `fromAdmin`. This covers 122 missing or unparseable
   (D8c, via stage 1's deadline call before its Reject) and a valid 122 below NextNumIn (D8d, ahead of the PossDup
   ignore).
-- [ ] T094a [US4] *(Ruling R34 (1); row D8b's 43=Y half; data-model E-8 row 1.)* A PossDupFlag(43)=Y Logout above
+- [X] T094a [US4] *(Ruling R34 (1); row D8b's 43=Y half; data-model E-8 row 1.)* A PossDupFlag(43)=Y Logout above
   NextNumIn with a valid OrigSendingTime(122), at the gap deadline. Done before Phase 8's head; T145 does not close the
   enumeration without it.
   - RED cell, `tests/session/test_107_too_low_peer_logout.cpp`: `Deadline107.PossDupAbove_ValidOrigSendingTime_FromAdminResets`
