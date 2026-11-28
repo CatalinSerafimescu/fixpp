@@ -2963,8 +2963,12 @@ TEST(TooHighLogout107, Mark_SendFromFromAdmin_Refused) {
         auto const outcome = std::make_shared<SendOutcome>();
         auto const payload = std::make_shared<std::vector<std::byte>>(pr::to_bytes(kPayload));
         bool attempted = false;
-        h.app->inside_logout_from_admin = [&attempted, &h, outcome, payload] {
+        int phase_inside = -1;
+        h.app->inside_logout_from_admin = [&attempted, &phase_inside, &h, outcome, payload] {
             attempted = true;
+            // The send below runs after fromAdmin returns, so the mark's phase is read here too:
+            // the refusal rests on the mark being set before fromAdmin is called.
+            phase_inside = h.phase();
             asio::co_spawn(
                 h.s.session->executor().underlying(), h.s.session->send(*payload),
                 [outcome, payload](std::exception_ptr ep, fixpp::core::expected_t<void> r) {
@@ -2976,6 +2980,7 @@ TEST(TooHighLogout107, Mark_SendFromFromAdmin_Refused) {
         (void)h.s.feed(h.s.logout(5));
         h.s.drain();
         EXPECT_TRUE(attempted) << "fromAdmin was not called, so no send was made from it";
+        EXPECT_EQ(phase_inside, 1) << "the mark was not pending when fromAdmin was called";
         EXPECT_TRUE(outcome->done) << "the send from fromAdmin did not complete";
         EXPECT_FALSE(outcome->threw);
         EXPECT_EQ(
@@ -3036,8 +3041,13 @@ TEST(TooHighLogout107, Mark_FromAdminThrows_AppCallbackThrew_NothingWritten) {
         High107 h{role, kMarkT};
         h.app->on_logout = t107::logout_answer::throw_;
         ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
+        // A bound spawned before the throw exits at its first test once the mark is cleared, so
+        // the join counter is read inside fromAdmin, before the throw.
+        int bounds_inside = -1;
+        h.app->inside_logout_from_admin = [&h, &bounds_inside] { bounds_inside = h.bound_count(); };
         auto const r = h.s.feed(h.s.logout(5));
         bool const threw = !r.has_value() && r.error() == fixpp::core::error::app_callback_threw;
+        EXPECT_EQ(bounds_inside, 0) << "the bound was spawned before fromAdmin was called";
         EXPECT_EQ(h.phase(), 0) << "the mark was left set";
         EXPECT_EQ(h.bound_count(), 0) << "a bound was spawned";
         h.s.pass(std::chrono::milliseconds{kMarkT});
