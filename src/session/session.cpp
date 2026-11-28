@@ -6651,11 +6651,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
 
 // Research D2 item 3. At NextNumIn, the in-sequence route. Off NextNumIn,
 // acknowledge_peer_logout_'s shape, with no number consumed and no persist. The leaf would write
-// nothing (the owner is set), so it is not called. 107 (B126, fixpp#719) research decision D5
-// (OR-7) supersedes "no fromAdmin" off NextNumIn (data-model E-7): fromAdmin runs between the
-// event and Disconnected for a frame whose MsgSeqNum(34) parses and is not 0, at any number off
-// NextNumIn and with sequence validation on or off, except a PossDupFlag(43)=Y frame below
-// NextNumIn (data-model E-8). A reject writes no Reject (data-model E-11: fixpp's own Logout is on
+// nothing (the owner is set), so it is not called.
+// 107 (B126, fixpp#719), ruling R5 (claim-ok: the Supersession table's required ruling id)
+// supersedes "no fromAdmin" off NextNumIn (research decision D5, OR-7; data-model E-7): fromAdmin
+// runs between the event and Disconnected for a frame whose MsgSeqNum(34) parses and is not 0, at
+// any number off NextNumIn and with sequence validation on or off, except a PossDupFlag(43)=Y
+// frame below NextNumIn (data-model E-8). A reject writes no Reject (data-model E-11: fixpp's own Logout is on
 // the wire) and suppresses the reset; a throw returns app_callback_threw with no reset; a late
 // parse failure closes the session with no reset.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_ending_response_(
@@ -7246,8 +7247,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
         }
         // fromAdmin reject on Logout: emit Reject(35=3) but still disconnect.
         // Best-effort: proceed even if assign or emit fails (session disconnects
-        // regardless). 107 (B126, fixpp#719) research decision D10 narrows this: no Reject when
-        // fixpp's own Logout is on the wire (own_logout_on_the_wire_; data-model E-11).
+        // regardless).
+        // 107 (B126, fixpp#719), ruling R8 (claim-ok: the Supersession table's required ruling id)
+        // narrows this: no Reject when fixpp's own Logout is on the wire (own_logout_on_the_wire_;
+        // research decision D10; data-model E-11).
         if (!cb_r) {
             // 104 (contract RR-1): a fromAdmin reject ends the receipt before its reset point.
             from_admin_rejected = true;
