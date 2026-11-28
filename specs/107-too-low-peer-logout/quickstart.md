@@ -24,13 +24,18 @@ Each is a recipe; record its output in tasks.md, not here.
 - **The C-reachable edge of research D6 (MANDATORY, ruling R4; its outcome decides C-ABI 1.20):** on a C session with
   inbound validation off, feed a too-low Logout that frames
   but fails the dictionary parse (the `UnparseableFrameDisposition.LateSite_*` filler), then call `fixpp_session_close` and
-  `fixpp_session_send` and read `fixpp_session_is_established`; compare against the same session ended by a parseable
-  too-low Logout on `b93b8a28`. Run it twice: with no ending wait armed, and with the session's own ending wait armed (R5
+  `fixpp_session_send` and read `fixpp_session_is_established`; compare against the same scene on `b93b8a28` (the reference: no route parses the frame there), with a twin fed a
+  parseable Logout as a control that must read the same on the base. "Returns differently" is a different return of
+  `fixpp_session_close` or `fixpp_session_send`, or a different `fixpp_session_is_established` reading;
+  `fixpp_session_garbled_frame_count` is read beside them as a control (research D6). Run it twice: with no ending wait armed, and with the session's own ending wait armed (R5
   adds a parse on that branch, OR-7). *(Widened by ruling R7:)* run it also on LogoutSent (a C session's
   `fixpp_session_close`, the peer's confirming Logout the one that fails the parse) and on LogonSent (a C initiator
   whose Logon the peer refuses with such a Logout), where `fromAdmin`'s parse is new. *(Widened by ruling R9, U-7:)*
   run it also on the 103 mark route (a C session with `logout_disconnect_timeout_ms` above 0 and a clock, the peer's
-  too-high Logout the one that fails the parse at receipt). Equal results keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
+  too-high Logout the one that fails the parse at receipt). *(Widened by the step 9 audit:)* run it also at the gap
+  deadline (rows D8a and D8b: a resend outstanding past its deadline, the peer's too-low and too-high Logout), on the
+  immediate acknowledgement of a too-high Logout (row D9: `logout_disconnect_timeout_ms` 0), and with a Logout of
+  fixpp's in flight (row D14 (ii): the give-up's; row D15: `fixpp_session_close`'s). Equal results keep OR-5 (no bump); a difference makes 107 C-ABI 1.20
   BREAKING-behaviour for that edge, with its `version.h` entry.
 - **The closed enumeration's recipe (ruling R7):** `git grep -n '"5"' -- src include`,
   `git grep -n claim_peer_logout_none_ -- src include` and `git grep -n 'enter_ending_write_(' -- src`; map every hit to
@@ -39,7 +44,8 @@ Each is a recipe; record its output in tasks.md, not here.
   for every hit, read its row in the enumeration and whether it asserts the store, a `fromAdmin` count, a Reject after
   a Logout, or the mTLS gate's event; research D8's class table is the floor.
 - **Callback-order cells (ruling R7, row A7):** `git grep -n -E 'CloseExpect|order = \{' -- tests/session`; each cell
-  whose `close(graceful)` the peer answers in LogoutSent gains a `fromAdmin` entry before `onLogout`.
+  whose `close(graceful)` the peer answers in LogoutSent gains a `fromAdmin` entry after `onLogout`, which fires at
+  fixpp's own Active→LogoutSent edge (data-model E-9).
 - **Reject-after-Logout cells (ruling R8):** `git grep -n -E 'fromAdmin_rejects|on_logout_from_admin::reject|logout_from_admin' -- tests`;
   for each, read whether fixpp's own Logout was the response (the Reject stays) or the initiator's (the Reject goes).
 - **Ruling R9's cells:** `git grep -n -E 'from_admin_count|from_admin_types|from_admin_logouts' -- tests/session/test_103_* tests/session/test_104_*`;
@@ -124,7 +130,7 @@ its rig does not reach the route.
 | M40 *(US2's reply)*: the sub-arm writes `acknowledge_peer_logout_`'s plain reply in place of the too-low Logout | `TooLowPeerLogout107.Reply_OneTooLowLogoutNoPlainReplyNo1409` *(proposed)*, the re-pinned T143b cells, `Capi105Wait.PeersLogoutBelowNextNumIn_TooLowLogoutThenEofAtOnce` |
 | M41 *(R10, U-14)*: keep the PossDup arm's ignore for a Logout above NextNumIn with validation off | `ValidationOff107.PossDupLogoutAbove_EndsAndResets` *(proposed)* |
 | M42 *(R10, U-13)*: keep the owed claim reset across another frame's silent ending | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed)* |
-| M43 *(R11)*: route a stage-1-refused 43=Y Logout above NextNumIn with validation off to the sub-arm, in two arms: (a) stage 1 moved after the PossDup arm; (b) stage 1 bypassed for every 35=5 frame | `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` and `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin` under each arm; under arm (b) also `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` *(proposed)* and `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed)*, at least: arm (b) reaches stage 1's other Logout cells too |
+| M43 *(R11)*: route a stage-1-refused 43=Y Logout above NextNumIn with validation off to the sub-arm, in two arms: (a) stage 1 moved after the PossDup arm; (b) stage 1 bypassed for every 35=5 frame | `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` and `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin` under each arm; under arm (b) also `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` *(proposed)* and `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed)* and `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed)*, at least: arm (b) reaches stage 1's other Logout cells too |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).

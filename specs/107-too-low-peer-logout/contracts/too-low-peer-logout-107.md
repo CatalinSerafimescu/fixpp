@@ -11,12 +11,15 @@ the validation-off Logout (C-9.5, C-9.6, C-9.11 to C-9.13). Ruling R10 confirms 
 (C-4.4) and U-14 (C-4.2, C-9.11). Ruling R11 settles the PossDup Logout above NextNumIn with validation off that
 stage 1 refuses (C-4.1, C-7, C-9.7).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
+Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
+base-equivalence recipe ("Execution rules").
 
 ## C-1. The wire is unchanged (FR-001, SC-003)
 
 - C-1.1 Exactly one Logout is written for the frame, with Text(58) "MsgSeqNum too low, expecting N but received M" (N
   the NextNumIn the frame was checked against, M its MsgSeqNum as parsed); no Text-less reply Logout. While a resend is
-  outstanding and its deadline has passed, the one Logout is the deadline's, with its Text(58) (B-537-2).
+  outstanding and its deadline has passed, the one Logout is the deadline's, with its Text(58) "ResendRequest
+  unanswered, expecting MsgSeqNum " and NextNumIn (B-537-2; data-model E-4).
 - C-1.2 No wait follows; the connection closes after that write, at the frame's exit (B-105-2's exception).
 - C-1.3 No SessionStatus(1409) (FR-005; fixpp#734).
 - C-1.4 A rejecting `fromAdmin` adds one Reject after the Logout (C-3.2); nothing else is written after the Logout.
@@ -25,27 +28,41 @@ QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v
 ## C-2. The numbers (FR-002, FR-003, SC-001, SC-002)
 
 - C-2.1 With `reset_on_logout` set, the stored and in-memory numbers are reset to their initial values before the peer
-  reads the end of the connection, unless `fromAdmin` rejected or threw, the frame's late parse failed, or the Logout's
-  `toAdmin` threw or its number could not be assigned. A Logout that does not fit, or whose store or write failed, still
+  reads the end of the connection, unless `fromAdmin` rejected or threw, the frame's late parse failed, the Logout's
+  `toAdmin` threw or its number could not be assigned, or a `close()` could not wait for the receipt (B-104-2's bound). A Logout that does not fit, or whose store or write failed, still
   resets (B-104-1's reply endings).
 - C-2.2 Without the knob the numbers are those after the Logout's number was consumed: NextNumIn unchanged, NextNumOut
   one past the Logout (and past the Reject of C-3.2, when written).
 - C-2.3 NextNumIn is never advanced by the frame.
 - C-2.4 The same frame gives the same stored numbers, and the same `fromAdmin` count, whether or not an ending wait was
   armed or the gap deadline had passed (SC-002, ruling R5).
-- C-2.5 A `close()` begun between the frame's receipt and its reset point waits for the reset, bounded as B-104-2 states.
+- C-2.5 A `close()` begun between the frame's receipt and its reset point waits for the reset, bounded as B-104-2 states;
+  107 does not change that bound.
 
 ## C-3. The callbacks (FR-004)
 
 - C-3.1 `fromAdmin` is called once with the frame, after the Logout's write and while the session is still established,
   with or without the knob. A send made from inside it is refused with `session_invalid_state_for_send`.
 - C-3.2 `fromAdmin` returns an error: one Reject (35=3), RefSeqNum(45) M, after the Logout; no reset; the session ends.
+  The Reject is the in-sequence path's best-effort one (`inbound_reject_best_effort_leaf_`, unchanged): its
+  RefMsgType(372) and SessionRejectReason(373) are that leaf's (re-derive from its `build_inbound_reject_` call); one
+  that cannot be built is not sent; once its number is assigned NextNumOut moves past it whether or not its write
+  succeeds (a store or write failure is discarded); a `toAdmin` throw on it records Disconnected and returns
+  `app_callback_threw`; a `close()` that closed the receipt out first refuses it (research decision D3). The session
+  ends in every case. Where no Reject is written (C-9.8, FR-015) NextNumOut does not move for one.
   *(Ruling R8:)* on a route where fixpp's own Logout was not the response (C-9.8), no Reject.
 - C-3.3 `fromAdmin` throws: the session ends with `app_callback_threw` (a direct caller of `on_inbound_frame` reads it); no
-  Reject, no reset.
-- C-3.4 `onLogout` fires once, after `fromAdmin`, and sees the numbers from before the reset.
+  Reject, no reset. An Engine user observes the session's end as on every ending that returns `app_callback_threw` at
+  the base (the in-sequence Logout's throw, research row D1); the code itself reaches only a direct caller.
+- C-3.4 `onLogout` fires once, after `fromAdmin`, and sees the numbers from before the reset: the stored and the
+  in-memory numbers, neither changed by the frame; with the knob off there is no reset and they are C-2.2's.
 - C-3.5 The `sequence_numbers_reset{by_peer_request = false}` event is emitted once, after the Logout and before
   `fromAdmin`, with or without the knob, as on every other acknowledged peer Logout (B-104-1).
+
+- C-3.6 What `fromAdmin` observes, per route of the class: the pre-reset numbers on every route (the reset runs after
+  Disconnected), and the state: Active, established, on every route that leaves Active at the frame's ending (rows D5,
+  D8a to D8d, C1 to C7, D9, D10 at receipt, D14, D15, E1, E2-upper); LogoutSent, not established, on row A7; LogonSent,
+  not established, on rows A2 and A3. A send from inside it is refused on every route (data-model INV-107-2).
 
 ## C-4. Unchanged routes (FR-006, SC-004; narrowed by ruling R7)
 
@@ -77,7 +94,10 @@ enumeration, "outside the class", and spec FR-012), keep today's observables:
 
 ## C-6. Errors and records
 
-No new error code and no new log record. The reset unit's failure records are the existing ones (104 RT-4).
+No new error code and no new log record. The reset unit's failure records are the existing ones (104 RT-4). The routes
+return existing codes only (`app_callback_threw`, `session_invalid_state_for_send` and the Logout leaf's existing
+errors), whose C mapping (the C ABI's `translate`) is unchanged. Clearing an owed claim reset on a terminal ending
+writes no record: it is not a failure, since nothing is owed to the later connection (data-model INV-107-10).
 
 ## C-7. Against QuickFIX
 
@@ -88,7 +108,7 @@ No new error code and no new log record. The reset unit's failure records are th
 | SessionStatus(1409)=9 | not sent (FR-005, fixpp#734) | not sent | not sent | not sent |
 | `fromAdmin` | called, after the reply's write | called, before the reply | called, before the reply | called, before the reply |
 | `fromAdmin` rejects | a Reject after the Logout; the session ends; no reset | a Reject; the session stays logged on; no reply, no reset (`RejectLogon`: a Logout with its text, a disconnect) | a Reject; stays logged on; no reply, no reset (`RejectLogon`: a Logout, a disconnect) | a Reject; stays in session; NextNumIn advanced; no reply, no reset |
-| `fromAdmin` throws | the session ends (`app_callback_threw`); no reset | propagates out of `Session::next`; no reply, no reset | rethrown by default (QFJ-572 option: Reject 373=99) | not applicable |
+| `fromAdmin` throws | the session ends (`app_callback_threw`); no reset | propagates out of `Session::next`; no reply, no reset, no disconnect in the session | rethrown by default (QFJ-572 option: Reject 373=99) | not applicable |
 | NextNumIn | not advanced | advanced | advanced only when in sequence (QFJ-750) | not advanced |
 | ResetOnLogout | reset | reset | reset | reset |
 | Connection | closed after the write, no wait | closed | closed | closed |
@@ -100,7 +120,8 @@ No new error code and no new log record. The reset unit's failure records are th
 | A too-high Logout's 103 mark (C-9.6) | `fromAdmin` at receipt, before fixpp's ResendRequest (ruling R9); the acknowledgement later; reset unless `fromAdmin` rejected; a rejecting one's Reject after the acknowledging or claiming Logout (plan I-3, ruling R10) | `fromAdmin`, plain reply at once, reset; a rejecting `fromAdmin`: a Reject, stays logged on | the same | the same |
 | A pending mark ended by a terminal close, an engine stop or the transport (C-4.4) | no reset; `fromAdmin` at receipt | `fromAdmin`, reset at receipt | the same | the same |
 | A PossDup Logout below NextNumIn where the session ends on it (C-9.7) | reset; no `fromAdmin` (FIX-SL §4.8.7) | `fromAdmin`, reset | the same (after `validatePossDup`) | `fromAdmin`, reset |
-| A PossDup Logout with OrigSendingTime later than SendingTime, wherever stage 1 runs, above NextNumIn with validation off included (C-9.7; ruling R11) | Reject, Logout, reset; no `fromAdmin` (FIX-SL §9.4) | not checked on a Logout: `fromAdmin`, reply, reset | `validatePossDup`: Reject, Logout, no `fromAdmin`, no reset | not checked: `fromAdmin`, reply, reset |
+| A PossDup Logout below NextNumIn where the session does not end on it, validation on before the deadline (row D6) or off (row E2-lower) (C-4.1, C-4.2) | ignored; the session stays; no `fromAdmin`, no reset (FIX-SL §4.8.7) | processed (no number check for a Logout): `fromAdmin`, reply, reset, ends | the same (after `validatePossDup`) | the same |
+| A PossDup Logout with OrigSendingTime later than SendingTime, wherever stage 1 runs, above NextNumIn with validation off included (C-9.7; ruling R11) | Reject (371=122, 373=10), Logout, reset; no `fromAdmin` (FIX-SL §9.4) | not checked on a Logout: `fromAdmin`, reply, reset | `validatePossDup`: Reject, Logout, no `fromAdmin`, no reset | not checked: `fromAdmin`, reply, reset |
 | MsgSeqNum(34) of 0 (C-9.7) | the session ends; no `fromAdmin`, no reset (FIX 4.4 Vol. 1: a SeqNum must be positive) | 34 not read: `fromAdmin`, reset | `getInt` reads 0: `fromAdmin`, no advance, reset | `fromAdmin`, reset before its number checks |
 | MsgSeqNum(34) missing (C-9.7) | the session ends; no `fromAdmin`, no reset (FIX-SL §4.5.3) | with a data dictionary: a Reject (required header field), stays logged on | the same (`validateIncomingMessage`) | the same, with its `Validator` |
 | BeginString differs (C-4.5) | the session ends silently | processed (`UnsupportedVersion` → `nextLogout`) | the same | `checkBeginString` refuses |
@@ -119,8 +140,11 @@ Notes on the rows:
 - C-8.2 *(withdrawn by ruling R5: the too-high Logout at the gap deadline resets, C-9.1.)*
 - C-8.3 *(withdrawn by ruling R7: a too-high Logout reaches `fromAdmin`, C-9.1, C-9.6.)*
 - C-8.4 *(withdrawn by ruling R7: those Logouts reset, C-9.6, C-9.7; only C-4.4's endings keep the numbers.)*
-- C-8.5 A Logout absorbed during the liveness give-up's write keeps no reset and no `fromAdmin`, while the same moment's
-  in-sequence or too-high Logout gets both (plan U-10; ruling R9 keeps it outside the class, as limitation L-107-1).
+- C-8.5 Limitation L-107-1's conditions, as spec.md's Edge Cases state them: with sequence validation on, a peer Logout
+  that arrives while the liveness give-up's Logout is being written, and that the give-up's ending absorbs (below
+  NextNumIn without PossDupFlag(43)=Y, or any Logout at the gap deadline), gets no `fromAdmin` and no reset, while a
+  Logout at or above NextNumIn at the same moment gets both. With validation off none is absorbed (data-model E-12
+  step 0). Plan U-10; ruling R9 keeps it outside the class.
 
 ## C-9. The routes ruling R5 adds (FR-008, FR-009)
 
@@ -136,8 +160,11 @@ Notes on the rows:
   `app_callback_threw`, no reset. A late parse failure: the close, no reset. *(Widened by ruling R7:)* the same for a
   frame above NextNumIn with any 43, and with sequence validation off; a PossDup frame below NextNumIn: the reset, no
   `fromAdmin`; a MsgSeqNum(34) missing, unparseable or 0: the wait ends, no event, no `fromAdmin`, no reset.
-- C-9.3 The C ABI: C-9.1 is unobservable beyond C-1 (no `reset_on_logout` setter, the default `fromAdmin`); C-9.2 adds a
-  parse, so ruling R4's check covers the armed route too (plan U-3).
+- C-9.3 The C ABI: C-9.1's reset is unobservable beyond C-1 (no `reset_on_logout` setter), but since ruling R7 its
+  `fromAdmin` parses the frame (the default `fromAdmin` accepts it), so ruling R4's check covers the gap deadline (rows
+  D8a and D8b); C-9.2 adds a parse, so it covers the armed route too (plan U-3). Otherwise a C session's armed route
+  observes no change: its `fromAdmin` accepts, and `fixpp_session_is_established` turns false at the same Disconnected
+  as at the base (it follows `onLogout`, data-model E-7 step 6).
 - C-9.4 LogoutSent (fixpp's `close(graceful)` Logout sent): the peer's Logout draws `fromAdmin` once, then Disconnected,
   then under the knob the reset; nothing is written; a rejecting `fromAdmin`: no Reject, no reset; a throw:
   `app_callback_threw`, no reset; a late parse failure: the close, no reset.
@@ -147,7 +174,9 @@ Notes on the rows:
 - C-9.6 A too-high Logout reaches `fromAdmin` once on every route that ends on it: after the reply when acknowledged at
   once; *(ruling R9, U-7)* on the 103 mark route at receipt, after the mark is set (a send from inside it is refused,
   B-103-7) and before fixpp's ResendRequest, and never again at the acknowledgement or a claim. A second too-high Logout
-  while the mark is pending reaches none. The ending of fixpp's that claims a pending mark (another frame's ending
+  while the mark is pending reaches none. The sequence-reset event is emitted once for the frame, at the bound's
+  acknowledgement (row D10) or the immediate one (row D9), never at receipt; an ending of fixpp's that claims the mark
+  emits none, as at the base (rows D11a to D11d). The ending of fixpp's that claims a pending mark (another frame's ending
   Logout, `close(graceful)`, the liveness give-up, the bound's refused claim) resets under the knob at its Disconnected,
   unless that `fromAdmin` rejected.
 - C-9.7 The frame classes (research decision D9): a PossDup Logout below NextNumIn, and one stage 1 refuses (with
@@ -174,5 +203,7 @@ Notes on the rows:
   all of them, so C-9.8 does not apply (plan I-3, confirmed by ruling R10). A throw ends the session with
   `app_callback_threw`, with no ResendRequest and no Logout written. No reset owed by a claim survives a
   `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection.
-- C-9.13 The C ABI: C-9.11 is unreachable (no C setter writes `validate_sequence_numbers`); C-9.6's receipt adds a parse
-  on a route a C session reaches, so ruling R4's check covers it (plan U-3).
+- C-9.13 The C ABI: C-9.11 is unreachable (no C setter writes `validate_sequence_numbers`), and so are row E2-upper
+  (C-9.11) and ruling R11's validation-off halves of rows D4 and D7 (C-4.1, C-9.7); C-9.6's receipt and its immediate
+  acknowledgement (rows D10 and D9) add a parse on routes a C session reaches, so ruling R4's check covers them (plan
+  U-3).

@@ -31,7 +31,12 @@ acknowledgement, unchanged.
 The existing receipt marker `logout_seen_` (`receipt_marker::none`, `pending`, `reached`), written by
 `pending_receipt_owner` (sets `pending` under `reset_on_logout` at construction; `release_pending_receipt_()` at
 destruction) and by `enter_receipt_reset_point_` (`pending` → `reached`). The route constructs one owner at its entry,
-after the ending-in-progress test, as `on_inbound_active_logout_` and `on_inbound_ending_response_` do.
+after the ending-in-progress test, as `on_inbound_active_logout_` and `on_inbound_ending_response_` do. *(Step 9
+audit:)* the same holds for every reset point 107 adds in an inbound pump frame: the sub-arm (Arm B, the deadline
+site, the knob-off and PossDup arms), Arm D's ending (research row D4; tasks T093) and `send_ending_logout_`'s owed
+reset (E-13) each open the receipt with a `pending_receipt_owner` at their entry, so `close()` waits for them
+(B-104-2) and `enter_receipt_reset_point_`'s Debug assertion holds. `close(graceful)` runs its owed reset with no
+marker (E-13).
 
 | Marker | When, on this route | Reader |
 |---|---|---|
@@ -56,12 +61,25 @@ exit in every case (105, `release_connection_end_`).
 | 7 | unless rejected, under the knob: cancellation state reset, `enter_receipt_reset_point_`, `run_receipt_reset_unit_`, cancellation state restored | the unit's failure is logged, not retried (104 RT-4) |
 | 8 | return success | — |
 
+"`fromAdmin` runs after the Logout is written" (ruling R1) means after step 2's leaf has returned, whatever its
+outcome (written, not fitting, a store or write failure), and on the routes where the leaf writes none because fixpp's
+own Logout is in flight (research rows D14 (i, ii), D15, E1 and E2-upper in flight) after that leaf's return too. A late
+parse failure at step 4 is a terminal `close()` (092 contract C-6), not the route's Disconnected: `onLogout` fires at
+that close's Active→!Active edge on the Active routes, has already fired in LogoutSent (E-9) and does not fire in
+LogonSent; the event of step 3 has been emitted and stands.
+
 **Invariants.**
-- INV-107-1: `onLogout` follows `fromAdmin` and precedes the reset (steps 4, 6, 7).
+- INV-107-1: `onLogout` follows `fromAdmin` and precedes the reset (steps 4, 6, 7), on every route that leaves Active
+  at the frame's ending. On the 103 mark route `fromAdmin` runs at receipt and `onLogout` at the acknowledgement's or
+  the claim's Disconnected, so other frames can be processed between them (E-10). In LogoutSent `onLogout` fired at
+  fixpp's own Active→LogoutSent edge, before the peer's Logout arrived, so it precedes `fromAdmin` there (E-9); in
+  LogonSent it does not fire.
 - INV-107-2: the too-low Logout's owner is set before `fromAdmin` runs, so a send from `fromAdmin` is refused (B-103-14).
   *(Ruling R7:)* on every route where fixpp writes a Logout for the frame, except the 103 mark route (E-10).
   *(Ruling R9, U-7:)* there `fromAdmin` runs at receipt, after the mark is set, so B-103-7's refusal of a send while the
-  mark is pending holds instead; no route calls `fromAdmin` while neither a Logout owner nor a pending mark is set.
+  mark is pending holds instead. In LogoutSent and LogonSent, where neither is set, the state refuses the send
+  (`Session::send` refuses outside Active with `session_invalid_state_for_send`); so on every route a send from
+  `fromAdmin` is refused.
 - INV-107-3: NextNumIn is never advanced on the route; the only number change is the reset unit's.
 - INV-107-4: at most one Logout is written for the frame (the leaf's owner test), and at most one Reject (step 4).
 - INV-107-5: the peer reads EOF only after step 7 has run or been skipped (the close is released at the frame's exit).
@@ -127,10 +145,18 @@ route reads its row here; research's closed enumeration names the routes of each
 | Frame class | Reset (under the knob, after Disconnected) | `fromAdmin` |
 |---|---|---|
 | a readable Logout, identity admitted, MsgSeqNum(34) valid, not PossDup below NextNumIn, not refused by stage 1 | yes, unless `fromAdmin` rejected or threw | yes, once |
-| PossDupFlag(43)=Y below NextNumIn | yes | no |
+| PossDupFlag(43)=Y below NextNumIn (any 122 on the armed route; a valid 122 at the deadline) | yes | no |
 | PossDupFlag(43)=Y refused by stage 1 (OrigSendingTime(122) missing, unparseable or later than SendingTime(52)) | yes | no |
 | MsgSeqNum(34) missing, unparseable or 0 | no | no |
 | an identity the session refuses; an unreadable frame; an acceptor's first frame | no | no |
+
+"Readable" in the first row means none of the unreadable class's faults: no header fault, no late parse failure of the
+frame, no internal refusal of its number (research decision D9). The classes are exclusive and cover every 35=5 frame
+on a route that ends on it. A frame that fits two takes the class the dispatch order of research's enumeration reaches
+first: an identity refusal or an unreadable header precedes the rest; MsgSeqNum(34) missing, unparseable or 0 precedes
+both PossDup classes (the MsgSeqNum-0 ending and the armed route's response test run before stage 1, rows D3 and C6);
+and where stage 1 runs on the route (rows D4 and D8c) its refusal precedes "43=Y below NextNumIn", while the armed
+route (row C5) and the deadline's valid-122 frame (row D8d) are "43=Y below NextNumIn".
 
 ## E-9. LogoutSent and LogonSent (ruling R7; research D9, rows A2, A3, A7)
 
@@ -144,6 +170,12 @@ route reads its row here; research's closed enumeration names the routes of each
 | 6 | phase 1 woken (today's) | — |
 
 Neither writes a Logout or emits the event; neither reads MsgSeqNum(34) (104 DQ-14, unchanged).
+
+The callback order in LogoutSent: `toAdmin` for fixpp's own Logout, then `onLogout` at fixpp's Active→LogoutSent edge
+(`run_logout_phase1` records LogoutSent after that Logout is sent, and `onLogout` fires on any Active→!Active edge),
+then, when the peer's Logout arrives, `fromAdmin`, Disconnected and the reset. In LogonSent the session never logged on,
+so Disconnected fires no `onLogout`. Phase 1 is woken on every ending of LogoutSent's arm, a reject, a throw and a late
+parse failure included, so `close()` does not wait out its grace once the peer's Logout has arrived.
 
 ## E-10. The too-high Logout and its mark (ruling R7; research D9, rows D9 to D11)
 
@@ -169,8 +201,14 @@ Neither writes a Logout or emits the event; neither reads MsgSeqNum(34) (104 DQ-
 
 ## E-11. No Reject after fixpp's own Logout (ruling R8; research D10)
 
-The predicate: fixpp is the logout initiator, its own Logout on the wire or being written: an ending wait armed after
-Active, LogoutSent, the liveness give-up's Logout in flight, `close(graceful)`'s Logout in flight. Under it a rejecting
+The predicate: fixpp is the logout initiator, its own Logout on the wire or being written when the peer's Logout
+arrives: an ending wait armed after Active, LogoutSent, the liveness give-up's Logout in flight, `close(graceful)`'s
+Logout in flight, or any other ending Logout of fixpp's in flight when a too-high Logout is acknowledged at once (row
+D9). "Logout initiator" is the side whose Logout came first. On the 103 mark routes (rows D10, D11a to D11d) the mark is
+set only while no Logout of fixpp's is in flight and no close or stop has begun, so the peer is the initiator and
+fixpp's later acknowledging or claiming Logout, `close(graceful)`'s included, is the response (plan I-3, ruling R10).
+FIX 4.4 Vol. 2's sentence (p. 25) binds only the initiator; when fixpp's Logout is the response, fixpp is the logout
+acceptor, which it does not bind. Under it a rejecting
 `fromAdmin` writes no Reject; the receipt is marked rejected (no reset) and the session ends. Otherwise (fixpp's Logout
 is the response to the frame) the best-effort Reject after that Logout stays (ruling R2).
 
@@ -202,14 +240,17 @@ frame keeps the knob-off arm's deliver-without-advance.
 
 | Field | Where | Written by | Read by |
 |---|---|---|---|
-| the veto | the too-high mark (`peer_logout_mark`) | the receipt's rejecting `fromAdmin` (E-10) | the bound's acknowledgement; each claiming site |
+| the veto | the too-high mark (`Session::peer_logout_mark`, a struct nested in `Session` in `include/fixpp/session/session.hpp`, so `Session`'s size pins cover it) | the receipt's rejecting `fromAdmin` (E-10) | the bound's acknowledgement; each claiming site |
 | the owed reset | `Session`, session strand only | an acknowledging claim of a pending, unvetoed mark under the knob: `send_ending_logout_`, `close(graceful)`, the liveness give-up, and the bound's refused claim (for the Logout in flight) | the claiming or in-flight ending's tail, after its Disconnected |
 
 | Event | Effect on the owed reset |
 |---|---|
 | the consuming ending's Disconnected | the reset-point sequence (shared with `acknowledge_peer_logout_`), then cleared |
-| `close(terminal)`, `Engine::stop()`, the transport reinstall, an exception exit that clears the mark | cleared, no reset |
+| `close(terminal)`, `Engine::stop()`, the transport reinstall, an exception exit that clears the mark, another frame's silent ending (plan U-13, ruling R10) | cleared, no reset |
 | `close()` begun while an inbound pump frame owes it | waits: that frame holds the receipt `pending` (E-2) from its claim to its reset point (B-104-2) |
 | `close(graceful)` owes it itself | run in close's body after its Disconnected; no marker, so close never waits on itself |
 
-Invariant INV-107-10: no owed reset outlives the connection whose mark it came from (104 RR-2).
+Invariant INV-107-10: no owed reset outlives the connection whose mark it came from (104 RR-2); measured by tasks T107's
+two cells, a reconnect after `close(terminal)` and after a silent ending, each reading the numbers on both connections.
+The consuming ending runs the owed reset before it closes the connection, so the peer reads EOF only after the reset ran
+or was skipped (INV-107-5's rule): `close(graceful)` in its body before its terminal part, the give-up before its close.
