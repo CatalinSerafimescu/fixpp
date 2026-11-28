@@ -286,8 +286,8 @@ and is not a Logout reset. The census (tasks T113a, T145) refuses a `not read` r
 *(Ruling R20; tasks T112.)* A claim reads a veto only after moving a pending mark: `claim_peer_logout_none_` reports
 the veto only when it moved one, because the veto outlives the phase (the veto's row above). So the in-sequence claim
 of row D11e, like every claim below, reads a veto only after moving a pending mark. The census has a second recipe for
-the mark's writes, `git grep -n -E 'peer_logout_\.phase *= |peer_logout_ *= ' -- src include` (tasks T113a, T145),
-every hit mapped to a row of this section. Its known positive is the setter's whole-struct assignment in
+the mark's writes, `git grep -n -E 'peer_logout_\.[a-z_]+ *= |peer_logout_ *= ' -- src include` (tasks T113a, T145;
+widened by ruling R22 so that it also sees a direct write to the veto member), every hit mapped to a row of this section. Its known positive is the setter's whole-struct assignment in
 `on_inbound_active_too_high_logout_`, which maps to the veto's row of the field table: it is the only write that clears
 the veto. A phase write maps to the consumer row of the site that makes it; a hit no row names stops the phase.
 

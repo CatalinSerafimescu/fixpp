@@ -1241,6 +1241,6 @@ with row D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
   deadline (ruling R19) by tasks T106a and M49.
 - **R10. An owed claim reset, or a veto, that leaks** (U-8): one that survives a terminal ending, a stop or a transport
   reinstall would reset a later connection's numbers (104 RR-2). Bound by `TerminalCloseWhilePending_NoOwedResetLater`
-  and M33. *(Ruling R20.)* A veto read on a later connection would suppress that connection's reset and write a Reject
+  (the numbers) and M33, re-aimed by ruling R22 at tasks T107a's silent-ending pair (the in-place reconnect). *(Ruling R20.)* A veto read on a later connection would suppress that connection's reset and write a Reject
   for the old S (decision D11's stale veto). Bound by tasks T107a's pairs and M50 (tasks T122c), arm (b) for the
   in-place reconnect.

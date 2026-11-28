@@ -9,7 +9,7 @@ FR-001 to FR-015, SC-001 to SC-004, Clarifications), plan.md (Summary items 1 to
 Structure, Complexity Tracking, the orchestrator rulings, Unsettled, "Deferred to tasks.md"), research.md (F-1 to F-8, the
 **closed enumeration** of received-Logout routes A1 to F1, D1 to D11, Supersession, Risks R1 to R10), data-model.md
 (E-1 to E-13), contracts/too-low-peer-logout-107.md (C-1 to C-9) and quickstart.md (sections 1 to 7). Binding rulings:
-PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R21 and the
+PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R22 and the
 owner's scope answer of 2026-11-28 ("107 - 1": the WHOLE class of R7 stays in 107; nothing is cut back to #719's core and
 no scope follow-up is filed).
 
@@ -67,6 +67,8 @@ findings applied". New task, lettered so no ID moves: T106b (data-model E-13's t
 3 N-1). Amended: T002, T004, T025 (T106b's rigs), T106a (row D8a's vetoed cell with a mark), T107 and T107a (what
 carries connection 2 after a close), T113a and T145 (E-13's second census recipe), T115, T122 and T122b (the new
 cells' mutants), T156 (the force-close's lost Reject).
+**Ruling R22 (2026-11-28)** widens E-13's second census recipe (T113a, T145) and re-aims M33 at T107a's silent-ending
+pair (T107, T107a, T121, and the traceability rows D11f and U-13).
 Every RED and guard cell is held to the O5 pass below.
 
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
@@ -1164,7 +1166,9 @@ every route; the armed route's reset for it is withdrawn.
   Under M21 at `close(graceful)`'s site each unvetoed cell goes RED (T115); under M34 at that site each vetoed cell
   goes RED (T122).
 - [ ] T107 [US4] `tests/session/test_107_too_low_peer_logout.cpp` and the named files. Row D11f and U-13 (outside the class):
-  - [guard: M33] `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater`: `close(terminal)` while pending, then
+  - [guard] `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater` *(ruling R22 (2): no longer M33's cell, since a
+    terminal close ends the `Session`; kept because it pins the numbers reading, R kept on both connections)*:
+    `close(terminal)` while pending, then
     connection 2 on a new `Session` built from the same `SessionConfig`, whose `store_factory` is a
     `t105::GateStoreFactory` over one `gate_store_state`, so the second store keeps the counters
     (`tests/session/test_105_support.hpp`; the precedent is `LogonCloseDuringSuspension.Q23_*`'s second `Session` over
@@ -1214,7 +1218,7 @@ every route; the armed route's reset for it is withdrawn.
     RefSeqNum(45) = connection 1's S there.
 
   Each vetoed cell goes RED under M50 (T122c); its unvetoed twin stays GREEN there, and one that goes RED is a rig
-  defect, reported. Write the six names back into plan.md's FR-006 pinning table, rows D11f and U-13 (ruling R12).
+  defect, reported. *(Ruling R22 (2):)* the silent-ending pair is also M33's killing pair (T121). Write the six names back into plan.md's FR-006 pinning table, rows D11f and U-13 (ruling R12).
 - [ ] T108 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-read by T020 for a `fromAdmin` count, otherwise unmodified:
   `TooHighLogout103.*`, `ResetOnLogout104.TooHighLogout_ResetAtAcknowledgement`, `Crossing103.*` and
   `TooLowLogoutMark103.B7_*`. A count found is re-pinned here, RED first.
@@ -1305,7 +1309,7 @@ every route; the armed route's reset for it is withdrawn.
   a `not read` row without them is refused and stops the phase. Known positive, run first and recorded: a scratch copy of the evidence file's
   owed-reset table with one `not read` row reduced to a bare `not read` must be refused.
   *(Analyze re-run 4, C1.)* Then E-13's second recipe, for the mark's writes:
-  `git grep -n -E 'peer_logout_\.phase *= |peer_logout_ *= ' -- src include`. Map every hit to an E-13 row in the same
+  `git grep -n -E 'peer_logout_\.[a-z_]+ *= |peer_logout_ *= ' -- src include`. Map every hit to an E-13 row in the same
   table. Its known positive is the setter's whole-struct assignment in `on_inbound_active_too_high_logout_`, which maps
   to the veto's field row (the one write that clears the veto); it is run first and recorded. A hit no row names stops
   the phase and goes to the orchestrator.
@@ -1331,8 +1335,11 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T120 [US4] In `$M`'s `src/session/session.cpp`: M32: call `fromAdmin` again at the bound's acknowledgement. RED:
   `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` and
   `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`.
-- [ ] T121 [US4] In `$M`'s `src/session/session.cpp`: M33: keep the owed reset across `close(terminal)` or the transport reinstall. RED:
-  `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater`.
+- [ ] T121 [US4] In `$M`'s `src/session/session.cpp`: M33 *(re-aimed by ruling R22)*: keep the owed reset across the transport
+  reinstall, the in-place reconnect after a silent ending. RED: T107a's silent-ending pair,
+  `TooHighLogout107.SilentEndingWhilePending_Unvetoed_ReconnectInPlace_InSequenceLogoutResets` and
+  `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets`. If neither cell goes RED,
+  the reading is recorded and goes to the orchestrator.
 - [ ] T122 [US4] In `$M`'s `src/session/session.cpp`: M34: ignore the mark's veto at a claim, one site per arm. RED: the four `*_Vetoed_*` cells of T106,
   `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset`, and at `close(graceful)`'s site the two `*_Vetoed_*`
   cells of T106b.
@@ -1528,7 +1535,7 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   it states that its outcome is identical for a vetoed and an unvetoed mark ("the same outcome for a vetoed and an
   unvetoed mark"), and the known positive (a bare `not read` row in a scratch copy, refused) is re-run first.
   *(Analyze re-run 4, C1:)* re-run T113a's second recipe here too,
-  `git grep -n -E 'peer_logout_\.phase *= |peer_logout_ *= ' -- src include`, its known positive (the setter's
+  `git grep -n -E 'peer_logout_\.[a-z_]+ *= |peer_logout_ *= ' -- src include`, its known positive (the setter's
   whole-struct assignment, mapped to the veto's field row) first; every hit maps to an E-13 row, and a hit no row names
   stops the phase.
 
@@ -1849,7 +1856,7 @@ One build or ctest at a time throughout.
   - the C++ `Session` layout change;
   - the `local build` line (T169);
   - the Gate A outcome (T004) and, after it, the Gate B outcome;
-  - the owner-review flags of rulings R1 to R21 and the owner's scope answer;
+  - the owner-review flags of rulings R1 to R22 and the owner's scope answer;
   - the closing keyword for fixpp#719 **only**. `closingIssuesReferences` is read back: a keyword fires inside a
     negation, in the body and in commit messages, so #734, #738 and L-107-1's issue must not be closed.
 
@@ -1935,7 +1942,7 @@ One build or ctest at a time throughout.
 | D11c | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
 | D11d | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
 | D11e | yes (R16): the claim reads the veto; at most one Reject per MsgSeqNum; fA counts twice | T104 (rename `…_OneAckFromAdminTwice`), T106 (`ClaimedByInSequenceLogout_Vetoed_*`) | T111, T112 | M32, M47 |
-| D11f | numbers no; fA at receipt yes; the same outcome vetoed and unvetoed (R20) | T107 (incl. controls); T107a (R20) | T112 (clears; no veto read, R20) | M22, M33, M50 |
+| D11f | numbers no; fA at receipt yes; the same outcome vetoed and unvetoed (R20) | T107 (incl. controls); T107a (R20) | T112 (clears; no veto read, R20) | M22, M50 |
 | D12 | no (pinned); at the gap deadline D8b's ending with no fA (R19) | T103; T106a (at the deadline) | T111; T112 (R19) | M31, M49 |
 | D13 | no | control `TooHighLogout107.LogoutWhileTheBoundAcks_Drained_NoSecondFromAdmin` (T108a) | — | outside the class |
 | D14 (i, ii) | yes: no Reject (R8) | T125 | T128 | M27 |
@@ -1945,7 +1952,7 @@ One build or ctest at a time throughout.
 | E2-upper | yes (R10, U-14) | T134 (`ValidationOff107.PossDupLogoutAbove_EndsAndResets`); the bytes stage 1 refuses are rows D4 and D7 (R11; T135 settled) | T138 | M41, M43 |
 | E2-lower | no | T133 [guard] | — | M38 |
 | F1 | yes: + fA, R; no write, no ev, `onLogout` 0 (Gate A round 1) | T040 (`TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets`, on the 104 LogonReceived rig, T025) | T043 | M46, M48 |
-| U-13 (no row; R10) | numbers no | T107 (`SilentEndingWhilePending_*`, J_ control); T107a (the stale-veto pair, R20) | T112 | M42, M50 |
+| U-13 (no row; R10) | numbers no | T107 (`SilentEndingWhilePending_*`, J_ control); T107a (the stale-veto pair, R20) | T112 | M33 (R22), M42, M50 |
 
 ## Traceability: FR/SC → tasks
 

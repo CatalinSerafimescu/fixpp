@@ -131,7 +131,7 @@ its rig does not reach the route.
 | M30 *(R9, U-7)*: spawn the bound before `fromAdmin` | `TooHighLogout107.Mark_FromAdminThrows_AppCallbackThrew_NothingWritten` |
 | M31 *(R9, U-7)*: call `fromAdmin` outside the mark-setting branch | `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin` |
 | M32 *(R9, U-7)*: call `fromAdmin` again at the bound's acknowledgement | `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` (re-pinned), `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest` |
-| M33 *(R9, U-8)*: keep the owed reset across `close(terminal)` or the transport reinstall | `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater` |
+| M33 *(R9, U-8; re-aimed by ruling R22)*: keep the owed reset across the transport reinstall, the in-place reconnect after a silent ending (the one route on which one `Session` carries a second connection; a terminal close ends the `Session`) | `TooHighLogout107.SilentEndingWhilePending_Unvetoed_ReconnectInPlace_InSequenceLogoutResets` and `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` (both *(proposed)*) |
 | M34 *(R9, U-8, I-3)*: ignore the mark's veto at a claim (each site in turn) | the `TooHighLogout107.Claimed*_Vetoed_*` and `BoundClaimRefused_Vetoed_*` cells, `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset` |
 | M35 *(R9, U-8)*: no receipt marker at `send_ending_logout_`'s owed reset | `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset` |
 | M36 *(R9, U-11)*: keep the knob-off arm's delivery for a Logout (the session stays) | `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets`, `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept` |
