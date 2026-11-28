@@ -4260,7 +4260,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_logout_leaf_(
         kind != ending_kind::reply) {
         co_return fixpp::core::expected_t<void>{};
     }
-    take_logout_owner_();
+    logout_in_flight_ = true;
+    owed_claim_.numbered = false;
     // 105 (research D2 item 11): the write starts at the owner claim; R-1's started at its
     // decision. A bound that cannot be spawned, and a write the limit cut while R-1 waited for
     // the replay gate, leave the Logout unwritten.
@@ -6777,7 +6778,8 @@ bool Session::decide_give_up_(std::chrono::milliseconds threshold,
     give_up_.text_len = static_cast<std::size_t>(out - begin);
     give_up_.owner_claimed = !logout_in_flight_;
     if (give_up_.owner_claimed) {
-        take_logout_owner_();
+        logout_in_flight_ = true;
+        owed_claim_.numbered = false;
         if (enter_ending_write_(ending_kind::r1, ex) == ending_entry::refused) {
             give_up_.closed = true;
             end_connection_now_();
@@ -10124,7 +10126,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::run_logout_phase1() noex
     if (logout_in_flight_) {
         co_return fixpp::core::expected_t<void>{};
     }
-    take_logout_owner_();
+    logout_in_flight_ = true;
+    owed_claim_.numbered = false;
     // The shared hold: from here, before the stamp and the peek, until store_then_emit returns.
     std::optional<detail::replay_gate::shared_hold> gate_hold;
     gate_hold.emplace(replay_gate_);

@@ -2033,11 +2033,11 @@ private:
     // mark records what its claiming Logout owes: `reset` for an unvetoed mark under
     // reset_on_logout, `reject` for a vetoed one (its Reject's RefSeqNum(45) is `ref`). The record
     // is actionable once the session's Logout in flight has its MsgSeqNum: `numbered` is cleared
-    // where a writer takes the Logout owner and set at that writer's assignment point (the success
-    // of its assign_outbound), so a claim made after the number is actionable at once. A consumer
-    // takes the record with take_owed_claim_(), which clears it, and acts on an actionable one
-    // only. Re-derive the writers and consumers: `git grep -n 'owed_claim_' -- src include`.
-    // Session strand only.
+    // where a writer takes the Logout owner (`git grep -n 'logout_in_flight_ = true' --
+    // src/session`) and set at that writer's assignment point (the success of its assign_outbound),
+    // so a claim made after the number is actionable at once. A consumer takes the record with
+    // take_owed_claim_(), which clears it, and acts on an actionable one only. Re-derive the
+    // writers and consumers: `git grep -n 'owed_claim_' -- src include`. Session strand only.
     struct owed_claim_record {
         enum class kind_t : std::uint8_t { none, reset, reject };
         kind_t kind = kind_t::none;
@@ -2082,11 +2082,6 @@ private:
         if (!logout_in_flight_) {
             owed_claim_.kind = owed_claim_record::kind_t::none;
         }
-    }
-    // The Logout owner's set (research D4.6), with the record's number cleared for the new writer.
-    void take_logout_owner_() noexcept {
-        logout_in_flight_ = true;
-        owed_claim_.numbered = false;
     }
     // The writer's assignment point (data-model E-13): its Logout has its MsgSeqNum.
     void note_claiming_logout_numbered_() noexcept { owed_claim_.numbered = true; }
