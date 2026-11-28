@@ -963,7 +963,9 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
 - The acknowledging claims are `send_ending_logout_`'s (D11a), `close(graceful)`'s (D11b), the liveness give-up's
   (D11c) and the bound's refused claim (D11d). One session-strand flag holds the owed reset from the claim to the
   consuming ending's tail; the bound's refused claim sets it for the Logout in flight, whose ending reads it. The receipt sub-arm's claim sets
-  no flag (ruling R19): its own reset point is the reset, as on D11e.
+  no flag (ruling R19): its own reset point is the reset, as on D11e. *(Ruling R26.)* The flag is one three-valued field
+  (data-model E-13), `none`, `reset` or `reject`, which also holds a vetoed claim's owed Reject; the sub-arm's vetoed
+  claim records `reject` there, and its unvetoed claim still records nothing.
 - The consumer, after its own Disconnected, runs `acknowledge_peer_logout_`'s reset-point sequence (cancellation state
   reset, `enter_receipt_reset_point_`, `run_receipt_reset_unit_`, restored), through one statement macro shared with that
   function (tasks T033, in `FIXPP_INBOUND_SPLIT_AWAIT`'s form, so it adds no coroutine frame; Gate A round 2, N-2),
@@ -994,11 +996,22 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   the give-up's own tail, and reset after a Logout that never got its number. So no flag-setting path reaches
   `install_reconnected_transport` with the flag set (tasks T022 re-checks this, D11d's hand-off first; tasks T106c,
   T106d).
+- *(Ruling R26; Gate A loop instance 2 round 3, N-1.)* R24 (2)'s Reject gate is keyed the way the reset is: a vetoed
+  acknowledging claim records its owed Reject in the same field (data-model E-13), the same two writer returns set the
+  field to `none`, and every writer of that Reject (close's body, the give-up's tail, `send_ending_logout_`'s, the
+  in-flight ending at D11d, the receipt sub-arm) reads it there. R25's text keyed it on a `run_logout_phase1`
+  out-parameter, which sees only phase 1's own Logout: on D11b's reading (ii) close takes the poll-join and phase 1 never
+  runs, so a give-up leaf whose `toAdmin` threw would have been followed by close's Reject, against R24 (2) and plan
+  I-3. The out-parameter is dropped (nothing else read it), and so is the give-up's read of its leaf's result. Each
+  consumer reads the field and sets it to `none` with no suspension between, so a record is acted on once, by the first
+  consumer to reach it. Phase 1's return for a Logout already in flight does not wait for that Logout to end; whether it
+  can be reached once `closing` is committed is tasks T022's. Cells: tasks T106d (reading (ii)'s throwing twin); mutant
+  M51 arm (d), widened to close's waiting route (tasks T122d).
 - Nothing is owed, and the flag is cleared with no reset, wherever the mark is cleared without an acknowledgement:
   `close(terminal)`, `Engine::stop()`, the transport reinstall, the exception exits that clear the mark (the bound's
   handler, the spawn's catch, the receipt's throw), and plan U-13's silent endings, as ruled by R10 (outside the class, as D11f). A flag that
   survived them would reset a later connection's numbers, which 104 RR-2 forbids (Risk R10).
-- The mark's veto and the owed flag are the C++ layout change of D6 (as amended by R9).
+- The mark's veto and the owed flag (*(ruling R26)* one field for the owed reset and the owed Reject) are the C++ layout change of D6 (as amended by R9).
 
 **The validation-off Logout (U-11, included; U-14, included by ruling R10).** With `validate_sequence_numbers` off and no wait armed, the knob-off
 arm hands a 35=5 frame without 43=Y, at any number off NextNumIn, to D4's receipt sub-arm, where today it delivers it

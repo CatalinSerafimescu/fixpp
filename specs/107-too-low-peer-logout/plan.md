@@ -322,7 +322,8 @@ The sub-arm claims the pending too-high mark at its entry for all four callers, 
 - **U-8, the take-over's reset mechanism (designed; research decision D11).** The claiming site decides, not
   `claim_peer_logout_none_` (which `close()` calls for both modes and `Engine::stop()` calls too): the acknowledging
   claims (`send_ending_logout_`, `close(graceful)`, the give-up, the bound's refused claim, which hands it to the Logout
-  in flight) set one session-strand owed-reset flag unless the mark carries a veto; the consuming ending runs the shared
+  in flight) set one session-strand owed-reset flag unless the mark carries a veto (*(ruling R26)* one field, which records
+  a vetoed claim's owed Reject instead; data-model E-13); the consuming ending runs the shared
   reset-point sequence after its own Disconnected. A pump-frame consumer holds the receipt `pending` so `close()` waits
   for it (B-104-2); `close(graceful)` runs its own with no marker, so it never waits on itself. Terminal endings, the
   stop, the transport reinstall and the exception exits clear the flag with no reset. A cell per claim site, with a
@@ -427,6 +428,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 - Round 3 (loop instance 1) closed 2026-11-28 at the rewrite cap: Codex P1=1 P2=0 P3=0; Opus post-judging P1=0 P2=1 P3=3. R20 settles Codex F-1; R21 takes the targeted re-run. The R20 pass is applied in `56519ea5` ("107: R20 pass (Gate A loop instance 1 residue)") and `2c871b8d` ("107: R20 pass follow-up (stale-veto pair on the in-place reconnect)"); `/speckit-analyze` re-run 4 followed, and its findings are applied in "107: analyze re-run 4 findings applied". Next, a fresh Gate A loop instance, whose round 1 is a targeted Codex and Opus confirmation (R21). Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_3_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_3_adversarial_review.md.
 - Loop instance 2, round 1 applied 2026-11-28: Codex P1=0 P2=0 P3=2; Opus post-judging P1=0 P2=2 P3=4; rewrite addresses root causes 1–2 and ruling R23. Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_i2_1_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_i2_1_adversarial_review.md.
 - Loop instance 2, round 2 applied 2026-11-28: Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=1 P3=2; rewrite applies R25 (root causes 1–2). Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_i2_2_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_i2_2_adversarial_review.md.
+- Loop instance 2 closed 2026-11-28 at its rewrite cap: round 3 Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=1 P3=1; R26 takes a hand-edit and one targeted confirmation (loop instance 3). Reviews: research/reviews/codex_107-too-low-peer-logout_gate_a_i2_3_review.md, research/reviews/opus_107-too-low-peer-logout_gate_a_i2_3_adversarial_review.md.
 
 ### Round 1 — disagreements
 

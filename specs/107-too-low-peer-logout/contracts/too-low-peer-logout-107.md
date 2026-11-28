@@ -23,6 +23,8 @@ Logout because its `toAdmin` threw or its number could not be assigned (C-9.12);
 `close(graceful)`'s phase-1 exits and writes no Reject for a vetoed mark whose claiming Logout fails in its writer (C-9.12);
 ruling R25 narrows both to the writer's `toAdmin`-throw and failed-assign returns, so every other end of `close(graceful)`'s
 phase 1, an unanswered Logout first, keeps the reset (C-9.12).
+*(Gate A loop instance 2, round 3:)* ruling R26 keys that no-Reject rule on the session, as the reset is, so it holds
+whichever Logout acknowledged the claim, the give-up's Logout that a `close(graceful)` waits for included (C-9.12).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -254,8 +256,10 @@ Notes on the rows:
   cleared at those two returns of its Logout's writer. *(Ruling R24:)* that covers `close(graceful)`'s phase-1 `toAdmin`
   throw and failed assign. *(Ruling R25:)* nowhere else: every other end of `close(graceful)`'s phase 1 (an unanswered
   Logout, a store or write failure, the cut route, the replay gate's refusal, a build failure, a missing clock) keeps
-  the reset; the liveness give-up reads its leaf's result only for the Reject below. When the mark is vetoed, such an ending writes no
-  Reject, since the Reject follows a written Logout (plan I-3) and none was written; the session ends with the
+  the reset. When the mark is vetoed, such an ending writes no Reject, *(ruling R26:)* whichever Logout acknowledged the
+  claim (`close(graceful)`'s own, the liveness give-up's Logout that a `close(graceful)` waits for, a later frame's
+  ending Logout, or the one in flight at the bound's refused claim), since the Reject follows a written Logout (plan
+  I-3) and none was written; the session ends with the
   writer's error, as R2 has for a throw. *(Ruling R20:)* the claims at
   `close(terminal)` and in `Engine::stop()` read no veto, and the outcome is the same for a vetoed and an unvetoed mark:
   nothing written, no reset, no Reject. A vetoed mark ended by a terminal close, a stop, the transport's end or a silent
