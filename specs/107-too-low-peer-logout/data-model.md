@@ -324,7 +324,7 @@ R27's precedents; E-3 step 2, C-2.1). The exception is a numbered Logout whose r
 D11a's pump-frame consumer: a Logout held in its store call past that bound. Close's close-out then sets the receipt marker `reached`, so the tail's
 `enter_receipt_reset_point_` runs no unit. This is B-104-1's disclosed "a receipt `close()` could not wait for"
 (tasks T152, research decision D7). *(Gate A loop instance 3 round 1, N-4: a reading under ruling R27, which aligns
-the bundle with B-104-2's shipped bound; flagged for the orchestrator.)* One that never got its number resets nothing and draws no Reject: the `toAdmin`
+the bundle with B-104-2's shipped bound.)* One that never got its number resets nothing and draws no Reject: the `toAdmin`
 throw, the failed assignment, the replay gate's refusal, the build failure and a timer that wins before the assignment and the writer never assigns
 (ruling R27's precedents; FR-004, E-3 step 2, research F-5). Any other exit is placed by the same test: tasks T022 reads
 each writer's `co_return`s at the head and records which side of the point each one is on. *(Ruling R27's departure

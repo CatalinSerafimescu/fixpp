@@ -9,7 +9,7 @@ FR-001 to FR-015, SC-001 to SC-004, Clarifications), plan.md (Summary items 1 to
 Structure, Complexity Tracking, the orchestrator rulings, Unsettled, "Deferred to tasks.md"), research.md (F-1 to F-8, the
 **closed enumeration** of received-Logout routes A1 to F1, D1 to D11, Supersession, Risks R1 to R10), data-model.md
 (E-1 to E-13), contracts/too-low-peer-logout-107.md (C-1 to C-9) and quickstart.md (sections 1 to 7). Binding rulings:
-PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R28 and the
+PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R29 and the
 owner's scope answer of 2026-11-28 ("107 - 1": the WHOLE class of R7 stays in 107; nothing is cut back to #719's core and
 no scope follow-up is filed).
 
@@ -291,7 +291,7 @@ A cell that stays GREEN under its mutant is reported as vacuous, is not counted,
     instance 3, round 1** (the targeted confirmation): Codex P1=1 (spec.md lacked R27/R28; fixed in `6a55b45e`,
     `b9b58cc1`); Opus post-judging P1=0 P2=0 P3=6. The P3 pass is applied in "107: Gate A converged (instance 3);
     P3 pass" (plan "Gate A"). That bundle change re-runs T002, as the first sub-item above requires.
-- [ ] T005 **(orchestrator)** Record the user's `/plan` sign-off, the fourth control of plan's Constitution Check
+- [X] T005 **(orchestrator)** Record the user's `/plan` sign-off, the fourth control of plan's Constitution Check
   (Appendix A, XI §7, XII §9). It is satisfied by the owner's pre-approval under the 2026-11-27 delegation ("Yes,
   please run 107 end-to-end", read with the 106 precedent). Record it with its date, its words, the bundle head after
   T004, and a pointer to PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`,
