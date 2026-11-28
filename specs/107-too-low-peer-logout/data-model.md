@@ -23,7 +23,8 @@ Logout is a row of research's closed enumeration, with the frame-class rule of E
 
 MsgType(35) 5; refused by `check_inbound` as too high (`session_seqnum_too_high`); PossDupFlag(43) not `Y`; sequence
 validation on; meeting the deadline at the head of `on_inbound_active_out_of_sequence_` (E-4). It takes E-3 with the
-deadline's Logout; *(amended by ruling R7, which lifts 103 Risk R8:)* with step 4, `fromAdmin`. Before the deadline it keeps 103's mark or immediate
+deadline's Logout; *(amended by ruling R7, which lifts 103 Risk R8:)* with step 4, `fromAdmin`, *(ruling R19)* except while a too-high mark
+is pending (E-3 step 4; E-13's sub-arm row). Before the deadline it keeps 103's mark or immediate
 acknowledgement, unchanged.
 
 ## E-2. The receipt (research decision D4 step 1; F-2)

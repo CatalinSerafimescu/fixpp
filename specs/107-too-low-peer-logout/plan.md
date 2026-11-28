@@ -480,3 +480,8 @@ ruling that settled the point. F-3 (confirmed) and Opus's own N-1 to N-4 carry n
 - **F-2 (Codex P2, judged P3).** Codex's amendment of M46 (add ev 0 to its reading) is not taken: under M46 the frame
   keeps `send_ending_logout_`, which emits no event, so ev 0 holds with and without the mutant and kills nothing.
   Applied: T043's steps 2 and 3 in Active only, and M48 (tasks T054b), RED on T040's row-F1 cell (ev 1).
+- **F-1's witness window (Opus: a test hook placed after the reset unit).** T163c closes the window at the peer
+  reader's EOF completion instead: it needs no production seam, it follows the reset unit (data-model E-3 step 8,
+  INV-107-5, no concurrent `close()` in its cells), and the D1 control shares the connection's close that the window
+  then also covers. If the EOF completion does not run on the rig's thread or can precede the unit's return, T163c
+  stops and a non-allocating seam after `run_receipt_reset_unit_` goes to the orchestrator as a production change.

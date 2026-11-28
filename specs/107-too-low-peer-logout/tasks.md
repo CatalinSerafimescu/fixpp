@@ -704,8 +704,9 @@ and the C route is unchanged.
 
 - [ ] T064 [US3] `src/session/session.cpp`: the deadline site at the head of `on_inbound_active_out_of_sequence_`
   (`resend_gap_deadline_`'s caller). Past the deadline, a 35=5 frame without 43=Y, below (D8a) or above (D8b)
-  NextNumIn, writes the deadline's Logout (its Text, no wait, kind reply). The sub-arm's steps 3 to 8 then follow, with
-  `fromAdmin` after the write (R1, R7).
+  NextNumIn, is handed to the sub-arm, which runs its steps 1 to 8 with the deadline's Logout (its Text, no wait, kind
+  reply) as step 2's Logout (data-model E-4), `fromAdmin` after the write (R1, R7). The site writes no Logout of its
+  own and claims no mark of its own: the sub-arm's step 1 is the claim (data-model E-13's sub-arm row).
   - The PossDup frames at the deadline (D8c, D8d) are not handled here; they are T094's.
   - `resend_gap_deadline_`'s comment ("… unless the frame at the deadline is itself the peer's Logout (T143c)") names
     the sub-arm.

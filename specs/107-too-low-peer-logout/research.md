@@ -341,9 +341,9 @@ instead of a reset point: superseded by 104 RR-2 (no teardown reset for `reset_o
 
 **Decision (OR-4 — confirmed, orchestrator ruling R3, 2026-11-27).** While a resend is outstanding:
 - **Before the deadline** the frame reaches Arm B: D4's route with the too-low Text.
-- **At or past the deadline** the head of `on_inbound_active_out_of_sequence_` writes the deadline's Logout (its Text(58)
-  and no Reject, unchanged, B-537-2), and D4's steps 1 and 3 to 8 apply to it as to the too-low Logout: the same
-  receipt, event, `fromAdmin`, Disconnected and reset point. Which Logout is written depends on the deadline; nothing
+- **At or past the deadline** the head of `on_inbound_active_out_of_sequence_` hands the frame to the same sub-arm, whose step 2
+  writes the deadline's Logout (its Text(58) and no Reject, unchanged, B-537-2), and D4's other steps apply to it as to
+  the too-low Logout: the same receipt and claim (step 1), event, `fromAdmin`, Disconnected and reset point. Which Logout is written depends on the deadline; nothing
   else does.
 - **The deadline's other callers** (the PossDup stage-1 arms, the validate gate's Reject site) see frames D1 excludes
   (43=Y, or refused by the validate gate), so they are unchanged.
