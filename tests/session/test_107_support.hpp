@@ -10,8 +10,8 @@
 // the peer received after a mark; a counter of the sequence_numbers_reset{by_peer_request =
 // false} event; and the matcher of the five observables (tasks.md "O5").
 //
-// The rigs tasks.md T031 lifts from test_105_logout_wait.cpp and test_104_reset_on_logout.cpp
-// join this header when that task runs.
+// The rigs tasks.md T031 lifted from test_105_logout_wait.cpp and test_104_reset_on_logout.cpp
+// are in tests/session/test_105_wait_rig.hpp and tests/session/test_104_rigs.hpp.
 //
 // CONDITIONS this header keeps, checked by reading:
 //   - it names no production symbol 107 adds, so it compiles on the base (tasks.md, Execution

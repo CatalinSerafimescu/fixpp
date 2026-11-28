@@ -4071,6 +4071,21 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::dispose_unparseable_(
     co_await ::asio::this_coro::throw_if_cancelled(false);    \
     auto var = co_await (call)
 #define FIXPP_INBOUND_SPLIT_ENTRY(tic) co_await ::asio::this_coro::throw_if_cancelled(tic)
+// 107 (B126, fixpp#719), Gate A round 2, N-2 (claim-ok: a decision pointer; research decision
+// D11): a received Logout's reset point, the sequence acknowledge_peer_logout_ runs after its
+// Disconnected, in one place so that the reset points that share it cannot drift. It resets the
+// cancellation state, enters the reset point, runs the receipt reset unit when the entry allows
+// it, and restores total cancellation. A macro and not an asio::awaitable helper, so a reset point
+// that expands it adds no coroutine frame; statements, as FIXPP_INBOUND_SPLIT_AWAIT, so its order
+// is the order written. 104 RT-4: a failure of the unit is logged and not retried; a returned one
+// leaves the caller's ending as it is without it, and a thrown one leaves the caller (fixpp#708).
+// The caller tests reset_on_logout.
+#define FIXPP_RECEIVED_LOGOUT_RESET_POINT()                 \
+    co_await ::asio::this_coro::reset_cancellation_state(); \
+    if (enter_receipt_reset_point_()) {                     \
+        co_await run_receipt_reset_unit_();                 \
+    }                                                       \
+    co_await ::asio::this_coro::reset_cancellation_state(::asio::enable_total_cancellation{})
 // NOLINTEND(cppcoreguidelines-macro-usage,bugprone-macro-parentheses)
 
 // fixpp#544 §2.2 class 2: reply leaves. Each owns the buffer its frame is built in, because
@@ -6107,13 +6122,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     // (a pump frame, which set the marker `pending`) and the bound (the 103 mark `acking`; the
     // marker `none`).
     if (cfg_.reset_on_logout) {
-        co_await asio::this_coro::reset_cancellation_state();
-        if (enter_receipt_reset_point_()) {
-            // RT-4: a failure of the unit is logged and not retried. A returned one leaves the
-            // arm's ending as it is without it; a thrown one leaves the arm (fixpp#708).
-            co_await run_receipt_reset_unit_();
-        }
-        co_await asio::this_coro::reset_cancellation_state(asio::enable_total_cancellation{});
+        FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     co_return fixpp::core::expected_t<void>{};
 }
