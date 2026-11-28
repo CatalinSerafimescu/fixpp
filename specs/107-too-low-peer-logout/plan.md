@@ -402,6 +402,7 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 | A6 | `LogoutWait105Acceptor.PreActiveTooLowLogon_PeerLogoutEndsWaitNoReset` (T091: the end and the numbers); `Outside107.PreActiveWait_PeerLogout_NoFromAdmin` *(proposed; T091a: fA 0, ev 0)* |
 | B1 | parity `IdentityRefused` (T144) |
 | B2 | `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut` (`session_101_tests`; T091) |
+| B2a | `Outside107.B2a_ValidateRefusedLogoutAtTheGapDeadline_DeadlineEndingNoFromAdminNoReset` (`session_107_tests`; ruling R30 (5)) |
 | C2 | `LogoutWait105Direct.PeerLogoutAtNextNumIn_CheckInboundRefuses_NotDelivered` (T091) |
 | D2 | `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` *(proposed; T091a)* |
 | D3 | the MsgSeqNum-0 silent ending's existing cells that T017 lists (T091): `ConnectionClose105.PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce` (`session_105_tests`, both roles; a Heartbeat at 34=0) and `ValidationCompatToggles.Seq_KnobOff_SeqZeroStillFatal` (`session_validation_compat_toggles`; an order at 34=0, sequence validation off). Neither feeds a Logout (T017) |

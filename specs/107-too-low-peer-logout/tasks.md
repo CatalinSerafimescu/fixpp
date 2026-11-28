@@ -119,6 +119,12 @@ never assigns after the grace (ruling R28 (2)'s departure), and T106b's late-ass
 pump-frame leaf, which the emit does not reach. T022 also places the give-up's consumer on every exit of its write
 half and records the receipt sub-arm's owner-test return. No new task. Amended: T004, T022, T106b, T122d and the
 traceability rows D11a and D11c.
+**Ruling R30 (2026-11-28; the Phase 1 escalations)** finds phase 1's owner-test return after `closing` reachable, and
+has close's body poll-join the writer that took the owner before it consumes the record (T112, a T106b cell, M51 arm
+(g)); records T029's Logout arms "equal by construction", T146 comparing the readings before the close; adds research
+decision D6's line on the parse failure's reach from C; adds row B2a, outside the class, with a control cell; keeps
+row D3's disclosure clause; and places T029's InFlight arms on 106's blocked-write rig, its ImmediateAck arm not
+reachable from C. No new task. Amended: T029, T106b, T112, T122d, T146 and the traceability row B2a.
 Every RED and guard cell is held to the O5 pass below.
 
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
@@ -528,7 +534,7 @@ first shows its known positive. **Blocks every later phase.**
     T163c's route witness (its known positive and its D1, D5 and D11a cells *(proposed names)*), once it exists.
 
   Record the list as **the targeted set**. Every lane of Phase 13 reads it.
-- [ ] T029 The R4 base half (ruling R4; quickstart §1; contract C-9.3, C-9.10, C-9.13; plan U-3; MANDATORY).
+- [X] T029 The R4 base half (ruling R4; quickstart §1; contract C-9.3, C-9.10, C-9.13; plan U-3; MANDATORY).
   - **Cells.** In `tests/capi/recovery_liveness_capi_witness_test.cpp` (ctest `capi_recovery_liveness`), write
     `Capi107Edge.<Route>_UnparseableLogout_LaterCallsAsBase` *(proposed)*.
   - **The session.** A C session with inbound validation off is fed a Logout that frames but fails the dictionary parse
@@ -558,6 +564,12 @@ first shows its known positive. **Blocks every later phase.**
     cannot show its reach is recorded "not reached", never "equal".
   - **Recording.** Run the cells on `$B` (commit `C0` overlaid) and record every return value. They are GREEN on the
     base by construction. T146 reads them at the head.
+  - *(Ruling R30 (2), (4), (7).)* On every Logout route the ending closes the session whether or not the parse failed,
+    so the Logout arms are recorded "equal by construction", with that reason, and not "not reached"; the in-sequence
+    Heartbeat pair (`Capi107Edge.Witness_*`) is the instrument's known positive. T146 compares the readings taken
+    before the close; those after it are fixed by the handle's invalidation. The ImmediateAck arm is recorded "not
+    reachable from the C ABI; no C-visible change possible there" (no C setter for `logout_disconnect_timeout_ms`). The
+    InFlight arms run on 106's blocked-write rig (`SendFlood`).
 - [X] T030 [P] `src/session/session.cpp`: Hot path (Article VIII §2; plan: "no bench owed"). Record the names of the hot-path functions:
   `Session::send`'s body, `on_inbound_frame`'s and `on_inbound_active_`'s in-sequence path up to the dispatch, and
   `parse_and_dispatch_`. T163 reads the diff against this list.
@@ -572,7 +584,7 @@ with the orchestrator.
 **Purpose**: behaviour-neutral test plumbing and one behaviour-neutral production extraction that the stories share.
 Each task is GREEN on the base and at its commit, with the reported test count unchanged.
 
-- [ ] T031 Per T025's decisions, lift the file-local rigs into headers, behaviour-neutral:
+- [X] T031 Per T025's decisions, lift the file-local rigs into headers, behaviour-neutral:
   - `WaitApp`, `WaitCell` and their readings, from `tests/session/test_105_logout_wait.cpp` to
     `tests/session/test_105_wait_rig.hpp` *(proposed)*;
   - `Rol104`, `Live104`, `AdminCountingApp104`, the store doubles and the `HookedStore` hold, from
@@ -580,7 +592,7 @@ Each task is GREEN on the base and at its commit, with the reported test count u
 
   Run `-L 105` and `-L 104` on `$T` and on `$B` (headers overlaid) with the same test counts as before the lift.
   Record the counts.
-- [ ] T032 Split the two 105 helpers (research decision D8, "Re-pins the class brings"), behaviour-neutral, in
+- [X] T032 Split the two 105 helpers (research decision D8, "Re-pins the class brings"), behaviour-neutral, in
   `tests/session/test_105_logout_wait.cpp` (or its lifted header):
   - `expect_response`: the `fromAdmin` count, the reset and the Reject count become arguments of each caller, where
     today they are tied to `at_next_num_in`;
@@ -588,7 +600,7 @@ Each task is GREEN on the base and at its commit, with the reported test count u
 
   Every caller passes today's values, so `-L 105` stays GREEN with the same count on the base. The re-pins in later
   tasks then change only arguments.
-- [ ] T033 `src/session/session.cpp`: extract `acknowledge_peer_logout_`'s reset-point sequence into one private
+- [X] T033 `src/session/session.cpp`: extract `acknowledge_peer_logout_`'s reset-point sequence into one private
   statement macro *(proposed name `FIXPP_RECEIVED_LOGOUT_RESET_POINT`)*, behaviour-neutral (research decision D11:
   "through one statement macro shared with that function so the sites cannot drift"). It takes
   `FIXPP_INBOUND_SPLIT_AWAIT`'s form: statements, not one comma expression, defined beside that macro inside the same
@@ -599,7 +611,7 @@ Each task is GREEN on the base and at its commit, with the reported test count u
   Run `-L 103`, `-L 104` and `-L 105` GREEN with unchanged counts, and run the plan's frame recipe (Technical
   Context, Constraints) over the diff: it must show no new `asio::awaitable<` declaration. A unit failure is logged,
   not retried (104 RT-4).
-- [ ] T034 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit `H0` (T031 to T033) with the T031 to T033 readings in the evidence file, then run `codegraph sync`.
+- [X] T034 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit `H0` (T031 to T033) with the T031 to T033 readings in the evidence file, then run `codegraph sync`.
 
 **Checkpoint**: the shared rigs and helpers are in place; nothing observable has changed.
 
@@ -1442,6 +1454,21 @@ every route; the armed route's reset for it is withdrawn.
   build failure needs a seam: its Logout carries no Text, and the session's Logon, built in a buffer of the same size
   with the same header and more fields, fit (re-derive both buffers and both frames at write time); the seam would be a
   builder-failure hook for the Logout, recorded with that reason.
+  *(Ruling R30 (1).)* **Phase 1's owner-test return after `closing`.** T022 found it reachable on reading: a resend
+  walk holds the replay gate; `close(graceful)` commits `closing`, claims the pending mark (D11b) and enters phase 1,
+  which waits on the gate; the walk ends, and the peer's Logout, framed in the same read as the frame before it, reaches
+  `inbound_logout_leaf_` before phase 1 resumes, takes the owner and suspends in its `assign_outbound` or store call;
+  phase 1 then returns at its owner test with that writer unresolved. Close's body poll-joins that writer before it
+  consumes the record (ruling R28 (3); T112).
+  - **Rig.** 103's `HeldWalk` (the walk's held write) or 104's held store (`Rol104`'s `hold_next_store`), chosen at
+    write time; the mark set by a too-high Logout before the peer's ResendRequest, unvetoed, and its vetoed twin if the
+    rig keeps the mark pending through the scene.
+  - `TooHighLogout107.ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWait_PollJoined` *(proposed)*: the
+    observables follow data-model E-13's keying (the record keyed to that leaf's Logout, actionable at its assignment
+    point) and are derived at write time from the rig's scene; the cell pins that close's body consumes the record
+    only after that writer resolved. R is guarded by M51 arm (g) (T122d).
+  - **Fallback.** A rig that cannot hold the interleaving records the cell as a reading, with the reason, and M51 arm
+    (g) is recorded as uncelled on this route, with that reason.
   Under M21 at `close(graceful)`'s site each unvetoed cell that reads R {1, 1} goes RED (T115); under M34 at that site each vetoed cell whose claiming Logout gets its number (reading (ii)'s; reading (i)'s vetoed cell numbers no Logout, so under ruling R27 the veto cannot change its outcome and M34 cannot kill it; accepted by ruling R28 (5))
   goes RED (T122).
 - [ ] T106c [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R23 (1); Gate A loop instance 2 round 1,
@@ -1725,6 +1752,11 @@ every route; the armed route's reset for it is withdrawn.
     or the grace won) before it records its own Disconnected, which clears `logout_in_flight_` (the owner's only clear is
     `record_state_transition_`'s, on the edge into Disconnected), and never reads `logout_in_flight_` after that record. Cells T106b (`…_InTheGiveUpWindow_GraceRunsOut_NoReset`
     and the late-assignment cell); mutant M51 arm (g) (T122d).
+  - *(Ruling R30 (1).)* Phase 1's owner-test return after `closing` is reachable (T022's table): a resend walk holds
+    the replay gate while phase 1 waits for it, and the peer's Logout, framed in the same read, takes the owner in
+    `inbound_logout_leaf_` before phase 1 resumes. At that return close's body poll-joins that Logout's writer as its
+    own, so close's consumer reads the record only once that writer has resolved (the rule above). Cell T106b's
+    R30 (1) cell; mutant M51 arm (g) (T122d).
   - *(Ruling R24, with R25's scope.)* (1) `run_logout_phase1`'s `toAdmin`-throw and failed-assign returns are before its
     assignment point, so they fall under the rule above. (2) A vetoed claim's Reject is written only after a Logout that
     got its number: where none did, no Reject is written, and where the writer returned an error the session ends with
@@ -1861,7 +1893,9 @@ every route; the armed route's reset for it is withdrawn.
   that cell is a reading, this arm site is recorded as uncelled with its reason; under arm (f):
   `TooHighLogout107.ClaimedByGracefulClose_Resets` (R kept at `close()`'s return, where {1, 1} is pinned; T105); under arm (g):
   T106b's `ClaimedByLaterEnding_CloseGraceEndsTheWait_AssignedLater_Resets` on row D11a (R unchanged at `close()`'s
-  return, or `close()` not returning within the pump's budget). *(Gate A loop instance 3 round 1, N-1.)* The give-up's
+  return, or `close()` not returning within the pump's budget); *(ruling R30 (1))* and T106b's R30 (1) cell, phase 1's
+  owner-test return after `closing`, where the mutant's close body consumes the record before the writer that took the
+  owner during phase 1's replay-gate wait resolves. *(Gate A loop instance 3 round 1, N-1.)* The give-up's
   writer has no arm (g) cell: close's root cancellation ends its leaf's lock wait, so the leaf never assigns after the
   grace (T022's column).
   `…_InTheGiveUpWindow_GraceRunsOut_NoReset` reads no reset with and without arm (g), so it cannot kill it; if the
@@ -2062,7 +2096,8 @@ RED, or a recorded ruling.
 - [ ] T146 The R4 head half (MANDATORY). Run T029's `Capi107Edge.*` cells, unmodified, at `H8`
   (`capi_recovery_liveness`), on every route T029 names. Each arm first reads T029's reach witness (its route reached
   and its parse failed); an arm without it is recorded "not reached", never "equal", and goes to the orchestrator
-  before the first labelled push (Gate A round 1, N-3). Record every `fixpp_session_close` return, every
+  before the first labelled push (Gate A round 1, N-3). *(Ruling R30 (2), (4).)* A Logout arm is "equal by construction" (T029's
+  reason), and the readings compared are those before the close. Record every `fixpp_session_close` return, every
   `fixpp_session_send` return and every `fixpp_session_is_established` reading beside the base's.
   - **All equal, every arm reached:** OR-5 stands (no C-ABI change; `version.h` untouched at 1.19), and T147 to T149 are recorded as N/A.
   - **Any difference:** the change is C-ABI **1.20 BREAKING-behaviour** for that edge (ruling R4). The differing
@@ -2437,6 +2472,7 @@ One build or ctest at a time throughout.
 | A7 | yes: + fA; no Reject (R8); frame classes (R13); R15(1) | T074, T075a, T075c | T079, T080a | M18, M26, M44, M45 |
 | B1 | no | parity `IdentityRefused` (T144) | — | exception; BeginString departure in T156; the silent ending is fixpp#738 (R14) |
 | B2 | no | control `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut` (`session_101_tests`; T091) | — | outside the class |
+| B2a | no | control `Outside107.B2a_ValidateRefusedLogoutAtTheGapDeadline_DeadlineEndingNoFromAdminNoReset` (`session_107_tests`; ruling R30 (5); written in Phase 2) | — | outside the class (the gap deadline ends the session) |
 | B3 | no | parity `Unreadable` | — | exception |
 | C1 | yes: no Reject (R8) | T062 (`Armed107.AtNextNumIn_FromAdminRejects_NoReject_NoReset`), T061 | T065, T128 | M25 |
 | C2 | no | control `LogoutWait105Direct.PeerLogoutAtNextNumIn_CheckInboundRefuses_NotDelivered` (T091) | — | exception |
