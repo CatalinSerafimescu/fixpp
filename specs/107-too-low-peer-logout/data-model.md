@@ -326,8 +326,9 @@ no flag-setting path reaches `install_reconnected_transport` with the flag set; 
 implementation, D11d's hand-off first. Cells: tasks T105, T106c and T106d.
 *(Ruling R24 (2), with R25's scope.)* When the mark is vetoed, those two returns write no Reject either: the Reject
 follows a written Logout (plan I-3), and none was written. The session ends with the writer's error, as ruling R2 has
-for a throw. The Reject's gate is keyed on the same two returns: at close's body it is a record made at phase 1's two
-returns, never a test of phase 1's result, so every other phase-1 return keeps the D11b row's Reject rule. Cells: tasks
+for a throw. The Reject's gate is keyed on the same two returns: at close's body it is an out-parameter of `run_logout_phase1` set
+at those two returns (in the form of `inbound_logout_leaf_`'s `bool* armed`, a frame-local of close's, so no layout
+change; tasks T112), never a test of phase 1's result; at D11d the in-flight writer's caller reads the same signal, so every other phase-1 return keeps the D11b row's Reject rule. Cells: tasks
 T106d (the vetoed twins at D11a, D11b and D11c); row D11d is a reading, no cell (tasks T106d names the seam it would
 need).
 

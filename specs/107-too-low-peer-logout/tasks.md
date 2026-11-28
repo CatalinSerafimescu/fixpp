@@ -1284,7 +1284,9 @@ every route; the armed route's reset for it is withdrawn.
   the mark's bound to fire inside that window, which T106b's rig rules out (`logout_ms` above the span to G). The seam
   a cell would need: a hold on `SeqnumManager`'s lock across the bound's refused claim, released with the outbound
   counter at `seqnum_max`; or T106b's give-up window with the bound's T inside the held gate. The implementer checks
-  this reading at the head; a writer found with another suspension before those two returns goes to the orchestrator.
+  this reading at the head. A writer found with another suspension before those two returns goes to the orchestrator,
+  and so does a finding that `t106::GiveUpRig` can fire the mark's bound inside the held gate: that is a parameter of an
+  existing rig, not a new seam, so R24 (1)'s standard would then ask for a cell.
 - [ ] T107 [US4] `tests/session/test_107_too_low_peer_logout.cpp` and the named files. Row D11f and U-13 (outside the class):
   - [guard] `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater` *(ruling R22 (2): no longer M33's cell, since a
     terminal close ends the `Session`; kept because it pins the numbers reading, R kept on both connections)*:
@@ -1418,8 +1420,11 @@ every route; the armed route's reset for it is withdrawn.
     is written, and the session ends with the writer's error (R2's throw rule). The give-up reads its leaf's result for
     this gate, which is exact because the leaf's error set is those two returns; close's body does not read phase 1's
     result for it (phase 1 returns errors on more exits, and its result is unread when close's grace wins), so the
-    pending Reject is cancelled at phase 1's two returns, as the flag is cleared there. Cells T106d; mutant M51 arms (c)
-    to (e) (T122d).
+    signal is an out-parameter of `run_logout_phase1` set at those two returns, in the form of `inbound_logout_leaf_`'s
+    `bool* armed`: a frame-local of close's, so no `Session` layout change beyond the bullet above. Close's body writes
+    no veto Reject when it is set. At D11d the Reject handed to the Logout in flight is withheld by the same signal at
+    that writer's two returns: the leaf's caller reads the leaf's error, phase 1's caller its out-parameter. Cells
+    T106d; mutant M51 arms (c) to (e) (T122d).
   - 105 C-2.8's "a claimed pending too-high mark's receipt does not reset" and 104 DQ-12 are named as superseded for
     D11a to D11d.
   - *(Ruling R16, row D11e; data-model E-13's consumer table.)* `on_inbound_active_logout_`'s claim in Active reads the
@@ -2102,9 +2107,9 @@ One build or ctest at a time throughout.
 | D9 | yes: + fA; R8 Reject rule | T101, T125 (in-flight arm) | T110, T128 | M20, M27, M28 |
 | D10 | yes: + fA at receipt; veto | T102, T104 | T111 | M29, M30, M32, M34 |
 | D11a | yes: + R unless vetoed | T105, T106; T106c (R23); T106d (R24 (2)) | T112 | M21, M34, M35, M51 |
-| D11b | yes: + R unless vetoed | T105, T106; T106b (the escalation readings); T106d (R24 (1)) | T112 | M21, M34, M51 |
-| D11c | yes: + R unless vetoed | T105, T106; T106c (R23) | T112 | M21, M34, M51 |
-| D11d | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
+| D11b | yes: + R unless vetoed | T105 (R25: unanswered, phase 1's deadline), T106; T106b (the escalation readings); T106d (R24 (1); R25's vetoed twin) | T112 | M21, M34, M51 |
+| D11c | yes: + R unless vetoed | T105, T106; T106c (R23); T106d (R25's vetoed twin) | T112 | M21, M34, M51 |
+| D11d | yes: + R unless vetoed | T105, T106; T106d (R25: the writer-error exit a reading, no cell) | T112 | M21, M34 |
 | D11e | yes (R16): the claim reads the veto; at most one Reject per MsgSeqNum; fA counts twice | T104 (rename `…_OneAckFromAdminTwice`), T106 (`ClaimedByInSequenceLogout_Vetoed_*`) | T111, T112 | M32, M47 |
 | D11f | numbers no; fA at receipt yes; the same outcome vetoed and unvetoed (R20) | T107 (incl. controls); T107a (R20) | T112 (clears; no veto read, R20) | M22, M50 |
 | D12 | no (pinned); at the gap deadline D8b's ending with no fA (R19) | T103; T106a (at the deadline) | T111; T112 (R19) | M31, M49 |
@@ -2134,7 +2139,7 @@ One build or ctest at a time throughout.
 | FR-010 (the class) | every story phase; T144 | Phases 3 to 10 | T145 |
 | FR-011 (no Reject after own Logout) | T062, T074, T125 | T128 | M25, M26, M27, M28 |
 | FR-012 (frame-class exceptions) | T086, T087, T088, T089, T090, T075a, T075b (R13), T075c (R15(1)), T144 | T093, T094, T095, T080a | M12, M16, M23, M24, M44, M45 |
-| FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106 (with R16's D11e cells), T106a (R19), T106b, T106c (R23), T107, T107a (R20) | T110, T111, T112, T113a, T145 | M20, M21, M22, M29 to M32, M34, M35, M42, M47, M49 to M51 |
+| FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106 (with R16's D11e cells), T106a (R19), T106b, T106c (R23), T106d (R24, R25), T107, T107a (R20) | T110, T111, T112, T113a, T145 | M20, M21, M22, M29 to M32, M34, M35, M42, M47, M49 to M51 |
 | FR-014 (validation off; R11) | T132, T134, T133 | T138, T093 | M36, M37, M38, M41, M43 |
 | FR-015 (LogonSent reject) | T075 | T080 | M39 |
 | SC-001 (reset on every knob route) | T036, T040 (TOML), T059 | US1, US3 | M1 |
@@ -2172,7 +2177,7 @@ One build or ctest at a time throughout.
 | | | | | M48 *(proposed, row F1's event)* | T054b |
 | | | | | M49 *(proposed, R19)* | T122b |
 | | | | | M50 *(proposed, R20)* | T122c |
-| | | | | M51 *(proposed, R23)* | T122d |
+| | | | | M51 *(proposed, R23; arms (c) to (e) R24 and R25)* | T122d |
 
 ## Traceability: plan.md "Deferred to tasks.md" → tasks
 
