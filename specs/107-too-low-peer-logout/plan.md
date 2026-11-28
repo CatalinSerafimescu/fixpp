@@ -5,7 +5,7 @@
 **Input**: Feature specification from `/specs/107-too-low-peer-logout/spec.md`, with its Clarifications of 2026-11-27 (owner:
 `fromAdmin` sees the too-low peer Logout; no SessionStatus(1409), follow-up fixpp#734; the owner's priority rule; derived:
 a vetoed `fromAdmin` suppresses the reset, never the termination). **Base**: `origin/main` `b93b8a28`, where the source
-was read. Decisions D1 to D8 and the orchestrator-ruling candidates OR-1 to OR-7 (ruled 2026-11-27: R1 to R5, below; R6 applied the
+was read. Decisions and the orchestrator-ruling candidates OR-1 to OR-7 (ruled 2026-11-27: R1 to R5, below; R6 applied the
 spec findings; R7 and R8 define the class and the Reject after fixpp's own Logout, with research's closed enumeration of
 received-Logout routes and decisions D9, D10; R9 confirms the plan's parity decisions and interpretations and settles
 U-7 and U-9 to U-12, with decision D11; R10 confirms I-3 and settles U-13 and U-14; R11 settles research's section

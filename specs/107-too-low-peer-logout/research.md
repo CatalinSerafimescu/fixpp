@@ -978,8 +978,8 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
 - *(Ruling R23; Gate A loop instance 2 round 1, N-1.)* The flag is cleared, with no reset, on every exit of the claiming
   ending at which its Logout's writer ran and returned an error: a Logout whose `toAdmin` throws or whose number cannot be assigned
   (`inbound_logout_leaf_`'s error returns, which `send_ending_logout_` returns before its consumer runs;
-  `run_logout_phase1`'s same two exits, for `close(graceful)`), and the liveness give-up's leaf, whose result the
-  give-up discards today and reads for this. A Logout that is not written resets nothing (FR-004, data-model E-3 step 2,
+  `run_logout_phase1`'s same two exits, for `close(graceful)`, confirmed by ruling R24 (1)), and the liveness give-up's
+  leaf, whose result the give-up discards today and reads for this. A Logout that is not written resets nothing (FR-004, data-model E-3 step 2,
   F-5). For D11a and D11c that exit also skips the consumer; for D11b, close's body still reaches its reset point and
   skips the reset there. A `close(graceful)` that writes nothing because no writer ran (data-model E-13's D11b reading
   (i)) is outside the rule: the row's keying on the mode at the commit of `closing` decides, and it keeps its reset. The rule is stated by the flag's exits, not by the mark's clears below, which missed the

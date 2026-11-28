@@ -19,7 +19,8 @@ gap deadline while a mark is pending no `fromAdmin` (C-9.6, C-9.12).
 read no veto, and the outcome is the same either way; a vetoed mark ended by a terminal close, a stop, the transport's
 end or a silent ending never gets its Reject; and no veto carries into a later connection.
 *(Gate A loop instance 2:)* ruling R23 clears the owed reset without running it on a claiming ending's exit that writes no
-Logout because its `toAdmin` threw or its number could not be assigned (C-9.12).
+Logout because its `toAdmin` threw or its number could not be assigned (C-9.12); ruling R24 confirms that for
+`close(graceful)`'s phase-1 exits and writes no Reject for a vetoed mark whose claiming Logout fails in its writer (C-9.12).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -248,7 +249,10 @@ Notes on the rows:
   `app_callback_threw`, with no ResendRequest and no Logout written. No reset owed by a claim survives a
   `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection. *(Ruling R23:)* a claiming
   ending whose Logout's `toAdmin` throws or whose number cannot be assigned makes no reset, and the owed reset is
-  cleared; the liveness give-up, a claiming ending too, reads its Logout's result for this. *(Ruling R20:)* the claims at
+  cleared; the liveness give-up, a claiming ending too, reads its Logout's result for this. *(Ruling R24:)* that covers
+  `close(graceful)`'s phase-1 `toAdmin` throw and failed assign. When the mark is vetoed, such an ending writes no
+  Reject, since the Reject follows a written Logout (plan I-3) and none was written; the session ends with the
+  writer's error, as R2 has for a throw. *(Ruling R20:)* the claims at
   `close(terminal)` and in `Engine::stop()` read no veto, and the outcome is the same for a vetoed and an unvetoed mark:
   nothing written, no reset, no Reject. A vetoed mark ended by a terminal close, a stop, the transport's end or a silent
   ending therefore never gets its Reject, since those endings write nothing. No veto carries into a later connection: a
