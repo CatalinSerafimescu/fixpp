@@ -83,6 +83,8 @@ its rig does not reach the route.
 5. *(Ruling R9:)* research D8's R9 cells: the mark's receipt (D10, D12), the claim sites with their vetoed twins
    (D11a to D11d, D11f), LogonSent's throw and late parse failure, and the validation-off Logout (E1 and, since ruling R10,
    E2-upper, with E2-lower's control); the two U-7 re-pins edited first, RED on the base.
+6. *(Ruling R13:)* the frame classes in LogoutSent and LogonSent (tasks T075a, T075b): the 34 = 0 cells with the knob on
+   RED on the base (today's reset), the rest [guard] cells GREEN on the base and RED under M44.
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
 
@@ -131,6 +133,7 @@ its rig does not reach the route.
 | M41 *(R10, U-14)*: keep the PossDup arm's ignore for a Logout above NextNumIn with validation off | `ValidationOff107.PossDupLogoutAbove_EndsAndResets` *(proposed)* |
 | M42 *(R10, U-13)*: keep the owed claim reset across another frame's silent ending | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed)* |
 | M43 *(R11)*: route a stage-1-refused 43=Y Logout above NextNumIn with validation off to the sub-arm, in two arms: (a) stage 1 moved after the PossDup arm; (b) stage 1 bypassed for every 35=5 frame | `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` and `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin` under each arm; under arm (b) also `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` *(proposed)* and `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed)* and `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed)*, at least: arm (b) reaches stage 1's other Logout cells too |
+| M44 *(R13)*: skip the frame classification in the Logout arms of LogoutSent and LogonSent, in two arms: (a) LogoutSent; (b) LogonSent's arm S | arm (a): `LogoutSent107.MsgSeqNumZero_WaitEnds_NoFromAdmin_NoReset` *(proposed)*, `LogoutSent107.PossDupBelowNextNumIn_WaitEnds_NoFromAdmin_Reset` *(proposed)*; arm (b): `LogonSent107.KnobOn_MsgSeqNumZero_NoFromAdmin_NoReset`, `LogonSent107.KnobOff_MsgSeqNumZero_NoFromAdmin_NoReset`, `LogonSent107.KnobOn_PossDupBelowNextNumIn_NoFromAdmin_Reset`, `LogonSent107.KnobOff_PossDupBelowNextNumIn_NoFromAdmin_NoReset` (all *(proposed)*) |
 
 Before believing a mutant's GREEN, check the binary is fresh (`strings` on a literal the mutant changed, or a rebuilt
 timestamp).

@@ -166,6 +166,27 @@ research's section "T135", the point ruling R10 left open.
   process the frame, a departure recorded by widening research decision D7's row-D4 Departures row (FR-006, FR-012,
   FR-014).
 
+### Session 2026-11-28 (orchestrator rulings R13, R14)
+
+Orchestrator rulings under the owner's delegation, recorded in the parent repository's
+`decisions/speckit/107-too-low-peer-logout-owner-rulings.md`; flagged for the owner's review at merge. R13 settles the
+step 9 checklist audit's blocker (`checklists/state-machine.md` CHK006); R14 records the audit's other decisions.
+
+- Q: In LogoutSent and LogonSent, where the Logout arms read neither MsgSeqNum(34) nor PossDupFlag(43) today (104
+  DQ-14), do the frame classes of FR-012 hold? → A: Yes, for the class's two observables only. Those arms classify the
+  frame by 34 and 43: a Logout whose 34 is missing, unparseable or 0 gets no reset and no `fromAdmin` (P-1, FR-012); a
+  43=Y Logout below NextNumIn gets no `fromAdmin` (P-2) and the reset under the knob. Whether the frame ends
+  LogoutSent's wait or LogonSent's arm does not change: 104 DQ-14's ending stands. There is no exception to FR-012: one
+  condition has one observable ending, and the documents P-1 and P-2 rest on do not depend on the state (FIX 4.4 Vol. 1,
+  p. 14; FIX-SL §4.8.7). QuickFIX C++ classifies neither field for a Logout in any state, which extends P-2's recorded
+  departure to these states (ruling R13).
+- Q: Are the audit's design additions and C-9.6's reading accepted? → A: Contract C-9.6 (an ending that claims a mark
+  emits no sequence-reset event, rows D11a to D11d) is confirmed as the closed enumeration's reading, for Gate A to
+  check. Three additions are accepted into the plan for Gate A to review: phase 1 woken on every ending of LogoutSent's
+  arm (data-model E-9; tasks T074, T079), the owed reset run before the consuming ending closes the connection (E-13),
+  and Arm D's ending opening a `pending_receipt_owner` (E-2; tasks T093). The pre-existing silent ending on a BeginString
+  or CompID mismatch in Active is filed as fixpp#738 (ruling R14).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A session configured to reset on Logout resets when the peer's Logout is too low (Priority: P1)
@@ -243,9 +264,11 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
    route `fromAdmin` sees the Logout when it arrives, before fixpp's ResendRequest; when it rejects, nothing is reset at
    the acknowledgement or the claim.
 4. **Given** the frame is a PossDup Logout below NextNumIn, or one stage 1 refuses, **When** the session ends on it,
-   **Then** the numbers reset under the knob and `fromAdmin` is not called, on every route.
+   **Then** the numbers reset under the knob and `fromAdmin` is not called, on every route, LogoutSent and LogonSent
+   included (ruling R13).
 5. **Given** the frame's MsgSeqNum(34) is missing, unparseable or 0, **When** it arrives, with or without fixpp's
-   ending wait armed, **Then** the session ends with no `fromAdmin` and no reset.
+   ending wait armed, or in LogoutSent or LogonSent (ruling R13), **Then** the session ends with no `fromAdmin` and no
+   reset.
 6. **Given** an Active session with `validate_sequence_numbers` off and no ending wait armed, **When** the peer's Logout
    arrives off NextNumIn without PossDupFlag(43)=Y, **Then** fixpp writes a plain reply Logout, `fromAdmin` sees the
    Logout once, the session ends, NextNumIn is not advanced, and the numbers reset under the knob (ruling R9, FR-014).
@@ -259,6 +282,7 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
 - **The gap deadline has expired when the too-low Logout arrives**: the deadline's Logout is written instead (105 T143c). The reset under the knob and the `fromAdmin` delivery must follow the same rule as Story 1 whichever Logout is written.
 - **The gap deadline has expired when a too-HIGH Logout arrives** (no 43=Y): the deadline's Logout, then `fromAdmin` and the reset under the knob (FR-008, ruling R7, Story 3).
 - **fixpp's own ending wait is armed** (`on_inbound_ending_response_`): at NextNumIn the in-sequence route, except that a rejecting `fromAdmin` writes no Reject (ruling R8); off NextNumIn `fromAdmin` is added at any number, validation on or off, except for a PossDup Logout below NextNumIn (FR-009, ruling R7); a Logout whose MsgSeqNum(34) is missing, unparseable or 0 ends the wait with no `fromAdmin` and, after this feature, no reset and no sequence-reset event (FR-012; data-model E-7).
+- **LogoutSent and LogonSent, a Logout whose MsgSeqNum(34) is missing, unparseable or 0, or a PossDup Logout below NextNumIn** *(ruling R13)*: the frame still ends LogoutSent's wait (`close()` is woken) and LogonSent's arm, as today (104 DQ-14). The first gets no `fromAdmin` and no reset; the second, with any OrigSendingTime(122), gets the reset under the knob and no `fromAdmin`. Neither arm runs stage 1, so a PossDup Logout at or above NextNumIn there is processed as a readable Logout whatever its 122 (FR-012; data-model E-8, E-9).
 - **A too-low Logout while AwaitingResend**: same path as Active (Arm B); covered by Story 1.
 - **mTLS / identity refusal**: the identity gates run before the sequence check (106 D1); a refused identity never reaches this path. Unchanged.
 - **The frame's Logout does not fit the 256-byte Logout buffer** (very long CompIDs; the too-low Logout, the deadline's Logout or the plain reply): the session still ends; the reset rule must not depend on the write having succeeded (contract C-1.5, C-2.1).
@@ -312,7 +336,9 @@ rig can reach and reading the stored numbers, the `fromAdmin` count and the Reje
   a frame failing the session's identity checks is not this peer's Logout); a Logout that it cannot read (a header
   fault, a late parse failure, an unconsumable number): neither, as today (092 contract C-2 and C-6, 092 FR-019); and an
   acceptor's first frame: neither, as today (FIX-SL §4.8.8 Table 3, p. 39: the Logon must be the first message). A
-  frame that fits two classes takes the one data-model E-8's precedence gives.
+  frame that fits two classes takes the one data-model E-8's precedence gives. *(Ruling R13:)* LogoutSent and LogonSent
+  are routes of this requirement too: their Logout arms classify the frame by MsgSeqNum(34) and PossDupFlag(43) for the
+  reset and `fromAdmin` only, and the frame ends the wait or the arm as 104 DQ-14 gives it. FR-012 has no exception.
 - **FR-013** *(ruling R7, the too-high Logout; point settled by ruling R9)*: A too-high peer Logout MUST reach
   `fromAdmin` once on every route that ends on it. On the 103 mark route it MUST run at receipt, after the mark is set
   (so a send from inside it is refused, B-103-7) and before fixpp's ResendRequest, and nowhere later; a second too-high

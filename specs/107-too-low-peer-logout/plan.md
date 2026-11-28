@@ -72,6 +72,12 @@ deadline cases into 107 (OR-6, OR-7).
    Reject(373=1) and the session stays Active (row D7, outside the class); one whose 122 is later than SendingTime(52)
    draws Reject(373=10), then the Logout, then row D4's handling (the reset under the knob, no `fromAdmin`). No code
    beyond the class's: the Arm D ending that row D4 already needs covers it.
+12. **Rulings R13 and R14 (the step 9 checklist audit).** R13: the Logout arms of LogoutSent and LogonSent classify the
+   frame by MsgSeqNum(34) and PossDupFlag(43) for the reset and `fromAdmin` only (a 34 missing, unparseable or 0:
+   neither; 43=Y below NextNumIn: the reset, no `fromAdmin`); the frame still ends the wait or the arm (104 DQ-14);
+   no FR-012 exception (data-model E-9 step 2a; tasks T080a). R14: contract C-9.6's reading confirmed; the audit's
+   design additions (data-model E-9's phase-1 wake, E-13's reset before the close, E-2's receipt owner at Arm D's
+   ending) accepted for Gate A; the pre-existing BeginString or CompID silent ending filed as fixpp#738.
 
 ## Technical Context
 

@@ -9,7 +9,7 @@ FR-001 to FR-015, SC-001 to SC-004, Clarifications), plan.md (Summary items 1 to
 Structure, Complexity Tracking, the orchestrator rulings, Unsettled, "Deferred to tasks.md"), research.md (F-1 to F-8, the
 **closed enumeration** of 43 received-Logout routes A1 to F1, D1 to D11, Supersession, Risks R1 to R10), data-model.md
 (E-1 to E-13), contracts/too-low-peer-logout-107.md (C-1 to C-9) and quickstart.md (sections 1 to 7). Binding rulings:
-PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R11 and the
+PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R14 and the
 owner's scope answer of 2026-11-28 ("107 - 1": the WHOLE class of R7 stays in 107; nothing is cut back to #719's core and
 no scope follow-up is filed).
 
@@ -30,9 +30,17 @@ row D7's disposition (a Reject with 373=1, the session stays Active; T134's guar
 takes row D4's (a Reject with 373=10, the Logout, the reset under the knob, no `fromAdmin`; T134's RED cell, T093's
 Arm D ending, M43 at T143a). Research decision D7's row-D4 Departures row is widened (T156); no B&L row is added.
 
+**Rulings R13 and R14 (2026-11-28) postdate the checklist audit `454c7136`**, and T001b applied them. R13 (the audit's
+blocker, `checklists/state-machine.md` CHK006): the Logout arms of LogoutSent and LogonSent classify the frame by
+MsgSeqNum(34) and PossDupFlag(43) for the reset and `fromAdmin` only; whether the frame ends the wait or the arm does
+not change (104 DQ-14). New tasks in Phase 6: T075a and T075b (cells), T080a (implementation) and T085a (M44). R14
+confirms contract C-9.6's reading of the claiming endings' event, accepts the audit's three design additions for Gate A
+(data-model E-9 with T074 and T079, E-13, E-2 with T093), keeps R4's InFlight cells, and files the pre-existing
+BeginString or CompID silent ending as fixpp#738 (batch B106).
+
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
-renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M43 are quickstart §4's; M40 to M42
-(US2's reply, R10's U-14, R10's U-13) and M43 (R11) are *(proposed)*. Where this file and the bundle (as amended by T001)
+renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M44 are quickstart §4's; M40 to M42
+(US2's reply, R10's U-14, R10's U-13), M43 (R11) and M44 (R13) are *(proposed)*. Where this file and the bundle (as amended by T001)
 differ, the bundle wins and the difference goes to the orchestrator.
 
 **Tests**: required (constitution Article VII §3, §4: TDD, no code without a test). In every story phase the cells
@@ -164,6 +172,10 @@ A cell that stays GREEN under its mutant is reported as vacuous, is not counted,
   A2, B1 to B3, C1 to C3, E1 to E6, F1 to F12) to the bundle and this file, docs only. New tasks, lettered so no ID
   moves: T091a and T108a (C1's pinning cells), T143a (M43, E2) and T163a (the allocation reading, E5). Commit the
   bundle edit on the branch, without staging any other path.
+- [X] T001b **(orchestrator)** Apply rulings R13 and R14 (the step 9 audit's blocker CHK006 and its other decisions) to
+  the bundle and this file, docs only. New tasks, lettered so no ID moves: T075a and T075b (the frame classes in
+  LogoutSent and LogonSent), T080a (their classification) and T085a (M44). Commit the bundle edit on the branch, without
+  staging any other path. Before T004 the orchestrator decides whether T002 re-runs over this edit.
 - [ ] T002 **(orchestrator)** `/speckit-analyze` (agent `spec-analyzer`) over spec.md, plan.md and this tasks.md
   after T001 and T001a (a re-run: T001a applied the first run's report). The orchestrator triages each CRITICAL and HIGH finding and remediates it in the bundle or in this file.
   Record the report in the evidence file.
@@ -643,11 +655,13 @@ and the C route is unchanged.
 
 ---
 
-## Phase 6: User Story 4 (part a) — LogoutSent and LogonSent (Priority: P1) (ruling R7, I-2, U-9; FR-010, FR-011, FR-015; contract C-9.4, C-9.5; data-model E-9; rows A2, A3, A4, A7)
+## Phase 6: User Story 4 (part a) — LogoutSent and LogonSent (Priority: P1) (ruling R7, I-2, U-9, R13; FR-010, FR-011, FR-012, FR-015; contract C-9.4, C-9.5, C-9.7; data-model E-8, E-9; rows A2, A3, A4, A7)
 
 **Goal**: the peer's Logout confirming fixpp's `close(graceful)`, and the peer's Logout refusing fixpp's Logon, each
 reach `fromAdmin` once before Disconnected; the reset is made under the knob. In LogonSent, arm S's branch runs whatever
-the knob, with its mTLS gate first. A rejecting `fromAdmin` writes no Reject on either route (R8, U-9).
+the knob, with its mTLS gate first. A rejecting `fromAdmin` writes no Reject on either route (R8, U-9). *(Ruling R13:)*
+the frame classes hold on both: a MsgSeqNum(34) missing, unparseable or 0 gets neither `fromAdmin` nor the reset, and a
+PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends the wait or the arm as today.
 
 **Independent test**: `-L 107`, plus `session_104_tests` filtered to T076.
 
@@ -657,7 +671,7 @@ the knob, with its mTLS gate first. A rejecting `fromAdmin` writes no Reject on 
   - `LogoutSent107.FromAdminOnce_ThenDisconnected_ThenReset`: R {1, 1}, fA 1 after `onLogout` (which fired at fixpp's
     own Active→LogoutSent edge, data-model E-9) and before Disconnected, W none, Rj 0, End: phase 1 woken and
     Disconnected. Each ending cell below also reads End "phase 1 woken" (`close()` returns without waiting out its
-    grace).
+    grace; step 9 audit, accepted by ruling R14 for Gate A).
   - `LogoutSent107.FromAdminRejects_NoReject_NoReset` (R8): Rj 0, R unchanged.
   - `LogoutSent107.FromAdminThrows_AppCallbackThrew_NoReset` (direct): End `app_callback_threw`, R unchanged.
   - `LogoutSent107.LateParseFailure_Closes_NoReset`, in T025's late-parse file: End the close, R unchanged.
@@ -668,6 +682,29 @@ the knob, with its mTLS gate first. A rejecting `fromAdmin` writes no Reject on 
   - `LogonSent107.FromAdminRejects_NoReject_NoReset` (U-9): Rj 0, R unchanged, End Disconnected.
   - `LogonSent107.FromAdminThrows_AppCallbackThrew_NoReset`: End `app_callback_threw`, R unchanged.
   - `LogonSent107.LateParseFailure_Closes_NoReset`, in T025's late-parse file.
+- [ ] T075a [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row A7; C-9.4, C-9.7; ruling R13, the frame
+  classes in LogoutSent). Knob on. Each cell also reads End "phase 1 woken" and Disconnected (the frame ends the wait
+  whatever its class, 104 DQ-14's ending), W none, Rj 0, ev 0, NextNumIn unchanged:
+  - `LogoutSent107.MsgSeqNumZero_WaitEnds_NoFromAdmin_NoReset` *(proposed)*: the peer's Logout with 34 = 0, and as
+    arms 34 missing and unparseable (the header scan records no fault for an absent or non-numeric 34, so each reaches
+    the arm): fA 0, R unchanged. RED: today the arm resets whatever the 34.
+  - [guard: M44] `LogoutSent107.PossDupBelowNextNumIn_WaitEnds_NoFromAdmin_Reset` *(proposed)*: 43=Y, 34 below
+    NextNumIn (the rig seeds NextNumIn of at least 2 before `close(graceful)`), 122 omitted (no stage 1 runs here, so
+    the class is "43=Y below NextNumIn", not stage-1-refused): fA 0, R {1, 1}, Rj 0. GREEN on the base (no `fromAdmin`
+    today); its spurious hit under M44 is fA 1.
+- [ ] T075b [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3; C-9.5, C-9.7; ruling R13, the frame
+  classes in LogonSent; U-9 and I-2 for the rest of the arm). Identity admitted (the mTLS gate runs first and is A4's,
+  T076). Each cell reads W none (104 DQ-9 kept), Rj 0, ev 0, End Disconnected with no `onLogout`:
+  - `LogonSent107.KnobOn_MsgSeqNumZero_NoFromAdmin_NoReset` *(proposed)*: 34 = 0, and as arms missing and unparseable:
+    fA 0, R unchanged. RED: today arm S resets whatever the 34.
+  - [guard: M44] `LogonSent107.KnobOff_MsgSeqNumZero_NoFromAdmin_NoReset` *(proposed)*: the same frame, knob off: fA 0,
+    R unchanged. GREEN on the base (`interpret_logon` refuses it as a non-Logon); its spurious hit under M44 is fA 1.
+  - [guard: M44] `LogonSent107.KnobOn_PossDupBelowNextNumIn_NoFromAdmin_Reset` *(proposed)*: 43=Y, 34 below NextNumIn,
+    122 omitted. The store is seeded with NextNumIn of at least 2 before the Logon is sent: with a fresh store "below
+    NextNumIn" can only be 34 = 0, which is the other class, and the cell would be vacuous. fA 0, R {1, 1}. GREEN on the
+    base; its spurious hit under M44 is fA 1.
+  - [guard: M44] `LogonSent107.KnobOff_PossDupBelowNextNumIn_NoFromAdmin_NoReset` *(proposed)*: the same frame, knob
+    off: fA 0, R unchanged. Its spurious hit under M44 is fA 1.
 - [ ] T076 [US4] `tests/session/test_104_reset_on_logout.cpp` (`session_104_tests`; rows A3, A4; I-2). Re-pin
   `ResetOnLogout104.LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged`: knob off, refused identity → the gate's event
   1, fA 0, R unchanged. Today there is no gate event. The name is kept, as research D8 rules ("despite its name"), with
@@ -679,7 +716,9 @@ the knob, with its mTLS gate first. A rejecting `fromAdmin` writes no Reject on 
   - `ResetOnLogout104.NotConnectedLogout_NoReset` (A1);
   - the callback-order cells T018 listed. A cell that T018 found with a peer-confirmed `close(graceful)` gains a
     `fromAdmin` entry after `onLogout` instead (data-model E-9), RED first.
-- [ ] T078 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C3`), read T074 to T076 on `$B`, and record.
+  - *(Ruling R13:)* confirm that each control above feeds its Logout a valid MsgSeqNum(34) and no PossDupFlag(43)=Y.
+    One that does not changes its reading under T080a: it is a re-pin, not a control, and goes to the orchestrator.
+- [ ] T078 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C3`), read T074 to T076 (T075a and T075b included) on `$B`, and record.
 
 ### Implementation
 
@@ -687,12 +726,21 @@ the knob, with its mTLS gate first. A rejecting `fromAdmin` writes no Reject on 
   `parse_and_dispatch_`, before Disconnected. Its endings: a reject writes no Reject (R8, I-1) and no reset; a throw
   gives `app_callback_threw` and no reset; a late parse failure closes with no reset. No CompID or SendingTime check
   is added (104 DQ-14 keeps that half). Phase 1 is woken on every ending of the arm, the reject, the throw and the late
-  parse failure included (data-model E-9). The comment "no fromAdmin/fromApp dispatch" (104 RU-2, O19, W10) is
+  parse failure included (data-model E-9; step 9 audit, accepted by ruling R14 for Gate A), and every frame class of
+  T080a. The comment "no fromAdmin/fromApp dispatch" (104 RU-2, O19, W10) is
   superseded, naming "107, ruling R7".
 - [ ] T080 [US4] `src/session/session.cpp`: arm S of `on_inbound_logon_sent_` runs its Logout branch whatever
   `reset_on_logout` (A3). Order: the mTLS gate first, then `fromAdmin`, then Disconnected, then the reset under the
   knob unless it rejected or threw. A reject writes no Reject (U-9). The comments "runs no fromAdmin" and "with the
   knob off the branch does not run" are superseded, naming "107, rulings R7 and R9".
+- [ ] T080a [US4] `src/session/session.cpp` (ruling R13; data-model E-9 step 2a): `on_inbound_logout_sent_`'s Logout
+  branch and arm S's Logout branch of `on_inbound_logon_sent_` (after its mTLS gate) classify the frame by MsgSeqNum(34)
+  and PossDupFlag(43) before `fromAdmin`, with the predicate the armed route uses (data-model E-7, T065 and T095):
+  a 34 missing, unparseable or 0 skips `fromAdmin` and the reset; a 43=Y frame below NextNumIn, with any 122, skips
+  `fromAdmin` and keeps the reset under the knob. The ending does not change: Disconnected, and in LogoutSent phase 1
+  woken, whatever the class; NextNumIn is not advanced; no CompID, SendingTime or OrigSendingTime check is added (104
+  DQ-14). `on_inbound_logout_sent_`'s comment "The frame's MsgSeqNum is not read" is superseded, naming "107 (B126,
+  fixpp#719), ruling R13" (research Supersession).
 - [ ] T081 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `session_563_564_callback_send` and the
   `application_lifecycle_019_test` ctest are GREEN. Commit `H3`, then `codegraph sync`.
 
@@ -704,6 +752,11 @@ the knob, with its mTLS gate first. A rejecting `fromAdmin` writes no Reject on 
   and the re-pinned `ResetOnLogout104.LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged`.
 - [ ] T084 [US4] In `$M`'s `src/session/session.cpp`: M26 (R8): write the Reject in LogoutSent. RED: `LogoutSent107.FromAdminRejects_NoReject_NoReset`.
 - [ ] T085 [US4] In `$M`'s `src/session/session.cpp`: M39 (U-9): write a Reject in LogonSent. RED: `LogonSent107.FromAdminRejects_NoReject_NoReset`.
+- [ ] T085a [US4] In `$M`'s `src/session/session.cpp`: M44 *(proposed; R13)*: skip the classification of T080a, in two
+  arms: (a) in LogoutSent's Logout branch; (b) in arm S's Logout branch. RED under arm (a):
+  `LogoutSent107.MsgSeqNumZero_WaitEnds_NoFromAdmin_NoReset` and `LogoutSent107.PossDupBelowNextNumIn_WaitEnds_NoFromAdmin_Reset`
+  (fA 1); under arm (b): the four cells of T075b (fA 1; and R reset for `KnobOn_MsgSeqNumZero`). After T144, also the A2,
+  A3 and A7 instances of `Parity107.PossDupBelow_*` and `Parity107.MsgSeqNumInvalid_*`.
 
 ---
 
@@ -768,7 +821,7 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T093 [US4] `src/session/session.cpp`: `on_inbound_active_poss_dup_`'s Arm D ending. After its Reject and its
   Logout (kind reply, no wait), the ending gains the event, Disconnected, and the reset under the knob through T033's
   helper; no `fromAdmin` (P-3; FIX-SL §9.4). It opens its receipt with a `pending_receipt_owner` at the ending's entry
-  (data-model E-2), and Arm D's comment names "107 (B126, fixpp#719), ruling R7" (research Supersession). This ending
+  (data-model E-2; step 9 audit, accepted by ruling R14 for Gate A), and Arm D's comment names "107 (B126, fixpp#719), ruling R7" (research Supersession). This ending
   also governs ruling R11's validation-off route: with
   `validate_sequence_numbers` off, a 43=Y Logout above NextNumIn whose 122 is later than 52 reaches it, because stage 1
   runs before the PossDup and knob-off arms (row D4's validation-off half; T134's
@@ -1079,11 +1132,11 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   count, and the Rj count, which differs only by C-9.8. The instances *(proposed)*:
   - `ReadableLogout` (A2, A3, A7, C1, C3, C4, C7, D1, D5, D8a, D8b, D9, D10, D11a to D11d, D14 (i, ii), D15, E1,
     E2-upper, F1);
-  - `PossDupBelow` (C5, D8d);
+  - `PossDupBelow` (C5, D8d; A2, A3 and A7 by ruling R13, from T075a and T075b's setups);
   - `Stage1Refused` (D4, D4's halves above NextNumIn, validation off (ruling R11) or a resend outstanding, D8c). The
     above-NextNumIn instances are keyed on validation off or a resend outstanding: with validation on and no resend
     outstanding the same bytes take the too-high arm and belong to `ReadableLogout` (rows C4, D9, D10);
-  - `MsgSeqNumInvalid` (C6, D3);
+  - `MsgSeqNumInvalid` (C6, D3; A2, A3 and A7 by ruling R13);
   - `IdentityRefused` (A4, B1);
   - `Unreadable` (A5, B3, C2);
   - `AcceptorFirstFrame` (A1).
@@ -1094,13 +1147,13 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   shown for that class. Read on
   `$B` (RED for every class with a changing row; `IdentityRefused`, `Unreadable` and `AcceptorFirstFrame` are [guard]
   and GREEN on the base). Then read at the head (GREEN), and under M1, M2, M11 and M18 (each RED in
-  `ReadableLogout`) and under M12, M14, M17 and M24 (the spurious hit: each RED in `PossDupBelow`, `MsgSeqNumInvalid`
+  `ReadableLogout`) and under M12, M14, M17, M24 and M44 (the spurious hit: each RED in `PossDupBelow`, `MsgSeqNumInvalid`
   or `Stage1Refused`, whose fA would read 1). Record all readings. Commit `H8`.
 - [ ] T145 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-run T016's recipe (the closed enumeration's) at `H8`. Every hit maps to a row, and every
   changing row of the map in the "Traceability: enumeration rows → tasks" table below has a GREEN cell at the head
   (`--gtest_list_tests` of the head binaries). A new hit is a missed row, reported (Risk R7).
 
-**Checkpoint**: the whole class (R7, as scoped by the owner's "107 - 1") is GREEN, and every mutant M1 to M43 has its
+**Checkpoint**: the whole class (R7, as scoped by the owner's "107 - 1") is GREEN, and every mutant M1 to M44 has its
 RED, or a recorded ruling.
 
 ---
@@ -1146,7 +1199,8 @@ RED, or a recorded ruling.
   - The no-reset list names its early endings for every route. "A too-high Logout left unacknowledged" narrows to
     D11f's endings and U-13's silent endings (as ruled by R10).
   - "A Logout in LogonSent on an mTLS session whose identity is not authorised" holds with either knob.
-  - The armed route's reset for a 34 of 0 or missing is withdrawn (P-1).
+  - The armed route's reset for a 34 of 0 or missing is withdrawn (P-1), and so is LogoutSent's and LogonSent's
+    (ruling R13; rows A2, A7).
   - The event sentence names the routes that emit it.
   - Its "Against QuickFIX" sentence keeps DQ-9, DQ-10, DQ-11 and DQ-13, keeps DQ-14 for the checks only, and retires
     DQ-12 (except D11f) and DQ-12a.
@@ -1172,7 +1226,9 @@ RED, or a recorded ruling.
   - Mirror each Departures change in `specs/105-transport-liveness/spec.md`'s "Departures from QuickFIX", with an
     "*(Amended <date>, 107:)*" marker.
 - [ ] T155 `specs/104-sequence-reset-fidelity/spec.md` (104's Departures table): DQ-12 is retired except for
-  D11f; DQ-12a is retired; DQ-14 keeps "no CompID or SendingTime check" and drops "or `fromAdmin`". Each row gets an
+  D11f; DQ-12a is retired; DQ-14 keeps "no CompID or SendingTime check" and drops "or `fromAdmin`", and *(ruling R13)*
+  its "resets" gains research decision D9's frame classes: those arms read MsgSeqNum(34) and PossDupFlag(43) for the
+  reset and `fromAdmin` only, while the frame still ends the wait or the arm. Each row gets an
   "*(Amended <date>, 107:)*" marker. This edit is charged by the line-citation gate; T174 runs `--shift-audit`.
 - [ ] T156 `spec/behaviors-and-limitations.md`: a new section `## 107 — a received peer Logout that ends the session
   (<date>)`.
@@ -1187,7 +1243,8 @@ RED, or a recorded ruling.
     - a rejecting `fromAdmin` ends the session, with a Reject only where fixpp's Logout was the response (R2, R8);
     - NextNumIn;
     - no SessionStatus(1409) (FR-005, fixpp#734);
-    - no `fromAdmin` for a PossDup Logout below NextNumIn, and none processed before the deadline;
+    - no `fromAdmin` for a PossDup Logout below NextNumIn, and none processed before the deadline; the row names
+      LogoutSent and LogonSent (ruling R13: QuickFIX C++ classifies neither field for a Logout in any state);
     - Arm D's reset with no `fromAdmin` (row D4; P-3; QuickFIX/J resets nothing). Widened by ruling R11 to "at or
       below NextNumIn, or above it with validation off or a resend outstanding", and naming the half with 122 missing
       or unparseable above NextNumIn with validation off (row D7: fixpp Rejects with 373=1 and stays Active, where
@@ -1195,8 +1252,8 @@ RED, or a recorded ruling.
       knob: above NextNumIn, with validation on and no resend outstanding, the too-high arm runs before stage 1, so the
       same bytes are processed as a Logout and reach `fromAdmin` (rows C4, D9, D10), while with validation off stage 1
       refuses them; ruling R11 chose the FIX-TC 2(g) reading for the validation-off ordering. No separate row;
-    - MsgSeqNum(34) of 0 or missing (P-1);
-    - a differing BeginString;
+    - MsgSeqNum(34) of 0 or missing (P-1), in LogoutSent and LogonSent too (ruling R13);
+    - a differing BeginString (its pre-existing silent ending filed as fixpp#738, ruling R14);
     - LogonSent (QuickFIX/Go calls none; DQ-9 kept);
     - the bounded recovery, with `fromAdmin` at receipt and the Reject after the claiming Logout (I-3);
     - D11f's and U-13's endings keep the numbers;
@@ -1342,9 +1399,9 @@ One build or ctest at a time throughout.
   - the C++ `Session` layout change;
   - the `local build` line (T169);
   - the Gate A outcome (T004) and, after it, the Gate B outcome;
-  - the owner-review flags of rulings R1 to R12 and the owner's scope answer;
+  - the owner-review flags of rulings R1 to R14 and the owner's scope answer;
   - the closing keyword for fixpp#719 **only**. `closingIssuesReferences` is read back: a keyword fires inside a
-    negation, in the body and in commit messages, so #734 and L-107-1's issue must not be closed.
+    negation, in the body and in commit messages, so #734, #738 and L-107-1's issue must not be closed.
 
   Then the final sign-off order: body → labels in one API call → wait about 2 minutes → push last.
 - [ ] T178 **(orchestrator)** `/gate-b` on the PR. Its preconditions are the verify record non-RED, T182 non-failing
@@ -1379,7 +1436,7 @@ One build or ctest at a time throughout.
      - every FR and SC maps to a landed cell and a landed implementation (the FR/SC table below, re-read cell by cell
        against `--gtest_list_tests`);
      - every changing enumeration row maps to a GREEN cell (the enumeration table);
-     - every mutant M1 to M43 maps to a recorded RED or a named ruling;
+     - every mutant M1 to M44 maps to a recorded RED or a named ruling;
      - every item of plan.md "Deferred to tasks.md" maps to its task;
      - every contract clause maps to a landed cell or its named instrument;
   3. every feature-owned OFFICIAL catalogue row is `done`, with its `coverage-index.md` entry (T181).
@@ -1394,13 +1451,13 @@ One build or ctest at a time throughout.
 | Row | Changes? | Cells (RED or re-pin) | Implementation | Mutants / note |
 |---|---|---|---|---|
 | A1 | no | control `ResetOnLogout104.NotConnectedLogout_NoReset` (T077); parity `AcceptorFirstFrame` (T144) | — | exception, both halves |
-| A2 | yes: + fA | T075 (`LogonSent107.KnobOn_*`, reject, throw, late parse) | T080 | M19, M39 |
-| A3 | yes: arm S whatever the knob, + fA | T075 (`KnobOff_FromAdminOnce_NoReset`), T076 | T080 | M19 |
+| A2 | yes: + fA; frame classes (R13) | T075 (`LogonSent107.KnobOn_*`, reject, throw, late parse), T075b | T080, T080a | M19, M39, M44 |
+| A3 | yes: arm S whatever the knob, + fA; frame classes (R13) | T075 (`KnobOff_FromAdminOnce_NoReset`), T076, T075b (knob-off guards) | T080, T080a | M19, M44 |
 | A4 | yes: gate event with either knob | T076 | T080 | M19 |
 | A5 | no | parity `Unreadable` (T144) | — | exception |
 | A6 | no | control `LogoutWait105Acceptor.PreActiveTooLowLogon_PeerLogoutEndsWaitNoReset` (T091); `Outside107.PreActiveWait_PeerLogout_NoFromAdmin` (T091a) | — | outside the class |
-| A7 | yes: + fA; no Reject (R8) | T074 | T079 | M18, M26 |
-| B1 | no | parity `IdentityRefused` (T144) | — | exception; BeginString departure in T156 |
+| A7 | yes: + fA; no Reject (R8); frame classes (R13) | T074, T075a | T079, T080a | M18, M26, M44 |
+| B1 | no | parity `IdentityRefused` (T144) | — | exception; BeginString departure in T156; the silent ending is fixpp#738 (R14) |
 | B2 | no | control `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut` (`session_101_tests`; T091) | — | outside the class |
 | B3 | no | parity `Unreadable` | — | exception |
 | C1 | yes: no Reject (R8) | T062 (`Armed107.AtNextNumIn_FromAdminRejects_NoReject_NoReset`), T061 | T065, T128 | M25 |
@@ -1455,7 +1512,7 @@ One build or ctest at a time throughout.
 | FR-009 (armed wait) | T061, T062, T090 | T065, T095 | M11, M14, M15, M17, M23 |
 | FR-010 (the class) | every story phase; T144 | Phases 3 to 10 | T145 |
 | FR-011 (no Reject after own Logout) | T062, T074, T125 | T128 | M25, M26, M27, M28 |
-| FR-012 (frame-class exceptions) | T086, T087, T088, T089, T090, T144 | T093, T094, T095 | M12, M16, M23, M24 |
+| FR-012 (frame-class exceptions) | T086, T087, T088, T089, T090, T075a, T075b (R13), T144 | T093, T094, T095, T080a | M12, M16, M23, M24, M44 |
 | FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106, T107 | T110, T111, T112 | M20, M21, M22, M29 to M35, M42 |
 | FR-014 (validation off; R11) | T132, T134, T133 | T138, T093 | M36, M37, M38, M41, M43 |
 | FR-015 (LogonSent reject) | T075 | T080 | M39 |
@@ -1487,6 +1544,7 @@ One build or ctest at a time throughout.
 | M13 | T068 | M27 | T130 | M41 *(proposed, R10)* | T143 |
 | M14 | T070 | M28 | T131 | M42 *(proposed, R10)* | T124 |
 | | | | | M43 *(proposed, R11)* | T143a |
+| | | | | M44 *(proposed, R13)* | T085a |
 
 ## Traceability: plan.md "Deferred to tasks.md" → tasks
 
@@ -1523,10 +1581,10 @@ One build or ctest at a time throughout.
 | C-9.1 | T059, T060 | T064 |
 | C-9.2 | T061, T062, T090 | T065, T095 |
 | C-9.3, C-9.10, C-9.13 | T029, T146 | conditional T147 to T149 |
-| C-9.4 | T074 | T079 |
-| C-9.5 | T075, T076 | T080 |
+| C-9.4 | T074, T075a | T079, T080a |
+| C-9.5 | T075, T076, T075b | T080, T080a |
 | C-9.6 | T101, T102, T103, T105 | T110, T111, T112 |
-| C-9.7 | T086, T087, T088, T089, T090, T134 (R11) | T093, T094, T095 |
+| C-9.7 | T086, T087, T088, T089, T090, T134 (R11), T075a, T075b (R13) | T093, T094, T095, T080a |
 | C-9.8 | T062, T074, T125 | T128 |
 | C-9.9 | T144 | — |
 | C-9.11 | T132, T134 | T138 |
@@ -1535,7 +1593,7 @@ One build or ctest at a time throughout.
 ## Dependencies and execution order
 
 **Before the stories**
-- **Phase 0 (orchestrator)**: T001 → T001a → T002 → T003 → T004 → T005. Gate A converged blocks Phase 1.
+- **Phase 0 (orchestrator)**: T001 → T001a → T002 → T003 → T001b → T004 → T005. Gate A converged blocks Phase 1.
 - **Phases**: 1 → 2 → 3 (US1) → 4 (US2) → 5 (US3) → 6 to 11 (US4 a to f) → 12 → 13.
 
 **The stories, in order**

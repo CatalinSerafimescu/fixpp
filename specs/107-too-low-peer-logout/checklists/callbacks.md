@@ -60,7 +60,7 @@
 ## The sequence-reset event
 
 - [x] CHK030 Is the event's payload (`by_peer_request = false`) stated for every route that emits it, the mTLS gate's event of row A4 included? [Consistency, Spec FR-002, Research row A4] — SPEC-FIXED: The payload is stated for every route that emits the sequence-reset event (FR-002, C-3.5 and research decision D7's event sentence, `by_peer_request = false`). Row A4's "gate's event" is a different event, `session_event_compid_authorization_failed`, and research row A4 and spec FR-006 now name it, so the payload rule does not apply to it.
-- [x] CHK031 Is "once" stated for the event per frame, and per mark (the receipt emits none; the acknowledgement or claim emits it)? [Measurability, Contract C-3.5] — SPEC-FIXED: contract C-9.6 now states "once" per frame and per mark. The event is emitted at the bound's acknowledgement (D10) or the immediate one (D9), never at receipt. An ending that claims the mark emits none, as at the base, following the enumeration's rows D11a to D11d, which list no ev; see Escalations.
+- [x] CHK031 Is "once" stated for the event per frame, and per mark (the receipt emits none; the acknowledgement or claim emits it)? [Measurability, Contract C-3.5] — SPEC-FIXED: contract C-9.6 now states "once" per frame and per mark. The event is emitted at the bound's acknowledgement (D10) or the immediate one (D9), never at receipt. An ending that claims the mark emits none, as at the base, following the enumeration's rows D11a to D11d, which list no ev. That reading is confirmed by ruling R14, for Gate A to check.
 
 ## The Application contract
 

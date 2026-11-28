@@ -32,7 +32,7 @@ The existing receipt marker `logout_seen_` (`receipt_marker::none`, `pending`, `
 `pending_receipt_owner` (sets `pending` under `reset_on_logout` at construction; `release_pending_receipt_()` at
 destruction) and by `enter_receipt_reset_point_` (`pending` → `reached`). The route constructs one owner at its entry,
 after the ending-in-progress test, as `on_inbound_active_logout_` and `on_inbound_ending_response_` do. *(Step 9
-audit:)* the same holds for every reset point 107 adds in an inbound pump frame: the sub-arm (Arm B, the deadline
+audit; accepted by ruling R14 for Gate A:)* the same holds for every reset point 107 adds in an inbound pump frame: the sub-arm (Arm B, the deadline
 site, the knob-off and PossDup arms), Arm D's ending (research row D4; tasks T093) and `send_ending_logout_`'s owed
 reset (E-13) each open the receipt with a `pending_receipt_owner` at their entry, so `close()` waits for them
 (B-104-2) and `enter_receipt_reset_point_`'s Debug assertion holds. `close(graceful)` runs its owed reset with no
@@ -86,6 +86,7 @@ LogonSent; the event of step 3 has been emitted and stands.
 - INV-107-6 *(rewritten by ruling R7)*: on every route of research's closed enumeration that ends on the received
   Logout, `fromAdmin` is called exactly when E-8's frame-class table says so, whatever the route; in particular never
   for a PossDup Logout below NextNumIn, one stage 1 refuses, or one whose MsgSeqNum(34) is missing, unparseable or 0.
+  *(Ruling R13:)* LogoutSent and LogonSent included (E-9); there is no exception to this invariant.
 - INV-107-8 (ruling R7): the reset is made exactly when E-8's table says so and `fromAdmin` neither rejected nor threw.
 - INV-107-9 (ruling R8): no Reject is written after a Logout of fixpp's own that is not a response (E-11).
 - INV-107-7: the armed branch (E-7) writes no Logout; fixpp's own Logout was written before the wait was armed.
@@ -145,7 +146,7 @@ route reads its row here; research's closed enumeration names the routes of each
 | Frame class | Reset (under the knob, after Disconnected) | `fromAdmin` |
 |---|---|---|
 | a readable Logout, identity admitted, MsgSeqNum(34) valid, not PossDup below NextNumIn, not refused by stage 1 | yes, unless `fromAdmin` rejected or threw | yes, once |
-| PossDupFlag(43)=Y below NextNumIn (any 122 on the armed route; a valid 122 at the deadline) | yes | no |
+| PossDupFlag(43)=Y below NextNumIn (any 122 on the armed route and, by ruling R13, in LogoutSent and LogonSent; a valid 122 at the deadline) | yes | no |
 | PossDupFlag(43)=Y refused by stage 1 (OrigSendingTime(122) missing, unparseable or later than SendingTime(52)) | yes | no |
 | MsgSeqNum(34) missing, unparseable or 0 | no | no |
 | an identity the session refuses; an unreadable frame; an acceptor's first frame | no | no |
@@ -156,26 +157,38 @@ on a route that ends on it. A frame that fits two takes the class the dispatch o
 first: an identity refusal or an unreadable header precedes the rest; MsgSeqNum(34) missing, unparseable or 0 precedes
 both PossDup classes (the MsgSeqNum-0 ending and the armed route's response test run before stage 1, rows D3 and C6);
 and where stage 1 runs on the route (rows D4 and D8c) its refusal precedes "43=Y below NextNumIn", while the armed
-route (row C5) and the deadline's valid-122 frame (row D8d) are "43=Y below NextNumIn".
+route (row C5) and the deadline's valid-122 frame (row D8d) are "43=Y below NextNumIn". *(Ruling R13:)* in LogoutSent
+and LogonSent the order is LogonSent's mTLS gate and the unreadable header first, then MsgSeqNum(34) missing,
+unparseable or 0, then "43=Y below NextNumIn" (E-9 step 2a). Neither arm runs stage 1 or reads OrigSendingTime(122)
+(104 DQ-14), so the stage-1-refused class does not arise there, and a 43=Y Logout at or above NextNumIn takes the first
+row whatever its 122; on an Active route where stage 1 runs the same bytes can be stage-1-refused (no `fromAdmin`).
+That asymmetry follows from R13's two fields and is flagged for the orchestrator.
 
-## E-9. LogoutSent and LogonSent (ruling R7; research D9, rows A2, A3, A7)
+## E-9. LogoutSent and LogonSent (rulings R7, R13; research D9, rows A2, A3, A7)
 
 | # | LogoutSent (`on_inbound_logout_sent_`) | LogonSent, arm S (`on_inbound_logon_sent_`) |
 |---|---|---|
 | 1 | the receipt owner (today's) | the branch runs whatever `reset_on_logout` (today: only with it); the receipt owner |
 | 2 | — | the mTLS gate (`logon_identity_admitted_`): refused → Disconnected, the gate's event, return (no `fromAdmin`, no reset) |
+| 2a | **new (ruling R13):** the frame class (E-8) by MsgSeqNum(34) and PossDupFlag(43): 34 missing, unparseable or 0 → skip steps 3 and 5 (no `fromAdmin`, no reset); 43=Y below NextNumIn, any 122 → skip step 3 (no `fromAdmin`), keep step 5 | **new (ruling R13):** the same, after step 2 |
 | 3 | **new:** `fromAdmin` through `parse_and_dispatch_`, with E-3 step 4's endings; a reject writes no Reject (E-11) | **new:** the same; a reject writes no Reject and makes no reset (plan U-9, ruling R9: the session never became Active); a throw: `app_callback_threw`, no reset |
 | 4 | Disconnected (today's) | Disconnected (today's) |
 | 5 | unless rejected, under the knob: the reset point (today's) | the same (today's, now skipped after a reject) |
 | 6 | phase 1 woken (today's) | — |
 
-Neither writes a Logout or emits the event; neither reads MsgSeqNum(34) (104 DQ-14, unchanged).
+Neither writes a Logout or emits the event. *(Ruling R13; superseding "neither reads MsgSeqNum(34)", 104 DQ-14:)*
+what changes is that the reset and `fromAdmin` follow the frame class (step 2a): each arm reads MsgSeqNum(34) and
+PossDupFlag(43) for those two observables only, as every route of the class does (FR-012, INV-107-6; ruling R9's P-1 and
+P-2). What does not change is the ending: whatever its 34 and 43, the frame ends LogoutSent's wait (steps 4 and 6) and
+LogonSent's arm (step 4) as 104 DQ-14's disposition gives it; NextNumIn is not advanced; no CompID, SendingTime or
+OrigSendingTime check is added. Ruling R9's P-3 case does not arise here, since neither arm runs stage 1.
 
 The callback order in LogoutSent: `toAdmin` for fixpp's own Logout, then `onLogout` at fixpp's Active→LogoutSent edge
 (`run_logout_phase1` records LogoutSent after that Logout is sent, and `onLogout` fires on any Active→!Active edge),
 then, when the peer's Logout arrives, `fromAdmin`, Disconnected and the reset. In LogonSent the session never logged on,
 so Disconnected fires no `onLogout`. Phase 1 is woken on every ending of LogoutSent's arm, a reject, a throw and a late
-parse failure included, so `close()` does not wait out its grace once the peer's Logout has arrived.
+parse failure included, and the frame classes of step 2a too, so `close()` does not wait out its grace once the peer's
+Logout has arrived (step 9 audit; accepted by ruling R14 for Gate A).
 
 ## E-10. The too-high Logout and its mark (ruling R7; research D9, rows D9 to D11)
 
@@ -253,4 +266,5 @@ frame keeps the knob-off arm's deliver-without-advance.
 Invariant INV-107-10: no owed reset outlives the connection whose mark it came from (104 RR-2); measured by tasks T107's
 two cells, a reconnect after `close(terminal)` and after a silent ending, each reading the numbers on both connections.
 The consuming ending runs the owed reset before it closes the connection, so the peer reads EOF only after the reset ran
-or was skipped (INV-107-5's rule): `close(graceful)` in its body before its terminal part, the give-up before its close.
+or was skipped (INV-107-5's rule): `close(graceful)` in its body before its terminal part, the give-up before its close
+(step 9 audit; accepted by ruling R14 for Gate A).

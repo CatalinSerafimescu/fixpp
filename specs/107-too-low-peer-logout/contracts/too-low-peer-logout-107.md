@@ -9,7 +9,8 @@ research's closed enumeration (C-9.4 to C-9.10), and remove the Reject after fix
 Ruling R9 (2026-11-27) settles the mark route's `fromAdmin` (at receipt), the take-over's reset, LogonSent's reject and
 the validation-off Logout (C-9.5, C-9.6, C-9.11 to C-9.13). Ruling R10 confirms plan I-3 (C-9.12) and settles U-13
 (C-4.4) and U-14 (C-4.2, C-9.11). Ruling R11 settles the PossDup Logout above NextNumIn with validation off that
-stage 1 refuses (C-4.1, C-7, C-9.7).
+stage 1 refuses (C-4.1, C-7, C-9.7). Ruling R13 holds the frame classes in LogoutSent and LogonSent (C-9.4, C-9.5,
+C-9.7); ruling R14 confirms C-9.6's reading of the claiming endings' event.
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -115,16 +116,16 @@ writes no record: it is not a failure, since nothing is owed to the later connec
 | A too-high Logout at the gap deadline (C-9.1) | the deadline's Logout with its Text; `fromAdmin` after it (ruling R7); reset under the knob | no gap deadline; plain reply, `fromAdmin` before it, reset | the same | the same |
 | E-1's frame with the engine's own Logout already sent (C-9.2) | `fromAdmin` after fixpp's Logout; no reply; reset under the knob | `fromAdmin` (`verify` before the `sentLogout` test); no reply; reset | the same (`isLogoutSent`) | the same (`logoutState` delegates to `inSession`) |
 | A rejecting `fromAdmin` after the engine's own Logout (C-9.8) | no Reject; no reset; the session ends (FIX 4.4 Vol. 2, p. 25) | a Reject; stays in its logout state | the same | a Reject (`processReject`) |
-| LogoutSent, the confirming Logout (C-9.4) | `fromAdmin`, Disconnected, reset | `fromAdmin`, advance, reset | the same (QFJ-750) | `fromAdmin`, reset |
-| LogonSent, a Logout refusing the Logon (C-9.5) | `fromAdmin` with either knob; no reply; reset under the knob | `fromAdmin`, a reply Logout, reset | the same | no `fromAdmin`, no reset (`logonState` refuses a non-Logon) |
+| LogoutSent, the confirming Logout (C-9.4) | `fromAdmin`, Disconnected, reset; the frame classes hold (ruling R13: a 34 of 0, missing or unparseable: neither; 43=Y below NextNumIn: reset, no `fromAdmin`) | `fromAdmin`, advance, reset | the same (QFJ-750) | `fromAdmin`, reset |
+| LogonSent, a Logout refusing the Logon (C-9.5) | `fromAdmin` with either knob; no reply; reset under the knob; the frame classes hold (ruling R13) | `fromAdmin`, a reply Logout, reset | the same | no `fromAdmin`, no reset (`logonState` refuses a non-Logon) |
 | A too-high Logout's 103 mark (C-9.6) | `fromAdmin` at receipt, before fixpp's ResendRequest (ruling R9); the acknowledgement later; reset unless `fromAdmin` rejected; a rejecting one's Reject after the acknowledging or claiming Logout (plan I-3, ruling R10) | `fromAdmin`, plain reply at once, reset; a rejecting `fromAdmin`: a Reject, stays logged on | the same | the same |
 | A pending mark ended by a terminal close, an engine stop or the transport (C-4.4) | no reset; `fromAdmin` at receipt | `fromAdmin`, reset at receipt | the same | the same |
-| A PossDup Logout below NextNumIn where the session ends on it (C-9.7) | reset; no `fromAdmin` (FIX-SL §4.8.7) | `fromAdmin`, reset | the same (after `validatePossDup`) | `fromAdmin`, reset |
+| A PossDup Logout below NextNumIn where the session ends on it, LogoutSent and LogonSent included (C-9.7; ruling R13) | reset; no `fromAdmin` (FIX-SL §4.8.7) | `fromAdmin`, reset | the same (after `validatePossDup`) | `fromAdmin`, reset |
 | A PossDup Logout below NextNumIn where the session does not end on it, validation on before the deadline (row D6) or off (row E2-lower) (C-4.1, C-4.2) | ignored; the session stays; no `fromAdmin`, no reset (FIX-SL §4.8.7) | processed (no number check for a Logout): `fromAdmin`, reply, reset, ends | the same (after `validatePossDup`) | the same |
 | A PossDup Logout with OrigSendingTime later than SendingTime, wherever stage 1 runs, above NextNumIn with validation off included (C-9.7; ruling R11) | Reject (371=122, 373=10), Logout, reset; no `fromAdmin` (FIX-SL §9.4) | not checked on a Logout: `fromAdmin`, reply, reset | `validatePossDup`: Reject, Logout, no `fromAdmin`, no reset | not checked: `fromAdmin`, reply, reset |
-| MsgSeqNum(34) of 0 (C-9.7) | the session ends; no `fromAdmin`, no reset (FIX 4.4 Vol. 1: a SeqNum must be positive) | 34 not read: `fromAdmin`, reset | `getInt` reads 0: `fromAdmin`, no advance, reset | `fromAdmin`, reset before its number checks |
+| MsgSeqNum(34) of 0, LogoutSent and LogonSent included (C-9.7; ruling R13) | the session ends; no `fromAdmin`, no reset (FIX 4.4 Vol. 1: a SeqNum must be positive) | 34 not read: `fromAdmin`, reset | `getInt` reads 0: `fromAdmin`, no advance, reset | `fromAdmin`, reset before its number checks |
 | MsgSeqNum(34) missing (C-9.7) | the session ends; no `fromAdmin`, no reset (FIX-SL §4.5.3) | with a data dictionary: a Reject (required header field), stays logged on | the same (`validateIncomingMessage`) | the same, with its `Validator` |
-| BeginString differs (C-4.5) | the session ends silently | processed (`UnsupportedVersion` → `nextLogout`) | the same | `checkBeginString` refuses |
+| BeginString differs (C-4.5) | the session ends silently (pre-existing; fixpp#738, ruling R14) | processed (`UnsupportedVersion` → `nextLogout`) | the same | `checkBeginString` refuses |
 | Validation off, an out-of-sequence Logout without 43=Y, no wait (C-9.11) | the session ends: a plain reply, `fromAdmin` after it, NextNumIn not advanced, reset (ruling R9) | no number check on a Logout: `fromAdmin`, plain reply, advanced, reset, ends | the same, advanced only in sequence | the same, not advanced |
 | Validation off, a PossDup Logout above NextNumIn that stage 1 passed, no wait (C-9.11) | as the row above (ruling R10, U-14) | as the row above (no 122 check on a Logout) | as the row above, after `validatePossDup` passes | as the row above |
 | Validation off, a PossDup Logout above NextNumIn with OrigSendingTime missing or unparseable, no wait (C-4.1) | a Reject (371=122, 373=1); the session stays; no `fromAdmin`, no reset (FIX-TC 2(g); ruling R11) | not checked on a Logout: `fromAdmin`, plain reply, reset, ends | `validatePossDup` with `RequiresOrigSendingTime` (the default): a Reject (373=1), stays logged on | not checked: `fromAdmin`, reply, reset, ends |
@@ -167,22 +168,29 @@ Notes on the rows:
   as at the base (it follows `onLogout`, data-model E-7 step 6).
 - C-9.4 LogoutSent (fixpp's `close(graceful)` Logout sent): the peer's Logout draws `fromAdmin` once, then Disconnected,
   then under the knob the reset; nothing is written; a rejecting `fromAdmin`: no Reject, no reset; a throw:
-  `app_callback_threw`, no reset; a late parse failure: the close, no reset.
+  `app_callback_threw`, no reset; a late parse failure: the close, no reset. *(Ruling R13:)* the frame classes hold
+  (C-9.7): a Logout whose MsgSeqNum(34) is missing, unparseable or 0 ends the wait with no `fromAdmin` and no reset; a
+  PossDup Logout below NextNumIn, with any OrigSendingTime(122), ends the wait with the reset under the knob and no
+  `fromAdmin`. Whatever the class, the frame ends the wait and wakes `close()` (104 DQ-14's ending, unchanged).
 - C-9.5 LogonSent: a Logout past the arm's guards draws, with or without `reset_on_logout`, the mTLS gate first, then
   `fromAdmin` once, then Disconnected, then under the knob the reset; nothing is written; a rejecting `fromAdmin`: no
-  Reject, no reset (plan U-9, ruling R9); a throw: `app_callback_threw`, no reset. A refused identity: the gate's event, no `fromAdmin`, no reset, with either knob.
+  Reject, no reset (plan U-9, ruling R9); a throw: `app_callback_threw`, no reset. A refused identity: the gate's event, no `fromAdmin`, no reset, with either knob. *(Ruling R13:)* after the gate the frame classes hold (C-9.7): a
+  MsgSeqNum(34) missing, unparseable or 0: Disconnected, no `fromAdmin`, no reset; a PossDup Logout below NextNumIn, with
+  any 122: Disconnected, the reset under the knob, no `fromAdmin`. Whatever the class, the arm ends as today.
 - C-9.6 A too-high Logout reaches `fromAdmin` once on every route that ends on it: after the reply when acknowledged at
   once; *(ruling R9, U-7)* on the 103 mark route at receipt, after the mark is set (a send from inside it is refused,
   B-103-7) and before fixpp's ResendRequest, and never again at the acknowledgement or a claim. A second too-high Logout
   while the mark is pending reaches none. The sequence-reset event is emitted once for the frame, at the bound's
   acknowledgement (row D10) or the immediate one (row D9), never at receipt; an ending of fixpp's that claims the mark
-  emits none, as at the base (rows D11a to D11d). The ending of fixpp's that claims a pending mark (another frame's ending
+  emits none, as at the base (rows D11a to D11d; the closed enumeration's reading, confirmed by ruling R14, Gate A
+  checks it). The ending of fixpp's that claims a pending mark (another frame's ending
   Logout, `close(graceful)`, the liveness give-up, the bound's refused claim) resets under the knob at its Disconnected,
   unless that `fromAdmin` rejected.
 - C-9.7 The frame classes (research decision D9): a PossDup Logout below NextNumIn, and one stage 1 refuses (with
   sequence validation off too, above NextNumIn: ruling R11), reset where the session ends on them and reach no
   `fromAdmin`; a Logout whose MsgSeqNum(34) is missing, unparseable or 0 gets neither,
-  on every route.
+  on every route, LogoutSent and LogonSent included (ruling R13; C-9.4, C-9.5). A route that runs no stage 1 (the armed
+  wait, LogoutSent, LogonSent) has no stage-1-refused frame.
 - C-9.8 No Reject after fixpp's own Logout: on the armed wait, LogoutSent, the give-up's or close's Logout in flight, a
   rejecting `fromAdmin` writes no Reject (FIX 4.4 Vol. 2, p. 25: "After sending the Logout message, the logout
   initiator should not send any messages unless requested to do so by the logout acceptor via a ResendRequest").
