@@ -18,6 +18,8 @@ gap deadline while a mark is pending no `fromAdmin` (C-9.6, C-9.12).
 *(Gate A round 3:)* ruling R20 scopes that veto read (C-9.12): the claims at `close(terminal)` and in `Engine::stop()`
 read no veto, and the outcome is the same either way; a vetoed mark ended by a terminal close, a stop, the transport's
 end or a silent ending never gets its Reject; and no veto carries into a later connection.
+*(Gate A loop instance 2:)* ruling R23 clears the owed reset without running it on a claiming ending's exit that writes no
+Logout because its `toAdmin` threw or its number could not be assigned (C-9.12).
 QuickFIX readings: C++ `v1.16.0`, QuickFIX/J `QFJ_RELEASE_3_0_2`, QuickFIX/Go `v0.9.12` (research.md, "The engines").
 Every "today" below was read at `origin/main` `b93b8a28` (research.md, "Base"); a moved merge-base re-runs tasks.md's
 base-equivalence recipe ("Execution rules").
@@ -244,7 +246,9 @@ Notes on the rows:
   PossDup arm (E2-upper)) reads the veto too: no reset at the sub-arm's reset
   point, and the veto's Reject follows the sub-arm's Logout, ahead of any Reject of the frame's own `fromAdmin`. A throw ends the session with
   `app_callback_threw`, with no ResendRequest and no Logout written. No reset owed by a claim survives a
-  `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection. *(Ruling R20:)* the claims at
+  `close(terminal)`, an `Engine::stop()` or the transport's end into a later connection. *(Ruling R23:)* a claiming
+  ending whose Logout's `toAdmin` throws or whose number cannot be assigned makes no reset, and the owed reset is
+  cleared; the liveness give-up, a claiming ending too, reads its Logout's result for this. *(Ruling R20:)* the claims at
   `close(terminal)` and in `Engine::stop()` read no veto, and the outcome is the same for a vetoed and an unvetoed mark:
   nothing written, no reset, no Reject. A vetoed mark ended by a terminal close, a stop, the transport's end or a silent
   ending therefore never gets its Reject, since those endings write nothing. No veto carries into a later connection: a

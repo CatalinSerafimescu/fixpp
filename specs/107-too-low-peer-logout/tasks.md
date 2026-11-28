@@ -9,7 +9,7 @@ FR-001 to FR-015, SC-001 to SC-004, Clarifications), plan.md (Summary items 1 to
 Structure, Complexity Tracking, the orchestrator rulings, Unsettled, "Deferred to tasks.md"), research.md (F-1 to F-8, the
 **closed enumeration** of received-Logout routes A1 to F1, D1 to D11, Supersession, Risks R1 to R10), data-model.md
 (E-1 to E-13), contracts/too-low-peer-logout-107.md (C-1 to C-9) and quickstart.md (sections 1 to 7). Binding rulings:
-PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R22 and the
+PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/107-too-low-peer-logout-owner-rulings.md`, R1 to R23 and the
 owner's scope answer of 2026-11-28 ("107 - 1": the WHOLE class of R7 stays in 107; nothing is cut back to #719's core and
 no scope follow-up is filed).
 
@@ -68,13 +68,18 @@ findings applied". New task, lettered so no ID moves: T106b (data-model E-13's t
 carries connection 2 after a close), T113a and T145 (E-13's second census recipe), T115, T122 and T122b (the new
 cells' mutants), T156 (the force-close's lost Reject).
 **Ruling R22 (2026-11-28)** widens E-13's second census recipe (T113a, T145) and re-aims M33 at T107a's silent-ending
-pair (T107, T107a, T121, and the traceability rows D11f and U-13).
+pair (T107, T107a, T121, and the traceability rows D11f and U-13). R23 (2) supersedes the re-aim.
+**Ruling R23 (2026-11-28; Gate A loop instance 2 round 1)** clears the owed reset, with no reset, on every exit of a
+claiming ending that does not reach its reset point (data-model E-13, research decision D11, C-9.12, T112), widens
+research decision D7's no-reset list to an ending Logout of any kind, gives M33 no cell by construction (T121; T022
+re-checks the condition) and keys M42's fallback on its scene (T107, T124). New tasks, lettered so no ID moves: T106c
+(the leaf-error pair) and T122d (M51). Amended: T022, T106a (N-3), T107, T107a, T112, T121, T124 and T177.
 Every RED and guard cell is held to the O5 pass below.
 
 Cell and mutant names are the bundle's, verbatim. A name the bundle does not spell out is marked *(proposed)* and may be
-renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M50 are quickstart §4's; M40 to M42
+renamed at write time; the rename is recorded in the evidence file. Mutants M1 to M51 are quickstart §4's; M40 to M42
 (US2's reply, R10's U-14, R10's U-13), M43 (R11), M44 (R13), M45 (R15(1)), M46 (row F1), M47 (R16), M48 (row F1's
-event), M49 (R19) and M50 (R20) are *(proposed)*. Where this file and the bundle (as amended by T001)
+event), M49 (R19), M50 (R20) and M51 (R23) are *(proposed)*. Where this file and the bundle (as amended by T001)
 differ, the bundle wins and the difference goes to the orchestrator.
 
 **Tests**: required (constitution Article VII §3, §4: TDD, no code without a test). In every story phase the cells
@@ -341,7 +346,11 @@ first shows its known positive. **Blocks every later phase.**
   every site that sets the Logout owner to its consumer (an ending whose tail must consume or clear the owed reset) in
   the evidence file's **owed-reset table**. Its seeds are `send_ending_logout_` (via `inbound_logout_leaf_`),
   `run_logout_phase1` (`close(graceful)`) and `run_liveness_loop_body_`'s give-up. A site with no consumer drops a D11d
-  reset silently (research Risk R10).
+  reset silently (research Risk R10). *(Ruling R23 (2).)* For each flag-setting site the table also lists every exit of
+  its ending, each mapped to a consumer or to a clear with no reset (data-model E-13's exit rule), and records whether
+  any path reaches `install_reconnected_transport` with the flag set; D11d's hand-off to the Logout in flight is checked
+  first. A path that does goes to the orchestrator, and M33 is then killed on it (T121). The table is re-run at the head
+  with T113a.
 - [ ] T023 [P] U-13's silent endings (R10): from a script file,
   `git grep -n -E 'end_session_silently_\(|record_state_transition_\(fsm_state::Disconnected\)' -- src/session/session.cpp`.
   Its known positive is `end_session_silently_`'s definition. Record each site that can run while a mark is pending,
@@ -1115,7 +1124,8 @@ every route; the armed route's reset for it is withdrawn.
   Row D8a with a mark *(analyze re-run 4, E1)*, on the D8b rig above: the mark set on route (a), the mock clock
   placing the gap deadline before the bound's T, then a too-low Logout without 43=Y at or past the deadline. The frame
   reaches the sub-arm through the deadline caller, not Arm B, and, unlike D8b's frame, it reaches `fromAdmin` (row D12's
-  rule binds a too-high frame only). So the caller, the deadline Text and fA tell it apart from row D5's cells:
+  rule binds a too-high frame only). So the caller and the deadline Text tell it apart from row D5's cells, and fA from
+  row D8b's:
   - `TooHighLogout107.AtTheGapDeadline_TooLowLogout_ClaimsPendingMark_Vetoed_RejectAfterTheDeadlineLogout_NoReset`
     *(proposed)*: the mark's `fromAdmin` rejects, the too-low Logout's accepts; W deadline Text, then Rj 1 with
     RefSeqNum(45) = S, R unchanged, fA 2, ev 1, End EOF at once with `onLogout` 1. RED on the base on fA and Rj.
@@ -1165,6 +1175,30 @@ every route; the armed route's reset for it is withdrawn.
   reading (the grace runs out before the release, so the best-effort Reject can be lost) has no cell; T156 discloses it.
   Under M21 at `close(graceful)`'s site each unvetoed cell goes RED (T115); under M34 at that site each vetoed cell
   goes RED (T122).
+- [ ] T106c [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R23 (1); Gate A loop instance 2 round 1,
+  N-1; data-model E-13's exit rule.)* A claiming ending whose Logout's `toAdmin` throws, the knob on, the mark
+  unvetoed. The test Application throws from `toAdmin` for an outbound 35=5 only, so route (a)'s ResendRequest and the
+  TestRequest pass. `inbound_logout_leaf_` calls `toAdmin` before `assign_outbound` and `store_then_emit`, so the
+  thrown Logout is neither numbered nor stored. Each cell reads W none from the ending, R unchanged, Rj 0, fA 1 (the
+  receipt), ev 0 (C-9.6), End the leaf's own Disconnected with `onLogout` 1. Each is RED on the base on fA only (today:
+  no receipt delivery); R is the same on the base and at the head, so the R reading is guarded by M51 alone (T122d).
+  - `TooHighLogout107.ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` *(proposed)*: row D11a, the mark
+    claimed by `send_ending_logout_` (Arm B on a too-low order, as `ClaimedByLaterEnding_Resets`); the leaf's
+    `app_callback_threw` is returned at once, before the consumer. Then `close(graceful)`: its claim finds the mark
+    `none` and phase 1 does not start (the state is Disconnected), so its body is the next consumer that could read a
+    leaked flag. R unchanged at the ending and at `close()`'s return; `close()` writes nothing and adds no `onLogout`.
+    The cell runs on a rig that feeds `on_inbound_frame` directly and sees the frame's `app_callback_threw` (the
+    direct rig's End): the Engine's read pump answers an error result with `close(terminal)` (`frame_ends`, then
+    `stop_pump`), which commits `closing`, so a later `close(graceful)` joins and never reaches its body.
+  - `TooHighLogout107.ClaimedByGiveUp_ToAdminThrows_NoReset_CloseAfterNoReset` *(proposed)*: row D11c, on
+    `ClaimedByGiveUp_Resets`'s rig; the give-up claims the mark in `run_liveness_loop_body_` and its leaf's `toAdmin`
+    throws, so the leaf records Disconnected and returns `app_callback_threw`. The give-up's own tail is the consumer,
+    so R is read after the liveness loop's exit and again at the return of a following `close(graceful)`; both read R
+    unchanged. A rig on which a read pump has closed the session by then reads R at that `close(terminal)`'s return
+    instead, recorded with that reason.
+
+  No cell pins `close(graceful)`'s own phase-1 `toAdmin` throw or a failed assign at any site; those exits are bound by
+  the rule (T112) and by T022's owed-reset table, and the evidence file names them as uncelled.
 - [ ] T107 [US4] `tests/session/test_107_too_low_peer_logout.cpp` and the named files. Row D11f and U-13 (outside the class):
   - [guard] `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater` *(ruling R22 (2): no longer M33's cell, since a
     terminal close ends the `Session`; kept because it pins the numbers reading, R kept on both connections)*:
@@ -1176,11 +1210,10 @@ every route; the armed route's reset for it is withdrawn.
     `closing_or_stopped_()`, and 104's `HookedStoreFactory` makes a fresh store at every `make()`;
     R kept on both connections (104 RR-2; Risk R10); fA 1 (at receipt, and none at the end: Gate A round 1, F-8), W
     none, Rj 0, ev 0, End the terminal close with `onLogout` 1.
-  - [guard: M42] `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed; R10, U-13)*: a CompID-mismatch frame
+  - [guard] `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` *(proposed; R10, U-13)*: a CompID-mismatch frame
     while pending, then a reconnect; R kept, no owed reset; fA 1 (at receipt, and none at the end: Gate A round 1,
-    F-8), W none, Rj 0, ev 0, End the silent ending with `onLogout` 1. If T023 finds no silent ending reachable
-    between a claim and its consumer, this cell pins only "numbers kept", and the owed-flag clear is ruled defensive
-    (orchestrator).
+    F-8), W none, Rj 0, ev 0, End the silent ending with `onLogout` 1. *(Ruling R23 (3).)* Its mark is pending and
+    never claimed, so the scene sets no owed flag: the cell pins "numbers kept" and is not M42's killing cell (T124).
   - [control] `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset` and
     `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout` keep R. A `fromAdmin` count that T020 finds in either
     becomes 1 (U-7), RED first.
@@ -1218,7 +1251,8 @@ every route; the armed route's reset for it is withdrawn.
     RefSeqNum(45) = connection 1's S there.
 
   Each vetoed cell goes RED under M50 (T122c); its unvetoed twin stays GREEN there, and one that goes RED is a rig
-  defect, reported. *(Ruling R22 (2):)* the silent-ending pair is also M33's killing pair (T121). Write the six names back into plan.md's FR-006 pinning table, rows D11f and U-13 (ruling R12).
+  defect, reported. *(Ruling R23 (2), superseding R22 (2):)* the silent-ending pair is not M33's cell, since its connection 1 sets no owed
+  flag (T121). Write the six names back into plan.md's FR-006 pinning table, rows D11f and U-13 (ruling R12).
 - [ ] T108 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-read by T020 for a `fromAdmin` count, otherwise unmodified:
   `TooHighLogout103.*`, `ResetOnLogout104.TooHighLogout_ResetAtAcknowledgement`, `Crossing103.*` and
   `TooLowLogoutMark103.B7_*`. A count found is re-pinned here, RED first.
@@ -1283,6 +1317,13 @@ every route; the armed route's reset for it is withdrawn.
     ending that T023 listed (R10). *(Ruling R20.)* The claims at `close(terminal)` and in `note_engine_stop_` read no
     veto: they have the same outcome for a vetoed and an unvetoed mark (no write, no Logout reset, no Reject;
     data-model E-13; cells T107a).
+  - *(Ruling R23 (1); Gate A loop instance 2 round 1, N-1.)* The flag is also cleared with no reset on every exit of
+    the claiming ending that does not reach its reset point: `inbound_logout_leaf_`'s error returns (a `toAdmin` throw,
+    a failed `assign_outbound`), which `send_ending_logout_` returns at once, before its consumer; `run_logout_phase1`'s
+    same two exits, for `close(graceful)`; and the give-up's leaf in `run_liveness_loop_body_`, whose result is read for
+    this where today it is discarded. A Logout that is not written resets nothing (FR-004, data-model E-3 step 2,
+    research F-5). D11b's reading (i), which runs no writer, is not such an exit and keeps its reset (T106b). Cells
+    T106c; mutant M51 (T122d).
   - 105 C-2.8's "a claimed pending too-high mark's receipt does not reset" and 104 DQ-12 are named as superseded for
     D11a to D11d.
   - *(Ruling R16, row D11e; data-model E-13's consumer table.)* `on_inbound_active_logout_`'s claim in Active reads the
@@ -1335,11 +1376,13 @@ every route; the armed route's reset for it is withdrawn.
 - [ ] T120 [US4] In `$M`'s `src/session/session.cpp`: M32: call `fromAdmin` again at the bound's acknowledgement. RED:
   `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` and
   `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`.
-- [ ] T121 [US4] In `$M`'s `src/session/session.cpp`: M33 *(re-aimed by ruling R22)*: keep the owed reset across the transport
-  reinstall, the in-place reconnect after a silent ending. RED: T107a's silent-ending pair,
-  `TooHighLogout107.SilentEndingWhilePending_Unvetoed_ReconnectInPlace_InSequenceLogoutResets` and
-  `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets`. If neither cell goes RED,
-  the reading is recorded and goes to the orchestrator.
+- [ ] T121 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: M33 *(ruling R23 (2), superseding R22 (2))*: keep
+  the owed reset across the transport reinstall. No cell by construction: every exit of a flag-setting ending consumes
+  or clears the flag before the reinstall (data-model E-13's exit rule; T112), so the reinstall's clear is defensive,
+  and T022's owed-reset table is the witness. Recorded as "no cell by construction" with that reason, by orchestrator
+  ruling (R23). T107a's silent-ending pair sets no flag on connection 1 and is not M33's cell. If T022 finds a
+  flag-setting path that reaches `install_reconnected_transport` unconsumed, M33 is killed on that path: its cell goes
+  to the orchestrator.
 - [ ] T122 [US4] In `$M`'s `src/session/session.cpp`: M34: ignore the mark's veto at a claim, one site per arm. RED: the four `*_Vetoed_*` cells of T106,
   `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset`, and at `close(graceful)`'s site the two `*_Vetoed_*`
   cells of T106b.
@@ -1367,11 +1410,23 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` (connection 2: R kept,
   Rj 1). A stop cell that reads Rj 0 under arm (a), its write lost to step 2's close, is recorded with that cause and
   goes to the orchestrator.
+- [ ] T122d [US4] In `$M`'s `src/session/session.cpp`: M51 *(proposed; ruling R23)*, two arms: (a) a claiming ending's
+  leaf-error exit runs the owed reset (at `send_ending_logout_`'s error return, and at the give-up's tail with its
+  leaf's result discarded, as today); (b) `send_ending_logout_`'s leaf-error exit leaves the flag set and does not
+  clear it. RED under arm (a): `TooHighLogout107.ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset
+  at the ending) and `TooHighLogout107.ClaimedByGiveUp_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset after the
+  loop's exit); under arm (b): `TooHighLogout107.ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset` (R reset
+  at `close()`'s return). An arm (b) that stays GREEN because `close(graceful)`'s consumer does not read the flag is
+  recorded with that reason and goes to the orchestrator.
 - [ ] T123 [US4] In `$M`'s `src/session/session.cpp`: M35: no receipt marker at `send_ending_logout_`'s owed reset. RED:
   `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset`.
-- [ ] T124 [US4] In `$M`'s `src/session/session.cpp`: M42 *(proposed; R10, U-13)*: keep the owed flag across a silent ending. RED:
-  `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater`. If T023 found the site unreachable, the arm is
-  recorded as "no cell by construction" with the reason, by orchestrator ruling.
+- [ ] T124 [US4] In `$M`'s `src/session/session.cpp`: M42 *(proposed; R10, U-13; ruling R23 (3))*: keep the owed flag across a
+  silent ending. Only a scene that sets the flag can kill it: an acknowledging claim, then a silent ending that T023
+  finds can run before that claim's consumer, then an in-place reconnect and a connection-2 consumer of the flag. If
+  T023 finds such a silent ending, the cell is scened on it (named in T107 at write time, RED under M42); if no scene
+  sets the flag, the arm is recorded as "no cell by construction" with the reason, by orchestrator ruling.
+  `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` sets no flag (its mark is pending, never claimed), so it
+  is not this arm's cell.
 
 ---
 
@@ -1539,7 +1594,7 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   whole-struct assignment, mapped to the veto's field row) first; every hit maps to an E-13 row, and a hit no row names
   stops the phase.
 
-**Checkpoint**: the whole class (R7, as scoped by the owner's "107 - 1") is GREEN, and every mutant M1 to M50 has its
+**Checkpoint**: the whole class (R7, as scoped by the owner's "107 - 1") is GREEN, and every mutant M1 to M51 has its
 RED, or a recorded ruling.
 
 ---
@@ -1856,7 +1911,7 @@ One build or ctest at a time throughout.
   - the C++ `Session` layout change;
   - the `local build` line (T169);
   - the Gate A outcome (T004) and, after it, the Gate B outcome;
-  - the owner-review flags of rulings R1 to R22 and the owner's scope answer;
+  - the owner-review flags of rulings R1 to R23 and the owner's scope answer;
   - the closing keyword for fixpp#719 **only**. `closingIssuesReferences` is read back: a keyword fires inside a
     negation, in the body and in commit messages, so #734, #738 and L-107-1's issue must not be closed.
 
@@ -1893,7 +1948,7 @@ One build or ctest at a time throughout.
      - every FR and SC maps to a landed cell and a landed implementation (the FR/SC table below, re-read cell by cell
        against `--gtest_list_tests`);
      - every changing enumeration row maps to a GREEN cell (the enumeration table);
-     - every mutant M1 to M50 maps to a recorded RED or a named ruling;
+     - every mutant M1 to M51 maps to a recorded RED or a named ruling;
      - every item of plan.md "Deferred to tasks.md" maps to its task;
      - every contract clause maps to a landed cell or its named instrument;
   3. every feature-owned OFFICIAL catalogue row is `done`, with its `coverage-index.md` entry (T181).
@@ -1937,9 +1992,9 @@ One build or ctest at a time throughout.
 | D8d | yes: + ev, D, R; no fA | T089 | T094 | M12 |
 | D9 | yes: + fA; R8 Reject rule | T101, T125 (in-flight arm) | T110, T128 | M20, M27, M28 |
 | D10 | yes: + fA at receipt; veto | T102, T104 | T111 | M29, M30, M32, M34 |
-| D11a | yes: + R unless vetoed | T105, T106 | T112 | M21, M34, M35 |
+| D11a | yes: + R unless vetoed | T105, T106; T106c (R23) | T112 | M21, M34, M35, M51 |
 | D11b | yes: + R unless vetoed | T105, T106; T106b (the escalation readings) | T112 | M21, M34 |
-| D11c | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
+| D11c | yes: + R unless vetoed | T105, T106; T106c (R23) | T112 | M21, M34, M51 |
 | D11d | yes: + R unless vetoed | T105, T106 | T112 | M21, M34 |
 | D11e | yes (R16): the claim reads the veto; at most one Reject per MsgSeqNum; fA counts twice | T104 (rename `…_OneAckFromAdminTwice`), T106 (`ClaimedByInSequenceLogout_Vetoed_*`) | T111, T112 | M32, M47 |
 | D11f | numbers no; fA at receipt yes; the same outcome vetoed and unvetoed (R20) | T107 (incl. controls); T107a (R20) | T112 (clears; no veto read, R20) | M22, M50 |
@@ -1952,7 +2007,7 @@ One build or ctest at a time throughout.
 | E2-upper | yes (R10, U-14) | T134 (`ValidationOff107.PossDupLogoutAbove_EndsAndResets`); the bytes stage 1 refuses are rows D4 and D7 (R11; T135 settled) | T138 | M41, M43 |
 | E2-lower | no | T133 [guard] | — | M38 |
 | F1 | yes: + fA, R; no write, no ev, `onLogout` 0 (Gate A round 1) | T040 (`TooLowPeerLogout107.LogonReceived_TooLowLogout_FromAdminOnce_Resets`, on the 104 LogonReceived rig, T025) | T043 | M46, M48 |
-| U-13 (no row; R10) | numbers no | T107 (`SilentEndingWhilePending_*`, J_ control); T107a (the stale-veto pair, R20) | T112 | M33 (R22), M42, M50 |
+| U-13 (no row; R10) | numbers no | T107 (`SilentEndingWhilePending_*`, J_ control); T107a (the stale-veto pair, R20) | T112 | M42, M50 |
 
 ## Traceability: FR/SC → tasks
 
@@ -1970,7 +2025,7 @@ One build or ctest at a time throughout.
 | FR-010 (the class) | every story phase; T144 | Phases 3 to 10 | T145 |
 | FR-011 (no Reject after own Logout) | T062, T074, T125 | T128 | M25, M26, M27, M28 |
 | FR-012 (frame-class exceptions) | T086, T087, T088, T089, T090, T075a, T075b (R13), T075c (R15(1)), T144 | T093, T094, T095, T080a | M12, M16, M23, M24, M44, M45 |
-| FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106 (with R16's D11e cells), T106a (R19), T106b, T107, T107a (R20) | T110, T111, T112, T113a, T145 | M20, M21, M22, M29 to M35, M42, M47, M49, M50 |
+| FR-013 (the too-high Logout) | T101, T102, T103, T104, T105, T106 (with R16's D11e cells), T106a (R19), T106b, T106c (R23), T107, T107a (R20) | T110, T111, T112, T113a, T145 | M20, M21, M22, M29 to M32, M34, M35, M42, M47, M49 to M51 |
 | FR-014 (validation off; R11) | T132, T134, T133 | T138, T093 | M36, M37, M38, M41, M43 |
 | FR-015 (LogonSent reject) | T075 | T080 | M39 |
 | SC-001 (reset on every knob route) | T036, T040 (TOML), T059 | US1, US3 | M1 |
@@ -1990,7 +2045,7 @@ One build or ctest at a time throughout.
 | M2 | T047 | M16 | T098 | M30 | T118 |
 | M3 | T048 | M17 | T072 | M31 | T119 |
 | M4 | T049 | M18 | T082 | M32 | T120 |
-| M5 | T050 | M19 | T083 | M33 | T121 |
+| M5 | T050 | M19 | T083 | M33 *(no cell by construction, R23)* | T121 |
 | M6 | T051 | M20 | T114 | M34 | T122 |
 | M7 | T052 | M21 | T115 | M35 | T123 |
 | M8 | T053 | M22 | T116 | M36 | T140 |
@@ -2008,6 +2063,7 @@ One build or ctest at a time throughout.
 | | | | | M48 *(proposed, row F1's event)* | T054b |
 | | | | | M49 *(proposed, R19)* | T122b |
 | | | | | M50 *(proposed, R20)* | T122c |
+| | | | | M51 *(proposed, R23)* | T122d |
 
 ## Traceability: plan.md "Deferred to tasks.md" → tasks
 
@@ -2020,7 +2076,7 @@ One build or ctest at a time throughout.
 | research decision D8's re-pins (105 T143b, 105 T143c and 105 T042 cells and helpers), each RED first | T032, T035, T059, T061 |
 | the class re-pins, new cells and the SC-002 parity cells | Phases 6 to 11; T144 |
 | the enumeration's recipe re-run on the tasks base | T016 (base), T145 (head) |
-| U-8's mechanism, a cell per claim site with its vetoed twin; U-7's receipt cells | T105, T106, T106b, T102, T111, T112; T107a (R20) |
+| U-8's mechanism, a cell per claim site with its vetoed twin; U-7's receipt cells | T105, T106, T106b, T102, T111, T112; T107a (R20); T106c (R23) |
 | the size-pin census (Session layout) | T021, T151 |
 | U-13 and U-14, once ruled | ruled by R10: U-13 T023, T107, T124; U-14 T134, T143; bundle T001. The stage-1-refused frame, ruled by R11: T134, T135 (the confirming re-read), T143a; bundle T001a |
 
@@ -2051,7 +2107,7 @@ One build or ctest at a time throughout.
 | C-9.8 | T062, T074, T125 | T128 |
 | C-9.9 | T144 | — |
 | C-9.11 | T132, T134 | T138 |
-| C-9.12 | T106 (with R16's D11e cells), T106a (R19), T106b, T102, T107, T107a (R20) | T112, T113a |
+| C-9.12 | T106 (with R16's D11e cells), T106a (R19), T106b, T106c (R23), T102, T107, T107a (R20) | T112, T113a |
 
 ## Dependencies and execution order
 

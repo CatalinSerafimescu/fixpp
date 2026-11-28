@@ -2,7 +2,7 @@
 
 **Base**: `origin/main` `b93b8a28`, where every reading below was made; the branch adds spec commits only. Readings name
 symbols, not lines: re-derive each with `codegraph_explore` (`projectPath` = this tree) or `git grep -n '<symbol>'`.
-The spec's Clarifications bind every decision here. Decisions are D1 to D8. Points the documents and the engines leave
+The spec's Clarifications bind every decision here. Decisions are the sections headed D. Points the documents and the engines leave
 open are recorded as **orchestrator-ruling candidates** OR-1 to OR-7: the orchestrator confirms or overturns each; none
 is an owner ruling. **Status (2026-11-27):** the orchestrator ruled on every candidate under the owner's delegation (the parent
 repository's `decisions/speckit/107-too-low-peer-logout-owner-rulings.md`): OR-1 confirmed as ruling R1, OR-2 as R2,
@@ -503,8 +503,8 @@ naming what it said, as 103 to 106 do. Every row below is stated against the clo
   the enumeration), the Logout at the gap deadline after the deadline's Logout (D8a to D8d), the Arm-D Logout after its
   Reject and Logout (D4), and the ending that claims a pending too-high mark, at its Disconnected (D11a to D11d). Its
   no-reset list keeps the early endings, now naming them for every route (a `fromAdmin` throw or reject, a late parse
-  failure, a failed inbound persist on the routes that persist (D1, C1), a reply whose `toAdmin` throws or whose
-  number cannot be assigned, a receipt `close()` could not wait for, a mark whose receipt `fromAdmin` rejected (its
+  failure, a failed inbound persist on the routes that persist (D1, C1), an ending Logout of any kind (reply, r2, r1, or `close(graceful)`'s), a claiming ending's
+  included, whose `toAdmin` throws or whose number cannot be assigned (ruling R23), a receipt `close()` could not wait for, a mark whose receipt `fromAdmin` rejected (its
   veto) at the mark's acknowledgement or claim; and a reset unit that fails, at any reset point, the claim consumers'
   included, is logged and not retried, 104 RT-4, L-104-2); "a too-high Logout left unacknowledged" narrows to D11f's terminal close, engine stop
   and transport end, and plan U-13's silent endings (outside the class, ruling R10); "a Logout in LogonSent on an mTLS session whose identity is not authorised" now holds with either
@@ -975,6 +975,16 @@ carries a veto, the reset at the claiming ending's Disconnected, after `onLogout
   A `close()` begun between such a claim and its ending's Disconnected therefore does not wait for the owed reset; if
   it ends the session first, the clearing below applies and no reset is made, which B-104-1's no-reset list discloses
   as "a receipt `close()` could not wait for" (D7).
+- *(Ruling R23; Gate A loop instance 2 round 1, N-1.)* The flag is cleared, with no reset, on every exit of the claiming
+  ending that does not reach its reset point: a Logout whose `toAdmin` throws or whose number cannot be assigned
+  (`inbound_logout_leaf_`'s error returns, which `send_ending_logout_` returns before its consumer runs;
+  `run_logout_phase1`'s same two exits, for `close(graceful)`), and the liveness give-up's leaf, whose result the
+  give-up discards today and reads for this. A Logout that is not written resets nothing (FR-004, data-model E-3 step 2,
+  F-5). A `close(graceful)` that writes nothing because no writer ran (data-model E-13's D11b reading (i)) is not such
+  an exit and keeps its reset. The rule is stated by the flag's exits, not by the mark's clears below, which missed the
+  leaf-error return: a flag left set there would be read by the next consumer, a later `close(graceful)`'s body or the
+  give-up's own tail, and reset after a Logout that was never written. So no flag-setting path reaches
+  `install_reconnected_transport` with the flag set (tasks T022 re-checks this, D11d's hand-off first; tasks T106c).
 - Nothing is owed, and the flag is cleared with no reset, wherever the mark is cleared without an acknowledgement:
   `close(terminal)`, `Engine::stop()`, the transport reinstall, the exception exits that clear the mark (the bound's
   handler, the spawn's catch, the receipt's throw), and plan U-13's silent endings, as ruled by R10 (outside the class, as D11f). A flag that
@@ -1241,6 +1251,8 @@ with row D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
   deadline (ruling R19) by tasks T106a and M49.
 - **R10. An owed claim reset, or a veto, that leaks** (U-8): one that survives a terminal ending, a stop or a transport
   reinstall would reset a later connection's numbers (104 RR-2). Bound by `TerminalCloseWhilePending_NoOwedResetLater`
-  (the numbers) and M33, re-aimed by ruling R22 at tasks T107a's silent-ending pair (the in-place reconnect). *(Ruling R20.)* A veto read on a later connection would suppress that connection's reset and write a Reject
+  (the numbers) and, *(ruling R23)* by construction, decision D11's exit rule: every exit of a flag-setting ending
+  consumes or clears the flag, so M33 (the flag kept across the reinstall) has no cell (tasks T121), and the leaf-error
+  exit is bound by tasks T106c and M51. *(Ruling R20.)* A veto read on a later connection would suppress that connection's reset and write a Reject
   for the old S (decision D11's stale veto). Bound by tasks T107a's pairs and M50 (tasks T122c), arm (b) for the
   in-place reconnect.
