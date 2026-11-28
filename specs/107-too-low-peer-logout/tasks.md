@@ -912,7 +912,8 @@ and the C route is unchanged.
   (research decision D8 called it `Armed_TooLow_FromAdminRejects_NoReset` before R8 renamed it).
 - [X] T072 [US3] In `$M`'s `src/session/session.cpp`: M17: drop the armed branch's "MsgSeqNum(34) not 0" term. RED:
   `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_DuringWait_EndsWaitNoAdvance` (`tests/session/test_105_seams.cpp`,
-  `session_105_seam_tests`) [control at the head].
+  `session_105_seam_tests`) [control at the head]. *(Ruling R34 (3).)* Subsumed by M23 (T099): T095 removed the
+  redundant term, so M17's site is M23's return, and M23 kills C6 (`Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent`).
 - [X] T073 [US3] In `$M`'s `src/session/session.cpp`: M25 (R8): write the best-effort Reject on the armed in-sequence route. RED:
   `Armed107.AtNextNumIn_FromAdminRejects_NoReject_NoReset`.
 
@@ -1085,6 +1086,8 @@ every route; the armed route's reset for it is withdrawn.
 - [X] T088 [US4] `tests/session/test_105_logout_wait.cpp` (row D8c). Re-pin
   `LogoutWait105.PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait`: W deadline Text unchanged;
   R {1, 1}; fA 0; ev 1; Rj 0; End EOF at once with `onLogout` 1. Through T032's split helper, which keeps no reset only for routes outside the class.
+  *(Ruling R34 (2); Article IX §1.)* An RC#1 arm in the same cell: 43=Y with an unparseable 122 at the deadline (RC#1's
+  deadline call), with the same values. RED on the base on R and ev.
 - [X] T089 [US4] `tests/session/test_107_too_low_peer_logout.cpp`: `Deadline107.PossDupBelow_ResetsNoFromAdmin`
   (row D8d, 43=Y with a valid 122 below NextNumIn at the deadline): W deadline Text, R {1, 1}, fA 0, Rj 0, ev 1, End
   EOF at once with `onLogout` 1.
@@ -1138,6 +1141,16 @@ every route; the armed route's reset for it is withdrawn.
   Logout, then the event, Disconnected and the reset, with no `fromAdmin`. This covers 122 missing or unparseable
   (D8c, via stage 1's deadline call before its Reject) and a valid 122 below NextNumIn (D8d, ahead of the PossDup
   ignore).
+- [ ] T094a [US4] *(Ruling R34 (1); row D8b's 43=Y half; data-model E-8 row 1.)* A PossDupFlag(43)=Y Logout above
+  NextNumIn with a valid OrigSendingTime(122), at the gap deadline. Done before Phase 8's head; T145 does not close the
+  enumeration without it.
+  - RED cell, `tests/session/test_107_too_low_peer_logout.cpp`: `Deadline107.PossDupAbove_ValidOrigSendingTime_FromAdminResets`
+    *(proposed)*, on `Deadline107.PossDupBelow_ResetsNoFromAdmin`'s rig: W deadline Text, fA 1 (then `onLogout`), R
+    {1, 1}, Rj 0, ev 1, End EOF at once with `onLogout` 1. RED on the base on fA, ev and R.
+  - `src/session/session.cpp`: the D8b term at the head of `on_inbound_active_out_of_sequence_` drops its
+    `hdr.poss_dup_flag != "Y"` term, so the frame reaches the sub-arm with `fromAdmin`. A 43=Y frame reaches that term
+    only with a 122 that stage 1 validated.
+  - Mutant M52 *(proposed; R34 (1)'s "next free one": M15 has no arms)*: restore the term. RED: the cell above.
 - [X] T095 [US4] `src/session/session.cpp`: on `on_inbound_ending_response_`, a Logout whose 34 is missing,
   unparseable or 0 ends the wait with no event, no `fromAdmin` and no reset (C6; P-1).
 - [X] T096 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 105` (with its seam entry), `session_inbound_poss_dup_tolerance`,
@@ -1150,6 +1163,7 @@ every route; the armed route's reset for it is withdrawn.
   `Deadline107.PossDupBelow_ResetsNoFromAdmin`.
 - [X] T098 [US4] In `$M`'s `src/session/session.cpp`: M16: route the deadline site's PossDup Logout to the sub-arm (drop its 43=Y term). RED:
   `LogoutWait105.PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_DeadlineLogoutNoWait` (fA 1 instead of 0).
+  *(Ruling R34 (2); Article IX §1.)* Arm (b): the same edit at RC#1's deadline call. RED: that cell's RC#1 arm (fA 1).
 - [X] T099 [US4] In `$M`'s `src/session/session.cpp`: M23 (P-1): keep the armed route's reset for a MsgSeqNum(34) of 0. RED:
   `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent`.
 - [X] T100 [US4] In `$M`'s `src/session/session.cpp`: M24 (P-3): two arms, giving the Arm-D Logout `fromAdmin`, then dropping its reset. RED:
@@ -2121,6 +2135,8 @@ RED, or a recorded ruling.
   - **Any difference:** the change is C-ABI **1.20 BREAKING-behaviour** for that edge (ruling R4). The differing
     cell is re-pinned to the head's value with a comment naming "107, ruling R4, C-ABI 1.20". T147 to T149 run, and
     the orchestrator is told before the first labelled push.
+  - *(Ruling R34 (6).)* An Arm D row (row D4: a 43=Y Logout whose 122 is later than its 52): a C-reachable event
+    change, read and recorded here beside the routes above.
 - [ ] T147 *(conditional on T146 "any difference")* `include/fix/c_api/version.h`: `FIXPP_C_ABI_VERSION_MINOR`
   20, and a 1.20 history entry marked **BREAKING** (Article X §7). It is behaviour only, with no new symbol, and names
   the edge and the routes T146 found.
@@ -2507,8 +2523,8 @@ One build or ctest at a time throughout.
 | D6 | no | control `Outside107.PossDupLogoutBelow_ValidOrigSendingTime_IgnoredStaysActive` (T091a) | — | outside; departure in T156 |
 | D7 | no | validation on: [guard] `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` and, above NextNumIn with a resend outstanding, [guard] `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` (T091a); validation off, above NextNumIn (R11): [guard] `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` (T134), the control of that half | — | outside; M43; departure in T156 (R11) |
 | D8a | yes: + ev, fA, D, R; a claimed mark's veto read (R19) | T059, T060; T106a (with a mark, vetoed) | T064; T112 (R19) | M9, M49 |
-| D8b | yes: + ev, fA, R; with a mark pending no fA, the veto read (R19) | T059, T060; T106a (with a mark) | T064; T112 (R19) | M13, M49 |
-| D8c | yes: + ev, D, R; no fA | T088 | T094 | M16 |
+| D8b | yes: + ev, fA, R; with a mark pending no fA, the veto read (R19) | T059, T060; T106a (with a mark); T094a (43=Y, R34 (1)) | T064; T112 (R19); T094a | M13, M49, M52 |
+| D8c | yes: + ev, D, R; no fA | T088 (with RC#1's arm, R34 (2)) | T094 | M16 (arms at Arm C's and RC#1's calls) |
 | D8d | yes: + ev, D, R; no fA | T089 | T094 | M12 |
 | D9 | yes: + fA; R8 Reject rule | T101, T125 (in-flight arm) | T110, T128 | M20, M27, M28 |
 | D10 | yes: + fA at receipt; veto | T102, T104 | T111 | M29, M30, M32, M34 |
@@ -2584,6 +2600,7 @@ One build or ctest at a time throughout.
 | | | | | M49 *(proposed, R19)* | T122b |
 | | | | | M50 *(proposed, R20)* | T122c |
 | | | | | M51 *(proposed, R23; arms (a) to (g): (c) and (d) R24, (d) widened by R25 and R26, every arm re-keyed, (e) replaced and (f) added by R27, (g) R28, widened by R30 (1); arm (b) retired, no cell by construction)* | T122d |
+| | | | | M52 *(proposed, R34 (1))* | T094a |
 
 ## Traceability: plan.md "Deferred to tasks.md" → tasks
 
