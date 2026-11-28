@@ -1188,4 +1188,555 @@ TEST(TooLowPeerLogout107, Reply_OneTooLowLogoutNoPlainReplyNo1409) {
         }
     }
 }
+
+// ════════════════════════════════════════════════════════════════════════════════════════
+// User Story 3 (tasks.md T060, T062): one rule at the gap deadline and with fixpp's own ending
+// wait armed (data-model E-1b, E-4, E-7; contract C-9.1, C-9.2).
+//
+// The gap-deadline route is t105::run_logout_at_gap_deadline's on Engine107: HeartBtInt 10 s,
+// the peer's Heartbeat at 5 opens a gap from 2 (fixpp's ResendRequest), three Heartbeats above
+// NextNumIn at half-HeartBtInt steps keep the peer alive, and one more step reaches the deadline
+// (twice HeartBtInt from the ResendRequest). NextNumIn is 2 there. The armed routes are
+// t105::drive_route's: the session's R-2 ending Logout is on the wire and its wait is armed (read
+// through session_test_access::ending_wait_phase before the peer's Logout, the cell's positive
+// control), then the peer's Logout.
+// ════════════════════════════════════════════════════════════════════════════════════════
+
+constexpr std::chrono::seconds kGapHeartBtInt{10};
+// The deadline's Text(58) at NextNumIn 2, spelled out here.
+constexpr std::string_view kDeadlineText2 = "ResendRequest unanswered, expecting MsgSeqNum 2";
+
+[[nodiscard]] SessionConfig gap_cfg(Engine107& c, session_role role, bool knob) {
+    auto cfg = c.cfg(role, knob);
+    cfg.heartbeat_interval = kGapHeartBtInt;
+    cfg.test_request_threshold = std::chrono::milliseconds{kGapHeartBtInt};
+    return cfg;
+}
+
+// The frames fixpp wrote to the peer over the connection, each closed by its CheckSum(10): the
+// next outbound number is one past them when no reset was made.
+[[nodiscard]] seqnum_t frames_written(Engine107 const& c) {
+    return static_cast<seqnum_t>(all_frames(c.rig.peer.received).size());
+}
+
+// Engine107, Active with gap_cfg, brought to the gap's deadline with the clock at it. Returns the
+// peer's next number above NextNumIn, or 0 when the route missed.
+[[nodiscard]] seqnum_t to_gap_deadline(Engine107& c) {
+    auto const m = c.rig.peer.received.size();
+    c.rig.peer.send(c.rig.heartbeat(5));
+    if (!c.rig.run_until([&] { return pr::frames_of_type(c.wire_since(m), "2").size() == 1U; })) {
+        return 0U;
+    }
+    seqnum_t seq = 6;
+    for (int i = 0; i < 3; ++i) {
+        // Staging (ci/mock-clock-staging-sweep.sh): KIND A, the gap deadline is read from the
+        // clock by the next inbound frame's handler, with no waiter; a liveness sleep the
+        // advance may wake is not the oracle.
+        (void)t105::advance_and_drive(*c.rig.clock, c.rig.ioc, kGapHeartBtInt / 2, 256);
+        if (!c.rig.deliver(c.rig.heartbeat(seq++))) return 0U;
+    }
+    // Staging (ci/mock-clock-staging-sweep.sh): KIND A, as the loop's advance above: the frame
+    // after it reads the gap deadline from the clock.
+    (void)t105::advance_and_drive(*c.rig.clock, c.rig.ioc, kGapHeartBtInt / 2, 256);
+    return seq;
+}
+
+// What an Engine107 scene read for the peer's Logout sent now: the O5 readings, the callbacks
+// after it, the wire after it, and the frames written over the connection at EOF.
+struct StimulusRun {
+    EngineRun run;
+    seqnum_t frames_at_eof = 0;
+};
+
+[[nodiscard]] StimulusRun send_and_read(Engine107& c, std::string const& frame, const char* site) {
+    StimulusRun o;
+    o.run.setup = true;
+    c.mark = c.rig.peer.received.size();
+    std::size_t const cb_mark = c.app->order.size();
+    int const fa_before = c.app->from_admin_count("5");
+    int const lo_before = c.app->logouts;
+    auto const ev = t107::mark_reset_events(*c.sess);
+    c.rig.peer.send(frame);
+    bool const eof = c.eof_at_once(site, &o.run.got.R);
+    o.run.got.ev = t107::reset_events_since(*c.sess, ev);
+    o.run.wire = c.wire_since(c.mark);
+    o.frames_at_eof = frames_written(c);
+    o.run.after.assign(c.app->order.begin() + static_cast<std::ptrdiff_t>(cb_mark),
+                       c.app->order.end());
+    c.rig.stop();
+    o.run.got.fA = c.app->from_admin_count("5") - fa_before;
+    o.run.got.on_logout = c.app->logouts - lo_before;
+    o.run.got.end = eof ? t107::ending::eof_at_once : t107::ending::stays_active;
+    o.run.rejections_returned = c.app->logout_rejections_returned;
+    read_w_rj(all_frames(o.run.wire), o.run.got);
+    return o;
+}
+
+// The peer's Logout at the gap's deadline, which the callback builds from the peer's next number
+// above NextNumIn.
+[[nodiscard]] StimulusRun run_at_gap_deadline(
+    session_role role, bool knob, t107::logout_answer answer,
+    std::function<std::string(Engine107&, seqnum_t)> const& logout) {
+    Engine107 c;
+    c.app->on_logout = answer;
+    seqnum_t seq = 0;
+    if (c.start_active(gap_cfg(c, role, knob))) seq = to_gap_deadline(c);
+    if (seq == 0U || !pr::frames_of_type(c.rig.peer.received, "5").empty()) {
+        StimulusRun o;
+        o.run.why = "setup: Active, the gap, then its deadline with no Logout written";
+        c.rig.stop();
+        return o;
+    }
+    return send_and_read(c, logout(c, seq), "AtTheGapDeadline");
+}
+
+[[nodiscard]] std::string logout_below(Engine107& c, seqnum_t /*seq*/) { return c.rig.msg("5", 1); }
+[[nodiscard]] std::string logout_above(Engine107& c, seqnum_t seq) { return c.rig.msg("5", seq); }
+
+// ── T060: the gap deadline (rows D8a, D8b; FR-008; C-9.1) ──────────────────────────────────
+
+TEST(TooLowPeerLogout107, AtTheGapDeadline_DeadlineLogoutThenReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_at_gap_deadline(role, true, t107::logout_answer::accept, logout_below);
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        t107::expect_o5(o.run.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kDeadlineText2},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "AtTheGapDeadline");
+    }
+}
+
+TEST(TooLowPeerLogout107, AboveAtTheGapDeadline_KnobOff_NumbersKept_EventOnce) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_at_gap_deadline(role, false, t107::logout_answer::accept, logout_above);
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        // NextNumIn 2 kept; NextNumOut one past every frame written, the deadline's Logout last.
+        t107::expect_o5(o.run.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{o.frames_at_eof + 1U, 2U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kDeadlineText2},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "AboveAtTheGapDeadline KnobOff");
+    }
+}
+
+TEST(TooLowPeerLogout107, AboveAtTheGapDeadline_OnLogoutBeforeReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_at_gap_deadline(role, true, t107::logout_answer::accept, logout_above);
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        t107::expect_o5(o.run.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kDeadlineText2},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "AboveAtTheGapDeadline OnLogout");
+        // Inside onLogout: NextNumIn 2 and NextNumOut one past every frame written, the
+        // deadline's Logout last (none is written after onLogout).
+        bool saw_on_logout = false;
+        for (auto const& e : o.run.after) {
+            if (e.which != "onLogout") continue;
+            saw_on_logout = true;
+            EXPECT_EQ(e.store, (t107::StoreReading{{o.frames_at_eof + 1U, 2U}}))
+                << "the store's numbers in onLogout";
+        }
+        EXPECT_TRUE(saw_on_logout) << "no onLogout after the peer's Logout";
+    }
+}
+
+TEST(TooLowPeerLogout107,
+     AboveAtTheGapDeadline_FromAdminRejects_RejectAfterTheDeadlineLogout_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        seqnum_t peer_seq = 0;
+        auto const o = run_at_gap_deadline(role, true, t107::logout_answer::reject,
+                                           [&peer_seq](Engine107& c, seqnum_t seq) {
+                                               peer_seq = seq;
+                                               return c.rig.msg("5", seq);
+                                           });
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        EXPECT_EQ(o.run.rejections_returned, 1) << "fromAdmin did not return its rejection";
+        // No reset: NextNumIn 2, NextNumOut one past every frame written, the Reject last.
+        t107::expect_o5(o.run.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{o.frames_at_eof + 1U, 2U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kDeadlineText2},
+                                 .Rj = 1,
+                                 .rj_ref = std::to_string(peer_seq),
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "AboveAtTheGapDeadline FromAdminRejects");
+        auto const lo = o.run.wire.find(
+            "\x01"
+            "35=5\x01");
+        auto const rj = o.run.wire.find(
+            "\x01"
+            "35=3\x01");
+        EXPECT_TRUE(lo != std::string::npos && rj != std::string::npos && lo < rj)
+            << "the Reject is not after the deadline's Logout: " << o.run.wire;
+    }
+}
+
+// Direct: DirectRig with a GateStore and the knob, its gap opened by a NewOrderSingle at
+// NextNumIn + rgs::kGapWidth and its deadline reached on the Scene's mock clock (twice the
+// Scene's HeartBtInt from the ResendRequest), the peer's Heartbeats above NextNumIn coming inside
+// every HeartBtInt. "Closed at once" reads as the transport closed with the frame's handling
+// returning success and the state Disconnected.
+TEST(TooLowPeerLogout107Direct, AboveAtTheGapDeadline_Resets) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const st = std::make_shared<t105::gate_store_state>();
+        t105::DirectRig d{role, [st](SessionConfig& c) {
+                              c.reset_on_logout = true;
+                              c.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+                          }};
+        ASSERT_TRUE(d.to_active()) << "setup";
+        seqnum_t const n = d.s.next_in();
+        ASSERT_EQ(n, 2U) << "setup: NextNumIn";
+        std::size_t const rec_rr = d.bw->recorded.size();
+        (void)d.s.feed(d.s.order(n + rgs::kGapWidth));
+        std::size_t rr = 0;
+        for (std::size_t i = rec_rr; i < d.bw->recorded.size(); ++i) {
+            if (d.bw->recorded[i].completed &&
+                fixpp::test_support::extract_tag(d.bw->recorded[i].bytes, 35) == "2") {
+                ++rr;
+            }
+        }
+        ASSERT_EQ(rr, 1U) << "setup: no ResendRequest for the gap";
+        ASSERT_TRUE(d.s.resend_outstanding()) << "setup: no resend outstanding";
+        std::uint32_t seq = n + rgs::kGapWidth;
+        std::chrono::nanoseconds const steps[] = {15s, 15s, 15s, rgs::kGapBound - 45s - 1ms};
+        for (auto const step : steps) {
+            d.pass(step);
+            (void)d.s.feed(d.s.heartbeat(++seq));
+            ASSERT_EQ(d.s.state(), fsm_state::Active) << "setup: the session left Active";
+        }
+        d.pass(1ms);
+        std::size_t const rec_mark = d.bw->recorded.size();
+        int const fa_before = d.app->from_admin_logouts;
+        int const lo_before = d.app->logouts;
+        auto const ev = t107::mark_reset_events(*d.s.session);
+        auto const r = d.s.feed(d.s.frame("5", ++seq));
+        d.s.drain();
+        EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+        t107::O5 got;
+        got.ev = t107::reset_events_since(*d.s.session, ev);
+        got.R = gate_out_in(*st);
+        std::vector<std::string> frames;
+        for (std::size_t i = rec_mark; i < d.bw->recorded.size(); ++i) {
+            if (d.bw->recorded[i].completed) frames.push_back(frame_text(d.bw->recorded[i].bytes));
+        }
+        read_w_rj(frames, got);
+        got.fA = d.app->from_admin_logouts - fa_before;
+        got.on_logout = d.app->logouts - lo_before;
+        got.end = r.has_value() && d.closed() && d.s.state() == fsm_state::Disconnected
+                      ? t107::ending::eof_at_once
+                      : t107::ending::stays_active;
+        t107::expect_o5(got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kDeadlineText2},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "Direct AboveAtTheGapDeadline");
+        (void)d.run(d.s.session->close(close_mode::terminal), "close");
+    }
+}
+
+// ── T062: the armed wait (rows C1, C3, C4, C7; FR-009, FR-011; C-9.2, C-9.8) ──────────────
+
+enum class armed_route : std::uint8_t { too_low, sending_time_reject, gap_deadline };
+
+using ending_phase = session_test_access::ending_phase;
+
+// Drives Engine107, Active, along r until the session's R-2 ending Logout is on the wire with
+// its wait armed and the session Active. Returns the peer's next number by the route (contract
+// C-2.2), or 0 with the reason in why when the route missed.
+[[nodiscard]] seqnum_t to_armed_wait(Engine107& c, armed_route r, std::string& why) {
+    std::size_t mark = 0;
+    seqnum_t peer_next = 0;
+    switch (r) {
+        case armed_route::too_low:
+            c.rig.peer.send(c.rig.heartbeat(2));
+            if (!c.rig.run_until([&] { return c.next_in() == 3U; })) {
+                why = "setup: the Heartbeat at 2 did not advance NextNumIn";
+                return 0U;
+            }
+            mark = c.rig.peer.received.size();
+            c.rig.peer.send(c.rig.heartbeat(2));
+            peer_next = 2;  // the peer is behind: its next frames are below NextNumIn
+            break;
+        case armed_route::sending_time_reject:
+            mark = c.rig.peer.received.size();
+            c.rig.peer.send(
+                pr::message(c.rig.begin_string, "0", 2, "TW", "ISLD", t105::kStaleSendingTime));
+            peer_next = 3;  // the Reject consumed 2
+            break;
+        case armed_route::gap_deadline: {
+            seqnum_t const seq = to_gap_deadline(c);
+            if (seq == 0U) {
+                why = "setup: the gap or its deadline";
+                return 0U;
+            }
+            mark = c.rig.peer.received.size();
+            c.rig.peer.send(c.rig.heartbeat(seq));
+            peer_next = seq + 1U;  // the peer is ahead: its next frames are above NextNumIn
+            break;
+        }
+    }
+    if (!c.rig.run_until([&] { return pr::frames_of_type(c.wire_since(mark), "5").size() == 1U; },
+                         std::chrono::seconds{3})) {
+        why = "setup: no ending Logout; the peer read: " + c.wire_since(mark);
+        return 0U;
+    }
+    (void)t105::drive_bounded(c.rig.ioc, 256);
+    if (c.rig.state() != fsm_state::Active ||
+        session_test_access::ending_wait_phase(*c.sess) != ending_phase::armed) {
+        why = "setup: the session's ending Logout armed no wait";
+        return 0U;
+    }
+    return peer_next;
+}
+
+// The armed route r on Engine107 with the knob on, then the peer's Logout, which the callback
+// builds from the route's peer number.
+[[nodiscard]] StimulusRun run_armed(session_role role, armed_route r, t107::logout_answer answer,
+                                    std::function<std::string(Engine107&, seqnum_t)> const& logout,
+                                    bool validate = true,
+                                    std::function<void(Engine107&)> const& arm = {}) {
+    Engine107 c;
+    c.app->on_logout = answer;
+    auto cfg = r == armed_route::gap_deadline ? gap_cfg(c, role, true) : c.cfg(role, true);
+    if (r != armed_route::gap_deadline) {
+        cfg.heartbeat_interval = std::chrono::seconds{30};
+        cfg.test_request_threshold = std::chrono::milliseconds{std::chrono::seconds{30}};
+    }
+    cfg.validate_sequence_numbers = validate;
+    std::string why = "setup: Active";
+    seqnum_t peer_next = 0;
+    if (c.start_active(std::move(cfg))) peer_next = to_armed_wait(c, r, why);
+    if (peer_next == 0U) {
+        StimulusRun o;
+        o.run.why = why;
+        c.rig.stop();
+        return o;
+    }
+    if (arm) arm(c);
+    return send_and_read(c, logout(c, peer_next), "Armed");
+}
+
+[[nodiscard]] std::string logout_at(Engine107& c, seqnum_t seq) { return c.rig.msg("5", seq); }
+
+// The armed reading every cell below shares, R aside: no Logout written for the peer's, no
+// Reject, EOF at once, onLogout and the event once, fromAdmin once.
+[[nodiscard]] t107::O5 armed_reading(t107::StoreReading R) {
+    return t107::O5{.R = R,
+                    .fA = 1,
+                    .W = t107::written::none,
+                    .text = {},
+                    .Rj = 0,
+                    .rj_ref = {},
+                    .end = t107::ending::eof_at_once,
+                    .on_logout = 1,
+                    .ev = 1};
+}
+
+TEST(TooLowPeerLogout107, Armed_TooLow_FromAdminAfterOwnLogout) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o =
+            run_armed(role, armed_route::too_low, t107::logout_answer::accept, logout_at, true,
+                      [](Engine107& c) {
+                          c.app->own_logout_on_wire = [&c] {
+                              return !pr::frames_of_type(c.rig.peer.received, "5").empty();
+                          };
+                      });
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        t107::expect_o5(o.run.got, armed_reading(t107::StoreReading{{1U, 1U}}), "Armed TooLow");
+        std::vector<std::string> const want_names{"fromAdmin 5", "onLogout"};
+        std::vector<std::string> names;
+        for (auto const& e : o.run.after) names.push_back(e.which);
+        EXPECT_EQ(names, want_names) << "the callbacks after the peer's Logout";
+        if (names == want_names) {
+            auto const& fa = o.run.after[0];
+            EXPECT_TRUE(fa.own_logout_on_wire) << "fixpp's own Logout was not on the wire";
+            // The Logon at 1 and the too-low Logout at 2; NextNumIn 3 after the Heartbeat at 2.
+            EXPECT_EQ(fa.store, (t107::StoreReading{{3U, 3U}})) << "the store inside fromAdmin";
+            EXPECT_EQ(o.run.after[1].store, (t107::StoreReading{{3U, 3U}}))
+                << "the store inside onLogout: the reset ran before it";
+        }
+    }
+}
+
+TEST(Armed107, TooLow_FromAdminRejects_NoReject_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o =
+            run_armed(role, armed_route::too_low, t107::logout_answer::reject, logout_at);
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        EXPECT_EQ(o.run.rejections_returned, 1) << "fromAdmin did not return its rejection";
+        // No reset: the Logon at 1 and the too-low Logout at 2; NextNumIn 3.
+        t107::expect_o5(o.run.got, armed_reading(t107::StoreReading{{3U, 3U}}),
+                        "Armed TooLow FromAdminRejects");
+    }
+}
+
+TEST(Armed107, AtNextNumIn_FromAdminRejects_NoReject_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o = run_armed(role, armed_route::sending_time_reject,
+                                 t107::logout_answer::reject, logout_at);
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        EXPECT_EQ(o.run.rejections_returned, 1) << "fromAdmin did not return its rejection";
+        // No reset: the Logon at 1, the SendingTime Reject at 2 and the ending Logout at 3, so
+        // NextNumOut 4; NextNumIn 3 after the Reject consumed 2, advanced by one by the peer's
+        // Logout at 3.
+        t107::expect_o5(o.run.got, armed_reading(t107::StoreReading{{4U, 4U}}),
+                        "Armed AtNextNumIn FromAdminRejects");
+    }
+}
+
+TEST(Armed107, Above_FromAdminOnce) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const o =
+            run_armed(role, armed_route::gap_deadline, t107::logout_answer::accept, logout_at);
+        ASSERT_TRUE(o.run.setup) << o.run.why;
+        t107::expect_o5(o.run.got, armed_reading(t107::StoreReading{{1U, 1U}}), "Armed Above");
+    }
+}
+
+// Validation off: the SendingTime Reject's route arms the wait; then the peer's Logout below
+// NextNumIn without 43=Y, above it without 43=Y, and above it with 43=Y and a valid
+// OrigSendingTime(122).
+TEST(Armed107, ValidationOff_FromAdminOnce) {
+    struct Variant {
+        const char* name;
+        std::function<std::string(Engine107&, seqnum_t)> logout;
+    };
+    std::vector<Variant> const variants{
+        {"below, no 43", [](Engine107& c, seqnum_t /*seq*/) { return c.rig.msg("5", 1); }},
+        {"above, no 43", [](Engine107& c, seqnum_t seq) { return c.rig.msg("5", seq + 7U); }},
+        {"above, 43=Y", [](Engine107& c, seqnum_t seq) {
+             return c.rig.msg("5", seq + 7U,
+                              "43=Y\x01"
+                              "122=" +
+                                  std::string{t105::kEarlyOrigSendingTime} + "\x01");
+         }}};
+    for (auto const role : kRoles) {
+        for (auto const& v : variants) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", " + v.name);
+            auto const o = run_armed(role, armed_route::sending_time_reject,
+                                     t107::logout_answer::accept, v.logout, false);
+            ASSERT_TRUE(o.run.setup) << o.run.why;
+            t107::expect_o5(o.run.got, armed_reading(t107::StoreReading{{1U, 1U}}),
+                            "Armed ValidationOff");
+        }
+    }
+}
+
+// Direct: a resend_gap Scene with a GateStore and App107 throwing, so on_inbound_frame's result
+// is read. The too-low route arms the wait: the peer's Heartbeat at 2 twice.
+TEST(TooLowPeerLogout107, Armed_TooLow_FromAdminThrows_AppCallbackThrew_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto app = std::make_shared<t107::App107>();
+        app->on_logout = t107::logout_answer::throw_;
+        auto const st = std::make_shared<t105::gate_store_state>();
+        rgs::Scene s{rgs::Options{.role = role, .app = app}};
+        s.cfg.reset_on_logout = true;
+        s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+        s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+        ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+        (void)s.feed(s.heartbeat(2));
+        ASSERT_EQ(s.next_in(), 3U) << "setup: NextNumIn";
+        auto const route_mark = s.sent.size();
+        (void)s.feed(s.heartbeat(2));
+        ASSERT_EQ(s.count("5", route_mark), 1U)
+            << "setup: the too-low Logout: " << s.written(route_mark);
+        ASSERT_EQ(session_test_access::ending_wait_phase(*s.session), ending_phase::armed)
+            << "setup: no wait armed";
+        auto const mark = s.sent.size();
+        int const lo_before = app->logouts;
+        auto const ev = t107::mark_reset_events(*s.session);
+        auto const r = s.feed(s.logout(2));
+        t107::O5 got;
+        got.ev = t107::reset_events_since(*s.session, ev);
+        got.R = gate_out_in(*st);
+        read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+        got.fA = app->from_admin_count("5");
+        got.on_logout = app->logouts - lo_before;
+        got.end = !r.has_value() && r.error() == fixpp::core::error::app_callback_threw &&
+                          s.state() == fsm_state::Disconnected
+                      ? t107::ending::app_callback_threw
+                      : t107::ending::stays_active;
+        // No reset: the Logon at 1 and the too-low Logout at 2; NextNumIn 3.
+        t107::expect_o5(got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 3U},
+                                 .fA = 1,
+                                 .W = t107::written::none,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::app_callback_threw,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "Armed FromAdminThrows");
+    }
+}
+
+// SC-002's pair (C-2.4): one too-low Logout, with and without the wait armed, gives the same
+// stored numbers and the same fromAdmin count at EOF; each half is also read against the values
+// spelled out here.
+TEST(TooLowPeerLogout107, ArmedAndUnarmed_SameNumbers) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        auto const unarmed = run_engine_too_low(role, true, t107::logout_answer::accept);
+        auto const armed =
+            run_armed(role, armed_route::too_low, t107::logout_answer::accept, logout_at);
+        ASSERT_TRUE(unarmed.setup) << unarmed.why;
+        ASSERT_TRUE(armed.run.setup) << armed.run.why;
+        EXPECT_EQ(armed.run.got.R, unarmed.got.R)
+            << "R differs between the armed and unarmed routes";
+        EXPECT_EQ(armed.run.got.fA, unarmed.got.fA)
+            << "fA differs between the armed and unarmed routes";
+        t107::expect_o5(unarmed.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                                 .fA = 1,
+                                 .W = t107::written::text,
+                                 .text = std::string{kTooLow53},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::eof_at_once,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "Unarmed");
+        t107::expect_o5(armed.run.got, armed_reading(t107::StoreReading{{1U, 1U}}), "Armed");
+    }
+}
 }  // namespace

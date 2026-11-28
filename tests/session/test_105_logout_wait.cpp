@@ -110,15 +110,26 @@ template <class Fut>
 // T042 — W-1 after Active (contract C-2.2, clarification D-a): the peer's Logout ends the
 // wait. The oracle: the session Active after its Logout (the positive control), then EOF
 // after the peer's Logout, the store reset under reset_on_logout by then, NextNumIn advanced
-// (persisted) and fromAdmin called for the peer's Logout only at NextNumIn, onLogout once.
+// (persisted) at NextNumIn only, and onLogout once. 107 (B126, fixpp#719) research decision D5
+// supersedes "fromAdmin called for the peer's Logout only at NextNumIn": off NextNumIn fromAdmin
+// is called once too, between the sequence_numbers_reset event and Disconnected, except for a
+// PossDupFlag(43)=Y Logout below NextNumIn (107 data-model E-7).
 // ════════════════════════════════════════════════════════════════════════════════════════
 
 class LogoutWait105 : public ::testing::TestWithParam<session_role> {};
 
-// The readings 105 pins for the peer's Logout at NextNumIn (advanced, persisted, delivered to
-// fromAdmin) and off it (neither), the receipt reset run by EOF in both.
+// The readings pinned for the peer's Logout at NextNumIn (advanced, persisted, delivered to
+// fromAdmin), off it (not advanced; delivered to fromAdmin, with no Reject and one
+// sequence_numbers_reset event, 107 data-model E-7), and for the PossDupFlag(43)=Y Logout below
+// NextNumIn (neither advanced nor delivered), the receipt reset run by EOF in all three.
 const ResponseExpect kResponseAtNextNumIn{
     .persists = 1, .from_admin_logouts = 1, .store_at_eof = std::pair<seqnum_t, seqnum_t>{1U, 1U}};
+const ResponseExpect kResponseOffNextNumInDelivered{
+    .persists = 0,
+    .from_admin_logouts = 1,
+    .store_at_eof = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+    .rejects = 0,
+    .events = 1};
 const ResponseExpect kResponseOffNextNumIn{
     .persists = 0, .from_admin_logouts = 0, .store_at_eof = std::pair<seqnum_t, seqnum_t>{1U, 1U}};
 
@@ -129,11 +140,12 @@ const ResponseExpect kResponseOffNextNumIn{
 }
 
 TEST_P(LogoutWait105, TooLow_PeerLogoutBelowNextNumIn_EndsWaitAndResets) {
-    expect_response(run_response(GetParam(), route::too_low), kResponseOffNextNumIn, "TooLow");
+    expect_response(run_response(GetParam(), route::too_low), kResponseOffNextNumInDelivered,
+                    "TooLow");
 }
 
 TEST_P(LogoutWait105, GapDeadline_PeerLogoutAboveNextNumIn_EndsWaitAndResets) {
-    expect_response(run_response(GetParam(), route::gap_deadline), kResponseOffNextNumIn,
+    expect_response(run_response(GetParam(), route::gap_deadline), kResponseOffNextNumInDelivered,
                     "GapDeadline");
 }
 
@@ -2038,17 +2050,23 @@ TEST(LogoutWait105Direct, PeerLogoutBelowNextNumIn_TooLowLogoutNoWaitClosedAtOnc
 // ════════════════════════════════════════════════════════════════════════════════════════
 
 // Above NextNumIn, while the resend is outstanding: the out-of-sequence arm's deadline site.
+// 107 (B126, fixpp#719) research decision D5 supersedes "no fromAdmin and no reset" here: the
+// deadline's Logout is the receipt sub-arm's step 2, then the sequence_numbers_reset event,
+// fromAdmin once, Disconnected, and under WaitCell's reset_on_logout the reset before EOF (107
+// data-model E-1b, E-4).
 TEST_P(LogoutWait105, PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce) {
     auto const o = run_logout_at_gap_deadline(
         GetParam(), [](WaitCell& c, seqnum_t seq) { return c.rig.msg("5", seq); });
-    expect_gap_deadline_logout_no_wait(o, gap_store::unchanged, 0, "AboveNextNumIn");
+    expect_gap_deadline_logout_no_wait(o, gap_store::reset_to_one, 1, "AboveNextNumIn", 1U);
 }
 
-// Below NextNumIn: the same site, ahead of Arm B's too-low Logout.
+// Below NextNumIn: the same site, ahead of Arm B's too-low Logout. 107 (B126, fixpp#719)
+// supersedes "no fromAdmin and no reset" here as above: the frame takes the receipt sub-arm with
+// the deadline's Logout (107 data-model E-4).
 TEST_P(LogoutWait105, PeerLogoutBelowNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce) {
     auto const o = run_logout_at_gap_deadline(
         GetParam(), [](WaitCell& c, seqnum_t /*seq*/) { return c.rig.msg("5", 1); });
-    expect_gap_deadline_logout_no_wait(o, gap_store::unchanged, 0, "BelowNextNumIn");
+    expect_gap_deadline_logout_no_wait(o, gap_store::reset_to_one, 1, "BelowNextNumIn", 1U);
 }
 
 // With PossDupFlag(43)=Y and no OrigSendingTime(122), above NextNumIn: the PossDup arm's

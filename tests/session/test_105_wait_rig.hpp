@@ -288,11 +288,24 @@ inline Ending drive_route(WaitCell& c, route r) {
     return e;
 }
 
+// The sequence_numbers_reset{by_peer_request = false} events in the session's ring.
+[[nodiscard]] inline std::size_t peer_logout_reset_events_of(fixpp::session::Session const& s) {
+    std::size_t n = 0;
+    for (auto const& ev : s.recent_events()) {
+        if (auto const* r =
+                std::get_if<fixpp::session::session_event_sequence_numbers_reset>(&ev)) {
+            n += static_cast<std::size_t>(!r->by_peer_request);
+        }
+    }
+    return n;
+}
+
 struct ResponseReading {
     Ending e;
     bool eof = false;
     std::optional<std::pair<seqnum_t, seqnum_t>> store_at_eof;
     std::size_t persists_after_logout = 0;
+    std::optional<std::size_t> events_after_logout;  // the reset events since the peer's Logout
     std::size_t rejects_after_logout = 0;
     std::size_t logouts_written_after = 0;
     int from_admin_logouts = 0;
@@ -311,9 +324,12 @@ inline ResponseReading run_response(session_role role, route r, std::string_view
         out.logouts_at_wait = c.app->logouts;
         auto const wire_mark = c.rig.peer.received.size();
         auto const call_mark = c.st->calls.size();
+        auto const s = c.rig.session();
+        std::size_t const events_before = s ? peer_logout_reset_events_of(*s) : 0U;
         c.rig.peer.send(c.rig.msg("5", peer_seq.value_or(out.e.peer_next), extra));
         out.eof = c.eof_at_once(route_name(r), &out.store_at_eof);
         out.persists_after_logout = c.inbound_persists_since(call_mark);
+        if (s) out.events_after_logout = peer_logout_reset_events_of(*s) - events_before;
         out.rejects_after_logout = c.count_since(wire_mark, "3");
         out.logouts_written_after = c.count_since(wire_mark, "5");
     }
@@ -325,12 +341,14 @@ inline ResponseReading run_response(session_role role, route r, std::string_view
 
 // What a response reading must show beside the observables every response shares: the inbound
 // advances persisted and the fromAdmin calls for the peer's Logout, the store's numbers when the
-// peer read EOF, and, when set, the Rejects written after the peer's Logout.
+// peer read EOF, and, when set, the Rejects written after the peer's Logout and the
+// sequence_numbers_reset events emitted for it.
 struct ResponseExpect {
     std::size_t persists = 0;
     int from_admin_logouts = 0;
     std::optional<std::pair<seqnum_t, seqnum_t>> store_at_eof;
     std::optional<std::size_t> rejects = std::nullopt;
+    std::optional<std::size_t> events = std::nullopt;
 };
 
 inline void expect_response(ResponseReading const& o, ResponseExpect const& want,
@@ -349,6 +367,10 @@ inline void expect_response(ResponseReading const& o, ResponseExpect const& want
     if (want.rejects) {
         EXPECT_EQ(o.rejects_after_logout, *want.rejects)
             << site << ": the Rejects written for the peer's Logout";
+    }
+    if (want.events) {
+        EXPECT_EQ(o.events_after_logout, want.events)
+            << site << ": the sequence_numbers_reset events for the peer's Logout";
     }
     EXPECT_EQ(o.logouts_written_after, 0U) << site << ": a reply Logout was written";
     EXPECT_EQ(o.logouts, 1) << site << ": onLogout";
@@ -383,6 +405,8 @@ struct PeerLogoutEnding {
     bool eof = false;                  // EOF at once with the clock still
     std::optional<fsm_state> state_at_eof;
     seqnum_t next_in_at_eof = 0;
+    std::size_t persists = 0;           // inbound advances persisted since the stimulus
+    std::optional<std::size_t> events;  // the reset events since the stimulus
     seqnum_t frames_at_eof = 0;
     std::optional<std::pair<seqnum_t, seqnum_t>> store_at_eof;
     int from_admin_logouts = 0;
@@ -421,10 +445,15 @@ inline PeerLogoutEnding run_logout_at_gap_deadline(
         o.why = "setup: a peer write before the deadline did not complete";
     }
     if (o.setup) {
+        auto const call_mark = c.st->calls.size();
+        auto const s = c.rig.session();
+        std::size_t const events_before = s ? peer_logout_reset_events_of(*s) : 0U;
         c.rig.peer.send(logout(c, seq));
         o.eof = c.eof_at_once("PeerLogoutAtGapDeadline", &o.store_at_eof);
         o.state_at_eof = c.rig.state();
         o.next_in_at_eof = c.next_in();
+        o.persists = c.inbound_persists_since(call_mark);
+        if (s) o.events = peer_logout_reset_events_of(*s) - events_before;
         o.frames_at_eof = written_frames(c);
         o.logouts = pr::frames_of_type(c.wire_since(mark), "5");
         o.rejects = pr::frames_of_type(c.wire_since(mark), "3");
@@ -439,10 +468,14 @@ inline PeerLogoutEnding run_logout_at_gap_deadline(
 // outbound one past the frames written), or reset to 1 and 1.
 enum class gap_store : std::uint8_t { unchanged, reset_to_one };
 
-// The gap deadline's Logout at NextNumIn 2, no Reject, no wait; the store's numbers and the
-// fromAdmin calls for the peer's Logout as the caller states.
+// The gap deadline's Logout at NextNumIn 2, no Reject, no wait; the store's numbers, the
+// fromAdmin calls for the peer's Logout and, when set, the reset events, as the caller states.
+// NextNumIn not moved by the peer's Logout reads as no inbound persist for it; with the store
+// reset by EOF the session's NextNumIn reads 1 there, so the value 2 is read only when the store
+// is unchanged.
 inline void expect_gap_deadline_logout_no_wait(PeerLogoutEnding const& o, gap_store store,
-                                               int from_admin_logouts, const char* site) {
+                                               int from_admin_logouts, const char* site,
+                                               std::optional<std::size_t> events = std::nullopt) {
     EXPECT_TRUE(o.setup) << site << ": " << o.why;
     EXPECT_EQ(o.logouts.size(), 1U) << site << ": the deadline's Logout was not written once";
     EXPECT_TRUE(!o.logouts.empty() &&
@@ -454,7 +487,10 @@ inline void expect_gap_deadline_logout_no_wait(PeerLogoutEnding const& o, gap_st
     EXPECT_TRUE(o.rejects.empty()) << site << ": a Reject was written at the deadline";
     EXPECT_TRUE(o.eof) << site << ": no EOF at once after the deadline's Logout: a wait was armed";
     EXPECT_EQ(o.state_at_eof, std::optional<fsm_state>{fsm_state::Disconnected}) << site;
-    EXPECT_EQ(o.next_in_at_eof, 2U) << site << ": NextNumIn moved for the peer's Logout";
+    EXPECT_EQ(o.persists, 0U) << site << ": NextNumIn advanced for the peer's Logout";
+    if (store == gap_store::unchanged) {
+        EXPECT_EQ(o.next_in_at_eof, 2U) << site << ": NextNumIn moved for the peer's Logout";
+    }
     auto const want_store = store == gap_store::unchanged
                                 ? std::pair<seqnum_t, seqnum_t>{2U, o.frames_at_eof + 1U}
                                 : std::pair<seqnum_t, seqnum_t>{1U, 1U};
@@ -463,6 +499,9 @@ inline void expect_gap_deadline_logout_no_wait(PeerLogoutEnding const& o, gap_st
     EXPECT_EQ(o.from_admin_logouts, from_admin_logouts)
         << site << ": fromAdmin for the peer's Logout";
     EXPECT_EQ(o.logouts_cb, 1) << site << ": onLogout";
+    if (events) {
+        EXPECT_EQ(o.events, events) << site << ": the sequence_numbers_reset events";
+    }
 }
 
 }  // namespace fixpp::test_support::t105
