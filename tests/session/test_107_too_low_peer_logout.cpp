@@ -11,9 +11,7 @@
 
 #include <algorithm>
 #include <array>
-#include <asio/buffer.hpp>
 #include <asio/co_spawn.hpp>
-#include <asio/socket_base.hpp>
 #include <asio/use_future.hpp>
 #include <chrono>
 #include <cstddef>
@@ -253,20 +251,6 @@ struct Engine107 {
     [[nodiscard]] seqnum_t next_in() const {
         return sess ? session_test_access::seqnum_mgr(*sess).next_inbound_unsafe() : 0U;
     }
-    // Whether a Logout of the session's is in what the peer has read since the mark or in the
-    // bytes waiting unread in the peer's socket (peeked, not consumed).
-    [[nodiscard]] bool own_logout_on_wire() {
-        std::string seen = rig.peer.received.substr(std::min(mark, rig.peer.received.size()));
-        std::error_code ec;
-        std::size_t const n = rig.peer.sock.available(ec);
-        if (!ec && n > 0) {
-            std::string buf(n, '\0');
-            std::size_t const got =
-                rig.peer.sock.receive(asio::buffer(buf), asio::socket_base::message_peek, ec);
-            if (!ec) seen.append(buf.data(), got);
-        }
-        return !pr::frames_of_type(seen, "5").empty();
-    }
     // Active, the Logon handled and read by the peer, then the readers installed.
     [[nodiscard]] bool start_active(SessionConfig c) {
         bool const loop_on = t105::liveness_on(c);
@@ -281,7 +265,6 @@ struct Engine107 {
         app->read_store = [this] { return store(); };
         app->read_state = [this] { return sess->state(); };
         app->read_events = [this] { return t107::reset_events(*sess); };
-        app->own_logout_on_wire = [this] { return own_logout_on_wire(); };
         return true;
     }
     // start_active, then the peer's Heartbeats at 2, 3 and 4: NextNumIn 5.
@@ -317,7 +300,6 @@ struct EngineRun {
     int rejections_returned = 0;
     std::string wire;                        // what the peer read after the mark
     std::vector<t107::CallbackEntry> after;  // the callbacks after the mark
-    std::size_t events_before = 0;           // the reset events in the ring at the mark
 };
 
 // Engine107 with the knob and fromAdmin's answer; arm, when set, runs before the Logout at 3 is
@@ -339,7 +321,6 @@ struct EngineRun {
     int const fa_before = c.app->from_admin_count("5");
     int const lo_before = c.app->logouts;
     auto const ev = t107::mark_reset_events(*c.sess);
-    o.events_before = ev.count;
     c.rig.peer.send(c.rig.msg("5", 3));
     bool const eof = c.eof_at_once("TooLowPeerLogout107", &o.got.R);
     o.got.ev = t107::reset_events_since(*c.sess, ev);
@@ -468,27 +449,58 @@ TEST(TooLowPeerLogout107Direct, KnobOff_KeepsTheNumbers) {
 
 // ── T037: the order and the send refusal (D2; C-3.1, C-3.4, C-3.5; Risk R2) ───────────────
 
+// Direct: a resend_gap Scene with a GateStore and App107, whose transport callback records each
+// frame as the session hands it over, so the reading inside fromAdmin sees the Logout once the
+// leaf has returned (ruling R1). "EOF at once" reads here as Disconnected with the frame's
+// handling returning success.
 TEST(TooLowPeerLogout107, Order_LogoutThenFromAdminThenOnLogoutThenReset) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));
-        auto const o = run_engine_too_low(role, true, t107::logout_answer::accept);
-        ASSERT_TRUE(o.setup) << o.why;
+        auto app = std::make_shared<t107::App107>();
+        auto const st = std::make_shared<t105::gate_store_state>();
+        rgs::Scene s{rgs::Options{.role = role, .app = app}};
+        s.cfg.reset_on_logout = true;
+        s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+        s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+        ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+        for (std::uint32_t q = 2; q <= 4; ++q) (void)s.feed(s.heartbeat(q));
+        ASSERT_EQ(s.next_in(), 5U) << "setup: NextNumIn";
+        auto const mark = s.sent.size();
+        app->read_store = [st] { return gate_out_in(*st); };
+        app->read_state = [&s] { return s.session->state(); };
+        app->read_events = [&s] { return t107::reset_events(*s.session); };
+        app->own_logout_on_wire = [&s, mark] { return s.count("5", mark) != 0U; };
+        std::size_t const cb_mark = app->order.size();
+        int const lo_before = app->logouts;
+        auto const ev = t107::mark_reset_events(*s.session);
+        auto const r = s.feed(s.logout(3));
+        t107::O5 got;
+        got.ev = t107::reset_events_since(*s.session, ev);
+        got.R = gate_out_in(*st);
+        read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+        got.fA = app->from_admin_count("5");
+        got.on_logout = app->logouts - lo_before;
+        got.end = r.has_value() && s.state() == fsm_state::Disconnected
+                      ? t107::ending::eof_at_once
+                      : t107::ending::stays_active;
+        std::vector<t107::CallbackEntry> const after(
+            app->order.begin() + static_cast<std::ptrdiff_t>(cb_mark), app->order.end());
         std::vector<std::string> names;
-        for (auto const& e : o.after) names.push_back(e.which);
+        for (auto const& e : after) names.push_back(e.which);
         std::vector<std::string> const want_names{"fromAdmin 5", "onLogout"};
         EXPECT_EQ(names, want_names) << "the callbacks after the peer's Logout";
         if (names == want_names) {
-            auto const& fa = o.after[0];
+            auto const& fa = after[0];
             EXPECT_TRUE(fa.own_logout_on_wire) << "fromAdmin ran before the too-low Logout's write";
             EXPECT_EQ(fa.state, std::optional<fsm_state>{fsm_state::Active})
                 << "the state inside fromAdmin";
-            EXPECT_EQ(fa.events, std::optional<std::size_t>{o.events_before + 1U})
+            EXPECT_EQ(fa.events, std::optional<std::size_t>{ev.count + 1U})
                 << "the reset event was not emitted once before fromAdmin";
             EXPECT_EQ(fa.store, (t107::StoreReading{{3U, 5U}})) << "the store inside fromAdmin";
-            EXPECT_EQ(o.after[1].store, (t107::StoreReading{{3U, 5U}}))
+            EXPECT_EQ(after[1].store, (t107::StoreReading{{3U, 5U}}))
                 << "the store inside onLogout: the reset ran before it";
         }
-        t107::expect_o5(o.got,
+        t107::expect_o5(got,
                         t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
                                  .fA = 1,
                                  .W = t107::written::text,
