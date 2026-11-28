@@ -67,6 +67,7 @@
 namespace {
 
 namespace rl = fixpp::capi_test::rl;
+using rl::SendFlood;
 using rl::steady;
 using rl::time_point;
 
@@ -87,97 +88,6 @@ constexpr std::chrono::milliseconds kParkedFor{300};
 constexpr std::chrono::milliseconds kParkBudget{20000};
 // The peer's SO_RCVBUF.
 constexpr int kPeerReceiveBuffer = 4096;
-// The Text(58) padding of each flood frame, which keeps the frame under the session's outbound
-// ceiling (Session::kSendFrameBytes).
-constexpr std::size_t kPadding = 3500;
-
-// fixpp_session_send on a second thread, called with one frame after another until a call returns
-// an error or the flood is stopped.
-class SendFlood {
-public:
-    SendFlood(rl::CSession& s, rl::PeerLine& line) : line_(line) {
-        thread_ = std::thread([this, handle = s.handle] { run(handle); });
-    }
-    SendFlood(SendFlood const&) = delete;
-    SendFlood& operator=(SendFlood const&) = delete;
-    ~SendFlood() {
-        stop_.store(true, std::memory_order_release);
-        if (!done_.load(std::memory_order_acquire)) line_.sock.disconnect();
-        thread_.join();
-    }
-
-    // Polls until the flood's last call returned an error, or until `until`.
-    [[nodiscard]] bool wait_done(time_point until) const {
-        for (;;) {
-            if (done_.load(std::memory_order_acquire)) return true;
-            if (steady::now() >= until) return false;
-            std::this_thread::sleep_for(rl::kSlice);
-        }
-    }
-
-    // Valid once done: the last call's result, when it started and returned, and its index (calls
-    // returned before it).
-    [[nodiscard]] fixpp_error_t rc() const { return rc_; }
-    [[nodiscard]] time_point started_at() const { return started_at_; }
-    [[nodiscard]] time_point returned_at() const { return returned_at_; }
-    [[nodiscard]] std::uint64_t last_call() const { return last_call_; }
-    [[nodiscard]] std::uint64_t calls() const { return calls_.load(std::memory_order_acquire); }
-    [[nodiscard]] bool done() const { return done_.load(std::memory_order_acquire); }
-
-    // The call in flight now: its index and when it started.
-    struct InFlight {
-        std::uint64_t call = 0;
-        time_point started{};
-    };
-    [[nodiscard]] std::optional<InFlight> in_flight() const {
-        std::scoped_lock const lock{mu_};
-        return in_flight_;
-    }
-
-private:
-    void run(fixpp_session_t* handle) {
-        for (std::uint64_t n = 0; !stop_.load(std::memory_order_acquire); ++n) {
-            std::string const p =
-                fixpp::capi_test::ifd::order_payload("F106-" + std::to_string(n)) +
-                "58=" + std::string(kPadding, 'x') + "\x01";
-            auto const start = steady::now();
-            {
-                std::scoped_lock const lock{mu_};
-                in_flight_ = InFlight{n, start};
-            }
-            fixpp_error_t const rc =
-                fixpp_session_send(handle, reinterpret_cast<const uint8_t*>(p.data()), p.size());
-            auto const at = steady::now();
-            {
-                std::scoped_lock const lock{mu_};
-                in_flight_.reset();
-            }
-            if (rc != FIXPP_ERR_OK) {
-                rc_ = rc;
-                started_at_ = start;
-                returned_at_ = at;
-                last_call_ = n;
-                done_.store(true, std::memory_order_release);
-                return;
-            }
-            calls_.store(n + 1, std::memory_order_release);
-        }
-        done_.store(true, std::memory_order_release);
-    }
-
-    rl::PeerLine& line_;
-    std::thread thread_;
-    std::atomic<bool> stop_{false};
-    std::atomic<bool> done_{false};
-    std::atomic<std::uint64_t> calls_{0};
-    mutable std::mutex mu_;
-    std::optional<InFlight> in_flight_;
-    fixpp_error_t rc_ = FIXPP_ERR_OK;
-    time_point started_at_{};
-    time_point returned_at_{};
-    std::uint64_t last_call_ = 0;
-};
-
 [[nodiscard]] long long ms_of(steady::duration d) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(d).count();
 }

@@ -1936,6 +1936,177 @@ EdgeRun edge_deadline(EdgeFrame kind, EdgeSide side) {
     return out;
 }
 
+// InFlight (rows D14 (ii), D15): a Logout of fixpp's in flight behind a write that the peer's full
+// receive window parks, on 106's blocked-write rig (SendFlood): a C session at HeartBtInt 1 s whose
+// peer answers the Logon with a small receive buffer and then never reads, while a second thread
+// floods fixpp_session_send. Once one call has been in flight for kFloodParkedFor, the writer:
+//   - give_up (row D14 (ii)): the peer writes nothing more, so the liveness loop gives up, and its
+//     Logout waits behind the parked write; the peer's Logout is then above NextNumIn, which row
+//     D14 (ii) routes to D9's immediate acknowledgement;
+//   - close (row D15): fixpp_session_close on a third thread, whose phase-1 Logout waits the same
+//     way; the peer's Logout is then below NextNumIn, D5's route with the leaf writing none (at
+//     NextNumIn, D1's parse already runs on the base).
+// The reach witness, on the Session's executor: before the peer's Logout, a Logout of fixpp's is in
+// flight with the state still Active; after it, the session records Disconnected within
+// kFloodEndedWithin, which is under the competing bound (kLogoutTimeout from the writer's start,
+// the give-up's connection bound and close()'s grace alike), with the flood's parked call still in
+// flight when the Logout was written. The peer then reads to the end of its connection.
+//
+// CONDITIONS this scene depends on, checked by reading (capi_106_give_up_test.cpp states the
+// rig's): a write parks once the peer's window is full; the session reads inbound frames while a
+// write is parked; kFloodParkedFor is under kFloodKeepalive, so the last keepalive is at most
+// kFloodKeepalive old when the peer goes quiet; a Logout in flight behind a parked write stays in
+// flight until the session ends.
+constexpr std::uint32_t kFloodHeartBtInt = 1;
+constexpr std::chrono::milliseconds kFloodThreshold{1200};  // 1.2 x HeartBtInt (B-105-5)
+constexpr int kFloodReceiveBuffer = 4096;
+constexpr std::chrono::milliseconds kFloodKeepalive{400};
+constexpr std::chrono::milliseconds kFloodParkedFor{300};
+// How long the cell waits for a call of the flood to park; capi_106_give_up_test.cpp's kParkBudget.
+constexpr std::chrono::milliseconds kFloodParkBudget{20000};
+// The give-up comes at most 3T after the last keepalive.
+constexpr std::chrono::milliseconds kFloodGiveUpBudget = 3 * kFloodThreshold + kStepBudget;
+// Half the competing bound: an ending this soon after the peer's Logout is not the bound's.
+constexpr std::chrono::milliseconds kFloodEndedWithin = kLogoutTimeout / 2;
+
+enum class EdgeWriter : std::uint8_t { give_up, close };
+
+// Writes the peer's keepalive Heartbeats until one call of the flood has been in flight for
+// kFloodParkedFor; false when the flood ends, a write fails or no call parks within
+// kFloodParkBudget.
+bool edge_park(PeerLine& line, SendFlood const& flood) {
+    auto const until = steady::now() + kFloodParkBudget;
+    auto keepalive_at = steady::now() - kFloodKeepalive;
+    for (;;) {
+        auto const now = steady::now();
+        if (flood.done() || now >= until) return false;
+        if (auto const call = flood.in_flight(); call && now - call->started >= kFloodParkedFor) {
+            return true;
+        }
+        if (now - keepalive_at >= kFloodKeepalive) {
+            if (!line.write(line.wire.heartbeat(line.next_seq++))) return false;
+            keepalive_at = now;
+        }
+        std::this_thread::sleep_for(kSlice);
+    }
+}
+
+// One reading of the Session on its executor: a Logout of fixpp's in flight, the state, and the
+// Disconnected entries of its history. The state is shared with the spawned read, so a read that
+// outlives kStepBudget writes into storage the caller no longer reads.
+struct EdgeProbe {
+    bool read = false;
+    bool logout_in_flight = false;
+    bool active = false;
+    std::size_t disconnected = 0;
+};
+
+EdgeProbe edge_probe(CSession& s) {
+    auto const st = std::make_shared<EdgeProbe>();
+    bool const read = edge_on_strand(s, [st](fixpp::session::Session& q) {
+        st->logout_in_flight = fixpp::session::session_test_access::logout_in_flight(q);
+        st->active = q.state() == fixpp::session::fsm_state::Active;
+        auto const h = q.fsm_visit_history();
+        st->disconnected = static_cast<std::size_t>(
+            std::count(h.begin(), h.end(), fixpp::session::fsm_state::Disconnected));
+    });
+    EdgeProbe out = *st;
+    out.read = read;
+    return out;
+}
+
+// Probes until pred holds or until; the last probe, and whether pred held.
+template <class Pred>
+std::pair<EdgeProbe, bool> edge_probe_until(CSession& s, time_point until, Pred pred) {
+    EdgeProbe p;
+    while (steady::now() < until) {
+        p = edge_probe(s);
+        if (p.read && pred(p)) return {p, true};
+        std::this_thread::sleep_for(kSlice);
+    }
+    return {p, false};
+}
+
+EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
+    Dictionary dict;
+    PeerLine line{Wire{"INI-107", "ACC-107"}, kFloodReceiveBuffer};
+    CEngine engine{dict, {line.spec(kFloodHeartBtInt)}};
+    BlockedClose close;
+    EdgeRun out;
+    if (!engine.start()) {
+        out.setup = "the engine did not start";
+        return out;
+    }
+    CSession& s = engine.session(0);
+    if (!answer_logon(s, line, kFloodHeartBtInt)) {
+        out.setup = "the session did not establish";
+        return out;
+    }
+    if (!edge_lower_cap(s)) {
+        out.setup = "the inbound entry cap could not be lowered";
+        return out;
+    }
+    {
+        SendFlood flood{s, line};
+        if (!edge_park(line, flood)) {
+            out.setup =
+                "no call of the flood parked; calls returned " + std::to_string(flood.calls());
+            return out;
+        }
+        if (writer == EdgeWriter::close) close.start(s);
+        auto const budget = writer == EdgeWriter::give_up ? kFloodGiveUpBudget : kStepBudget;
+        auto const [before, in_flight] =
+            edge_probe_until(s, steady::now() + budget, [](EdgeProbe const& p) {
+                return p.logout_in_flight || !p.active || p.disconnected != 0;
+            });
+        if (!in_flight || !before.logout_in_flight || !before.active || before.disconnected != 0) {
+            out.setup = "no Logout of fixpp's was in flight in Active before the peer's Logout";
+            return out;
+        }
+        std::uint32_t const seq =
+            writer == EdgeWriter::give_up ? line.next_seq + 3U : line.next_seq - 1U;
+        auto const mark = line.seen.size();
+        auto const parked = flood.in_flight();
+        auto const written_at = steady::now();
+        if (!line.write(edge_logout(line.wire, seq, kind))) {
+            out.setup = "the peer could not write its Logout";
+            return out;
+        }
+        if (!parked || flood.done()) {
+            out.setup = "the flood's call was not in flight when the peer wrote its Logout";
+            return out;
+        }
+        auto const [after, ended] =
+            edge_probe_until(s, written_at + kFloodEndedWithin,
+                             [](EdgeProbe const& p) { return p.disconnected != 0; });
+        if (!ended) {
+            out.setup =
+                "the session did not record Disconnected within kFloodEndedWithin of the "
+                "peer's Logout";
+            return out;
+        }
+        (void)after;
+        if (!flood.wait_done(steady::now() + kEdgeReadBound)) {
+            out.setup = "the flood did not end after the session's ending";
+            return out;
+        }
+        edge_read_to_end(line, steady::now() + kEdgeReadBound, mark, out);
+    }
+    out.reach = edge_reach(s);
+    if (writer == EdgeWriter::close) {
+        auto const close_until = steady::now() + kEdgeReadBound;
+        while (!close.done() && steady::now() < close_until) std::this_thread::sleep_for(kSlice);
+        if (!close.done()) {
+            out.setup = "fixpp_session_close did not return";
+            return out;
+        }
+        out.returns = edge_returns(s, close.rc());
+    } else {
+        out.returns = edge_returns(s);
+    }
+    return out;
+}
+
 // The pinned base reading of one route: what a C caller and its peer read on the base.
 struct EdgeBase {
     std::size_t logouts_after;
@@ -2029,6 +2200,40 @@ constexpr EdgeBase kDeadlineBase{
     .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
     .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
 
+// Row D14 (ii), the give-up's Logout in flight: the C caller's reads are made after the ending.
+constexpr EdgeBase kInFlightGiveUpBase{.logouts_after = 0,
+                                       .first_logout_text = "",
+                                       .rejects_after = 0,
+                                       .resend_requests_after = 0,
+                                       .eof = true,
+                                       .open = false,
+                                       .established_before_rc = FIXPP_ERR_OK,
+                                       .established_before = false,
+                                       .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
+                                       .close_rc = FIXPP_ERR_OK,
+                                       .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                                       .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                                       .established = false,
+                                       .garbled_rc = FIXPP_ERR_OK,
+                                       .garbled = 0};
+// Row D15, fixpp_session_close's Logout in flight: the scene's close returned before the reads, as
+// on LogoutSent's route, so the readings before the close are not taken (-1).
+constexpr EdgeBase kInFlightCloseBase{.logouts_after = 0,
+                                      .first_logout_text = "",
+                                      .rejects_after = 0,
+                                      .resend_requests_after = 0,
+                                      .eof = true,
+                                      .open = false,
+                                      .established_before_rc = -1,
+                                      .established_before = false,
+                                      .send_before_rc = -1,
+                                      .close_rc = FIXPP_ERR_OK,
+                                      .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                                      .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                                      .established = false,
+                                      .garbled_rc = FIXPP_ERR_INVALID_HANDLE,
+                                      .garbled = 0};
+
 // The reach witness's known positive: the same cap and filler on an in-sequence Heartbeat, whose
 // fromAdmin parse runs on the base, end the session by the late-parse close; the parseable twin
 // stays established. It shows the instrument (cap, filler, witness) reports a parse failure.
@@ -2120,6 +2325,23 @@ TEST(Capi107Edge, DeadlineAbove_UnparseableLogout_LaterCallsAsBase) {
 TEST(Capi107Edge, DeadlineAbove_ParseableLogout_Control) {
     edge_expect(edge_deadline(EdgeFrame::parseable, EdgeSide::above), kDeadlineBase,
                 "DeadlineAbove/parseable");
+}
+
+TEST(Capi107Edge, InFlightGiveUp_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_in_flight(EdgeFrame::unparseable, EdgeWriter::give_up), kInFlightGiveUpBase,
+                "InFlightGiveUp/unparseable");
+}
+TEST(Capi107Edge, InFlightGiveUp_ParseableLogout_Control) {
+    edge_expect(edge_in_flight(EdgeFrame::parseable, EdgeWriter::give_up), kInFlightGiveUpBase,
+                "InFlightGiveUp/parseable");
+}
+TEST(Capi107Edge, InFlightClose_UnparseableLogout_LaterCallsAsBase) {
+    edge_expect(edge_in_flight(EdgeFrame::unparseable, EdgeWriter::close), kInFlightCloseBase,
+                "InFlightClose/unparseable");
+}
+TEST(Capi107Edge, InFlightClose_ParseableLogout_Control) {
+    edge_expect(edge_in_flight(EdgeFrame::parseable, EdgeWriter::close), kInFlightCloseBase,
+                "InFlightClose/parseable");
 }
 
 }  // namespace
