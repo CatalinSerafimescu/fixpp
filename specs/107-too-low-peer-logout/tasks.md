@@ -1026,7 +1026,8 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` and
   `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin`. Under arm (b) also
   `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` and
-  `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` (T091a).
+  `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` (T091a). This RED list is a floor: arm (b)
+  also reaches stage 1's other Logout cells (T086, T087, T088); record every RED it draws.
 
 ---
 
