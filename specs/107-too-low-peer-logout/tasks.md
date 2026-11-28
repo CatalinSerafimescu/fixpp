@@ -932,7 +932,7 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
 
 ### RED cells (write first)
 
-- [ ] T074 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row A7; C-9.4):
+- [X] T074 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row A7; C-9.4):
   - `LogoutSent107.FromAdminOnce_ThenDisconnected_ThenReset`: R {1, 1}, fA 1 after `onLogout` (which fired at fixpp's
     own Active→LogoutSent edge, data-model E-9) and before Disconnected, W none, Rj 0, End: phase 1 woken and
     Disconnected. Each ending cell below also reads End "phase 1 woken" (`close()` returns without waiting out its
@@ -944,7 +944,7 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
 
   Every cell of this task reads W none and ev 0 (LogoutSent writes no Logout and emits no event, data-model E-9), and
   `onLogout` 1, fired at fixpp's own Active→LogoutSent edge before the peer's Logout.
-- [ ] T075 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3; C-9.5):
+- [X] T075 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3; C-9.5):
   - `LogonSent107.KnobOn_FromAdminOnce_ThenReset`: fA 1, R {1, 1}, W none (104 DQ-9 kept), Rj 0, End Disconnected.
   - `LogonSent107.KnobOff_FromAdminOnce_NoReset`: fA 1, R unchanged, Rj 0, End Disconnected. RED: today
     `interpret_logon` refuses the frame as a non-Logon.
@@ -955,7 +955,7 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
   - `LogonSent107.LateParseFailure_Closes_NoReset`, in T025's late-parse file: End the close, R unchanged, fA 0, Rj 0.
 
   Every cell of this task reads W none and ev 0 (data-model E-9) and `onLogout` 0 (the session never logged on).
-- [ ] T075a [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row A7; C-9.4, C-9.7; ruling R13, the frame
+- [X] T075a [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row A7; C-9.4, C-9.7; ruling R13, the frame
   classes in LogoutSent). Knob on. Each cell also reads End "phase 1 woken" and Disconnected (the frame ends the wait
   whatever its class, 104 DQ-14's ending), W none, Rj 0, ev 0, NextNumIn unchanged:
   - `LogoutSent107.MsgSeqNumZero_WaitEnds_NoFromAdmin_NoReset` *(proposed)*: the peer's Logout with 34 = 0, and as
@@ -965,7 +965,7 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
     NextNumIn (the rig seeds NextNumIn of at least 2 before `close(graceful)`), 122 omitted (no stage 1 runs here, so
     the class is "43=Y below NextNumIn", not stage-1-refused): fA 0, R {1, 1}, Rj 0. GREEN on the base (no `fromAdmin`
     today); its spurious hit under M44 is fA 1.
-- [ ] T075b [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3; C-9.5, C-9.7; ruling R13, the frame
+- [X] T075b [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3; C-9.5, C-9.7; ruling R13, the frame
   classes in LogonSent; U-9 and I-2 for the rest of the arm). Identity admitted (the mTLS gate runs first and is A4's,
   T076). Each cell reads W none (104 DQ-9 kept), Rj 0, ev 0, End Disconnected with no `onLogout`:
   - `LogonSent107.KnobOn_MsgSeqNumZero_NoFromAdmin_NoReset` *(proposed)*: 34 = 0, and as arms missing and unparseable:
@@ -978,7 +978,7 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
     base; its spurious hit under M44 is fA 1.
   - [guard: M44] `LogonSent107.KnobOff_PossDupBelowNextNumIn_NoFromAdmin_NoReset` *(proposed)*: the same frame, knob
     off: fA 0, R unchanged. Its spurious hit under M44 is fA 1.
-- [ ] T075c [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3, A7; C-9.4, C-9.5, C-9.7; ruling
+- [X] T075c [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows A2, A3, A7; C-9.4, C-9.5, C-9.7; ruling
   R15(1); Gate A round 1, F-3). The pins of R15(1)'s asymmetry, which T156 cites: neither cold arm runs stage 1, so a
   43=Y Logout at or above NextNumIn there is a readable Logout whatever its OrigSendingTime(122). Each cell feeds 43=Y,
   34 at or above NextNumIn, with three arms for 122: missing, unparseable, and later than SendingTime(52). Each reads
@@ -990,11 +990,11 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
     admitted; fA 1, R {1, 1}, End Disconnected with `onLogout` 0. RED on the base on fA.
   - `LogonSent107.KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_NoReset` *(proposed)* (A3): fA 1,
     R unchanged, End Disconnected with `onLogout` 0. RED on the base on fA (`interpret_logon` refuses it today).
-- [ ] T076 [US4] `tests/session/test_104_reset_on_logout.cpp` (`session_104_tests`; rows A3, A4; I-2). Re-pin
+- [X] T076 [US4] `tests/session/test_104_reset_on_logout.cpp` (`session_104_tests`; rows A3, A4; I-2). Re-pin
   `ResetOnLogout104.LogonSentLogout_RolOff_MtlsUnauthorised_Unchanged`: knob off, refused identity → the gate's event
   1, fA 0, R unchanged, W none, Rj 0, ev 0, End Disconnected with `onLogout` 0. Today there is no gate event. The name is kept, as research decision D8 rules ("despite its name"), with
   a comment naming "107, ruling R9 (I-2)".
-- [ ] T077 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified at the head:
+- [X] T077 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified at the head:
   - `ResetOnLogout104.Answered_ResetAtReceipt` (A7) and `ResetOnLogout104.LogonSentLogout_Resets` (A2), whose
     `fromAdmin` the new cells read;
   - `ResetOnLogout104.LogonSentLogout_MtlsUnauthorised_NoReset` (A4);
@@ -1003,7 +1003,7 @@ PossDup Logout below NextNumIn gets the reset and no `fromAdmin`; the frame ends
     `fromAdmin` entry after `onLogout` instead (data-model E-9), RED first.
   - *(Ruling R13:)* confirm that each control above feeds its Logout a valid MsgSeqNum(34) and no PossDupFlag(43)=Y.
     One that does not changes its reading under T080a: it is a re-pin, not a control, and goes to the orchestrator.
-- [ ] T078 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C3`), read T074 to T076 (T075a, T075b and T075c included) on `$B`, and record.
+- [X] T078 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C3`), read T074 to T076 (T075a, T075b and T075c included) on `$B`, and record.
 
 ### Implementation
 
