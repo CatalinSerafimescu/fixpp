@@ -1550,8 +1550,9 @@ TEST(Capi105Wait, PeersLogoutAtTheGapDeadline_DeadlineLogoutThenEofAtOnce) {
 //
 // The reach witness: the cell reads the C session's underlying Session through the engine's
 // registry (capi_internal.hpp; lookup() as inbound_frame_dispositions_capi_test.cpp does), on
-// the session's executor, once the peer's connection has ended: whether the Session is still
-// open (a late-parse close is a terminal close, which leaves it closed) and its state history.
+// the session's executor, once the peer's connection has ended (where the cell pins it closed,
+// until it reads closed, within kEdgeClosedBound): whether the Session is still open (a
+// late-parse close is a terminal close, which leaves it closed) and its state history.
 // Its known positive is Capi107Edge.Witness_InSequenceUnparseableHeartbeat_LateParseCloses with
 // its parseable twin: an in-sequence Heartbeat's fromAdmin parse runs on the base. On a Logout
 // route the ending closes the Session whether or not the parse failed, so the witness shows the
@@ -1641,7 +1642,7 @@ struct EdgeReach {
 
 // The reading is shared with the spawned read, so a read that outlives kStepBudget writes into
 // storage the caller no longer reads, and the caller copies it only once the read has returned.
-EdgeReach edge_reach(CSession& s) {
+EdgeReach edge_read_once(CSession& s) {
     auto const st = std::make_shared<EdgeReach>();
     auto const history_count = [](fixpp::session::Session const& q, fixpp::session::fsm_state f) {
         auto const h = q.fsm_visit_history();
@@ -1656,6 +1657,29 @@ EdgeReach edge_reach(CSession& s) {
     EdgeReach r = *st;
     r.read = true;
     return r;
+}
+
+// 107, ruling R47 (2) (claim-ok: a ruling id). A route can close the connection before the
+// Session's close() runs (Session::spawn_connection_close_), and the read pump's close follows
+// the end of stream, so one read at the end of stream can find the Session still open. The
+// competing timer is the session's logout timeout, the longest timer a route here runs before
+// its close (kEdgeReadBound's derivation); a step is the margin.
+constexpr std::chrono::milliseconds kEdgeClosedBound = kLogoutTimeout + kStepBudget;
+
+// What the cell's base pins for Session::is_open().
+enum class EdgePin : std::uint8_t { closed, open };
+
+// The reach witness. For a closed pin it reads until the Session reads closed or kEdgeClosedBound
+// has passed, and returns the reading that ended the wait, so a Session still open at the bound
+// reads open and its pin fails; a read that did not return counts as no reading. For an open pin
+// it reads once.
+EdgeReach edge_reach(CSession& s, EdgePin pin) {
+    auto const until = steady::now() + kEdgeClosedBound;
+    for (;;) {
+        EdgeReach const r = edge_read_once(s);
+        if (pin == EdgePin::open || (r.read && !r.open) || steady::now() >= until) return r;
+        std::this_thread::sleep_for(kSlice);
+    }
 }
 
 // What a C caller reads after the ending, in the order the cell makes the calls: first
@@ -1786,7 +1810,7 @@ EdgeRun edge_unarmed(EdgeFrame kind, std::uint32_t seq_or_zero_for_next) {
         return out;
     }
     edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
-    out.reach = edge_reach(scene.session());
+    out.reach = edge_reach(scene.session(), EdgePin::closed);
     out.returns = edge_returns(scene.session());
     return out;
 }
@@ -1805,7 +1829,8 @@ EdgeRun edge_heartbeat_witness(EdgeFrame kind) {
         return out;
     }
     edge_read_to_end(scene.line, steady::now() + kStepBudget, mark, out);
-    out.reach = edge_reach(scene.session());
+    out.reach = edge_reach(scene.session(),
+                           kind == EdgeFrame::unparseable ? EdgePin::closed : EdgePin::open);
     out.returns = edge_returns(scene.session());
     return out;
 }
@@ -1837,7 +1862,7 @@ EdgeRun edge_armed(EdgeFrame kind, EdgeSide side) {
         return out;
     }
     edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
-    out.reach = edge_reach(scene.session());
+    out.reach = edge_reach(scene.session(), EdgePin::closed);
     out.returns = edge_returns(scene.session());
     return out;
 }
@@ -1862,7 +1887,7 @@ EdgeRun edge_logout_sent(EdgeFrame kind) {
         return out;
     }
     edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
-    out.reach = edge_reach(scene.session());
+    out.reach = edge_reach(scene.session(), EdgePin::closed);
     auto const close_until = steady::now() + kEdgeReadBound;
     while (!close.done() && steady::now() < close_until) std::this_thread::sleep_for(kSlice);
     if (!close.done()) {
@@ -1896,7 +1921,7 @@ EdgeRun edge_logon_sent(EdgeFrame kind) {
         return out;
     }
     edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
-    out.reach = edge_reach(scene.session());
+    out.reach = edge_reach(scene.session(), EdgePin::closed);
     out.returns = edge_returns(scene.session());
     return out;
 }
@@ -1914,7 +1939,7 @@ EdgeRun edge_mark(EdgeFrame kind) {
         return out;
     }
     edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
-    out.reach = edge_reach(scene.session());
+    out.reach = edge_reach(scene.session(), EdgePin::closed);
     out.returns = edge_returns(scene.session());
     return out;
 }
@@ -1944,7 +1969,7 @@ EdgeRun edge_deadline(EdgeFrame kind, EdgeSide side) {
         return out;
     }
     edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
-    out.reach = edge_reach(scene.session());
+    out.reach = edge_reach(scene.session(), EdgePin::closed);
     out.returns = edge_returns(scene.session());
     return out;
 }
@@ -2107,7 +2132,7 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
         }
         edge_read_to_end(line, steady::now() + kEdgeReadBound, mark, out);
     }
-    out.reach = edge_reach(s);
+    out.reach = edge_reach(s, EdgePin::closed);
     if (writer == EdgeWriter::close) {
         auto const close_until = steady::now() + kEdgeReadBound;
         while (!close.done() && steady::now() < close_until) std::this_thread::sleep_for(kSlice);
@@ -2162,7 +2187,7 @@ EdgeRun edge_arm_d(EdgeFrame kind, std::string& first_reject) {
             break;
         }
     }
-    out.reach = edge_reach(scene.session());
+    out.reach = edge_reach(scene.session(), EdgePin::closed);
     out.returns = edge_returns(scene.session());
     return out;
 }
