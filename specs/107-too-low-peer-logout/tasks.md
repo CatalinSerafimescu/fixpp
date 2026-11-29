@@ -2464,7 +2464,7 @@ One build or ctest at a time throughout.
   `CloseDuringTheReceipt_*` cells also run with `--repeat until-fail:50` (the owed reset crosses the strand and
   `close()`). A report is a defect until disproven by a reproduction or a client-path analysis. Record each lane's
   entries, test count and skip count.
-- [ ] T167 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Coverage of added lines (Article IX §1, diff coverage 95/85, no uncovered error path). Use fresh per-binary
+- [X] T167 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Coverage of added lines (Article IX §1, diff coverage 95/85, no uncovered error path). Use fresh per-binary
   profraw from every binary of the targeted set. Every uncovered added line or branch is tested, or waived with a
   one-line rationale (for example a defensive owed-flag clear that T023 ruled unreachable).
 - [ ] T168 **(orchestrator)** windows-msvc-debug in PARENT `/mnt/c/temp/fixpp`.
