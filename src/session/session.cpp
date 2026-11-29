@@ -7462,10 +7462,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
         // C-3.2), RefSeqNum(45) the frame's MsgSeqNum, and suppresses the reset. 107 (B126,
         // fixpp#719), ruling R8 (claim-ok: a ruling id; data-model E-11): no Reject when fixpp's
         // own Logout was on the wire at the frame's entry.
-        if (!cb_r) {
-            from_admin_rejected = true;
-        }
-        if (!cb_r && !own_logout) {
+        from_admin_rejected = !cb_r;
+        if (from_admin_rejected && !own_logout) {
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)
                                                   : SendingTimeStamp{};
