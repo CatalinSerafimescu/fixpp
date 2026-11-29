@@ -1749,7 +1749,10 @@ every route; the armed route's reset for it is withdrawn.
     (B-104-2). `close(graceful)` runs its own reset in its body with no marker.
   - The flag is cleared with no reset (*(ruling R26)* the whole field, so a `reject` too, with no Reject) on: `close(terminal)`, `Engine::stop()`, the transport reinstall, the exception
     exits that clear the mark (the bound's handler, the spawn's catch, the receipt's throw), and every U-13 silent
-    ending that T023 listed (R10). *(Ruling R20.)* The claims at `close(terminal)` and in `note_engine_stop_` read no
+    ending that T023 listed (R10). *(Ruling R36 (2).)* `close(terminal)`, `Engine::stop()` and the silent endings drop
+    the record only when no Logout is in flight; with a Logout in flight, ruling R28 (3) and data-model E-13's last row
+    (ruling R17: the reset runs once) govern, and that Logout's writer, or the consumer that joins it, takes the record.
+    *(Ruling R20.)* The claims at `close(terminal)` and in `note_engine_stop_` read no
     veto: they have the same outcome for a vetoed and an unvetoed mark (no write, no Logout reset, no Reject;
     data-model E-13; cells T107a).
   - *(Ruling R27, superseding the exit-keyed rule of rulings R23 (1), R24 (1), R25 and R26.)* A claim's record becomes
@@ -2244,7 +2247,8 @@ RED, or a recorded ruling.
       R24 (2), added by ruling R25 and re-keyed by ruling R27: its `toAdmin` threw, its number could not be assigned,
       the replay gate refused it, its build failed, or a timer won before the assignment and the writer never assigned, close's grace before the
       give-up's Logout on reading (ii) included), nor *(ruling R28 (3))* one whose claiming Logout got its number only
-      after close's grace ended the wait, since no transport is left. QuickFIX C++ writes that Reject when the Logout
+      after close's grace ended the wait, since no transport is left, nor *(ruling R36 (5))* one whose Reject the give-up's
+      consumer would write after the give-up leaves through `run_liveness_loop`'s catch. QuickFIX C++ writes that Reject when the Logout
       arrives: `Session::verify` calls `fromCallback` outside its try block (Session.cpp:1032), so the rejecting
       `fromAdmin`'s exception leaves `nextLogout`, and `Session::next`'s `IncorrectTagValue` handler calls
       `generateReject` (Session.cpp:1283; `reference-engines/quickfix-cpp` at `v1.16.0`). *(Ruling R28 (2).)* The

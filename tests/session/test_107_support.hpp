@@ -225,8 +225,8 @@ struct ResetEventMark {
 
 // The events since `mark`; nullopt, with a failure, when the ring is full, where a count across
 // the mark cannot be trusted.
-[[nodiscard]] inline std::optional<std::size_t> reset_events_since(
-    fixpp::session::Session const& s, ResetEventMark const& mark) {
+[[nodiscard]] inline std::optional<std::size_t> reset_events_since(fixpp::session::Session const& s,
+                                                                   ResetEventMark const& mark) {
     if (s.recent_events().size() >= fixpp::session::kSessionEventRingCapacity) {
         ADD_FAILURE() << "the session's event ring is full, so the reset events since the mark "
                          "cannot be counted";
@@ -277,12 +277,12 @@ enum class ending : std::uint8_t {
 
 // One cell's readings, or one row's "After 107" values as the cell spells them out.
 struct O5 {
-    StoreReading R;                 // {NextNumOut, NextNumIn}
-    int fA = 0;                     // fromAdmin calls for 35=5
-    written W = written::none;      // the Logout written
-    std::string text;               // its Text(58) when W is text
-    std::size_t Rj = 0;             // Rejects
-    std::string rj_ref;             // RefSeqNum(45) when Rj is 1
+    StoreReading R;             // {NextNumOut, NextNumIn}
+    int fA = 0;                 // fromAdmin calls for 35=5
+    written W = written::none;  // the Logout written
+    std::string text;           // its Text(58) when W is text
+    std::size_t Rj = 0;         // Rejects
+    std::string rj_ref;         // RefSeqNum(45) when Rj is 1
     ending end = ending::stays_active;
     int on_logout = 0;
     std::optional<std::size_t> ev;  // the event's count, where the row names it

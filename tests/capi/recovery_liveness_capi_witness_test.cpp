@@ -1533,9 +1533,9 @@ TEST(Capi105Wait, PeersLogoutAtTheGapDeadline_DeadlineLogoutThenEofAtOnce) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════════════════
-// 107-too-low-peer-logout (B126, fixpp#719), ruling R4: the C-reachable edge of research  claim-ok: a ruling id
-// decision D6 (tasks.md T029, the base half; T146 reads the same cells at the head; contract
-// C-9.3, C-9.10, C-9.13; quickstart §1).
+// 107-too-low-peer-logout (B126, fixpp#719), ruling R4 (claim-ok: a ruling id): the C-reachable
+// edge of research decision D6 (tasks.md T029, the base half; T146 reads the same cells at the
+// head; contract C-9.3, C-9.10, C-9.13; quickstart §1).
 //
 // A C session, inbound validation off (the C config's default), is fed a peer Logout that frames
 // but fails its parse: more fields than the session's inbound entry cap, which the cell lowers to
@@ -1749,7 +1749,8 @@ struct EdgeScene {
 
     [[nodiscard]] std::string open_active() {
         if (!engine.start()) return "the engine did not start";
-        if (!answer_logon(session(), line, kQuietHeartBtInt)) return "the session did not establish";
+        if (!answer_logon(session(), line, kQuietHeartBtInt))
+            return "the session did not establish";
         if (!line.write(line.wire.order(line.next_seq++, "BEFORE-EDGE"))) {
             return "the peer could not write its order";
         }
@@ -2139,7 +2140,8 @@ void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site) 
     EXPECT_TRUE(r.reach.read) << site << ": the reach witness could not read the Session";
     EXPECT_GE(r.reach.disconnected, 1U) << site << ": the route did not end the session";
     EXPECT_EQ(r.logouts_after, base.logouts_after) << site << ": Logouts the peer read";
-    EXPECT_EQ(r.first_logout_text, base.first_logout_text) << site << ": the first Logout's Text(58)";
+    EXPECT_EQ(r.first_logout_text, base.first_logout_text)
+        << site << ": the first Logout's Text(58)";
     EXPECT_EQ(r.rejects_after, base.rejects_after) << site << ": Rejects the peer read";
     EXPECT_EQ(r.resend_requests_after, base.resend_requests_after)
         << site << ": ResendRequests the peer read";
@@ -2156,50 +2158,106 @@ void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site) 
     EXPECT_EQ(r.returns.established_rc, base.established_rc)
         << site << ": fixpp_session_is_established's return";
     EXPECT_EQ(r.returns.established, base.established) << site << ": fixpp_session_is_established";
-    EXPECT_EQ(r.returns.garbled_rc, base.garbled_rc) << site << ": fixpp_session_garbled_frame_count";
+    EXPECT_EQ(r.returns.garbled_rc, base.garbled_rc)
+        << site << ": fixpp_session_garbled_frame_count";
     EXPECT_EQ(r.returns.garbled, base.garbled) << site << ": the garbled-frame count (a control)";
 }
 
 // The values each scene reads on the base (tasks.md T029), pinned, so that a different value at
 // the head (T146) fails its cell. A route's parseable twin pins the same values as the route.
-constexpr EdgeBase kInSequenceBase{.logouts_after = 1, .first_logout_text = "",
-                                   .rejects_after = 0, .resend_requests_after = 0, .eof = true,
-                                   .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,  .close_rc = FIXPP_ERR_OK,
+constexpr EdgeBase kInSequenceBase{.logouts_after = 1,
+                                   .first_logout_text = "",
+                                   .rejects_after = 0,
+                                   .resend_requests_after = 0,
+                                   .eof = true,
+                                   .open = false,
+                                   .established_before_rc = FIXPP_ERR_OK,
+                                   .established_before = false,
+                                   .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
+                                   .close_rc = FIXPP_ERR_OK,
                                    .send_rc = FIXPP_ERR_INVALID_HANDLE,
                                    .established_rc = FIXPP_ERR_INVALID_HANDLE,
-                                   .established = false, .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
-constexpr EdgeBase kUnarmedBase{.logouts_after = 1,
-                                .first_logout_text = "MsgSeqNum too low, expecting 3 but received 2",
-                                .rejects_after = 0, .resend_requests_after = 0, .eof = true,
-                                .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,  .close_rc = FIXPP_ERR_OK,
-                                .send_rc = FIXPP_ERR_INVALID_HANDLE,
-                                .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
-                                .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
-constexpr EdgeBase kArmedBase{.logouts_after = 0, .first_logout_text = "", .rejects_after = 0,
-                              .resend_requests_after = 0, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
-                              .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
-                              .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
-                              .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+                                   .established = false,
+                                   .garbled_rc = FIXPP_ERR_OK,
+                                   .garbled = 0};
+constexpr EdgeBase kUnarmedBase{
+    .logouts_after = 1,
+    .first_logout_text = "MsgSeqNum too low, expecting 3 but received 2",
+    .rejects_after = 0,
+    .resend_requests_after = 0,
+    .eof = true,
+    .open = false,
+    .established_before_rc = FIXPP_ERR_OK,
+    .established_before = false,
+    .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
+    .close_rc = FIXPP_ERR_OK,
+    .send_rc = FIXPP_ERR_INVALID_HANDLE,
+    .established_rc = FIXPP_ERR_INVALID_HANDLE,
+    .established = false,
+    .garbled_rc = FIXPP_ERR_OK,
+    .garbled = 0};
+constexpr EdgeBase kArmedBase{.logouts_after = 0,
+                              .first_logout_text = "",
+                              .rejects_after = 0,
+                              .resend_requests_after = 0,
+                              .eof = true,
+                              .open = false,
+                              .established_before_rc = FIXPP_ERR_OK,
+                              .established_before = false,
+                              .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
+                              .close_rc = FIXPP_ERR_OK,
+                              .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                              .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                              .established = false,
+                              .garbled_rc = FIXPP_ERR_OK,
+                              .garbled = 0};
 // fixpp_session_close returned before the reads, so the handle is already invalid for them, and
 // the readings before the close are not taken (-1).
-constexpr EdgeBase kLogoutSentBase{.logouts_after = 0, .first_logout_text = "",
-                                   .rejects_after = 0, .resend_requests_after = 0, .eof = true,
-                                   .open = false, .established_before_rc = -1, .established_before = false, .send_before_rc = -1,  .close_rc = FIXPP_ERR_OK,
+constexpr EdgeBase kLogoutSentBase{.logouts_after = 0,
+                                   .first_logout_text = "",
+                                   .rejects_after = 0,
+                                   .resend_requests_after = 0,
+                                   .eof = true,
+                                   .open = false,
+                                   .established_before_rc = -1,
+                                   .established_before = false,
+                                   .send_before_rc = -1,
+                                   .close_rc = FIXPP_ERR_OK,
                                    .send_rc = FIXPP_ERR_INVALID_HANDLE,
                                    .established_rc = FIXPP_ERR_INVALID_HANDLE,
-                                   .established = false, .garbled_rc = FIXPP_ERR_INVALID_HANDLE,
+                                   .established = false,
+                                   .garbled_rc = FIXPP_ERR_INVALID_HANDLE,
                                    .garbled = 0};
-constexpr EdgeBase kLogonSentBase{.logouts_after = 0, .first_logout_text = "", .rejects_after = 0,
-                                  .resend_requests_after = 0, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
+constexpr EdgeBase kLogonSentBase{.logouts_after = 0,
+                                  .first_logout_text = "",
+                                  .rejects_after = 0,
+                                  .resend_requests_after = 0,
+                                  .eof = true,
+                                  .open = false,
+                                  .established_before_rc = FIXPP_ERR_OK,
+                                  .established_before = false,
+                                  .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
                                   .close_rc = FIXPP_ERR_THREAD_SESSION_LIFECYCLE,
                                   .send_rc = FIXPP_ERR_INVALID_HANDLE,
                                   .established_rc = FIXPP_ERR_INVALID_HANDLE,
-                                  .established = false, .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
-constexpr EdgeBase kMarkBase{.logouts_after = 1, .first_logout_text = "", .rejects_after = 0,
-                             .resend_requests_after = 1, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
-                             .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
-                             .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
-                             .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+                                  .established = false,
+                                  .garbled_rc = FIXPP_ERR_OK,
+                                  .garbled = 0};
+constexpr EdgeBase kMarkBase{.logouts_after = 1,
+                             .first_logout_text = "",
+                             .rejects_after = 0,
+                             .resend_requests_after = 1,
+                             .eof = true,
+                             .open = false,
+                             .established_before_rc = FIXPP_ERR_OK,
+                             .established_before = false,
+                             .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
+                             .close_rc = FIXPP_ERR_OK,
+                             .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                             .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                             .established = false,
+                             .garbled_rc = FIXPP_ERR_OK,
+                             .garbled = 0};
 // 107 (B126, fixpp#719), ruling R35 (1) (claim-ok: a ruling id; tasks T111): on the mark route a
 // too-high Logout whose fromAdmin parse fails clears the mark and closes the session at its
 // receipt, so the peer reads neither fixpp's ResendRequest nor a Logout. The C returns are
@@ -2220,11 +2278,21 @@ constexpr EdgeBase kMarkUnparseableBase{.logouts_after = 0,
                                         .garbled_rc = FIXPP_ERR_OK,
                                         .garbled = 0};
 constexpr EdgeBase kDeadlineBase{
-    .logouts_after = 1, .first_logout_text = "ResendRequest unanswered, expecting MsgSeqNum 2",
-    .rejects_after = 0, .resend_requests_after = 0, .eof = true, .open = false, .established_before_rc = FIXPP_ERR_OK, .established_before = false, .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE, 
-    .close_rc = FIXPP_ERR_OK, .send_rc = FIXPP_ERR_INVALID_HANDLE,
-    .established_rc = FIXPP_ERR_INVALID_HANDLE, .established = false,
-    .garbled_rc = FIXPP_ERR_OK, .garbled = 0};
+    .logouts_after = 1,
+    .first_logout_text = "ResendRequest unanswered, expecting MsgSeqNum 2",
+    .rejects_after = 0,
+    .resend_requests_after = 0,
+    .eof = true,
+    .open = false,
+    .established_before_rc = FIXPP_ERR_OK,
+    .established_before = false,
+    .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
+    .close_rc = FIXPP_ERR_OK,
+    .send_rc = FIXPP_ERR_INVALID_HANDLE,
+    .established_rc = FIXPP_ERR_INVALID_HANDLE,
+    .established = false,
+    .garbled_rc = FIXPP_ERR_OK,
+    .garbled = 0};
 
 // Row D14 (ii), the give-up's Logout in flight: the C caller's reads are made after the ending.
 constexpr EdgeBase kInFlightGiveUpBase{.logouts_after = 0,
