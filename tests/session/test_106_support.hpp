@@ -30,10 +30,15 @@
 #include <array>
 #include <asio/buffer.hpp>
 #include <asio/co_spawn.hpp>
+#include <asio/detached.hpp>
 #include <asio/error.hpp>
 #include <asio/io_context.hpp>
 #include <asio/ip/address.hpp>
 #include <asio/ip/tcp.hpp>
+#include <asio/redirect_error.hpp>
+#include <asio/steady_timer.hpp>
+#include <asio/this_coro.hpp>
+#include <asio/use_awaitable.hpp>
 #include <asio/use_future.hpp>
 #include <chrono>
 #include <cstddef>
@@ -65,6 +70,7 @@
 #include "support/blocking_write_transport.hpp"
 #include "support/extract_tag.hpp"
 #include "support/log_capture.hpp"
+#include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
 #include "support/session_test_access.hpp"
 
@@ -375,9 +381,100 @@ public:
         }
         return "<none>";
     }
+    // Each completed write from index from, as a whole frame.
+    [[nodiscard]] std::vector<std::string> completed_frames(std::size_t from) const {
+        std::vector<std::string> out;
+        for (std::size_t i = from; i < d.bw->recorded.size(); ++i) {
+            auto const& w = d.bw->recorded[i];
+            if (w.completed) {
+                out.emplace_back(reinterpret_cast<char const*>(w.bytes.data()), w.bytes.size());
+            }
+        }
+        return out;
+    }
+    // The writes of MsgType type started from index from, completed or not.
+    [[nodiscard]] std::size_t started_since(std::string_view type, std::size_t from) const {
+        std::size_t n = 0;
+        for (std::size_t i = from; i < d.bw->recorded.size(); ++i) {
+            if (fixpp::test_support::extract_tag(d.bw->recorded[i].bytes, 35) == type) ++n;
+        }
+        return n;
+    }
+    // MsgSeqNum(34) of the last write started, or 0.
+    [[nodiscard]] fixpp::session::seqnum_t last_written_seq() const {
+        if (d.bw->recorded.empty()) return 0;
+        return static_cast<fixpp::session::seqnum_t>(
+            std::stoul(fixpp::test_support::extract_tag(d.bw->recorded.back().bytes, 34)));
+    }
+    // The largest MsgSeqNum(34) written, or 0 (a replayed GapFill carries an older one).
+    [[nodiscard]] fixpp::session::seqnum_t max_written_seq() const {
+        fixpp::session::seqnum_t m = 0;
+        for (auto const& w : d.bw->recorded) {
+            auto const v = fixpp::test_support::extract_tag(w.bytes, 34);
+            if (!v.empty()) m = std::max(m, static_cast<fixpp::session::seqnum_t>(std::stoul(v)));
+        }
+        return m;
+    }
 
 private:
     std::deque<std::string> payloads_;  // the spawned sends' payloads, alive with the rig
 };
+
+// The liveness give-up's Logout Text(58) up to its TestReqID.
+inline constexpr std::string_view kGiveUpTextPrefix = "TestRequest unanswered, TestReqID ";
+
+// A holder of the manager's lock. It parks on a timer that only release() cancels, so a drain
+// (poll until no handler is ready) does not spin on it while it holds. Declared before the rig
+// that owns the io_context, and released by a HoldRelease declared after it.
+struct ManagerHold {
+    bool acquired = false;
+    bool released = false;
+    bool done = false;
+    asio::steady_timer* wait = nullptr;  // the holder's timer while it holds
+    void release() {
+        released = true;
+        if (wait != nullptr) wait->cancel();
+    }
+};
+
+inline asio::awaitable<void> hold_manager(fixpp::session::SeqnumManager* m, ManagerHold* h) {
+    auto guard = co_await fixpp::session::seqnum_manager_test_access::mutex(*m).async_lock();
+    if (guard.has_value()) {
+        h->acquired = true;
+        asio::steady_timer t{co_await asio::this_coro::executor,
+                             asio::steady_timer::time_point::max()};
+        h->wait = &t;
+        while (!h->released) {
+            std::error_code ec;
+            co_await t.async_wait(asio::redirect_error(asio::use_awaitable, ec));
+        }
+        h->wait = nullptr;
+    }
+    h->done = true;
+}
+
+// Releases the holder and runs what that makes ready, on every exit of the cell, before the rig's
+// teardown.
+struct HoldRelease {
+    ManagerHold& h;
+    rgs::Scene& s;
+    HoldRelease(ManagerHold& hold, rgs::Scene& scene) : h{hold}, s{scene} {}
+    HoldRelease(HoldRelease const&) = delete;
+    HoldRelease& operator=(HoldRelease const&) = delete;
+    ~HoldRelease() {
+        h.release();
+        s.drain();
+    }
+};
+
+// Starts the holder on the session's executor and runs it to the lock.
+[[nodiscard]] inline bool take_manager_lock(GiveUpRig& r, ManagerHold& hold) {
+    asio::co_spawn(fixpp::test_support::session_executor_of(r.session(), r.d.s.ioc),
+                   hold_manager(&fixpp::session::session_test_access::seqnum_mgr(r.session()),
+                                &hold),
+                   asio::detached);
+    r.d.s.drain();
+    return hold.acquired;
+}
 
 }  // namespace fixpp::test_support::t106
