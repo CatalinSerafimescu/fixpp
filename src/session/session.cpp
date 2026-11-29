@@ -6907,11 +6907,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_ending_respon
     }
     record_disconnected_unless_already_();
     if (!from_admin_rejected && cfg_.reset_on_logout) {
-        co_await asio::this_coro::reset_cancellation_state();
-        if (enter_receipt_reset_point_()) {
-            co_await run_receipt_reset_unit_();
-        }
-        co_await asio::this_coro::reset_cancellation_state(asio::enable_total_cancellation{});
+        FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     co_return fixpp::core::expected_t<void>{};
 }
@@ -7883,13 +7879,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logout_sent_(
         // superseding 024 C3.1's teardown reset for an answered Logout: arm L's reset point,
         // after Disconnected and before phase 1 is told. NextNumIn is not advanced.
         if (resets && cfg_.reset_on_logout) {
-            co_await asio::this_coro::reset_cancellation_state();
-            if (enter_receipt_reset_point_()) {
-                // RT-4: a failure of the unit is logged and not retried. A returned one leaves the
-                // arm's ending as it is without it; a thrown one leaves the arm (fixpp#708).
-                co_await run_receipt_reset_unit_();
-            }
-            co_await asio::this_coro::reset_cancellation_state(asio::enable_total_cancellation{});
+            FIXPP_RECEIVED_LOGOUT_RESET_POINT();
         }
         end_logout_wait();
     }
@@ -8184,13 +8174,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logon_sent_(
         record_state_transition_(fsm_state::Disconnected);
         // Arm S's reset point (contract RR-3).
         if (resets && cfg_.reset_on_logout) {
-            co_await asio::this_coro::reset_cancellation_state();
-            if (enter_receipt_reset_point_()) {
-                // RT-4: a failure of the unit is logged and not retried. A returned one leaves the
-                // arm's ending as it is without it; a thrown one leaves the arm (fixpp#708).
-                co_await run_receipt_reset_unit_();
-            }
-            co_await asio::this_coro::reset_cancellation_state(asio::enable_total_cancellation{});
+            FIXPP_RECEIVED_LOGOUT_RESET_POINT();
         }
         co_return fixpp::core::expected_t<void>{};
     }
