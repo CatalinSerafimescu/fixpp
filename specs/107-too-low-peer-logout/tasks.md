@@ -2441,7 +2441,7 @@ One build or ctest at a time throughout.
 - [X] T165 clang-tidy, cppcheck (the local 2.22 first on PATH) and IWYU on the touched `src/` and `include/` files
   (Article IX §4). Each new finding against `$B` is fixed or dispositioned. A seeded control must be reported in every
   TU. A TU that cppcheck abandons is not clean.
-- [ ] T166 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Targeted sanitizer lanes `linux-clang-asan`, `linux-clang-ubsan` and `linux-clang-tsan` (owner rule; Article
+- [X] T166 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Targeted sanitizer lanes `linux-clang-asan`, `linux-clang-ubsan` and `linux-clang-tsan` (owner rule; Article
   IX §2), over T028's targeted set only. On TSan, the `TooHighLogout107.Claimed*`, `*CloseWaits*` and
   `CloseDuringTheReceipt_*` cells also run with `--repeat until-fail:50` (the owed reset crosses the strand and
   `close()`). A report is a defect until disproven by a reproduction or a client-path analysis. Record each lane's
