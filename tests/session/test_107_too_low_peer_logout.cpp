@@ -5212,7 +5212,11 @@ TEST(TooHighLogout107, ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWa
 // 107 (B126, fixpp#719), ruling R37 (3) (claim-ok: a ruling id): the vetoed twin. Close's body
 // runs after the session read Disconnected, its transport closed, so the veto's Reject is not
 // written (ruling R28 (3), claim-ok: a ruling id); the peer's in-sequence Logout, its own
-// fromAdmin accepting, keeps row D1's reset.
+// fromAdmin accepting, keeps row D1's reset. Ruling R38 (3) (claim-ok: a ruling id): an equality
+// pin. Under ruling R30 (1) the vetoed and the unvetoed readings are equal, so no edit of the
+// veto's handling can change what this cell observes; it pins that observable, no Reject and row
+// D1's reset. A direct witness of the veto here would need a 107 production member, which does not
+// compile on the base.
 TEST(TooHighLogout107,
      ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWait_Vetoed_PollJoined_NoReject) {
     for (auto const role : kRoles) peer_logout_takes_the_owner_in_the_gate_wait(role, true);
@@ -5334,12 +5338,12 @@ TEST(GiveUp107, InSequenceLogout_FromAdminRejects_NoReject) {
     }
 }
 
-// [control] Row D14 (iii) (L-107-1), ruling R38 (1): the rig above with fromAdmin accepting. The
-// peer's Logout below NextNumIn, without 43=Y, arrives while the give-up's Logout is held in its
-// write. The give-up decided the ending before the frame, so the frame is absorbed (105 W-8):
-// nothing written, no fromAdmin, no event and no reset; the give-up's ending then records
-// Disconnected. A frame routed past the absorb would reach the accepting fromAdmin and reset under
-// the knob, which is why fromAdmin accepts here.
+// [control] Row D14 (iii) (L-107-1), ruling R38 (1) (claim-ok: a ruling id): the rig above with
+// fromAdmin accepting. The peer's Logout below NextNumIn, without 43=Y, arrives while the
+// give-up's Logout is held in its write. The give-up decided the ending before the frame, so the
+// frame is absorbed (105 W-8): nothing written, no fromAdmin, no event and no reset; the give-up's
+// ending then records Disconnected. A frame routed past the absorb would reach the accepting
+// fromAdmin and reset under the knob, which is why fromAdmin accepts here.
 void give_up_in_flight_too_low_logout_absorbed(session_role role) {
     SCOPED_TRACE(role_name(role));
     auto const st = std::make_shared<t105::gate_store_state>();

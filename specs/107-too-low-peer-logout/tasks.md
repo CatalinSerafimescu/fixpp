@@ -2031,7 +2031,13 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
   and T128a's cell *(ruling R32 (3))*.
 - [X] T131 [US4] In `$M`'s `src/session/session.cpp`: M28: suppress the Reject where fixpp's Logout is the response. RED:
   `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset` and
-  `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`.
+  `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`. *(Ruling R38 (2).)* M28's arm (a), row D1's
+  site in `on_inbound_active_logout_`, has no 107 cell; T126's controls kill it by their assertions:
+  `ResetOnLogout104.ReceiptEndsBeforeResetPoint_NoReset_FromAdminReject`,
+  `ResetOnLogout104.CloseOutThenFromAdminReject_RejectRefusedBeforeToAdmin_NoClose` and
+  `AdminEmitToAdminCoverageTest.Reject_LogoutVeto`. `BothRolesBothHolds/Lo5.CloseFromFromAdminWhileTheEndingIsHeld_ExactlyOneLogout/*RejectHeld`
+  reads its setup witness only, and `AdminEmitToAdminCoverageTest.Reject_LogoutVeto_Throw`'s abort (exit 134) is a
+  witness, not a kill, as in R32 (1).
 
 ---
 
