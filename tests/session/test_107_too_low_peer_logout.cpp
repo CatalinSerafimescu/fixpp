@@ -1030,7 +1030,8 @@ TEST(TooLowPeerLogout107, Toml_ResetOnLogout_Resets) {
 // close()'s phase-1 Logout held in its store call and the state still LogonReceived (row D15's
 // window). W is what the frame drew, read when its handling returned; in the second window
 // close()'s own Logout completes after the release and is not the frame's.
-void logon_received_too_low(bool const phase_one_in_flight, bool const rejects = false) {
+void logon_received_too_low(bool const phase_one_in_flight, bool const rejects = false,
+                            std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(
         std::string{phase_one_in_flight ? "phase 1's Logout in flight" : "close() in its flush"} +
         (rejects ? ", fromAdmin rejects" : ""));
@@ -1117,6 +1118,7 @@ void logon_received_too_low(bool const phase_one_in_flight, bool const rejects =
     // Rejected, no reset: NextNumOut one past close()'s Logout; the store's NextNumIn, which the
     // superseded Logon arm did not advance.
     t107::StoreReading const kept{{own_seq + 1U, 1U}};
+    if (out != nullptr) *out = got;
     t107::expect_o5(got,
                     t107::O5{.R = rejects ? kept : t107::StoreReading{{1U, 1U}},
                              .fA = 1,
@@ -1939,6 +1941,7 @@ struct ColdRun {
     std::size_t inbound_persists_before = 0;  // "in+1" writes before the mark (the known positive)
     std::size_t inbound_persists = 0;         // "in+1" writes after the mark
     std::optional<fsm_state> state_after;     // the state once the frame was handled
+    bool authz_failed = false;                // the mTLS gate's event (LogonSent)
 };
 
 [[nodiscard]] std::size_t in_plus_one(t104::StoreLog const& log, std::size_t from, std::size_t to) {
@@ -2061,6 +2064,7 @@ void feed_cold(Cold107& c, ColdFrame const& frame, ColdRun& o) {
     feed_cold(c, frame, o);
     o.got.on_logout = c.app->logouts;
     o.state_after = s.state();
+    o.authz_failed = t104::compid_authorization_failed(*s.session);
     o.got.end = cold_end(o, s.state(), false);
     o.got.R = c.store();
     o.setup = true;
@@ -2950,7 +2954,9 @@ struct InsideFromAdmin {
 // the peer's GapFill with the mock clock not moved, or T on the mock clock with nothing filled.
 enum class ack_by : std::uint8_t { next_num_in_passes_s, bound_t };
 
-void mark_from_admin_at_receipt(session_role role, ack_by by) {
+// out, when set, receives the cell's reading (the parity cells read it, T144).
+void mark_from_admin_at_receipt(session_role role, ack_by by,
+                                std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(std::string{role_name(role)} +
                  (by == ack_by::next_num_in_passes_s ? ", NextNumIn passes S" : ", T"));
     High107 h{role, kMarkT};
@@ -2985,6 +2991,7 @@ void mark_from_admin_at_receipt(session_role role, ack_by by) {
     EXPECT_EQ(h.s.count("5", ack_mark), 1U)
         << "the named event did not acknowledge: " << h.s.written(ack_mark);
     auto const got = h.read(t107::ending::eof_at_once, h.s.state() == fsm_state::Disconnected);
+    if (out != nullptr) *out = got;
     t107::expect_o5(got,
                     t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
                              .fA = 1,
@@ -3288,7 +3295,8 @@ void reject_while_pending(High107& h, t107::logout_answer later = t107::logout_a
 
 // ── T105 / T106: row D11a, a later frame's ending claims the mark (Arm B on a too-low order) ──
 
-void claimed_by_later_ending(session_role role, bool vetoed) {
+void claimed_by_later_ending(session_role role, bool vetoed,
+                             std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     High107 h{role, kMarkT};
     if (vetoed) h.app->on_logout = t107::logout_answer::reject;
@@ -3298,6 +3306,7 @@ void claimed_by_later_ending(session_role role, bool vetoed) {
     auto const got =
         h.read(t107::ending::eof_at_once, r.has_value() && h.s.state() == fsm_state::Disconnected);
     EXPECT_EQ(h.phase(), 0) << "the ending did not claim the mark";
+    if (out != nullptr) *out = got;
     if (!vetoed) {
         // The ResendRequest at 2 and the ending's Logout at 3, then the reset.
         t107::expect_o5(got,
@@ -3401,7 +3410,8 @@ static_assert(std::chrono::milliseconds{kWitnessGraceMs} + std::chrono::millisec
 // run_logout_phase1 returns session_logout_timeout to close's body (the result M51 arm (f) keys
 // on). The witness: close() returned within the grace in real time, so phase 1's arm, not the
 // grace timer's, ended the race.
-void claimed_by_graceful_close(session_role role, bool vetoed) {
+void claimed_by_graceful_close(session_role role, bool vetoed,
+                               std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     t104::Rol104 r{
         t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
@@ -3431,6 +3441,7 @@ void claimed_by_graceful_close(session_role role, bool vetoed) {
     got.on_logout = r.app->on_logout_calls;
     read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
     got.end = returned ? t107::ending::close_after_wait : t107::ending::stays_active;
+    if (out != nullptr) *out = got;
     // The ResendRequest at 2 and close's Logout at 3; vetoed, the Reject at 4.
     t107::expect_o5(got,
                     t107::O5{.R = vetoed ? std::pair<seqnum_t, seqnum_t>{5U, 2U}
@@ -3505,7 +3516,7 @@ constexpr std::uint32_t kGiveUpMarkT = 40000;
 
 // Row D11c: the TestRequest written at L + T, unanswered, the give-up at G. The give-up's claim
 // moves the mark; its leaf writes the Logout, its tail resets.
-void claimed_by_give_up(session_role role, bool vetoed) {
+void claimed_by_give_up(session_role role, bool vetoed, std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     auto const st = std::make_shared<t105::gate_store_state>();
     auto const rp = give_up_rig(role, st, kGiveUpMarkT);
@@ -3535,6 +3546,7 @@ void claimed_by_give_up(session_role role, bool vetoed) {
     got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
                                                        : t107::ending::stays_active;
     std::string const text = std::string{kGiveUpTextPrefix107} + r.completed_field("1", 112);
+    if (out != nullptr) *out = got;
     // Vetoed, no reset: NextNumOut is one past the last frame written.
     auto const out_unchanged = last_written_seq(r) + 1U;
     t107::expect_o5(got,
@@ -3624,7 +3636,7 @@ struct ManagerHoldRelease107 {
 // advance into it: its NextNumIn reads 1 with or without a reset, and its NextNumOut does not
 // follow every frame written. The reset reads {1, 1}; "no reset" reads the store as it was before
 // the release, with the manager's numbers read beside it.
-void bound_claim_refused(session_role role, bool vetoed) {
+void bound_claim_refused(session_role role, bool vetoed, std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     ManagerHold107 hold;
     t106::GiveUpRig r{role, t106::GiveUpParams{.logout_ms = kGiveUpMarkT}, [](SessionConfig& c) {
@@ -3695,6 +3707,7 @@ void bound_claim_refused(session_role role, bool vetoed) {
         EXPECT_EQ(m.in, 2U) << "the manager's NextNumIn";
     }
     ASSERT_TRUE(r_before_release.has_value()) << "the store could not be read before the release";
+    if (out != nullptr) *out = got;
     t107::expect_o5(
         got,
         t107::O5{.R = vetoed ? *r_before_release : std::pair<seqnum_t, seqnum_t>{1U, 1U},
@@ -5350,6 +5363,64 @@ TEST(GiveUp107, InSequenceLogout_FromAdminRejects_NoReject) {
     }
 }
 
+// Rows D14 (i) and D14 (ii) with fromAdmin accepting, the rig above (T144's parity rows; out
+// receives the reading). From research's enumeration: as rows D1 and D9 after 107 with the leaf
+// writing none (fixpp's own Logout is in flight): the event, fromAdmin once, no Reject,
+// Disconnected, and the reset under the knob.
+void give_up_in_flight_peer_logout_accepted(session_role role, peer_logout_at at,
+                                            std::optional<t107::O5>* out = nullptr) {
+    SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{peer_logout_at_name(at)} +
+                 ", fromAdmin accepts");
+    auto const st = std::make_shared<t105::gate_store_state>();
+    auto const rp = give_up_rig(role, st, kGiveUpMarkT);
+    auto& r = *rp;
+    ASSERT_TRUE(r.d.to_active()) << "setup";
+    auto const mark = r.d.bw->recorded.size();
+    auto const ev = t107::mark_reset_events(r.session());
+    int const fa_before = r.d.app->from_admin_logouts;
+    int const lo_before = r.d.app->logouts;
+    auto const l = r.last_inbound();
+    r.at(l + r.threshold());
+    ASSERT_EQ(r.completed_since("1", mark), 1U) << "setup: no TestRequest at L + T";
+    r.hold_write_of("5");
+    r.at(t106::give_up_instant_written(l, r.threshold(), l + r.threshold()));
+    ASSERT_EQ(r.records(), 1U) << "setup: no give-up record at G";
+    ASSERT_TRUE(r.d.parked()) << "setup: the give-up's Logout's write is not held";
+    ASSERT_TRUE(session_test_access::logout_in_flight(r.session()))
+        << "setup: the give-up's Logout is not in flight";
+    ASSERT_EQ(r.d.s.state(), fsm_state::Active) << "setup: the session left Active at G";
+    seqnum_t const n = r.d.s.next_in();
+    auto fut = r.d.s.feed_spawn(r.d.s.logout(peer_logout_seq(at, n)));
+    (void)r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow / 4);
+    r.d.release();
+    bool const returned = r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow);
+    EXPECT_TRUE(returned) << "the peer's Logout's frame did not return";
+    (void)r.d.s.pump_until([&] { return session_test_access::liveness_count(r.session()) == 0; },
+                           kHoldWindow);
+    auto const own_seq = give_up_logout_seq(r, mark);
+    ASSERT_TRUE(own_seq.has_value()) << "the give-up's Logout was not recorded";
+    t107::O5 got;
+    got.R = gate_out_in(*st);
+    got.ev = t107::reset_events_since(r.session(), ev);
+    got.fA = r.d.app->from_admin_logouts - fa_before;
+    got.on_logout = r.d.app->logouts - lo_before;
+    read_w_rj(without_own_logout(completed_frames(r, mark), *own_seq), got);
+    got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                       : t107::ending::stays_active;
+    if (out != nullptr) *out = got;
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 1},
+                    "the give-up's Logout in flight, fromAdmin accepts");
+}
+
 // [control] Row D14 (iii) (L-107-1), ruling R38 (1) (claim-ok: a ruling id): the rig above with
 // fromAdmin accepting. The peer's Logout below NextNumIn, without 43=Y, arrives while the
 // give-up's Logout is held in its write. The give-up decided the ending before the frame, so the
@@ -5496,7 +5567,8 @@ TEST(GiveUp107, ValidationOff_LogoutNotAbsorbed_FromAdminOnce_Resets) {
 // before the close, holds in its store call with the state Active. The peer's Logout then arrives
 // at, below or above NextNumIn. The store is released after the frame has run as far as it can
 // while it is held; R is read at close()'s return.
-void close_in_flight_peer_logout(session_role role, peer_logout_at at, bool rejects) {
+void close_in_flight_peer_logout(session_role role, peer_logout_at at, bool rejects,
+                                 std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{peer_logout_at_name(at)} +
                  (rejects ? ", fromAdmin rejects" : ""));
     t104::Rol104 r{role};
@@ -5541,6 +5613,7 @@ void close_in_flight_peer_logout(session_role role, peer_logout_at at, bool reje
     // Rejected, no reset: NextNumOut one past close()'s Logout; NextNumIn advanced only by a frame
     // at NextNumIn (row D1's persist).
     t107::StoreReading const kept{{own_seq + 1U, at == peer_logout_at::next_num_in ? n + 1U : n}};
+    if (out != nullptr) *out = got;
     t107::expect_o5(got,
                     t107::O5{.R = rejects ? kept : t107::StoreReading{{1U, 1U}},
                              .fA = 1,
@@ -6111,6 +6184,70 @@ void expect_parity(std::vector<PRow> const& rows, bool reset, int fA, std::strin
         p.route_what = "the plain reply, Disconnected and the event";
         rows.push_back(std::move(p));
     }
+    if (knob && !rejects) {
+        // The rows whose rigs live in their own cells' helpers, read through each helper's out
+        // parameter; the knob-on arm with fromAdmin accepting only.
+        auto const helper_row = [&](std::string row, std::optional<t107::O5> const& got,
+                                    t107::ending end, std::size_t ev, t107::written w,
+                                    bool no_on_logout, std::string what) {
+            PRow p;
+            p.row = std::move(row);
+            p.setup = got.has_value();
+            p.why = "the helper's setup";
+            if (got) {
+                p.R = got->R;
+                p.fA = got->fA;
+                p.Rj = static_cast<int>(got->Rj);
+                p.route = got->end == end && got->ev == std::optional<std::size_t>{ev} &&
+                          got->W == w && (no_on_logout ? got->on_logout == 0 : got->on_logout == 1);
+            }
+            p.route_what = std::move(what);
+            rows.push_back(std::move(p));
+        };
+        std::optional<t107::O5> o;
+        mark_from_admin_at_receipt(role, ack_by::next_num_in_passes_s, &o);
+        helper_row("D10", o, t107::ending::eof_at_once, 1U, t107::written::plain, false,
+                   "the bound's plain acknowledgement, EOF, the event");
+        o.reset();
+        claimed_by_later_ending(role, false, &o);
+        helper_row("D11a", o, t107::ending::eof_at_once, 0U, t107::written::text, false,
+                   "the later ending's Logout, EOF");
+        o.reset();
+        claimed_by_graceful_close(role, false, &o);
+        helper_row("D11b", o, t107::ending::close_after_wait, 0U, t107::written::plain, false,
+                   "close's Logout, close() returned");
+        o.reset();
+        claimed_by_give_up(role, false, &o);
+        helper_row("D11c", o, t107::ending::eof_at_once, 0U, t107::written::text, false,
+                   "the give-up's Logout, Disconnected");
+        o.reset();
+        bound_claim_refused(role, false, &o);
+        helper_row("D11d", o, t107::ending::eof_at_once, 0U, t107::written::text, false,
+                   "the Logout in flight, Disconnected");
+        o.reset();
+        give_up_in_flight_peer_logout_accepted(role, peer_logout_at::next_num_in, &o);
+        helper_row("D14 (i)", o, t107::ending::eof_at_once, 1U, t107::written::none, false,
+                   "nothing written for the peer's Logout, Disconnected, the event");
+        o.reset();
+        give_up_in_flight_peer_logout_accepted(role, peer_logout_at::above, &o);
+        helper_row("D14 (ii)", o, t107::ending::eof_at_once, 1U, t107::written::none, false,
+                   "nothing written for the peer's Logout, Disconnected, the event");
+        o.reset();
+        close_in_flight_peer_logout(role, peer_logout_at::next_num_in, false, &o);
+        helper_row("D15 at NextNumIn", o, t107::ending::close_after_wait, 1U, t107::written::none,
+                   false, "nothing written for the peer's Logout, close() returned, the event");
+        o.reset();
+        close_in_flight_peer_logout(role, peer_logout_at::below, false, &o);
+        helper_row("D15 below NextNumIn", o, t107::ending::close_after_wait, 1U,
+                   t107::written::none, false,
+                   "nothing written for the peer's Logout, close() returned, the event");
+        if (role == session_role::acceptor) {
+            o.reset();
+            logon_received_too_low(true, false, &o);
+            helper_row("F1", o, t107::ending::close_after_wait, 0U, t107::written::none, true,
+                       "LogonReceived: nothing written, no event, no onLogout, close() returned");
+        }
+    }
     {
         auto const o = run_logout_sent(role, knob, answer, plain_logout(5));
         rows.push_back(prow_of("A7", o, 0U, 0, cold_ended(o) && o.woken == 1,
@@ -6313,8 +6450,9 @@ TEST(Parity107, MsgSeqNumInvalid_SameReadingOnEveryRoute) {
             c.r.app->session = s.session.get();
         });
         refused = o.state_after == std::optional<fsm_state>{fsm_state::Disconnected} &&
-                  o.got.ev == 0 && o.got.W == t107::written::none;
-        rows.push_back(prow_of("A4", o, 0U, 0, refused, "Disconnected, nothing written, no event"));
+                  o.authz_failed && o.got.ev == 0 && o.got.W == t107::written::none;
+        rows.push_back(prow_of("A4", o, 0U, 0, refused,
+                               "the gate's event, Disconnected, nothing written, no reset event"));
     }
     return rows;
 }
@@ -6436,10 +6574,10 @@ TEST(Parity107, AcceptorFirstFrame_SameReadingOnEveryRoute) {
             p.in_before = o.R_before ? o.R_before->second : 0U;
             p.fA = o.got.fA;
             p.Rj = o.got.Rj;
-            p.route = s.state() != fsm_state::Active && o.got.ev == 0 &&
+            p.route = s.state() == fsm_state::Disconnected && o.got.ev == 0 &&
                       o.got.W == t107::written::none && c.app->logouts == 0;
         }
-        p.route_what = "no session: not Active, nothing written, no event, no onLogout";
+        p.route_what = "no session: Disconnected, nothing written, no event, no onLogout";
         expect_parity({p}, false, 0, "the acceptor's first frame");
     }
 }
