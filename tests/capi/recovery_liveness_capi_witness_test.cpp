@@ -1618,6 +1618,13 @@ bool edge_on_strand(CSession& s, Fn fn) {
 }
 
 bool edge_lower_cap(CSession& s) {
+    // An initiator's Session is published to lookup() after its open() has written the Logon, so
+    // a peer that has read the Logon can look before the publish; wait for it within kStepBudget.
+    auto const until = steady::now() + kStepBudget;
+    while (!edge_session_of(s)) {
+        if (steady::now() >= until) return false;
+        std::this_thread::sleep_for(kSlice);
+    }
     return edge_on_strand(s, [](fixpp::session::Session& q) {
         fixpp::session::session_test_access::lower_inbound_entry_cap(
             q, fixpp::wire::default_max_offset_entries);

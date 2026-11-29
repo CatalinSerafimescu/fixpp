@@ -6073,7 +6073,7 @@ struct PRow {
     p.store_seen = o.run.store_before.has_value() && o.run.store_before->second > 1U;
     p.adv = adv;
     p.fA = o.run.got.fA;
-    p.Rj = o.run.got.Rj;
+    p.Rj = static_cast<int>(o.run.got.Rj);
     p.want_rj = want_rj;
     p.route = route;
     p.route_what = std::move(route_what);
@@ -6091,7 +6091,7 @@ struct PRow {
     p.store_seen = o.R_before.has_value() && o.R_before->second > 1U;
     p.adv = adv;
     p.fA = o.got.fA;
-    p.Rj = o.got.Rj;
+    p.Rj = static_cast<int>(o.got.Rj);
     p.want_rj = want_rj;
     p.route = route;
     p.route_what = std::move(route_what);
@@ -6260,7 +6260,7 @@ void expect_parity(std::vector<PRow> const& rows, bool reset, int fA, std::strin
                                     r.has_value() && h.s.state() == fsm_state::Disconnected);
             p.R = got.R;
             p.fA = got.fA;
-            p.Rj = got.Rj;
+            p.Rj = static_cast<int>(got.Rj);
             p.route = got.end == t107::ending::eof_at_once && got.ev == 1 &&
                       got.W == t107::written::plain;
         }
@@ -6590,7 +6590,7 @@ TEST(Parity107, IdentityRefused_SameReadingOnEveryRoute) {
             auto const got = h.read(t107::ending::eof_at_once, true);
             p.R = got.R;
             p.fA = got.fA;
-            p.Rj = got.Rj;
+            p.Rj = static_cast<int>(got.Rj);
             p.route = !h.s.session->is_open() && h.s.state() == fsm_state::Disconnected;
         }
         p.route_what = "the late parse failure's close";
@@ -6657,7 +6657,7 @@ TEST(Parity107, AcceptorFirstFrame_SameReadingOnEveryRoute) {
             p.R = c.store();
             p.in_before = o.R_before ? o.R_before->second : 0U;
             p.fA = o.got.fA;
-            p.Rj = o.got.Rj;
+            p.Rj = static_cast<int>(o.got.Rj);
             p.route = s.state() == fsm_state::Disconnected && o.got.ev == 0 &&
                       o.got.W == t107::written::none && c.app->logouts == 0;
         }

@@ -2562,7 +2562,7 @@ struct LateCell {
     [[nodiscard]] seqnum_t durable_next_inbound() { return durable_next(direction_t::inbound); }
 
     // The same read for either direction (107 T038 reads NextNumOut too).
-    [[nodiscard]] seqnum_t durable_next(direction_t dir) {
+    [[nodiscard]] seqnum_t durable_next(direction_t which) {
         release();
         FileStoreFactory factory{file_cfg()};
         auto minted =
@@ -2574,8 +2574,8 @@ struct LateCell {
         MessageStore& store = **minted;
         auto fut = asio::co_spawn(
             fix.ioc,
-            [&store, dir]() -> asio::awaitable<fixpp::core::expected_t<seqnum_t>> {
-                co_return co_await store.next_seqnum(dir, false);
+            [&store, which]() -> asio::awaitable<fixpp::core::expected_t<seqnum_t>> {
+                co_return co_await store.next_seqnum(which, false);
             },
             asio::use_future);
         if (!fixpp::test_support::pump_until_ready(fix.ioc, fut,

@@ -517,6 +517,11 @@ add_session_105_bucket(session_107_tests "session;107"
 # 107 T040: TooLowPeerLogout107.Toml_ResetOnLogout_Resets drives the SessionConfig load_toml_config
 # returns.
 target_link_libraries(session_107_tests PRIVATE fixpp::config_toml)
+# MSVC C1128: under the debug configuration this TU's section count exceeds the default
+# COFF object-format limit. /bigobj lifts the 2^16 cap.
+target_compile_options(session_107_tests PRIVATE
+  $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
+)
 
 # 103 T023: test_reset_seqnum_policy_matrix.cpp's AS5 cells use mock_reconnect_factory.hpp's
 # FaultStoreFactory, whose header includes the mock transport.
