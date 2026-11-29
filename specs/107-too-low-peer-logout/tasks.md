@@ -759,9 +759,14 @@ to the re-pinned 105 T143b cells.
   recorded witness. Release (`$M`'s `linux-clang-release`, the assertion compiled out): GREEN under M6, since `close()`'s
   wait condition `reset_unit_in_flight_` alone keeps it waiting, so M6 is equivalent outside Debug. Both readings are in
   the evidence file (US1's mutant table and its release addendum).
-- [ ] T052 [US1] In `$M`'s `src/session/session.cpp`: M7: widen the predicate (drop the PossDupFlag term, then the too-low term, as two arms). RED: the
+- [X] T052 [US1] In `$M`'s `src/session/session.cpp`: M7: widen the predicate (drop the PossDupFlag term, then the too-low term, as two arms). RED: the
   FR-006 controls of T091 and T136, and `LogoutWait105.PeerLogoutPossDupY_BelowNextNumIn_EndsWait`.
   *(Ruling R31 (5):)* open until T064, T065, T091 and T136 exist; M7 is re-read then.
+  *(Ruling R40 (1):)* retired as equivalent by construction. The condition: at every call site of
+  `is_receipt_too_low_logout_`, each term the mutant drops is implied by the guard under which that call site is
+  reached. Re-derive it: list the call sites with `git grep -n 'is_receipt_too_low_logout_(' -- src`, read each one
+  with the guard it is reached under, and check that every dropped term follows from that guard. If a route is found
+  where a dropped term is not implied, M7 is reopened with a cell.
 - [X] T053 [US1] In `$M`'s `src/session/session.cpp`: M8: drop the event. RED: `KnobOn_*` and `KnobOff_*`.
 - [X] T054 [US1] In `$M`'s `src/session/session.cpp`: M10: reset on a `toAdmin` throw or a failed assign (ignore the leaf's error). RED:
   `ReplyEndings_ToAdminThrow` and `ReplyEndings_AssignFailure`.
@@ -2170,7 +2175,7 @@ RED, or a recorded ruling.
 
 ## Phase 12: The C ABI (ruling R4), surfaces and records (research decisions D6, D7; contract C-5, C-7, C-8)
 
-- [ ] T146 The R4 head half (MANDATORY). Run T029's `Capi107Edge.*` cells, unmodified, at `H8`
+- [X] T146 The R4 head half (MANDATORY). Run T029's `Capi107Edge.*` cells, unmodified, at `H8`
   (`capi_recovery_liveness`), on every route T029 names. Each arm first reads T029's reach witness (its route reached
   and its parse failed); an arm without it is recorded "not reached", never "equal", and goes to the orchestrator
   before the first labelled push (Gate A round 1, N-3). *(Ruling R30 (2), (4).)* A Logout arm is "equal by construction" (T029's
@@ -2182,26 +2187,26 @@ RED, or a recorded ruling.
     the orchestrator is told before the first labelled push.
   - *(Ruling R34 (6).)* An Arm D row (row D4: a 43=Y Logout whose 122 is later than its 52): a C-reachable event
     change, read and recorded here beside the routes above.
-- [ ] T147 *(conditional on T146 "any difference")* `include/fix/c_api/version.h`: `FIXPP_C_ABI_VERSION_MINOR`
+- [X] T147 *(conditional on T146 "any difference")* `include/fix/c_api/version.h`: `FIXPP_C_ABI_VERSION_MINOR`
   20, and a 1.20 history entry marked **BREAKING** (Article X §7). It is behaviour only, with no new symbol, and names
   the edge and the routes T146 found.
-- [ ] T148 *(conditional on T146)* `include/fix/c_api/session.h` (comments only; never clang-formatted): the
+- [X] T148 *(conditional on T146)* `include/fix/c_api/session.h` (comments only; never clang-formatted): the
   `BREAKING (C-ABI 1.20, [const §X.7]; 107)` clause on `fixpp_session_close` and/or `fixpp_session_send` and/or
   `fixpp_session_is_established`, whichever T146 found differing, each stating the condition (a Logout that fails the
   dictionary parse on a C session with inbound validation off, on the named route).
-- [ ] T149 *(conditional on T146)*:
+- [X] T149 *(conditional on T146)*:
   - Version-pin census: `git grep -nE 'MINOR 19|1\.19' -- include tests bindings tools ci examples` (known positive:
     `CapiVersion.CApiVersionIsExactly_1_19_0`). Classify each hit as "pins the minor" (moved to 1.20) or "history".
   - Re-record `tools/capi_freeze.sha256` (`sha256sum` of the touched headers) and run `tools/check_capi_freeze.sh`.
   - Run `gh release list --exclude-drafts` on the fixpp repo, with a known positive (another repo's listing). An empty
     answer keeps the MINOR bump; a non-empty one stops and goes to the orchestrator.
   - Record all three.
-- [ ] T150 Re-run T015's no-C-reach recipe at the head, with its seeded positive: a scratch `reset_on_logout` line
+- [X] T150 Re-run T015's no-C-reach recipe at the head, with its seeded positive: a scratch `reset_on_logout` line
   in `$M`'s `include/fix/c_api/session.h` must be reported, then restored. It must print nothing at the head (C-5.1,
   C-9.13).
-- [ ] T151 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-run T021's size-pin census at the head. Every hit that covers `Session` is re-read and updated in
+- [X] T151 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-run T021's size-pin census at the head. Every hit that covers `Session` is re-read and updated in
   the same commit as T112 (none is expected). The full `-k 0` builds of T168 and T170 confirm no pin was missed.
-- [ ] T152 `spec/behaviors-and-limitations.md` (the LIVE file), amended in place: "*(Amended <date>, 107:)*", naming
+- [X] T152 `spec/behaviors-and-limitations.md` (the LIVE file), amended in place: "*(Amended <date>, 107:)*", naming
   what each clause said (research decision D7). **B-104-1**:
   - Its title and first sentence become: every received peer Logout that ends the session resets at its reset point,
     after Disconnected, **except** the frame classes of research decision D9's table that get no reset (MsgSeqNum(34)
@@ -2219,7 +2224,7 @@ RED, or a recorded ruling.
   - The event sentence names the routes that emit it.
   - Its "Against QuickFIX" sentence keeps DQ-9, DQ-10, DQ-11 and DQ-13, keeps DQ-14 for the checks only, and retires
     DQ-12 (except D11f) and DQ-12a.
-- [ ] T153 `spec/behaviors-and-limitations.md`, the same live file:
+- [X] T153 `spec/behaviors-and-limitations.md`, the same live file:
   - **B-103-7**: "The too-high Logout reaches no `fromAdmin`" and "QuickFIX C++ calls `fromAdmin` at receipt; fixpp
     does not (Risk R8)" are retired. It now reaches `fromAdmin` once (at receipt on the mark route), and a rejecting
     one's veto travels to the acknowledgement, where its Reject follows the acknowledging or claiming Logout (I-3,
@@ -2227,7 +2232,7 @@ RED, or a recorded ruling.
   - **B-103-10** gains the exception for the peer's own Logout (the receipt of B-104-1).
   - **B-103-14**: unchanged (D10 cites its FIX 4.4 quotation). Record that.
   - **B-103-15**: untouched for a Logout absorbed by W-8. Record that.
-- [ ] T154 `spec/behaviors-and-limitations.md`, the same live file:
+- [X] T154 `spec/behaviors-and-limitations.md`, the same live file:
   - **B-105-2**: "The peer's Logout ends the wait at any MsgSeqNum(34) and draws no reply" gains:
     - it is delivered to `fromAdmin` at any number except a PossDup one below NextNumIn, with validation on or off;
     - a rejecting one writes no Reject (R8) and suppresses the reset, and a throw ends with `app_callback_threw`;
@@ -2240,12 +2245,12 @@ RED, or a recorded ruling.
     and the QuickFIX/Go NextNumIn cell ("not advanced").
   - Mirror each Departures change in `specs/105-transport-liveness/spec.md`'s "Departures from QuickFIX", with an
     "*(Amended <date>, 107:)*" marker.
-- [ ] T155 `specs/104-sequence-reset-fidelity/spec.md` (104's Departures table): DQ-12 is retired except for
+- [X] T155 `specs/104-sequence-reset-fidelity/spec.md` (104's Departures table): DQ-12 is retired except for
   D11f; DQ-12a is retired; DQ-14 keeps "no CompID or SendingTime check" and drops "or `fromAdmin`", and *(ruling R13)*
   its "resets" gains research decision D9's frame classes: those arms read MsgSeqNum(34) and PossDupFlag(43) for the
   reset and `fromAdmin` only, while the frame still ends the wait or the arm. Each row gets an
   "*(Amended <date>, 107:)*" marker. This edit is charged by the line-citation gate; T174 runs `--shift-audit`.
-- [ ] T156 `spec/behaviors-and-limitations.md`: a new section `## 107 — a received peer Logout that ends the session
+- [X] T156 `spec/behaviors-and-limitations.md`: a new section `## 107 — a received peer Logout that ends the session
   (<date>)`.
   - **B-107-1** states the class and its frame-class table (research decision D9's, row for row: the same classes,
     dispositions and reasons, with E2-upper per R10, and rows D4 and D7 widened per R11), and research decision D10's
@@ -2314,16 +2319,16 @@ RED, or a recorded ruling.
   With validation off none is absorbed (data-model E-12 step 0). The give-up owns the end (105 C-2 W-8; row D14 (iii)). Its follow-up
   issue is filed by the orchestrator: **(orchestrator)** `gh issue create` on the fixpp repo, labelled from
   `gh label list` at creation. Write the number into the row.
-- [ ] T157a `spec/behaviors-and-limitations.md`: *(Ruling R18; flagged for the owner's review at merge.)* `L-497-1`
+- [X] T157a `spec/behaviors-and-limitations.md`: *(Ruling R18; flagged for the owner's review at merge.)* `L-497-1`
   gains condition (7), conditions only, in the form 106 gave condition (6): *Received-Logout endings* (107). The routes
   on which a received peer Logout ends the session (B-107-1's class) are ungated work, at most once per connection,
   like condition (3)'s Logon chain, Reject and resend (544 R-6/R-7); no zero is claimed for the received-Logout ending
   routes (the receipt sub-arm and the owed-reset unit). The row's amendment marker reads "*(Amended <date>, 107:
   condition (7) was added; ruling R18, flagged for the owner's review at merge.)*". No count and no measured reading
   goes into the row: T163c's readings go to the evidence file.
-- [ ] T158 `spec/behaviors-and-limitations.md`: Close T026: re-run its grep on the edited live file. Every hit must now be amended, retired, new or
+- [X] T158 `spec/behaviors-and-limitations.md`: Close T026: re-run its grep on the edited live file. Every hit must now be amended, retired, new or
   ruled unaffected. Also confirm that fixpp#734 is open (`gh issue view 734`) and is cited by B-107-1's 1409 row.
-- [ ] T159 Brain pages, PRE-PUSH, in the PR before CI (the late-docs rule):
+- [X] T159 Brain pages, PRE-PUSH, in the PR before CI (the late-docs rule):
   - `brain/components/session.md` gains a 107 section: why the class is defined once (R7), why `fromAdmin` comes after
     fixpp's Logout (R1), why no Reject after fixpp's own Logout (R8), the mark's receipt (U-7), the owed claim reset
     (U-8), and what was rejected (each "Alternatives" of research decisions D1 to D11).
@@ -2332,10 +2337,10 @@ RED, or a recorded ruling.
     change owed; record the reading).
   - If T146 bumped the ABI, `brain/components/c-api.md` records C-ABI 1.20.
   - Cite source, not the page.
-- [ ] T160 Brain checks: `python3 tools/check_brain.py --self-test`, `gate` and `census`, the steps of
+- [X] T160 Brain checks: `python3 tools/check_brain.py --self-test`, `gate` and `census`, the steps of
   `.github/workflows/brain-freshness.yml`, then the wrapper PARENT
   `research/G19-fix-fpml-iso20022/tools/brain-external-sweep.sh`. Record its non-zero execution count.
-- [ ] T161 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Supersession close (T027): at the head, run `git grep -n '107 (' -- src include tests` and
+- [X] T161 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Supersession close (T027): at the head, run `git grep -n '107 (' -- src include tests` and
   `git grep -n '107 D' -- src include tests`. Read each hit against research's Supersession table (as amended by T001).
   Every row must be named by a comment at the code it changes, and no comment may carry a result. A comment naming a
   supersession that the table lacks goes to the orchestrator.
