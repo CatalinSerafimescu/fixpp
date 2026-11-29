@@ -31,6 +31,7 @@
 #include <fixpp/session/seqnum.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
+#include <fixpp/wire/offset_table.hpp>
 #include <fstream>
 #include <functional>
 #include <memory>
@@ -323,6 +324,8 @@ struct EngineRun {
     int rejections_returned = 0;
     std::string wire;                        // what the peer read after the mark
     std::vector<t107::CallbackEntry> after;  // the callbacks after the mark
+    seqnum_t in_before = 0;                  // the manager's NextNumIn before the Logout
+    t107::StoreReading store_before;         // the scene's store before the Logout
 };
 
 // Engine107 with the knob and fromAdmin's answer; arm, when set, runs before the Logout at 3 is
@@ -344,6 +347,8 @@ struct EngineRun {
     int const fa_before = c.app->from_admin_count("5");
     int const lo_before = c.app->logouts;
     auto const ev = t107::mark_reset_events(*c.sess);
+    o.in_before = c.next_in();
+    o.store_before = c.store();
     c.rig.peer.send(c.rig.msg("5", 3));
     bool const eof = c.peer_eof_at_once("TooLowPeerLogout107", &o.got.R);
     o.got.ev = t107::reset_events_since(*c.sess, ev);
@@ -1302,6 +1307,8 @@ struct StimulusRun {
     int const fa_before = c.app->from_admin_count("5");
     int const lo_before = c.app->logouts;
     auto const ev = t107::mark_reset_events(*c.sess);
+    o.run.in_before = c.next_in();
+    o.run.store_before = c.store();
     c.rig.peer.send(frame);
     bool const eof = c.peer_eof_at_once(site, &o.run.got.R);
     o.run.got.ev = t107::reset_events_since(*c.sess, ev);
@@ -1931,6 +1938,7 @@ struct ColdRun {
     seqnum_t next_in_after = 0;
     std::size_t inbound_persists_before = 0;  // "in+1" writes before the mark (the known positive)
     std::size_t inbound_persists = 0;         // "in+1" writes after the mark
+    std::optional<fsm_state> state_after;     // the state once the frame was handled
 };
 
 [[nodiscard]] std::size_t in_plus_one(t104::StoreLog const& log, std::size_t from, std::size_t to) {
@@ -2014,6 +2022,7 @@ void feed_cold(Cold107& c, ColdFrame const& frame, ColdRun& o) {
     o.close_returned = s.pump_until([&] { return c.r.close_run.done; }, kColdWait);
     o.woken = c.woken;
     o.got.on_logout = c.app->logouts;
+    o.state_after = s.state();
     o.got.end = cold_end(o, s.state(), true);
     o.got.R = c.store();
     o.setup = true;
@@ -2032,11 +2041,13 @@ void feed_cold(Cold107& c, ColdFrame const& frame, ColdRun& o) {
 
 // LogonSent: an initiator hydrated to NextNumIn 5, open() (its Logon sent), then the peer's
 // Logout.
-[[nodiscard]] ColdRun run_logon_sent(bool knob, t107::logout_answer answer,
-                                     ColdFrame const& frame) {
+// shape, when set, runs before open() (a config change that rebuilds the session).
+[[nodiscard]] ColdRun run_logon_sent(bool knob, t107::logout_answer answer, ColdFrame const& frame,
+                                     std::function<void(Cold107&)> const& shape = {}) {
     Cold107 c{session_role::initiator, knob, answer, hydrated_inbound(5U)};
     ColdRun o;
     auto& s = c.r.s;
+    if (shape) shape(c);
     auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
                                    s.session->open(), asio::use_future);
     if (!s.pump_until([&] { return rgs::Scene::ready(open_fut); }) || !open_fut.get().has_value()) {
@@ -2049,6 +2060,7 @@ void feed_cold(Cold107& c, ColdFrame const& frame, ColdRun& o) {
     }
     feed_cold(c, frame, o);
     o.got.on_logout = c.app->logouts;
+    o.state_after = s.state();
     o.got.end = cold_end(o, s.state(), false);
     o.got.R = c.store();
     o.setup = true;
@@ -5439,10 +5451,9 @@ void give_up_in_flight_validation_off_logout(session_role role, bool poss_dup_ab
         << "setup: the give-up's Logout is not in flight";
     ASSERT_EQ(r.d.s.state(), fsm_state::Active) << "setup: the session left Active at G";
     seqnum_t const n = r.d.s.next_in();
-    auto const frame =
-        poss_dup_above
-            ? r.d.s.frame("5", peer_logout_seq(peer_logout_at::above, n), poss_dup_valid_122())
-            : r.d.s.logout(peer_logout_seq(peer_logout_at::below, n));
+    auto const frame = poss_dup_above ? r.d.s.frame("5", peer_logout_seq(peer_logout_at::above, n),
+                                                    poss_dup_valid_122())
+                                      : r.d.s.logout(peer_logout_seq(peer_logout_at::below, n));
     auto fut = r.d.s.feed_spawn(frame);
     (void)r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow / 4);
     r.d.release();
@@ -5854,6 +5865,582 @@ TEST(ValidationOff107, PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_
         auto const o =
             send_and_read(c, c.rig.msg("5", 7, poss_dup_late_122()), "ValidationOff107ArmD");
         expect_arm_d(o, 7U, events_at_mark, t107::StoreReading{{4U, 5U}}, "ValidationOff107 D4");
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════════════════
+// User Story 4 (part f), tasks.md T144 (SC-002; contract C-9.9; research decision D9): one cell
+// per frame class of D9's table, over the enumeration rows of that class a rig in this binary
+// drives. Each row reads, at its end, R (the store's {NextNumOut, NextNumIn}), the fromAdmin count
+// for the Logout and the Rejects written, and a witness that the frame went the row's route (a
+// frame dropped for any reason gets no fromAdmin either, so a "no fromAdmin" class needs one).
+//
+// Each row is asserted against the class's values, then the rows against each other:
+// - with the knob on and fromAdmin accepting, a resetting class reads R {1, 1}; every other
+//   reading reads NextNumIn as before the frame, plus one where the row consumes the frame's
+//   number at NextNumIn (research's enumeration, "adv"): with the knob off NextNumOut moves with
+//   what the route writes, so only NextNumIn is compared (spec SC-002, contract C-2.2);
+// - the class's fromAdmin count;
+// - the Reject count a rejecting fromAdmin draws on that route: one after fixpp's reply, none
+//   where fixpp's own Logout was the one in flight (C-9.8) or in LogonSent (U-9, claim-ok: a
+//   ruling id: ruling R9);
+//   for a class that reaches no fromAdmin, the route's own Reject (stage 1's), a witness.
+// The rows research's enumeration names for a class and no driver here reaches are listed, each
+// with the cell that pins it alone, in the evidence file's T144 section.
+
+struct PRow {
+    std::string row;  // the enumeration row
+    bool setup = false;
+    std::string why;
+    t107::StoreReading R;
+    seqnum_t in_before = 0;  // NextNumIn before the frame
+    seqnum_t adv = 0;        // the row's own advance: 1 where the frame's number is consumed
+    int fA = 0;
+    int Rj = 0;
+    int want_rj = 0;
+    bool route = false;
+    std::string route_what;
+    // The store read is the one the session writes: it held a NextNumIn above 1 before the frame
+    // (a store no session wrote reads as a reset).
+    bool store_seen = true;
+};
+
+[[nodiscard]] PRow prow_of(std::string row, StimulusRun const& o, seqnum_t adv, int want_rj,
+                           bool route, std::string route_what) {
+    PRow p;
+    p.row = std::move(row);
+    p.setup = o.run.setup;
+    p.why = o.run.why;
+    p.R = o.run.got.R;
+    p.in_before = o.run.in_before;
+    p.store_seen = o.run.store_before.has_value() && o.run.store_before->second > 1U;
+    p.adv = adv;
+    p.fA = o.run.got.fA;
+    p.Rj = o.run.got.Rj;
+    p.want_rj = want_rj;
+    p.route = route;
+    p.route_what = std::move(route_what);
+    return p;
+}
+
+[[nodiscard]] PRow prow_of(std::string row, ColdRun const& o, seqnum_t adv, int want_rj, bool route,
+                           std::string route_what) {
+    PRow p;
+    p.row = std::move(row);
+    p.setup = o.setup;
+    p.why = o.why;
+    p.R = o.got.R;
+    p.in_before = o.R_before ? o.R_before->second : 0U;
+    p.store_seen = o.R_before.has_value() && o.R_before->second > 1U;
+    p.adv = adv;
+    p.fA = o.got.fA;
+    p.Rj = o.got.Rj;
+    p.want_rj = want_rj;
+    p.route = route;
+    p.route_what = std::move(route_what);
+    return p;
+}
+
+// The route witness of a row that ends at once on its Logout: EOF at once, with the
+// sequence_numbers_reset event where the route emits one.
+[[nodiscard]] bool ended_with_event(StimulusRun const& o, int ev) {
+    return o.run.got.end == t107::ending::eof_at_once && o.run.got.ev == ev;
+}
+[[nodiscard]] bool cold_ended(ColdRun const& o) {
+    return o.state_after == std::optional<fsm_state>{fsm_state::Disconnected} &&
+           o.got.end == t107::ending::eof_at_once && o.got.ev == 0;
+}
+
+// The class's values for every row, then the rows' agreement. reset: R {1, 1} (the knob on and a
+// resetting class whose fromAdmin did not refuse); otherwise NextNumIn as before the frame plus
+// the row's own advance.
+void expect_parity(std::vector<PRow> const& rows, bool reset, int fA, std::string_view arm) {
+    ASSERT_FALSE(rows.empty()) << arm << ": no row ran";
+    auto const kept = [](PRow const& r) -> long long {
+        if (!r.R) return -1;
+        return static_cast<long long>(r.R->second) - static_cast<long long>(r.in_before) -
+               static_cast<long long>(r.adv);
+    };
+    for (auto const& r : rows) {
+        SCOPED_TRACE(std::string{arm} + ", row " + r.row);
+        EXPECT_TRUE(r.setup) << "setup: " << r.why;
+        if (!r.setup) continue;
+        EXPECT_TRUE(r.store_seen) << "setup: the store read is not the session's";
+        EXPECT_TRUE(r.route) << "the route witness: " << r.route_what;
+        if (reset) {
+            EXPECT_EQ(r.R, (t107::StoreReading{{1U, 1U}})) << "R: the reset under the knob";
+        } else {
+            EXPECT_EQ(kept(r), 0) << "R: NextNumIn " << (r.R ? r.R->second : 0U)
+                                  << ", before the frame " << r.in_before << ", the row's advance "
+                                  << r.adv;
+        }
+        EXPECT_EQ(r.fA, fA) << "fA: fromAdmin calls for the Logout";
+        EXPECT_EQ(r.Rj, r.want_rj) << "Rj: the Rejects after the frame";
+    }
+    PRow const* first = nullptr;
+    for (auto const& r : rows) {
+        if (!r.setup) continue;
+        if (first == nullptr) {
+            first = &r;
+            continue;
+        }
+        SCOPED_TRACE(std::string{arm} + ", row " + r.row + " against row " + first->row);
+        EXPECT_EQ(r.fA, first->fA) << "fA differs between the routes";
+        if (reset) {
+            EXPECT_EQ(r.R, first->R) << "R differs between the routes";
+        } else {
+            EXPECT_EQ(kept(r), kept(*first)) << "NextNumIn kept differs between the routes";
+        }
+    }
+}
+
+// Engine107 Active at NextNumIn 5 under cfg, then the peer's frame built by make; the run is
+// labelled by site.
+// The config is built on the scene's own Engine107, so its store factory is that scene's.
+[[nodiscard]] StimulusRun run_engine_at_five(std::function<SessionConfig(Engine107&)> const& cfg,
+                                             t107::logout_answer answer,
+                                             std::function<std::string(Engine107&)> const& make,
+                                             const char* site) {
+    Engine107 c;
+    c.app->on_logout = answer;
+    if (!c.start_at_five(cfg(c))) {
+        StimulusRun o;
+        o.run.why = "Active with NextNumIn 5";
+        c.rig.stop();
+        return o;
+    }
+    return send_and_read(c, make(c), site);
+}
+
+[[nodiscard]] SessionConfig parity_cfg(Engine107& c, session_role role, bool knob, bool validate) {
+    auto cfg = c.cfg(role, knob);
+    cfg.validate_sequence_numbers = validate;
+    return cfg;
+}
+
+// A Logout on the Engine107 wire whose MsgSeqNum(34) field holds seq_field, or is absent when
+// seq_field is empty.
+[[nodiscard]] std::string engine_logout_seq_field(Engine107& c, std::string_view seq_field) {
+    std::string body = "35=5\x01";
+    if (!seq_field.empty()) body += "34=" + std::string{seq_field} + "\x01";
+    body +=
+        "49=TW\x01"
+        "52=" +
+        c.rig.sending_time() +
+        "\x01"
+        "56=ISLD\x01";
+    return pr::frame(c.rig.begin_string, body);
+}
+
+// ── ReadableLogout (rows A2, A3, A7, C1, C3, C4, C7, D1, D5, D8a, D8b, D9, E1, E2-upper) ──
+
+[[nodiscard]] std::vector<PRow> readable_rows(session_role role, bool knob,
+                                              t107::logout_answer answer) {
+    bool const rejects = answer == t107::logout_answer::reject;
+    std::vector<PRow> rows;
+    auto const engine_row = [&](std::string row, bool validate, seqnum_t seq, std::string extra,
+                                seqnum_t adv) {
+        auto const o = run_engine_at_five(
+            [&](Engine107& c) { return parity_cfg(c, role, knob, validate); }, answer,
+            [seq, extra](Engine107& c) { return c.rig.msg("5", seq, extra); }, "Parity107Engine");
+        rows.push_back(prow_of(std::move(row), o, adv, rejects ? 1 : 0, ended_with_event(o, 1),
+                               "EOF at once and the event"));
+    };
+    {
+        auto const er = run_engine_too_low(role, knob, answer);
+        StimulusRun o;
+        o.run = er;
+        rows.push_back(prow_of("D5", o, 0U, rejects ? 1 : 0, ended_with_event(o, 1),
+                               "EOF at once and the event"));
+    }
+    engine_row("D1", true, 5U, {}, 1U);
+    engine_row("E1", false, 3U, {}, 0U);
+    engine_row("E2-upper", false, 7U, poss_dup_valid_122(), 0U);
+    for (auto const& [row, make] :
+         std::vector<std::pair<std::string, std::function<std::string(Engine107&, seqnum_t)>>>{
+             {"D8a", logout_below}, {"D8b", logout_above}}) {
+        auto const o = run_at_gap_deadline(role, knob, answer, make);
+        rows.push_back(prow_of(row, o, 0U, rejects ? 1 : 0,
+                               ended_with_event(o, 1) && o.run.got.text == kDeadlineText2,
+                               "the deadline's Logout, EOF at once and the event"));
+    }
+    if (knob) {
+        // run_armed sets the knob on: the armed rows run in the knob-on arms only.
+        struct Armed {
+            std::string row;
+            armed_route route;
+            bool validate;
+            seqnum_t adv;
+            std::function<std::string(Engine107&, seqnum_t)> make;
+        };
+        std::vector<Armed> const armed{
+            {"C3", armed_route::too_low, true, 0U, logout_at},
+            {"C1", armed_route::sending_time_reject, true, 1U, logout_at},
+            {"C4", armed_route::gap_deadline, true, 0U, logout_at},
+            {"C7", armed_route::sending_time_reject, false, 0U,
+             [](Engine107& c, seqnum_t /*seq*/) { return c.rig.msg("5", 1); }},
+        };
+        for (auto const& a : armed) {
+            auto const o = run_armed(role, a.route, answer, a.make, a.validate);
+            rows.push_back(prow_of(a.row, o, a.adv, 0,
+                                   ended_with_event(o, 1) && o.run.got.W == t107::written::none,
+                                   "no Logout for the peer's, EOF at once and the event"));
+        }
+    }
+    {
+        High107 h{role, kImmediateT, knob};
+        h.app->on_logout = answer;
+        PRow p;
+        p.row = "D9";
+        p.setup = h.start();
+        p.why = "Active at NextNumIn 2";
+        if (p.setup) {
+            p.in_before = h.s.next_in();
+            auto const sb = gate_out_in(*h.st);
+            p.store_seen = sb.has_value() && sb->second > 1U;
+            auto const r = h.s.feed(h.s.logout(5));
+            auto const got = h.read(t107::ending::eof_at_once,
+                                    r.has_value() && h.s.state() == fsm_state::Disconnected);
+            p.R = got.R;
+            p.fA = got.fA;
+            p.Rj = got.Rj;
+            p.route = got.end == t107::ending::eof_at_once && got.ev == 1 &&
+                      got.W == t107::written::plain;
+        }
+        p.want_rj = rejects ? 1 : 0;
+        p.route_what = "the plain reply, Disconnected and the event";
+        rows.push_back(std::move(p));
+    }
+    {
+        auto const o = run_logout_sent(role, knob, answer, plain_logout(5));
+        rows.push_back(prow_of("A7", o, 0U, 0, cold_ended(o) && o.woken == 1,
+                               "Disconnected, phase 1 woken, no event"));
+    }
+    if (role == session_role::initiator) {
+        auto const o = run_logon_sent(knob, answer, plain_logout(5));
+        rows.push_back(
+            prow_of(knob ? "A2" : "A3", o, 0U, 0, cold_ended(o), "Disconnected, no event"));
+    }
+    return rows;
+}
+
+TEST(Parity107, ReadableLogout_SameReadingOnEveryRoute) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        expect_parity(readable_rows(role, true, t107::logout_answer::accept), true, 1,
+                      "knob on, fromAdmin accepts");
+        expect_parity(readable_rows(role, false, t107::logout_answer::accept), false, 1,
+                      "knob off, fromAdmin accepts");
+        expect_parity(readable_rows(role, true, t107::logout_answer::reject), false, 1,
+                      "knob on, fromAdmin rejects");
+    }
+}
+
+// ── PossDupBelow (rows C5, D8d; A2, A3 and A7, claim-ok: a ruling id: ruling R13) ──────────
+
+[[nodiscard]] std::vector<PRow> poss_dup_below_rows(session_role role, bool knob) {
+    std::vector<PRow> rows;
+    auto const accept = t107::logout_answer::accept;
+    if (knob) {
+        auto const o = run_armed(
+            role, armed_route::too_low, accept,
+            [](Engine107& c, seqnum_t seq) { return c.rig.msg("5", seq, poss_dup_valid_122()); });
+        rows.push_back(prow_of("C5", o, 0U, 0,
+                               ended_with_event(o, 1) && o.run.got.W == t107::written::none,
+                               "the armed wait ended: EOF at once, the event, nothing written"));
+    }
+    {
+        auto const o = run_at_gap_deadline(role, knob, accept, [](Engine107& c, seqnum_t /*seq*/) {
+            return c.rig.msg("5", 1, poss_dup_valid_122());
+        });
+        rows.push_back(prow_of("D8d", o, 0U, 0,
+                               ended_with_event(o, 1) && o.run.got.text == kDeadlineText2,
+                               "the deadline's Logout, EOF at once and the event"));
+    }
+    {
+        auto const o = run_logout_sent(role, knob, accept, poss_dup_logout(3));
+        rows.push_back(prow_of("A7", o, 0U, 0, cold_ended(o) && o.woken == 1,
+                               "Disconnected, phase 1 woken, no event"));
+    }
+    if (role == session_role::initiator) {
+        auto const o = run_logon_sent(knob, accept, poss_dup_logout(3));
+        rows.push_back(
+            prow_of(knob ? "A2" : "A3", o, 0U, 0, cold_ended(o), "Disconnected, no event"));
+    }
+    return rows;
+}
+
+TEST(Parity107, PossDupBelow_SameReadingOnEveryRoute) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        expect_parity(poss_dup_below_rows(role, true), true, 0, "knob on");
+        expect_parity(poss_dup_below_rows(role, false), false, 0, "knob off");
+    }
+}
+
+// ── Stage1Refused (row D4, its halves above NextNumIn, row D8c) ────────────────────────────
+
+[[nodiscard]] bool arm_d_route(StimulusRun const& o) {
+    auto const w = wire_types(o.run.wire);
+    return ended_with_event(o, 1) && w.types == "3;5;" && t107::field(w.reject, 371) == "122" &&
+           t107::field(w.reject, 373) == "10";
+}
+
+[[nodiscard]] std::vector<PRow> stage1_refused_rows(session_role role, bool knob) {
+    std::vector<PRow> rows;
+    auto const accept = t107::logout_answer::accept;
+    auto const arm_d = [&](std::string row, bool validate, seqnum_t seq, seqnum_t adv) {
+        auto const o = run_engine_at_five(
+            [&](Engine107& c) { return parity_cfg(c, role, knob, validate); }, accept,
+            [seq](Engine107& c) { return c.rig.msg("5", seq, poss_dup_late_122()); },
+            "Parity107Stage1");
+        rows.push_back(prow_of(std::move(row), o, adv, 1, arm_d_route(o),
+                               "stage 1's Reject (371=122, 373=10), then the Logout, the event"));
+    };
+    // The Reject consumes the number at NextNumIn only.
+    arm_d("D4 at NextNumIn", true, 5U, 1U);
+    arm_d("D4 below NextNumIn", true, 3U, 0U);
+    arm_d("D4 above NextNumIn, validation off", false, 7U, 0U);
+    {
+        Engine107 c;
+        c.app->on_logout = accept;
+        StimulusRun o;
+        if (c.start_active(gap_cfg(c, role, knob)) && open_gap_at_two(c)) {
+            o = send_and_read(c, c.rig.msg("5", 6, poss_dup_late_122()), "Parity107Stage1Gap");
+        } else {
+            o.run.why = "Active, then the gap with a resend outstanding";
+            c.rig.stop();
+        }
+        rows.push_back(prow_of("D4 above NextNumIn, a resend outstanding", o, 0U, 1, arm_d_route(o),
+                               "stage 1's Reject (371=122, 373=10), then the Logout, the event"));
+    }
+    {
+        auto const o = run_at_gap_deadline(role, knob, accept, [](Engine107& c, seqnum_t seq) {
+            return c.rig.msg("5", seq, "43=Y\x01");
+        });
+        rows.push_back(prow_of("D8c", o, 0U, 0,
+                               ended_with_event(o, 1) && o.run.got.text == kDeadlineText2,
+                               "the deadline's Logout, no Reject, EOF at once and the event"));
+    }
+    return rows;
+}
+
+TEST(Parity107, Stage1Refused_SameReadingOnEveryRoute) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        expect_parity(stage1_refused_rows(role, true), true, 0, "knob on");
+        expect_parity(stage1_refused_rows(role, false), false, 0, "knob off");
+    }
+}
+
+// ── MsgSeqNumInvalid (rows C6, D3; A2, A3 and A7, claim-ok: a ruling id: ruling R13) ───────
+
+[[nodiscard]] std::vector<PRow> invalid_seq_rows(session_role role, bool knob,
+                                                 std::string_view field) {
+    std::vector<PRow> rows;
+    auto const accept = t107::logout_answer::accept;
+    std::string const f{field};
+    if (knob) {
+        auto const o = run_armed(
+            role, armed_route::too_low, accept,
+            [f](Engine107& c, seqnum_t /*seq*/) { return engine_logout_seq_field(c, f); });
+        rows.push_back(prow_of("C6", o, 0U, 0,
+                               ended_with_event(o, 0) && o.run.got.W == t107::written::none,
+                               "the armed wait ended: EOF at once, nothing written, no event"));
+    }
+    {
+        auto const o = run_engine_at_five(
+            [&](Engine107& c) { return parity_cfg(c, role, knob, true); }, accept,
+            [f](Engine107& c) { return engine_logout_seq_field(c, f); }, "Parity107SeqZero");
+        rows.push_back(prow_of("D3", o, 0U, 0,
+                               ended_with_event(o, 0) && o.run.got.W == t107::written::none,
+                               "the silent ending: EOF at once, nothing written, no event"));
+    }
+    {
+        auto const o = run_logout_sent(role, knob, accept, invalid_seq_logout(f));
+        rows.push_back(prow_of("A7", o, 0U, 0, cold_ended(o) && o.woken == 1,
+                               "Disconnected, phase 1 woken, no event"));
+    }
+    if (role == session_role::initiator) {
+        auto const o = run_logon_sent(knob, accept, invalid_seq_logout(f));
+        rows.push_back(
+            prow_of(knob ? "A2" : "A3", o, 0U, 0, cold_ended(o), "Disconnected, no event"));
+    }
+    return rows;
+}
+
+TEST(Parity107, MsgSeqNumInvalid_SameReadingOnEveryRoute) {
+    for (auto const role : kRoles) {
+        for (auto const& v : kInvalidSeqs) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{v.name});
+            expect_parity(invalid_seq_rows(role, true, v.field), false, 0, "knob on");
+            expect_parity(invalid_seq_rows(role, false, v.field), false, 0, "knob off");
+        }
+    }
+}
+
+// ── IdentityRefused (rows A4, B1) ──────────────────────────────────────────────────────────
+
+[[nodiscard]] std::vector<PRow> identity_refused_rows(session_role role) {
+    std::vector<PRow> rows;
+    auto const accept = t107::logout_answer::accept;
+    struct Wrong {
+        std::string row;
+        std::string begin_string;
+        std::string sender;
+    };
+    std::vector<Wrong> const wrongs{{"B1, the CompIDs differ", "FIX.4.2", "XX"},
+                                    {"B1, the BeginString differs", "FIX.4.4", "TW"}};
+    for (auto const& w : wrongs) {
+        auto const o = run_engine_at_five(
+            [&](Engine107& c) { return parity_cfg(c, role, true, true); }, accept,
+            [w](Engine107& c) {
+                return pr::message(w.begin_string, "5", 5, w.sender, "ISLD", c.rig.sending_time());
+            },
+            "Parity107Identity");
+        rows.push_back(prow_of(w.row, o, 0U, 0,
+                               ended_with_event(o, 0) && o.run.got.W == t107::written::none,
+                               "the silent ending: EOF at once, nothing written, no event"));
+    }
+    if (role == session_role::initiator) {
+        bool refused = false;
+        auto const o = run_logon_sent(true, accept, plain_logout(5), [](Cold107& c) {
+            auto& s = c.r.s;
+            s.cfg.security_profile =
+                fixpp::session::SecurityProfile{fixpp::session::SecurityProfile::kind::mtls_ca};
+            s.cfg.compid_authorization_policy.add_binding("CN=TW-PROD-01,O=Peer,C=US", {"TW"});
+            s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+            c.r.app->session = s.session.get();
+        });
+        refused = o.state_after == std::optional<fsm_state>{fsm_state::Disconnected} &&
+                  o.got.ev == 0 && o.got.W == t107::written::none;
+        rows.push_back(prow_of("A4", o, 0U, 0, refused, "Disconnected, nothing written, no event"));
+    }
+    return rows;
+}
+
+TEST(Parity107, IdentityRefused_SameReadingOnEveryRoute) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        expect_parity(identity_refused_rows(role), false, 0, "knob on");
+    }
+}
+
+// ── Unreadable (rows A5, B3, C2) ───────────────────────────────────────────────────────────
+
+// A Logout whose header carries a field whose tag is not a number.
+[[nodiscard]] ColdFrame faulted_header_logout(std::uint32_t seq) {
+    return [seq](rgs::Scene const& s) { return cold_logout(s, std::to_string(seq), "X1=1\x01"); };
+}
+
+[[nodiscard]] std::string parity_filler(std::size_t count) {
+    std::string out;
+    for (std::size_t i = 0; i < count; ++i) out += std::to_string(5000U + i) + "=v\x01";
+    return out;
+}
+
+[[nodiscard]] std::vector<PRow> unreadable_rows(session_role role) {
+    std::vector<PRow> rows;
+    auto const accept = t107::logout_answer::accept;
+    if (role == session_role::initiator) {
+        auto const o = run_logon_sent(true, accept, faulted_header_logout(5));
+        rows.push_back(prow_of("A5", o, 0U, 0,
+                               o.state_after == std::optional<fsm_state>{fsm_state::Disconnected} &&
+                                   o.got.ev == 0 && o.got.W == t107::written::none,
+                               "the arm's refusal: Disconnected, nothing written, no event"));
+    }
+    {
+        // Row B3: an in-sequence Logout that frames but fails the dictionary parse, the entry cap
+        // lowered as T025's file does (092 contract C-6).
+        High107 h{role, kImmediateT, true};
+        PRow p;
+        p.row = "B3";
+        p.setup = h.start();
+        p.why = "Active at NextNumIn 2";
+        if (p.setup) {
+            p.in_before = h.s.next_in();
+            auto const sb = gate_out_in(*h.st);
+            p.store_seen = sb.has_value() && sb->second > 1U;
+            session_test_access::lower_inbound_entry_cap(*h.s.session,
+                                                         fixpp::wire::default_max_offset_entries);
+            (void)h.s.feed(
+                h.s.frame("5", 2, parity_filler(fixpp::wire::default_max_offset_entries + 100U)));
+            auto const got = h.read(t107::ending::eof_at_once, true);
+            p.R = got.R;
+            p.fA = got.fA;
+            p.Rj = got.Rj;
+            p.route = !h.s.session->is_open() && h.s.state() == fsm_state::Disconnected;
+        }
+        p.route_what = "the late parse failure's close";
+        rows.push_back(std::move(p));
+    }
+    {
+        // Row C2: the armed wait, NextNumIn at seqnum_max, a Logout there: check_inbound refuses
+        // it (overflow), an internal ending.
+        t105::DirectRig d{role, [](SessionConfig& c) { c.reset_on_logout = true; }};
+        PRow p;
+        p.row = "C2";
+        p.setup = d.to_active();
+        p.why = "Active";
+        if (p.setup) {
+            (void)d.s.feed(
+                rgs::Scene::raw("0", 2, "TW", d.s.sending_time(std::chrono::seconds{-600})));
+            p.setup = d.completed("5") == 1U &&
+                      session_test_access::ending_wait_phase(*d.s.session) == ending_phase::armed;
+            p.why = "the SendingTime Reject's ending Logout armed no wait";
+        }
+        if (p.setup) {
+            auto& mgr = session_test_access::seqnum_mgr(*d.s.session);
+            fixpp::session::seqnum_manager_test_access::set_counters(
+                mgr, fixpp::session::seqnum_max, mgr.peek_outbound());
+            p.in_before = d.s.next_in();
+            int const fa_before = d.app->from_admin_logouts;
+            (void)d.s.feed(
+                rgs::Scene::raw("5", fixpp::session::seqnum_max, "TW", d.s.sending_time()));
+            p.R = std::pair<seqnum_t, seqnum_t>{mgr.peek_outbound(), d.s.next_in()};
+            p.fA = d.app->from_admin_logouts - fa_before;
+            p.route = d.closed() && d.s.state() == fsm_state::Disconnected;
+            (void)d.run(d.s.session->close(close_mode::terminal), "Parity107/C2/close");
+        }
+        p.route_what = "the internal ending: the session closed at once";
+        rows.push_back(std::move(p));
+    }
+    return rows;
+}
+
+TEST(Parity107, Unreadable_SameReadingOnEveryRoute) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        expect_parity(unreadable_rows(role), false, 0, "knob on");
+    }
+}
+
+// ── AcceptorFirstFrame (row A1) ────────────────────────────────────────────────────────────
+
+TEST(Parity107, AcceptorFirstFrame_SameReadingOnEveryRoute) {
+    for (bool const knob : {true, false}) {
+        SCOPED_TRACE(knob ? "knob on" : "knob off");
+        Cold107 c{session_role::acceptor, knob, t107::logout_answer::accept};
+        auto& s = c.r.s;
+        PRow p;
+        p.row = "A1";
+        auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                       s.session->open(), asio::use_future);
+        p.setup = s.pump_until([&] { return rgs::Scene::ready(open_fut); }) &&
+                  open_fut.get().has_value() && s.state() == fsm_state::NotConnected;
+        p.why = "open(), NotConnected";
+        if (p.setup) {
+            ColdRun o;
+            feed_cold(c, plain_logout(2), o);
+            p.R = c.store();
+            p.in_before = o.R_before ? o.R_before->second : 0U;
+            p.fA = o.got.fA;
+            p.Rj = o.got.Rj;
+            p.route = s.state() != fsm_state::Active && o.got.ev == 0 &&
+                      o.got.W == t107::written::none && c.app->logouts == 0;
+        }
+        p.route_what = "no session: not Active, nothing written, no event, no onLogout";
+        expect_parity({p}, false, 0, "the acceptor's first frame");
     }
 }
 
