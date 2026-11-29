@@ -239,6 +239,18 @@ void read_w_rj(std::vector<std::string> const& frames, t107::O5& got) {
     got.rj_ref = p.reject_ref_seq;
 }
 
+// The frames in `frames` other than fixpp's own Logout in flight, the 35=5 numbered `own_seq`,
+// so W reads only what the frame's leaf wrote.
+[[nodiscard]] std::vector<std::string> without_own_logout(std::vector<std::string> const& frames,
+                                                          seqnum_t own_seq) {
+    std::vector<std::string> out;
+    for (auto const& f : frames) {
+        if (t107::field(f, 35) == "5" && t107::field(f, 34) == std::to_string(own_seq)) continue;
+        out.push_back(f);
+    }
+    return out;
+}
+
 // ── The Engine scene: plain_rig over loopback, a GateStore, App107 ─────────────────────────
 
 struct Engine107 {
@@ -1013,10 +1025,13 @@ TEST(TooLowPeerLogout107, Toml_ResetOnLogout_Resets) {
 // close()'s phase-1 Logout held in its store call and the state still LogonReceived (row D15's
 // window). W is what the frame drew, read when its handling returned; in the second window
 // close()'s own Logout completes after the release and is not the frame's.
-void logon_received_too_low(bool const phase_one_in_flight) {
-    SCOPED_TRACE(phase_one_in_flight ? "phase 1's Logout in flight" : "close() in its flush");
+void logon_received_too_low(bool const phase_one_in_flight, bool const rejects = false) {
+    SCOPED_TRACE(
+        std::string{phase_one_in_flight ? "phase 1's Logout in flight" : "close() in its flush"} +
+        (rejects ? ", fromAdmin rejects" : ""));
     bool flush_released = false;  // declared before the session: the flush hook reads it
     t104::Rol104 r{session_role::acceptor};
+    if (rejects) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
     r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
     auto& s = r.s;
     struct release_on_exit {
@@ -1042,6 +1057,8 @@ void logon_received_too_low(bool const phase_one_in_flight) {
     ASSERT_EQ(s.state(), fsm_state::LogonReceived)
         << "setup: the Logon arm's superseded exit left " << rgs::state_name(s.state());
     ASSERT_EQ(s.next_in(), 2U) << "setup: NextNumIn";
+    // close()'s phase-1 Logout takes the manager's NextNumOut, read before the flush is released.
+    seqnum_t const own_seq = session_test_access::seqnum_mgr(*s.session).next_outbound_unsafe();
     if (phase_one_in_flight) {
         auto const stores_before = r.log().store_events.size();
         r.ctl.released = false;
@@ -1076,7 +1093,8 @@ void logon_received_too_low(bool const phase_one_in_flight) {
     for (auto const& w : r.close_run.writes_at_return) {
         finished_before_return = finished_before_return || w.op == "reset_to 1 1";
     }
-    EXPECT_TRUE(finished_before_return) << "no reset_to(1, 1) had finished when close() returned";
+    EXPECT_EQ(finished_before_return, !rejects)
+        << "a reset_to(1, 1) had finished when close() returned: " << finished_before_return;
     got.R = at_return;
     got.ev = t107::reset_events_since(*s.session, ev);
     got.fA = r.app->from_admin_count("5") - fa_before;
@@ -1084,8 +1102,18 @@ void logon_received_too_low(bool const phase_one_in_flight) {
     got.end = s.state() == fsm_state::Disconnected && close_returned
                   ? t107::ending::close_after_wait
                   : t107::ending::stays_active;
+    if (rejects) {
+        // A Reject the frame drew may follow the release, so W and Rj are read again at close()'s
+        // return, without close()'s own Logout.
+        read_w_rj(without_own_logout(
+                      {s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, own_seq),
+                  got);
+    }
+    // Rejected, no reset: NextNumOut one past close()'s Logout; the store's NextNumIn, which the
+    // superseded Logon arm did not advance.
+    t107::StoreReading const kept{{own_seq + 1U, 1U}};
     t107::expect_o5(got,
-                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                    t107::O5{.R = rejects ? kept : t107::StoreReading{{1U, 1U}},
                              .fA = 1,
                              .W = t107::written::none,
                              .text = {},
@@ -1100,6 +1128,13 @@ void logon_received_too_low(bool const phase_one_in_flight) {
 TEST(TooLowPeerLogout107, LogonReceived_TooLowLogout_FromAdminOnce_Resets) {
     logon_received_too_low(false);
     logon_received_too_low(true);
+}
+// Row F1's second window with a rejecting fromAdmin (ruling R31 (6), claim-ok: a ruling id; tasks
+// T128a): close(graceful)'s phase-1 Logout in flight with the state LogonReceived, so no Reject
+// (ruling R8). fromAdmin refuses every 35=5 and the peer's Logout is the scene's only inbound one,
+// so its one call returned the rejection.
+TEST(TooLowPeerLogout107, LogonReceived_PhaseOneInFlight_TooLowLogout_FromAdminRejects_NoReject) {
+    logon_received_too_low(true, true);
 }
 // ── T056 (US2; FR-001, FR-005; contract C-1) [guard: M40] ─────────────────────────────────────
 //
@@ -5181,6 +5216,205 @@ TEST(TooHighLogout107, ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWa
 TEST(TooHighLogout107,
      ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWait_Vetoed_PollJoined_NoReject) {
     for (auto const role : kRoles) peer_logout_takes_the_owner_in_the_gate_wait(role, true);
+}
+
+// ── Phase 9 (US4 part d): no Reject after fixpp's own Logout in flight ──────────────────────
+//
+// Ruling R8 (claim-ok: a ruling id; data-model E-11; rows D14 (i, ii), D15, F1): while the liveness
+// give-up's Logout or close(graceful)'s phase-1 Logout is being written, a peer Logout that ends
+// the session reaches fromAdmin as on the matching Active route, and a rejecting fromAdmin writes
+// no Reject.
+
+enum class peer_logout_at : std::uint8_t { next_num_in, below, above };
+
+[[nodiscard]] std::string_view peer_logout_at_name(peer_logout_at at) {
+    switch (at) {
+        case peer_logout_at::next_num_in:
+            return "at NextNumIn";
+        case peer_logout_at::below:
+            return "below NextNumIn";
+        case peer_logout_at::above:
+            return "above NextNumIn";
+    }
+    return "?";
+}
+
+// The peer's Logout's MsgSeqNum for `at`, NextNumIn being `n`.
+[[nodiscard]] seqnum_t peer_logout_seq(peer_logout_at at, seqnum_t n) {
+    switch (at) {
+        case peer_logout_at::next_num_in:
+            return n;
+        case peer_logout_at::below:
+            return n - 1U;
+        case peer_logout_at::above:
+            return n + 3U;
+    }
+    return n;
+}
+
+// The give-up's Logout's MsgSeqNum, read from its recorded write whether or not the write
+// completed: the 35=5 recorded from `from` that carries the give-up's Text.
+[[nodiscard]] std::optional<seqnum_t> give_up_logout_seq(t106::GiveUpRig const& r,
+                                                         std::size_t from) {
+    for (std::size_t i = from; i < r.d.bw->recorded.size(); ++i) {
+        auto const& b = r.d.bw->recorded[i].bytes;
+        std::string const f{reinterpret_cast<char const*>(b.data()), b.size()};
+        if (t107::field(f, 35) == "5" && t107::field(f, 58).starts_with(kGiveUpTextPrefix107)) {
+            return static_cast<seqnum_t>(std::stoul(t107::field(f, 34)));
+        }
+    }
+    return std::nullopt;
+}
+
+// Rows D14 (i) and D14 (ii), on claimed_by_give_up's rig with no mark: the TestRequest at L + T,
+// unanswered; at G the give-up's Logout is written with its write held after its toAdmin, so it is
+// in flight with the state Active. The peer's Logout then arrives at NextNumIn (D14 (i), row D1's
+// route) or above it (D14 (ii), row D9's immediate acknowledgement), and fromAdmin refuses every
+// 35=5. That frame is the scene's only inbound Logout, so the one fromAdmin call for a 35=5 is
+// the one that returned the rejection. The write is released after the frame has run as far as
+// it can while it is held.
+void give_up_in_flight_peer_logout_rejected(session_role role, peer_logout_at at) {
+    SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{peer_logout_at_name(at)});
+    auto const st = std::make_shared<t105::gate_store_state>();
+    auto const rp = give_up_rig(role, st, kGiveUpMarkT);
+    auto& r = *rp;
+    r.d.app->refuse_admin_type = "5";
+    ASSERT_TRUE(r.d.to_active()) << "setup";
+    auto const mark = r.d.bw->recorded.size();
+    auto const ev = t107::mark_reset_events(r.session());
+    int const lo_before = r.d.app->logouts;
+    auto const l = r.last_inbound();
+    r.at(l + r.threshold());
+    ASSERT_EQ(r.completed_since("1", mark), 1U) << "setup: no TestRequest at L + T";
+    r.hold_write_of("5");
+    r.at(t106::give_up_instant_written(l, r.threshold(), l + r.threshold()));
+    ASSERT_EQ(r.records(), 1U) << "setup: no give-up record at G";
+    ASSERT_TRUE(r.d.parked()) << "setup: the give-up's Logout's write is not held";
+    ASSERT_TRUE(session_test_access::logout_in_flight(r.session()))
+        << "setup: the give-up's Logout is not in flight";
+    ASSERT_EQ(r.d.s.state(), fsm_state::Active) << "setup: the session left Active at G";
+    seqnum_t const n = r.d.s.next_in();
+    auto fut = r.d.s.feed_spawn(r.d.s.logout(peer_logout_seq(at, n)));
+    (void)r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow / 4);
+    r.d.release();
+    bool const returned = r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow);
+    EXPECT_TRUE(returned) << "the peer's Logout's frame did not return";
+    (void)r.d.s.pump_until([&] { return session_test_access::liveness_count(r.session()) == 0; },
+                           kHoldWindow);
+    auto const own_seq = give_up_logout_seq(r, mark);
+    ASSERT_TRUE(own_seq.has_value()) << "the give-up's Logout was not recorded";
+    t107::O5 got;
+    got.R = gate_out_in(*st);
+    got.ev = t107::reset_events_since(r.session(), ev);
+    got.fA = r.d.app->from_admin_logouts;
+    got.on_logout = r.d.app->logouts - lo_before;
+    read_w_rj(without_own_logout(completed_frames(r, mark), *own_seq), got);
+    got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                       : t107::ending::stays_active;
+    // No reset: NextNumOut one past the give-up's Logout; NextNumIn advanced by a frame at
+    // NextNumIn (row D1's persist), not by one above it.
+    t107::expect_o5(
+        got,
+        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{*own_seq + 1U,
+                                                    at == peer_logout_at::next_num_in ? n + 1U : n},
+                 .fA = 1,
+                 .W = t107::written::none,
+                 .text = {},
+                 .Rj = 0,
+                 .rj_ref = {},
+                 .end = t107::ending::eof_at_once,
+                 .on_logout = 1,
+                 .ev = 1},
+        "the give-up's Logout in flight");
+}
+
+TEST(GiveUp107, InSequenceLogout_FromAdminRejects_NoReject) {
+    for (auto const role : kRoles) {
+        give_up_in_flight_peer_logout_rejected(role, peer_logout_at::next_num_in);
+    }
+}
+
+// Row D15 (and row D9 above NextNumIn), on Rol104 in Active: close(graceful) is started with the
+// next outbound store held, so its phase-1 Logout, numbered with the manager's NextNumOut read
+// before the close, holds in its store call with the state Active. The peer's Logout then arrives
+// at, below or above NextNumIn. The store is released after the frame has run as far as it can
+// while it is held; R is read at close()'s return.
+void close_in_flight_peer_logout(session_role role, peer_logout_at at, bool rejects) {
+    SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{peer_logout_at_name(at)} +
+                 (rejects ? ", fromAdmin rejects" : ""));
+    t104::Rol104 r{role};
+    if (rejects) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
+    seqnum_t const n = s.next_in();
+    seqnum_t const own_seq = session_test_access::seqnum_mgr(*s.session).next_outbound_unsafe();
+    auto const mark = s.sent.size();
+    auto const stores_before = r.log().store_events.size();
+    r.ctl.hold_next_store = true;
+    r.spawn_close(close_mode::graceful);
+    ASSERT_TRUE(
+        s.pump_until([&] { return r.log().store_events.size() > stores_before; }, kHoldWindow))
+        << "setup: close()'s phase-1 Logout was not held in its store call";
+    ASSERT_EQ(s.state(), fsm_state::Active)
+        << "setup: phase 1's Logout in flight left " << rgs::state_name(s.state());
+    ASSERT_TRUE(session_test_access::logout_in_flight(*s.session))
+        << "setup: no Logout of the session's in flight";
+    auto const ev = t107::mark_reset_events(*s.session);
+    int const fa_before = r.app->from_admin_count("5");
+    int const lo_before = r.app->on_logout_calls;
+    auto lo_fut = s.feed_spawn(s.logout(peer_logout_seq(at, n)));
+    (void)s.pump_until([&] { return rgs::Scene::ready(lo_fut); }, kHoldWindow / 4);
+    r.ctl.released = true;
+    bool const frame_returned =
+        s.pump_until([&] { return rgs::Scene::ready(lo_fut); }, kHoldWindow);
+    bool const close_returned = r.close_returned_within(t104::kReleaseBudget);
+    EXPECT_TRUE(frame_returned) << "the Logout's frame did not return";
+    EXPECT_TRUE(close_returned) << "close() did not return after the release";
+    t107::O5 got;
+    got.R = out_in(r.store_numbers(t104::store_kind::hooked));
+    got.ev = t107::reset_events_since(*s.session, ev);
+    got.fA = r.app->from_admin_count("5") - fa_before;
+    got.on_logout = r.app->on_logout_calls - lo_before;
+    read_w_rj(without_own_logout({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()},
+                                 own_seq),
+              got);
+    got.end = s.state() == fsm_state::Disconnected && close_returned
+                  ? t107::ending::close_after_wait
+                  : t107::ending::stays_active;
+    // Rejected, no reset: NextNumOut one past close()'s Logout; NextNumIn advanced only by a frame
+    // at NextNumIn (row D1's persist).
+    t107::StoreReading const kept{{own_seq + 1U, at == peer_logout_at::next_num_in ? n + 1U : n}};
+    t107::expect_o5(got,
+                    t107::O5{.R = rejects ? kept : t107::StoreReading{{1U, 1U}},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 1},
+                    "close(graceful)'s Logout in flight");
+}
+
+TEST(CloseInFlight107, InSequenceLogout_FromAdminRejects_NoReject) {
+    for (auto const role : kRoles)
+        close_in_flight_peer_logout(role, peer_logout_at::next_num_in, true);
+}
+TEST(CloseInFlight107, TooLowLogout_FromAdminRejects_NoReject) {
+    for (auto const role : kRoles) close_in_flight_peer_logout(role, peer_logout_at::below, true);
+}
+TEST(CloseInFlight107, TooLowLogout_FromAdminOnce_Resets) {
+    for (auto const role : kRoles) close_in_flight_peer_logout(role, peer_logout_at::below, false);
+}
+
+// Row D14 (ii) and row D9 above NextNumIn with a Logout of fixpp's in flight: the immediate
+// acknowledgement, the give-up's Logout in flight, then close(graceful)'s.
+TEST(TooHighLogout107, ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject) {
+    for (auto const role : kRoles) {
+        give_up_in_flight_peer_logout_rejected(role, peer_logout_at::above);
+        close_in_flight_peer_logout(role, peer_logout_at::above, true);
+    }
 }
 
 }  // namespace
