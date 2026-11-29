@@ -2468,23 +2468,23 @@ One build or ctest at a time throughout.
   - Record the count, every failure and its attribution, and the SHA for the PR body's
     `local build: green on linux-clang-debug @ <sha>` line.
   - A late fix after it re-runs only the touched cells. The SHA of the full ctest stays at that run's head.
-- [ ] T170 `.specify/decisions/107-too-low-peer-logout-evidence.md`: `linux-gcc-release` `-Werror` build of the library and the touched targets, `ninja -k 0`, with no error
+- [X] T170 `.specify/decisions/107-too-low-peer-logout-evidence.md`: `linux-gcc-release` `-Werror` build of the library and the touched targets, `ninja -k 0`, with no error
   and no warning. Then run T028's targeted set on it.
-- [ ] T171 The WHOLE pytest suite, `python3 -m pytest bindings/python/tests`, with the debug tree's module rebuilt.
+- [X] T171 The WHOLE pytest suite, `python3 -m pytest bindings/python/tests`, with the debug tree's module rebuilt.
   Record the passed and skipped counts. The C ABI binding is unchanged, or at 1.20 per T146. Expected: green; under
   1.20 the binding's version pins are those T149 moved (constitution §X.7: every in-repository consumer is updated in
   the same PR).
-- [ ] T172 Every buildless Tier 1 step, derived from `.github/workflows/tier1.yml` and run locally. These include
+- [X] T172 Every buildless Tier 1 step, derived from `.github/workflows/tier1.yml` and run locally. These include
   `ci-script-pins` (all its steps), `check-layers`, `co-spawn-closure-audit` (no new `co_spawn` is expected; record
   the diff's `co_spawn` lines) and `ci/pump-census.sh` against `ci/expected-pump-sites.txt`. Also read the diff's added
   lines for `co_spawn`, `mutex` and `replay_gate` (`git diff origin/main...HEAD -- src include`; plan Constraints: no
   new spawned coroutine, mutex or `replay_gate` use) and record each hit. Each must give rc 0, or
   the failure is attributed.
-- [ ] T173 Comment-claim lint: PARENT `.claude/scripts/check-comment-claims.py --root PARENT/research/G19-fix-fpml-iso20022/library --base origin/main`.
+- [X] T173 Comment-claim lint: PARENT `.claude/scripts/check-comment-claims.py --root PARENT/research/G19-fix-fpml-iso20022/library --base origin/main`.
   Read the added runtime strings and inventories by hand.
-- [ ] T174 Line-citation gate: `python3 tools/check_line_citations.py --range origin/main..HEAD` and
+- [X] T174 Line-citation gate: `python3 tools/check_line_citations.py --range origin/main..HEAD` and
   `--shift-audit origin/main..HEAD`. The feature's own `specs/` bundle and T155's 104 spec edit are charged.
-- [ ] T175 B&L checks in the parent. Run each with its self-test or a seeded miss first:
+- [X] T175 B&L checks in the parent. Run each with its self-test or a seeded miss first:
   - PARENT `.claude/scripts/check_bl_citations.py`: every cell that a B&L row cites must exist in the head binaries'
     `--gtest_list_tests`;
   - `.claude/scripts/check_bl_delta.py gate --feature 107-too-low-peer-logout`.
