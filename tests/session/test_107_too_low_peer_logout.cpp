@@ -5483,4 +5483,295 @@ TEST(TooHighLogout107, ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject) {
     }
 }
 
+// ════════════════════════════════════════════════════════════════════════════════════════
+// Phase 10 (US4 part e): sequence validation off (rows E1, E2-upper, E2-lower, and rows D4 and
+// D7's validation-off halves; tasks.md T132 to T134; rulings R9, R10 and R11; data-model E-12).
+// ════════════════════════════════════════════════════════════════════════════════════════
+
+// Direct (T132): a resend_gap Scene with validate_sequence_numbers off, a GateStore, App107 and the
+// knob, whose transport callback records each frame as the session hands it over, so the reading
+// inside fromAdmin sees the reply once the leaf has returned. NextNumIn 5 by the peer's Heartbeats
+// at 2, 3 and 4 (with validation off only a frame at NextNumIn advances it). The session's Logon
+// is numbered 1, so the reply is numbered 2. "EOF at once" reads as Disconnected with the frame's
+// handling returning success, as in the Order cell.
+struct ValOff107 {
+    std::shared_ptr<t107::App107> app = std::make_shared<t107::App107>();
+    std::shared_ptr<t105::gate_store_state> st = std::make_shared<t105::gate_store_state>();
+    rgs::Scene s;
+    std::size_t mark = 0;
+    std::size_t cb_mark = 0;
+    int lo_before = 0;
+    t107::ResetEventMark ev;
+    // The manager's NextNumIn read inside fromAdmin for the Logout.
+    std::optional<seqnum_t> next_in_at_from_admin;
+
+    ValOff107(session_role role, bool knob)
+        : s{rgs::Options{.role = role, .validate_sequence_numbers = false, .app = app}} {
+        s.cfg.reset_on_logout = knob;
+        s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+        s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+    }
+    // Active at NextNumIn 5, the readers installed, then the cell's marks taken.
+    [[nodiscard]] bool start() {
+        if (!s.open_to_active()) return false;
+        for (std::uint32_t q = 2; q <= 4; ++q) (void)s.feed(s.heartbeat(q));
+        if (s.next_in() != 5U) return false;
+        app->read_store = [this] { return gate_out_in(*st); };
+        app->read_state = [this] { return s.session->state(); };
+        app->read_events = [this] { return t107::reset_events(*s.session); };
+        mark = s.sent.size();
+        cb_mark = app->order.size();
+        lo_before = app->logouts;
+        ev = t107::mark_reset_events(*s.session);
+        app->own_logout_on_wire = [this] { return s.count("5", mark) != 0U; };
+        app->inside_logout_from_admin = [this] {
+            next_in_at_from_admin = session_test_access::seqnum_mgr(*s.session).next_inbound_unsafe();
+        };
+        return true;
+    }
+    [[nodiscard]] t107::O5 read(t107::ending end_if_ok, bool end_ok) {
+        t107::O5 got;
+        got.ev = t107::reset_events_since(*s.session, ev);
+        got.R = gate_out_in(*st);
+        read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+        got.fA = app->from_admin_count("5");
+        got.on_logout = app->logouts - lo_before;
+        got.end = end_ok ? end_if_ok : t107::ending::stays_active;
+        return got;
+    }
+    [[nodiscard]] std::vector<std::string> callbacks_since_mark() const {
+        std::vector<std::string> names;
+        for (auto i = cb_mark; i < app->order.size(); ++i) names.push_back(app->order[i].which);
+        return names;
+    }
+    // The MsgType(35) of each frame written since the mark, each followed by ';'.
+    [[nodiscard]] std::string types_since_mark() const {
+        std::string out;
+        for (auto i = mark; i < s.sent.size(); ++i) out += t107::field(s.sent[i], 35) + ";";
+        return out;
+    }
+};
+
+// The peer's Logout off NextNumIn 5 on the T132 cells: below it at 3, above it at 7.
+constexpr std::array<seqnum_t, 2> kValOffSeqs{3U, 7U};
+
+// Row E1: the plain reply, then fromAdmin (the session Active, the event emitted, the store
+// {3, 5} and the manager's NextNumIn 5 inside it), onLogout on the same numbers, then the reset
+// under the knob. A NextNumIn advanced on the frame shows inside fromAdmin and inside onLogout.
+void validation_off_out_of_sequence(session_role role, bool knob, seqnum_t seq) {
+    SCOPED_TRACE(std::string{role_name(role)} + ", at " + std::to_string(seq) +
+                 (knob ? ", knob on" : ", knob off"));
+    ValOff107 v{role, knob};
+    ASSERT_TRUE(v.start()) << "setup: Active at NextNumIn 5, validation off";
+    auto const r = v.s.feed(v.s.logout(seq));
+    auto const got = v.read(t107::ending::eof_at_once,
+                            r.has_value() && v.s.state() == fsm_state::Disconnected);
+    t107::expect_o5(got,
+                    t107::O5{.R = knob ? std::pair<seqnum_t, seqnum_t>{1U, 1U}
+                                       : std::pair<seqnum_t, seqnum_t>{3U, 5U},
+                             .fA = 1,
+                             .W = t107::written::plain,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 1},
+                    "ValidationOff107");
+    EXPECT_EQ(v.types_since_mark(), "5;") << "the reply alone";
+    std::vector<std::string> const want{"fromAdmin 5", "onLogout"};
+    EXPECT_EQ(v.callbacks_since_mark(), want) << "the callbacks after the peer's Logout";
+    if (v.callbacks_since_mark() == want) {
+        auto const& fa = v.app->order[v.cb_mark];
+        EXPECT_TRUE(fa.own_logout_on_wire) << "fromAdmin ran before the reply's write";
+        EXPECT_EQ(fa.state, std::optional<fsm_state>{fsm_state::Active})
+            << "Disconnected preceded fromAdmin";
+        EXPECT_EQ(fa.events, std::optional<std::size_t>{v.ev.count + 1U})
+            << "the event did not precede fromAdmin";
+        EXPECT_EQ(fa.store, (t107::StoreReading{{3U, 5U}})) << "the store inside fromAdmin";
+        EXPECT_EQ(v.app->order[v.cb_mark + 1U].store, (t107::StoreReading{{3U, 5U}}))
+            << "the store inside onLogout: the reset ran before it, or NextNumIn moved";
+    }
+    EXPECT_EQ(v.next_in_at_from_admin, std::optional<seqnum_t>{5U})
+        << "the manager's NextNumIn inside fromAdmin";
+}
+
+TEST(ValidationOff107, OutOfSequenceLogout_KnobOn_EndsAndResets) {
+    for (auto const role : kRoles) {
+        for (auto const seq : kValOffSeqs) validation_off_out_of_sequence(role, true, seq);
+    }
+}
+TEST(ValidationOff107, OutOfSequenceLogout_KnobOff_EndsNumbersKept) {
+    for (auto const role : kRoles) {
+        for (auto const seq : kValOffSeqs) validation_off_out_of_sequence(role, false, seq);
+    }
+}
+
+// fromAdmin rejects: the Reject (RefSeqNum(45) = the frame's MsgSeqNum) after the reply; no
+// reset. The reply at 2 and the Reject at 3 bring NextNumOut to 4.
+TEST(ValidationOff107, FromAdminRejects_RejectAfterReply_NoReset) {
+    for (auto const role : kRoles) {
+        for (auto const seq : kValOffSeqs) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", at " + std::to_string(seq));
+            ValOff107 v{role, true};
+            v.app->on_logout = t107::logout_answer::reject;
+            ASSERT_TRUE(v.start()) << "setup: Active at NextNumIn 5, validation off";
+            auto const r = v.s.feed(v.s.logout(seq));
+            auto const got = v.read(t107::ending::eof_at_once,
+                                    r.has_value() && v.s.state() == fsm_state::Disconnected);
+            EXPECT_EQ(v.app->logout_rejections_returned, 1)
+                << "fromAdmin did not return its rejection";
+            t107::expect_o5(got,
+                            t107::O5{.R = std::pair<seqnum_t, seqnum_t>{4U, 5U},
+                                     .fA = 1,
+                                     .W = t107::written::plain,
+                                     .text = {},
+                                     .Rj = 1,
+                                     .rj_ref = std::to_string(seq),
+                                     .end = t107::ending::eof_at_once,
+                                     .on_logout = 1,
+                                     .ev = 1},
+                            "ValidationOff107 FromAdminRejects");
+            EXPECT_EQ(v.types_since_mark(), "5;3;") << "the reply, then the Reject";
+        }
+    }
+}
+
+// fromAdmin throws: the session records Disconnected and the frame returns app_callback_threw;
+// no reset. The reply at 2 brings NextNumOut to 3.
+TEST(ValidationOff107, FromAdminThrows_AppCallbackThrew_NoReset) {
+    for (auto const role : kRoles) {
+        for (auto const seq : kValOffSeqs) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", at " + std::to_string(seq));
+            ValOff107 v{role, true};
+            v.app->on_logout = t107::logout_answer::throw_;
+            ASSERT_TRUE(v.start()) << "setup: Active at NextNumIn 5, validation off";
+            auto const r = v.s.feed(v.s.logout(seq));
+            auto const got = v.read(t107::ending::app_callback_threw,
+                                    !r.has_value() &&
+                                        r.error() == fixpp::core::error::app_callback_threw &&
+                                        v.s.state() == fsm_state::Disconnected);
+            t107::expect_o5(got,
+                            t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 5U},
+                                     .fA = 1,
+                                     .W = t107::written::plain,
+                                     .text = {},
+                                     .Rj = 0,
+                                     .rj_ref = {},
+                                     .end = t107::ending::app_callback_threw,
+                                     .on_logout = 1,
+                                     .ev = 1},
+                            "ValidationOff107 FromAdminThrows");
+        }
+    }
+}
+
+// Engine107 with sequence validation off (T133, T134).
+[[nodiscard]] SessionConfig validation_off_cfg(Engine107& c, session_role role, bool knob) {
+    auto cfg = c.cfg(role, knob);
+    cfg.validate_sequence_numbers = false;
+    return cfg;
+}
+
+// [guard: M38] Row E2-lower (ruling R10): validation off, 43=Y below NextNumIn, at 3, with a
+// valid 122: the PossDup arm ignores it, nothing written. The Heartbeat at 5 sent after it is the
+// sentinel: NextNumIn 6 once both are handled; NextNumOut stays 2.
+TEST(ValidationOff107, PossDupLogoutBelow_Ignored_StaysActive) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        Engine107 c;
+        bool const up = c.start_at_five(validation_off_cfg(c, role, true));
+        if (!up) c.rig.stop();
+        ASSERT_TRUE(up) << "setup: Active with NextNumIn 5, validation off";
+        auto const o = send_and_read_stays(
+            c, c.rig.msg("5", 3, poss_dup_valid_122()), c.rig.heartbeat(5),
+            [](Engine107& e, std::size_t /*mark*/) { return e.next_in() == 6U; });
+        EXPECT_TRUE(o.setup) << o.why;
+        t107::expect_o5(o.got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{2U, 6U},
+                                 .fA = 0,
+                                 .W = t107::written::none,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::stays_active,
+                                 .on_logout = 0,
+                                 .ev = 0},
+                        "ValidationOff107 E2-lower");
+    }
+}
+
+// Row E2-upper (ruling R10, U-14): validation off, 43=Y above NextNumIn, at 7, with a valid 122:
+// stage 1 passes it, and it takes row E1's route: the plain reply, fromAdmin, onLogout on the
+// pre-reset numbers, the event, EOF at once, and the reset under the knob. The Logon at 1 and the
+// reply at 2 bring NextNumOut to 3 inside onLogout.
+TEST(ValidationOff107, PossDupLogoutAbove_EndsAndResets) {
+    for (auto const role : kRoles) {
+        for (bool const knob : {true, false}) {
+            SCOPED_TRACE(std::string{role_name(role)} + (knob ? ", knob on" : ", knob off"));
+            Engine107 c;
+            bool const up = c.start_at_five(validation_off_cfg(c, role, knob));
+            if (!up) c.rig.stop();
+            ASSERT_TRUE(up) << "setup: Active with NextNumIn 5, validation off";
+            auto const o = send_and_read(c, c.rig.msg("5", 7, poss_dup_valid_122()),
+                                         "ValidationOff107PossDupAbove");
+            t107::expect_o5(o.run.got,
+                            t107::O5{.R = knob ? std::pair<seqnum_t, seqnum_t>{1U, 1U}
+                                               : std::pair<seqnum_t, seqnum_t>{3U, 5U},
+                                     .fA = 1,
+                                     .W = t107::written::plain,
+                                     .text = {},
+                                     .Rj = 0,
+                                     .rj_ref = {},
+                                     .end = t107::ending::eof_at_once,
+                                     .on_logout = 1,
+                                     .ev = 1},
+                            "ValidationOff107 E2-upper");
+            std::vector<std::string> names;
+            for (auto const& e : o.run.after) names.push_back(e.which);
+            std::vector<std::string> const want{"fromAdmin 5", "onLogout"};
+            EXPECT_EQ(names, want) << "the callbacks after the peer's Logout";
+            if (names == want) {
+                EXPECT_EQ(o.run.after[1].store, (t107::StoreReading{{3U, 5U}}))
+                    << "the store inside onLogout: the reset ran before it, or NextNumIn moved";
+            }
+        }
+    }
+}
+
+// [guard: M43] Row D7's validation-off half above NextNumIn (ruling R11): 43=Y at 7 with 122
+// missing, or unparseable: stage 1's Reject consumes nothing (NextNumIn 5), the session stays
+// Active. The Logon at 1 and the Reject at 2 bring NextNumOut to 3.
+TEST(ValidationOff107, PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive) {
+    for (auto const role : kRoles) {
+        for (auto const& v : kRefused122s) {
+            SCOPED_TRACE(std::string{role_name(role)} + ", " + std::string{v.name});
+            Engine107 c;
+            bool const up = c.start_at_five(validation_off_cfg(c, role, true));
+            if (!up) c.rig.stop();
+            ASSERT_TRUE(up) << "setup: Active with NextNumIn 5, validation off";
+            auto const o = send_and_read_stays(c, c.rig.msg("5", 7, v.extra), {}, reject_on_wire);
+            expect_refused_122(o, 7U, t107::StoreReading{{3U, 5U}}, 5U, "ValidationOff107 D7 above");
+        }
+    }
+}
+
+// Row D4's validation-off half (ruling R11): 43=Y at 7 with 122 later than 52: stage 1's Arm D,
+// the Reject (371=122, 373=10), then the plain Logout, the event, onLogout and the reset, with no
+// fromAdmin. The Logon at 1, the Reject at 2 and the Logout at 3 bring NextNumOut to 4 inside
+// onLogout; NextNumIn stays 5.
+TEST(ValidationOff107, PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        Engine107 c;
+        bool const up = c.start_at_five(validation_off_cfg(c, role, true));
+        if (!up) c.rig.stop();
+        ASSERT_TRUE(up) << "setup: Active with NextNumIn 5, validation off";
+        std::size_t const events_at_mark = t107::reset_events(*c.sess);
+        auto const o =
+            send_and_read(c, c.rig.msg("5", 7, poss_dup_late_122()), "ValidationOff107ArmD");
+        expect_arm_d(o, 7U, events_at_mark, t107::StoreReading{{4U, 5U}}, "ValidationOff107 D4");
+    }
+}
+
 }  // namespace
