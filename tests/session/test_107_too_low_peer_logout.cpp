@@ -763,7 +763,9 @@ void reply_ending_107(session_role const role, reply_end const end) {
     bool const disconnected = s.state() == fsm_state::Disconnected;
     if (end == reply_end::to_admin_throw) {
         EXPECT_FALSE(res.has_value()) << "the toAdmin throw's error was not returned";
-        if (!res) EXPECT_EQ(res.error(), fixpp::core::error::app_callback_threw);
+        if (!res) {
+            EXPECT_EQ(res.error(), fixpp::core::error::app_callback_threw);
+        }
         got.end = disconnected ? t107::ending::app_callback_threw : t107::ending::stays_active;
     } else if (end == reply_end::assign_failure) {
         EXPECT_FALSE(res.has_value()) << "the assign error was not returned";
@@ -2304,7 +2306,9 @@ void expect_logon_sent_class(bool knob, ColdFrame const& frame, bool resets,
     ASSERT_TRUE(o.setup) << o.why;
     expect_logon_sent_ending(o);
     EXPECT_EQ(o.reset_tos, resets ? 1U : 0U) << "reset_to calls";
-    if (!resets) EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+    if (!resets) {
+        EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+    }
     t107::expect_o5(o.got,
                     t107::O5{.R = resets ? numbers(1U, 1U) : numbers(2U, 5U),
                              .fA = 0,
@@ -2359,7 +2363,9 @@ TEST(LogoutSent107, PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdminOnce_R
                 ASSERT_TRUE(o.setup) << o.why;
                 expect_logout_sent_ending(o);
                 EXPECT_EQ(o.reset_tos, knob ? 1U : 0U) << "reset_to calls";
-                if (!knob) EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+                if (!knob) {
+                    EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+                }
                 t107::expect_o5(o.got,
                                 t107::O5{.R = knob ? numbers(1U, 1U) : numbers(3U, 5U),
                                          .fA = 1,
@@ -2383,7 +2389,9 @@ void expect_logon_sent_bad_122(bool knob) {
         ASSERT_TRUE(o.setup) << o.why;
         expect_logon_sent_ending(o);
         EXPECT_EQ(o.reset_tos, knob ? 1U : 0U) << "reset_to calls";
-        if (!knob) EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+        if (!knob) {
+            EXPECT_EQ(o.next_in_after, 5U) << "NextNumIn moved";
+        }
         t107::expect_o5(o.got,
                         t107::O5{.R = knob ? numbers(1U, 1U) : numbers(2U, 5U),
                                  .fA = 1,
@@ -4482,7 +4490,9 @@ void silent_ending_then_reconnect_in_place(bool vetoed) {
                              .on_logout = 1,
                              .ev = 0},
                     "SilentEndingWhilePending, connection 1");
-    if (vetoed) EXPECT_EQ(r.app->logout_rejections, 1) << "the mark's fromAdmin did not reject";
+    if (vetoed) {
+        EXPECT_EQ(r.app->logout_rejections, 1) << "the mark's fromAdmin did not reject";
+    }
     ASSERT_EQ(r.s.state(), fsm_state::Disconnected) << "setup: connection 1 did not end";
     // Connection 2 on the same Session.
     auto const rc = r.reconnect();

@@ -28,8 +28,9 @@
 // closes, so the interceptor reports std::aligned_alloc at the window's tail.
 //
 // To read a window under the interceptor, from a Release build tree:
-//   GTEST_FILTER='B107ReceiptWindows.<case>' python3 tools/check_alloc.py \
+//   GTEST_FILTER='B107ReceiptWindows.<case>' python3 tools/check_alloc.py
 //     --binary bin/test_107_receipt_windows --mallocnesia lib/libmallocnesia.so --max-allocs <N>
+// (one command line)
 // with N above the window's count, so the run continues and the interceptor prints every
 // intercepted call.
 //
