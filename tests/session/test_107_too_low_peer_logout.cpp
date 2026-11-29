@@ -5400,6 +5400,86 @@ TEST(GiveUp107, TooLowLogout_Absorbed_NoFromAdmin_NoReset) {
     for (auto const role : kRoles) give_up_in_flight_too_low_logout_absorbed(role);
 }
 
+// Data-model E-12's step 0, ruling R39 (1) (claim-ok: a ruling id): the rig above with sequence
+// validation off. The validation-off callers of the receipt sub-arm skip its W-8 absorb, so the
+// peer's Logout held behind the give-up's write takes row D14 (i)'s disposition: the leaf writes
+// none (fixpp's own Logout is in flight), the event, fromAdmin once, no Reject, and the reset
+// under the knob. Two arms, one per validation-off caller: a Logout below NextNumIn without 43=Y
+// (the knob-off arm) and a 43=Y Logout above NextNumIn with a valid 122 (the PossDup arm). An
+// absorbed frame reads fromAdmin 0, no event and the give-up's numbers.
+[[nodiscard]] std::unique_ptr<t106::GiveUpRig> give_up_rig_validation_off(
+    session_role role, std::shared_ptr<t105::gate_store_state> const& st, std::uint32_t logout_ms) {
+    return std::make_unique<t106::GiveUpRig>(
+        role, t106::GiveUpParams{.logout_ms = logout_ms}, [st](SessionConfig& c) {
+            c.reset_on_logout = true;
+            c.validate_sequence_numbers = false;
+            c.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+        });
+}
+
+void give_up_in_flight_validation_off_logout(session_role role, bool poss_dup_above) {
+    SCOPED_TRACE(std::string{role_name(role)} +
+                 (poss_dup_above ? ", 43=Y above NextNumIn" : ", below NextNumIn without 43=Y"));
+    auto const st = std::make_shared<t105::gate_store_state>();
+    auto const rp = give_up_rig_validation_off(role, st, kGiveUpMarkT);
+    auto& r = *rp;
+    ASSERT_TRUE(r.d.to_active()) << "setup";
+    auto const mark = r.d.bw->recorded.size();
+    auto const ev = t107::mark_reset_events(r.session());
+    int const fa_before = r.d.app->from_admin_logouts;
+    int const lo_before = r.d.app->logouts;
+    auto const l = r.last_inbound();
+    r.at(l + r.threshold());
+    ASSERT_EQ(r.completed_since("1", mark), 1U) << "setup: no TestRequest at L + T";
+    r.hold_write_of("5");
+    r.at(t106::give_up_instant_written(l, r.threshold(), l + r.threshold()));
+    ASSERT_EQ(r.records(), 1U) << "setup: no give-up record at G";
+    ASSERT_TRUE(r.d.parked()) << "setup: the give-up's Logout's write is not held";
+    ASSERT_TRUE(session_test_access::logout_in_flight(r.session()))
+        << "setup: the give-up's Logout is not in flight";
+    ASSERT_EQ(r.d.s.state(), fsm_state::Active) << "setup: the session left Active at G";
+    seqnum_t const n = r.d.s.next_in();
+    auto const frame =
+        poss_dup_above
+            ? r.d.s.frame("5", peer_logout_seq(peer_logout_at::above, n), poss_dup_valid_122())
+            : r.d.s.logout(peer_logout_seq(peer_logout_at::below, n));
+    auto fut = r.d.s.feed_spawn(frame);
+    (void)r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow / 4);
+    r.d.release();
+    bool const returned = r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow);
+    EXPECT_TRUE(returned) << "the peer's Logout's frame did not return";
+    (void)r.d.s.pump_until([&] { return session_test_access::liveness_count(r.session()) == 0; },
+                           kHoldWindow);
+    auto const own_seq = give_up_logout_seq(r, mark);
+    ASSERT_TRUE(own_seq.has_value()) << "the give-up's Logout was not recorded";
+    t107::O5 got;
+    got.R = gate_out_in(*st);
+    got.ev = t107::reset_events_since(r.session(), ev);
+    got.fA = r.d.app->from_admin_logouts - fa_before;
+    got.on_logout = r.d.app->logouts - lo_before;
+    read_w_rj(without_own_logout(completed_frames(r, mark), *own_seq), got);
+    got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                       : t107::ending::stays_active;
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 1},
+                    "the give-up's Logout in flight, validation off");
+}
+
+TEST(GiveUp107, ValidationOff_LogoutNotAbsorbed_FromAdminOnce_Resets) {
+    for (auto const role : kRoles) {
+        give_up_in_flight_validation_off_logout(role, false);
+        give_up_in_flight_validation_off_logout(role, true);
+    }
+}
+
 // Row D15 (and row D9 above NextNumIn), on Rol104 in Active: close(graceful) is started with the
 // next outbound store held, so its phase-1 Logout, numbered with the manager's NextNumOut read
 // before the close, holds in its store call with the state Active. The peer's Logout then arrives
