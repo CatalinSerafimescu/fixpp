@@ -3078,6 +3078,21 @@ using fixpp::session::detail::scan_frame_header;
     return val;
 }
 
+// The class of a received Logout (data-model E-8), read from MsgSeqNum(34) and PossDupFlag(43)
+// only: a 34 missing, unparseable or 0 gets neither fromAdmin nor the reset; a 43=Y frame below
+// NextNumIn gets the reset and no fromAdmin; any other frame gets both.
+struct received_logout_class {
+    bool valid_seq;   // the reset is made, under the knob, unless fromAdmin rejects or throws
+    bool from_admin;  // fromAdmin is called
+};
+[[nodiscard]] received_logout_class classify_received_logout(
+    fixpp::session::detail::FrameHeader const& hdr, fixpp::session::seqnum_t next_inbound) noexcept {
+    auto const seq = parse_seqnum(hdr.msg_seq_num);
+    bool const valid_seq = seq != 0;
+    bool const poss_dup_below = hdr.poss_dup_flag == "Y" && seq < next_inbound;
+    return {.valid_seq = valid_seq, .from_admin = valid_seq && !poss_dup_below};
+}
+
 // stamp_sending_time: format effective_clock.now() into a stack buffer and
 // return a string_view into it. Returns an empty string_view if the clock is
 // null or formatting fails (caller must check before passing to build_*).
@@ -7843,16 +7858,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logout_sent_(
         // missing, unparseable or 0 gets neither fromAdmin nor the reset; a 43=Y frame below
         // NextNumIn gets the reset and no fromAdmin. NextNumIn is not advanced, and no CompID,
         // SendingTime or OrigSendingTime(122) check is made (104 DQ-14).
-        const seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
-        bool const seq_valid = seq != 0;
-        bool const poss_dup_below =
-            hdr.poss_dup_flag == "Y" && seq < seqnum_mgr_.next_inbound_unsafe();
-        bool resets = seq_valid;
+        auto const frame_class =
+            classify_received_logout(hdr, seqnum_mgr_.next_inbound_unsafe());
+        bool resets = frame_class.valid_seq;
         // 107 (data-model E-9 step 3): fromAdmin before Disconnected. A reject writes no Reject,
         // since own_logout_on_the_wire_ holds in LogoutSent (ruling R8, claim-ok: a ruling id;
         // data-model E-11: fixpp's own Logout came first), and makes no reset; a throw returns
         // app_callback_threw with no reset; a late parse failure closes the session with no reset.
-        if (engine_.application != nullptr && seq_valid && !poss_dup_below) {
+        if (engine_.application != nullptr && frame_class.from_admin) {
             auto cb_r = parse_and_dispatch_(
                 frame, inbound_parse_buffer, route,
                 [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
@@ -8146,12 +8159,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logon_sent_(
             record_state_transition_(fsm_state::Disconnected);
             co_return fixpp::core::expected_t<void>{};
         }
-        const seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
-        bool const seq_valid = seq != 0;
-        bool const poss_dup_below =
-            hdr.poss_dup_flag == "Y" && seq < seqnum_mgr_.next_inbound_unsafe();
-        bool resets = seq_valid;
-        if (engine_.application != nullptr && seq_valid && !poss_dup_below) {
+        auto const frame_class =
+            classify_received_logout(hdr, seqnum_mgr_.next_inbound_unsafe());
+        bool resets = frame_class.valid_seq;
+        if (engine_.application != nullptr && frame_class.from_admin) {
             auto cb_r = parse_and_dispatch_(
                 frame, inbound_parse_buffer, route,
                 [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
