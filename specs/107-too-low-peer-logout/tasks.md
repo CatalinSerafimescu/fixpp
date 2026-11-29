@@ -1932,6 +1932,16 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.ClaimedByGracefulClose_Vetoed_ToAdminThrows_NoReject_NoReset`,
   `TooHighLogout107.ClaimedByGiveUp_Vetoed_ToAdminThrows_NoReject_NoReset_CloseAfterNoReset` and *(ruling R26)*
   `TooHighLogout107.ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_GiveUpToAdminThrows_NoReject_NoReset` (Rj 1).
+  *(Ruling R45 (1)(b).)* Arm (d)'s edit in `close(graceful)`'s body, on the route after its poll-join, changes what
+  is written only when close's consumer finds a `reject` record that no number made actionable, with no Logout in
+  flight, and the edit's Reject then gets a number from `assign_outbound`. The edit is unobservable on that route while
+  every writer close can wait on either takes the record itself on each of its exits, in the turn its leaf returns, or
+  can stop short of its number, once close waits on it, only through an `assign_outbound` refusal that every later
+  assignment on the connection also meets. Re-derive: the writers with `git grep -n 'logout_in_flight_ = true' --
+  src/session`; for each, the code from its owner claim to its `assign_outbound` call (a suspension there) and its
+  exits (a take of the record); then `SeqnumManager::assign_outbound`'s refusals and the manager mutex's lock
+  refusals, for one that a later assignment does not also meet, with the cancellations that reach a waiting writer's
+  frame.
   *(Ruling R37 (3).)* On the give-up's
   route the give-up's tail consumes the record first, so the last cell is killed at the give-up's tail only; on ruling
   R30 (1)'s route the Reject is lost with the transport (ruling R28 (3)), as T106b's vetoed twin pins. Under
