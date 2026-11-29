@@ -1989,7 +1989,7 @@ every route; the armed route's reset for it is withdrawn.
 phase 1), a peer Logout that ends the session reaches `fromAdmin` and resets as on the matching Active route. A
 rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the response, R2's Reject stays.
 
-- [ ] T125 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows D14 (i), D15):
+- [X] T125 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (rows D14 (i), D15):
   Each cell reads W none (the leaf writes none: fixpp's own Logout is in flight), ev 1 (the event of the matching Active
   route, emitted in Active), and End Disconnected with `onLogout` 1:
   - `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject` (D14 (i)): W none (the leaf writes none), Rj 0, R
@@ -2005,7 +2005,7 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
     Logout acknowledged at once while a Logout of fixpp's is in flight (the give-up's, then `close(graceful)`'s, as two
     arms); W none, Rj 0, R unchanged; fA 1, with the rejection recorded (Gate A round 1, F-6: RED on the base on fA,
     since the base's route calls no `fromAdmin`).
-- [ ] T126 [US4] [control] Unmodified (D1; R2's Reject stays; research decision D8's last re-pin row; T019):
+- [X] T126 [US4] [control] Unmodified (D1; R2's Reject stays; research decision D8's last re-pin row; T019):
   - in `tests/session/test_104_reset_on_logout.cpp`: `ResetOnLogout104.CloseNotHeldWhenReceiptEndsWithoutUnit_FromAdminThrow`,
     `ResetOnLogout104.ReceiptEndsBeforeResetPoint_NoReset_*` and `ResetOnLogout104.CloseOutThenFromAdminReject_*`;
   - in `session_admin_emit_toadmin_coverage`: `AdminEmitToAdminCoverageTest.Reject_LogoutVeto` and `Reject_LogoutVeto_Throw`;
@@ -2013,18 +2013,18 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
 
   Row D14 (iii) (U-10, L-107-1): the 105 W-8 absorb cells (`Absorb` in `tests/session/test_105_logout_wait.cpp`) are
   unchanged. Write their names back into plan.md's FR-006 pinning table, row D14 (iii).
-- [ ] T127 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C6`), read T125 on `$B`, and record.
-- [ ] T128 [US4] `src/session/session.cpp`: widen T065's predicate `own_logout_on_the_wire_`. It becomes
+- [X] T127 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C6`), read T125 on `$B`, and record.
+- [X] T128 [US4] `src/session/session.cpp`: widen T065's predicate `own_logout_on_the_wire_`. It becomes
   true on the armed wait, in LogoutSent (folding in T079's direct rule), while the give-up's Logout is in flight,
   and while `close(graceful)`'s phase-1 Logout is in flight. The Reject decision of
   `on_inbound_active_logout_`, of the sub-arm, of `acknowledge_peer_logout_` and of the E1 route reads it, so no site
   tests only the armed wait (Risk R8).
-- [ ] T128a [US4] `tests/session/test_107_too_low_peer_logout.cpp` *(ruling R31 (6))*: row F1's second window with a
+- [X] T128a [US4] `tests/session/test_107_too_low_peer_logout.cpp` *(ruling R31 (6))*: row F1's second window with a
   rejecting `fromAdmin`, on T040's LogonReceived rig (`close(graceful)`'s phase-1 Logout in flight, the state
   LogonReceived), the peer's Logout below NextNumIn without 43=Y: W none, fA 1 (the rejection recorded), Rj 0, R
   unchanged (R8), ev 0, `onLogout` 0. Written after T128, whose widened predicate suppresses the Reject there. RED on
   the base on fA (the base's route calls no `fromAdmin`).
-- [ ] T129 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `-L 103` and `session_admin_emit_toadmin_coverage` are
+- [X] T129 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `-L 103` and `session_admin_emit_toadmin_coverage` are
   GREEN. Commit `H6`, then `codegraph sync`.
 - [ ] T130 [US4] In `$M`'s `src/session/session.cpp`: M27: key the Reject suppression on the armed wait only. RED: `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`,
   `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject`, `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject`
