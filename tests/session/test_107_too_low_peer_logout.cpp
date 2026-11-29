@@ -5334,6 +5334,68 @@ TEST(GiveUp107, InSequenceLogout_FromAdminRejects_NoReject) {
     }
 }
 
+// [control] Row D14 (iii) (L-107-1), ruling R38 (1): the rig above with fromAdmin accepting. The
+// peer's Logout below NextNumIn, without 43=Y, arrives while the give-up's Logout is held in its
+// write. The give-up decided the ending before the frame, so the frame is absorbed (105 W-8):
+// nothing written, no fromAdmin, no event and no reset; the give-up's ending then records
+// Disconnected. A frame routed past the absorb would reach the accepting fromAdmin and reset under
+// the knob, which is why fromAdmin accepts here.
+void give_up_in_flight_too_low_logout_absorbed(session_role role) {
+    SCOPED_TRACE(role_name(role));
+    auto const st = std::make_shared<t105::gate_store_state>();
+    auto const rp = give_up_rig(role, st, kGiveUpMarkT);
+    auto& r = *rp;
+    ASSERT_TRUE(r.d.to_active()) << "setup";
+    auto const mark = r.d.bw->recorded.size();
+    auto const ev = t107::mark_reset_events(r.session());
+    int const fa_before = r.d.app->from_admin_logouts;
+    int const lo_before = r.d.app->logouts;
+    auto const l = r.last_inbound();
+    r.at(l + r.threshold());
+    ASSERT_EQ(r.completed_since("1", mark), 1U) << "setup: no TestRequest at L + T";
+    r.hold_write_of("5");
+    r.at(t106::give_up_instant_written(l, r.threshold(), l + r.threshold()));
+    ASSERT_EQ(r.records(), 1U) << "setup: no give-up record at G";
+    ASSERT_TRUE(r.d.parked()) << "setup: the give-up's Logout's write is not held";
+    ASSERT_TRUE(session_test_access::logout_in_flight(r.session()))
+        << "setup: the give-up's Logout is not in flight";
+    ASSERT_EQ(r.d.s.state(), fsm_state::Active) << "setup: the session left Active at G";
+    seqnum_t const n = r.d.s.next_in();
+    auto fut = r.d.s.feed_spawn(r.d.s.logout(peer_logout_seq(peer_logout_at::below, n)));
+    (void)r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow / 4);
+    r.d.release();
+    bool const returned = r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }, kHoldWindow);
+    EXPECT_TRUE(returned) << "the peer's Logout's frame did not return";
+    (void)r.d.s.pump_until([&] { return session_test_access::liveness_count(r.session()) == 0; },
+                           kHoldWindow);
+    auto const own_seq = give_up_logout_seq(r, mark);
+    ASSERT_TRUE(own_seq.has_value()) << "the give-up's Logout was not recorded";
+    t107::O5 got;
+    got.R = gate_out_in(*st);
+    got.ev = t107::reset_events_since(r.session(), ev);
+    got.fA = r.d.app->from_admin_logouts - fa_before;
+    got.on_logout = r.d.app->logouts - lo_before;
+    read_w_rj(without_own_logout(completed_frames(r, mark), *own_seq), got);
+    got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                       : t107::ending::stays_active;
+    // No reset: NextNumOut one past the give-up's Logout; NextNumIn not advanced by the frame.
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{*own_seq + 1U, n},
+                             .fA = 0,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "the give-up's Logout in flight, a Logout below NextNumIn");
+}
+
+TEST(GiveUp107, TooLowLogout_Absorbed_NoFromAdmin_NoReset) {
+    for (auto const role : kRoles) give_up_in_flight_too_low_logout_absorbed(role);
+}
+
 // Row D15 (and row D9 above NextNumIn), on Rol104 in Active: close(graceful) is started with the
 // next outbound store held, so its phase-1 Logout, numbered with the manager's NextNumOut read
 // before the close, holds in its store call with the state Active. The peer's Logout then arrives
