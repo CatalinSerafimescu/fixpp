@@ -2115,6 +2115,51 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
     return out;
 }
 
+// Arm D (row D4; ruling R34 (6)): the peer's Logout at NextNumIn with PossDupFlag(43)=Y and an
+// OrigSendingTime(122) later than its SendingTime(52). Stage 1 refuses the frame before any parse
+// of it, so its Reject (371=122, 373=10) and the session's Logout are written whichever filler the
+// frame carries. The route's change is the sequence_numbers_reset event (and the reset under
+// reset_on_logout, which no C setter reaches); the C ABI has no event surface, so a C caller can
+// read only the returns below. first_reject is the first Reject the peer read after its Logout:
+// the route's witness.
+std::string edge_utc_sending_time_after(std::chrono::seconds ahead) {
+    std::array<char, 32> buf{};
+    auto r = fixpp::core::utc_time_to_fix_string(std::chrono::system_clock::now() + ahead,
+                                                 fixpp::core::fix_time_precision::millis,
+                                                 std::span<char>{buf});
+    if (!r) {
+        ADD_FAILURE() << "utc_time_to_fix_string failed";
+        return {};
+    }
+    return std::string{r->data(), r->size()};
+}
+
+EdgeRun edge_arm_d(EdgeFrame kind, std::string& first_reject) {
+    EdgeScene scene;
+    EdgeRun out;
+    out.setup = scene.open_active();
+    if (!out.setup.empty()) return out;
+    auto const mark = scene.line.seen.size();
+    std::string const late = edge_utc_sending_time_after(std::chrono::hours{1});
+    if (!scene.line.write(
+            frame44("35=5\x01" + scene.line.wire.header(scene.line.next_seq++) +
+                    fix_fields({{43, "Y"}, {122, late}}) +
+                    (kind == EdgeFrame::unparseable ? edge_filler() : std::string{})))) {
+        out.setup = "the peer could not write its Logout";
+        return out;
+    }
+    edge_read_to_end(scene.line, steady::now() + kEdgeReadBound, mark, out);
+    for (std::size_t i = mark; i < scene.line.seen.size(); ++i) {
+        if (is_type(scene.line.seen[i].frame, "3")) {
+            first_reject = scene.line.seen[i].frame;
+            break;
+        }
+    }
+    out.reach = edge_reach(scene.session());
+    out.returns = edge_returns(scene.session());
+    return out;
+}
+
 // The pinned base reading of one route: what a C caller and its peer read on the base.
 struct EdgeBase {
     std::size_t logouts_after;
@@ -2327,6 +2372,30 @@ constexpr EdgeBase kInFlightCloseBase{.logouts_after = 0,
                                       .established = false,
                                       .garbled_rc = FIXPP_ERR_INVALID_HANDLE,
                                       .garbled = 0};
+// Row D4, Arm D: stage 1's Reject, then the session's Logout with no Text(58).
+constexpr EdgeBase kArmDBase{.logouts_after = 1,
+                             .first_logout_text = "",
+                             .rejects_after = 1,
+                             .resend_requests_after = 0,
+                             .eof = true,
+                             .open = false,
+                             .established_before_rc = FIXPP_ERR_OK,
+                             .established_before = false,
+                             .send_before_rc = FIXPP_ERR_SESSION_INVALID_STATE,
+                             .close_rc = FIXPP_ERR_OK,
+                             .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                             .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                             .established = false,
+                             .garbled_rc = FIXPP_ERR_OK,
+                             .garbled = 0};
+
+void edge_expect_arm_d_reject(std::string const& first_reject, std::string_view site) {
+    EXPECT_TRUE(first_reject.find("\x01"
+                                  "371=122\x01") != std::string::npos &&
+                first_reject.find("\x01"
+                                  "373=10\x01") != std::string::npos)
+        << site << ": the first Reject is not stage 1's (371=122, 373=10): " << first_reject;
+}
 
 // The reach witness's known positive: the same cap and filler on an in-sequence Heartbeat, whose
 // fromAdmin parse runs on the base, end the session by the late-parse close; the parseable twin
@@ -2436,6 +2505,17 @@ TEST(Capi107Edge, InFlightClose_UnparseableLogout_LaterCallsAsBase) {
 TEST(Capi107Edge, InFlightClose_ParseableLogout_Control) {
     edge_expect(edge_in_flight(EdgeFrame::parseable, EdgeWriter::close), kInFlightCloseBase,
                 "InFlightClose/parseable");
+}
+
+TEST(Capi107Edge, ArmD_UnparseableLogout_LaterCallsAsBase) {
+    std::string first_reject;
+    edge_expect(edge_arm_d(EdgeFrame::unparseable, first_reject), kArmDBase, "ArmD/unparseable");
+    edge_expect_arm_d_reject(first_reject, "ArmD/unparseable");
+}
+TEST(Capi107Edge, ArmD_ParseableLogout_Control) {
+    std::string first_reject;
+    edge_expect(edge_arm_d(EdgeFrame::parseable, first_reject), kArmDBase, "ArmD/parseable");
+    edge_expect_arm_d_reject(first_reject, "ArmD/parseable");
 }
 
 }  // namespace
