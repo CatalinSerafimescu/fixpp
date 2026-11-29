@@ -4872,6 +4872,8 @@ void close_grace_ends_the_wait_assigned_later(session_role role) {
     auto const mark = r.d.bw->recorded.size();
     (void)r.d.s.feed(r.d.s.logout(5));
     ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 1) << "setup: no pending mark";
+    // fA is the receipt's alone, so it is read here as well, ahead of the fatal witnesses below.
+    EXPECT_EQ(r.d.app->from_admin_logouts, 1) << "fA at the mark's receipt";
     // 1. The Reject's write held after its toAdmin and its assignment.
     r.hold_write_of("3");
     auto frame_fut = r.d.s.feed_spawn(arm_d_order(r.d.s, 2));
@@ -4968,6 +4970,8 @@ void escalated_with_the_writer_unnumbered(session_role role, escalation when) {
     auto const ev = t107::mark_reset_events(*s.session);
     (void)s.feed(s.logout(5));
     ASSERT_EQ(r.phase(), 1) << "setup: no pending mark";
+    // fA is the receipt's alone, so it is read here as well, ahead of the fatal witnesses below.
+    EXPECT_EQ(r.app->from_admin_count("5"), 1) << "fA at the mark's receipt";
     r.ctl.hold_next_store = true;
     auto frame_fut = s.feed_spawn(arm_d_order(s, 2));
     ASSERT_TRUE(s.pump_until([&] { return !r.ctl.hold_next_store; }, kHoldWindow))
@@ -5099,6 +5103,8 @@ void peer_logout_takes_the_owner_in_the_gate_wait(session_role role) {
     int const lo_before = r.d.app->logouts;
     (void)r.d.s.feed(r.d.s.logout(5));
     ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 1) << "setup: no pending mark";
+    // fA at the receipt, read here as well, ahead of the fatal witnesses below.
+    EXPECT_EQ(r.d.app->from_admin_logouts, 1) << "fA at the mark's receipt";
     // The writes held, in order: the walk's GapFill, then the peer's Logout's confirming Logout.
     r.d.app->to_admin_hook = [b = r.d.bw.get(), next = 0](std::string_view m) mutable {
         if ((next == 0 && m == "4") || (next == 1 && m == "5")) {
