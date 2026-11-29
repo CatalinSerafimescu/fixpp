@@ -2312,7 +2312,7 @@ RED, or a recorded ruling.
     (layout): `Session` (the mark's veto, the owed claim reset), with "Migration: a C++ consumer rebuilds", as B-106-6
     states 106's.
   - The closing issue is fixpp#719.
-- [ ] T157 `spec/behaviors-and-limitations.md`: limitation **L-107-1** (U-10; research decision D7), conditions only, as spec.md's
+- [X] T157 `spec/behaviors-and-limitations.md`: limitation **L-107-1** (U-10; research decision D7), conditions only, as spec.md's
   Edge Cases state them: with sequence validation on, a peer Logout that arrives while the liveness give-up's Logout is
   being written, and that the give-up's ending absorbs (below NextNumIn without PossDupFlag(43)=Y, or any Logout at the
   gap deadline), gets no `fromAdmin` and no reset, while a Logout at or above NextNumIn at the same moment gets both.
