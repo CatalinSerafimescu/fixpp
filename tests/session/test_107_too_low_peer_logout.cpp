@@ -1131,8 +1131,8 @@ TEST(TooLowPeerLogout107, LogonReceived_TooLowLogout_FromAdminOnce_Resets) {
 }
 // Row F1's second window with a rejecting fromAdmin (ruling R31 (6), claim-ok: a ruling id; tasks
 // T128a): close(graceful)'s phase-1 Logout in flight with the state LogonReceived, so no Reject
-// (ruling R8). fromAdmin refuses every 35=5 and the peer's Logout is the scene's only inbound one,
-// so its one call returned the rejection.
+// (ruling R8, claim-ok: a ruling id). fromAdmin refuses every 35=5 and the peer's Logout is the
+// scene's only inbound one, so its one call returned the rejection.
 TEST(TooLowPeerLogout107, LogonReceived_PhaseOneInFlight_TooLowLogout_FromAdminRejects_NoReject) {
     logon_received_too_low(true, true);
 }
@@ -5211,8 +5211,8 @@ TEST(TooHighLogout107, ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWa
 }
 // 107 (B126, fixpp#719), ruling R37 (3) (claim-ok: a ruling id): the vetoed twin. Close's body
 // runs after the session read Disconnected, its transport closed, so the veto's Reject is not
-// written (ruling R28 (3)); the peer's in-sequence Logout, its own fromAdmin accepting, keeps row
-// D1's reset.
+// written (ruling R28 (3), claim-ok: a ruling id); the peer's in-sequence Logout, its own
+// fromAdmin accepting, keeps row D1's reset.
 TEST(TooHighLogout107,
      ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWait_Vetoed_PollJoined_NoReject) {
     for (auto const role : kRoles) peer_logout_takes_the_owner_in_the_gate_wait(role, true);
