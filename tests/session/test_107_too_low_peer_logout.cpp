@@ -5526,7 +5526,8 @@ struct ValOff107 {
         ev = t107::mark_reset_events(*s.session);
         app->own_logout_on_wire = [this] { return s.count("5", mark) != 0U; };
         app->inside_logout_from_admin = [this] {
-            next_in_at_from_admin = session_test_access::seqnum_mgr(*s.session).next_inbound_unsafe();
+            next_in_at_from_admin =
+                session_test_access::seqnum_mgr(*s.session).next_inbound_unsafe();
         };
         return true;
     }
@@ -5565,8 +5566,8 @@ void validation_off_out_of_sequence(session_role role, bool knob, seqnum_t seq) 
     ValOff107 v{role, knob};
     ASSERT_TRUE(v.start()) << "setup: Active at NextNumIn 5, validation off";
     auto const r = v.s.feed(v.s.logout(seq));
-    auto const got = v.read(t107::ending::eof_at_once,
-                            r.has_value() && v.s.state() == fsm_state::Disconnected);
+    auto const got =
+        v.read(t107::ending::eof_at_once, r.has_value() && v.s.state() == fsm_state::Disconnected);
     t107::expect_o5(got,
                     t107::O5{.R = knob ? std::pair<seqnum_t, seqnum_t>{1U, 1U}
                                        : std::pair<seqnum_t, seqnum_t>{3U, 5U},
@@ -5648,10 +5649,10 @@ TEST(ValidationOff107, FromAdminThrows_AppCallbackThrew_NoReset) {
             v.app->on_logout = t107::logout_answer::throw_;
             ASSERT_TRUE(v.start()) << "setup: Active at NextNumIn 5, validation off";
             auto const r = v.s.feed(v.s.logout(seq));
-            auto const got = v.read(t107::ending::app_callback_threw,
-                                    !r.has_value() &&
-                                        r.error() == fixpp::core::error::app_callback_threw &&
-                                        v.s.state() == fsm_state::Disconnected);
+            auto const got =
+                v.read(t107::ending::app_callback_threw,
+                       !r.has_value() && r.error() == fixpp::core::error::app_callback_threw &&
+                           v.s.state() == fsm_state::Disconnected);
             t107::expect_o5(got,
                             t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 5U},
                                      .fA = 1,
@@ -5752,7 +5753,8 @@ TEST(ValidationOff107, PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive) {
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active with NextNumIn 5, validation off";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 7, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 7U, t107::StoreReading{{3U, 5U}}, 5U, "ValidationOff107 D7 above");
+            expect_refused_122(o, 7U, t107::StoreReading{{3U, 5U}}, 5U,
+                               "ValidationOff107 D7 above");
         }
     }
 }
