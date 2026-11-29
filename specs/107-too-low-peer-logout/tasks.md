@@ -2478,7 +2478,7 @@ One build or ctest at a time throughout.
   3. Run them targeted. Check new identifiers against the `<windows.h>` macro class (`near`, `far`, `min`, `max`,
      `small`, `ERROR`, `IN`, `OUT`). msvc-asan runs only if a change needs it.
   4. Release the lock.
-- [ ] T169 ONE full `ctest --preset linux-clang-debug --no-tests=error -j3` (Article XVII §7), the last test run
+- [X] T169 ONE full `ctest --preset linux-clang-debug --no-tests=error -j3` (Article XVII §7), the last test run
   before the labelled push.
   - Run it in `$V`: created with `git worktree add --detach` at the head on `/mnt/wsl/fixppbuild`, with a clean
     status, reconfigured with rc 0, every target built `-j5 -k 0`. Never in `$M`.
@@ -2486,6 +2486,7 @@ One build or ctest at a time throughout.
   - Record the count, every failure and its attribution, and the SHA for the PR body's
     `local build: green on linux-clang-debug @ <sha>` line.
   - A late fix after it re-runs only the touched cells. The SHA of the full ctest stays at that run's head.
+  - *(Ruling R49 (3).)* The full ctest ran at `13a604c3`, in `$T` (R48 (1)); the 099 W9 re-pin (`a87dcf36`, R49 (1)) is a late fix after it, re-run on its touched binary only (the evidence, "Lane runs (Phase 13)").
 - [X] T170 `.specify/decisions/107-too-low-peer-logout-evidence.md`: `linux-gcc-release` `-Werror` build of the library and the touched targets, `ninja -k 0`, with no error
   and no warning. Then run T028's targeted set on it.
 - [X] T171 The WHOLE pytest suite, `python3 -m pytest bindings/python/tests`, with the debug tree's module rebuilt.
