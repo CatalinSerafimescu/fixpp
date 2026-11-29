@@ -7163,6 +7163,23 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     // the too-high arm and BEFORE check_inbound; by the time we reach here
     // the 122 value is already validated, so we do NOT re-validate it here).
     if (hdr.poss_dup_flag == "Y") {
+        // 107 (B126, fixpp#719), ruling R10 (claim-ok: a ruling id; U-14, row E2-upper; data-model
+        // E-12) supersedes "always silently ignore" below for the peer's Logout above NextNumIn
+        // with sequence validation off: it takes row E1's route, the receipt sub-arm with the plain
+        // reply, fromAdmin and no absorption. Stage 1 runs before this arm (claim-ok: ruling R11),
+        // so a 43=Y frame here had its OrigSendingTime(122) validated. Below NextNumIn the Logout
+        // stays ignored (row E2-lower).
+        if (!cfg_.validate_sequence_numbers && hdr.msg_type == "5" &&
+            parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
+            const auto st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
+                                                                    cfg_.sending_time_precision)
+                                               : SendingTimeStamp{};
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                lo, tic,
+                on_inbound_active_too_low_logout_(tic, frame, hdr, route, st52.value, {},
+                                                  /*from_admin=*/true, /*absorbs=*/false));
+            co_return lo;
+        }
         // Admin possdup: always silently ignore (row 6). No seqnum advance
         // (check_inbound already returned false so no increment happened;
         // INV-1). Session stays Active.
@@ -7205,6 +7222,21 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     //   admin → fromAdmin, app → fromApp. Reuse parse_and_dispatch_.
     // [data-model S4, contract C2.2/C2.3, FR-006, research D-3]
     if (!cfg_.validate_sequence_numbers) {
+        // 107 (B126, fixpp#719), ruling R9 (claim-ok: a ruling id; U-11, row E1; data-model E-12)
+        // supersedes "Stay Active, counter unchanged (no advance)" below for the peer's Logout
+        // (no PossDupFlag(43)=Y reaches here): at any number off NextNumIn it takes the receipt
+        // sub-arm with the plain reply, kind reply, and no absorption; the event, fromAdmin after
+        // the reply, no persist, then Disconnected and the reset under the knob.
+        if (hdr.msg_type == "5") {
+            const auto st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
+                                                                    cfg_.sending_time_precision)
+                                               : SendingTimeStamp{};
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                lo, tic,
+                on_inbound_active_too_low_logout_(tic, frame, hdr, route, st52.value, {},
+                                                  /*from_admin=*/true, /*absorbs=*/false));
+            co_return lo;
+        }
         if (engine_.application != nullptr) {
             const bool admin = detail::is_admin_msgtype(hdr.msg_type);
             auto cb_r =
@@ -7341,11 +7373,11 @@ bool Session::is_receipt_too_low_logout_(
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_low_logout_(
     bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
     inbound_route const& route, std::string_view sending_time, std::string_view text,
-    bool from_admin) noexcept {
+    bool from_admin, bool absorbs) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // Step 0, W-8: a further ending during an ending in progress is absorbed, as
-    // send_ending_logout_ absorbs it.
-    if (ending_in_progress_()) {
+    // send_ending_logout_ absorbs it; not for a validation-off caller (absorbs false, E-12).
+    if (absorbs && ending_in_progress_()) {
         co_return fixpp::core::expected_t<void>{};
     }
     // Step 1 (E-2): the receipt is pending from here under reset_on_logout, owned by this frame,

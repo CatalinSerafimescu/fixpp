@@ -1600,11 +1600,13 @@ private:
     // the best-effort Reject), records Disconnected and, under reset_on_logout unless fromAdmin
     // rejected or threw, runs FIXPP_RECEIVED_LOGOUT_RESET_POINT. It persists nothing and does not
     // advance NextNumIn. from_admin is the frame class's (data-model E-3 step 4, E-8), which each
-    // caller passes.
+    // caller passes. 107 (B126, fixpp#719), ruling R9 (claim-ok: a ruling id; data-model E-12):
+    // absorbs is false for the validation-off callers, the knob-off and PossDup arms of
+    // on_inbound_active_out_of_sequence_, which apply no W-8 absorption (E-12's step 0).
     [[nodiscard]] inbound_result_t on_inbound_active_too_low_logout_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route, std::string_view sending_time, std::string_view text,
-        bool from_admin) noexcept;
+        bool from_admin, bool absorbs = true) noexcept;
     [[nodiscard]] inbound_result_t on_inbound_active_from_admin_failed_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr,
         fixpp::core::expected_t<dispatch_outcome> cb_r) noexcept;
