@@ -2418,13 +2418,23 @@ private:
         // silent ending owes nothing.
         drop_owed_claim_unless_in_flight_();
     }
-    // 107 (B126, fixpp#719; data-model E-11): fixpp's own Logout is on the wire or being
-    // written, so fixpp is the logout initiator and a rejecting fromAdmin writes no Reject after
-    // it (FIX 4.4 Vol. 2, p. 25). True while an ending wait armed after Active is open; a site
-    // reads it before resolve_ending_wait_ ends that wait.
+    // 107 (B126, fixpp#719), ruling R8 (claim-ok: a ruling id; plan I-1; data-model E-11): fixpp's
+    // own Logout is on the wire or being written, so fixpp is the logout initiator and a rejecting
+    // fromAdmin writes no Reject after it (FIX 4.4 Vol. 2, p. 25). True while an ending wait armed
+    // after Active is open, in LogoutSent, and while the session's Logout owner is held. At a
+    // frame's entry the owner can be held only by a writer outside that frame's dispatch: the
+    // liveness give-up's (from its decision), close(graceful)'s phase 1, or an armed R-2 ending's.
+    // The pump finishes a frame before it starts the next, each of its writers either recording
+    // Disconnected (which clears the owner) or arming the wait, and it drains frames while the
+    // bound acknowledges. A site reads it at its entry, before its own leaf takes the owner and
+    // before resolve_ending_wait_ ends a wait. Re-derive the owner's writers with
+    // `git grep -n 'logout_in_flight_ = true' -- src/session`, the leaf's callers with
+    // `git grep -n 'inbound_logout_leaf_(' -- src`, and the readers with
+    // `git grep -n 'own_logout_on_the_wire_(' -- src`.
     [[nodiscard]] bool own_logout_on_the_wire_() const noexcept {
-        return ending_wait_.phase == ending_wait_state::phase_t::armed &&
-               ending_wait_.from_active();
+        return (ending_wait_.phase == ending_wait_state::phase_t::armed &&
+                ending_wait_.from_active()) ||
+               fsm_state_ == fsm_state::LogoutSent || logout_in_flight_;
     }
     // The peer's Logout during a wait armed after Active (research D2 item 3): at NextNumIn the
     // in-sequence route (check_inbound, then on_inbound_active_logout_), off NextNumIn its own.

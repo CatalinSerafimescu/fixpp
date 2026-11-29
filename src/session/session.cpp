@@ -7360,6 +7360,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     // Logout already in flight when the leaf is called is another writer's, which takes the
     // record.
     bool const other_writer = logout_in_flight_;
+    // 107 (B126, fixpp#719), ruling R8 (claim-ok: a ruling id; data-model E-11): read before the
+    // leaf, as on_inbound_active_logout_ reads it.
+    bool const own_logout = own_logout_on_the_wire_();
     auto const claim = claim_peer_logout_none_();
     bool const claimed = claim.moved;
     bool const mark_vetoed = claim.moved && claim.vetoed;
@@ -7418,9 +7421,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
             co_return std::unexpected(cb_r.error());
         }
         // A reject writes the in-sequence path's best-effort Reject after the Logout (contract
-        // C-3.2), RefSeqNum(45) the frame's MsgSeqNum, and suppresses the reset.
+        // C-3.2), RefSeqNum(45) the frame's MsgSeqNum, and suppresses the reset. 107 (B126,
+        // fixpp#719), ruling R8 (claim-ok: a ruling id; data-model E-11): no Reject when fixpp's
+        // own Logout was on the wire at the frame's entry.
         if (!cb_r) {
             from_admin_rejected = true;
+        }
+        if (!cb_r && !own_logout) {
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)
                                                   : SendingTimeStamp{};
@@ -7814,8 +7821,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logout_sent_(
         bool const poss_dup_below =
             hdr.poss_dup_flag == "Y" && seq < seqnum_mgr_.next_inbound_unsafe();
         bool resets = seq_valid;
-        // 107 (data-model E-9 step 3): fromAdmin before Disconnected. A reject writes no Reject
-        // (data-model E-11: fixpp's own Logout came first) and makes no reset; a throw returns
+        // 107 (data-model E-9 step 3): fromAdmin before Disconnected. A reject writes no Reject,
+        // since own_logout_on_the_wire_ holds in LogoutSent (ruling R8, claim-ok: a ruling id;
+        // data-model E-11: fixpp's own Logout came first), and makes no reset; a throw returns
         // app_callback_threw with no reset; a late parse failure closes the session with no reset.
         if (engine_.application != nullptr && seq_valid && !poss_dup_below) {
             auto cb_r = parse_and_dispatch_(
