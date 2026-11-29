@@ -6901,7 +6901,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_ending_respon
     emit_event(fixpp::session::session_event_sequence_numbers_reset{.by_peer_request = false});
     bool from_admin_rejected = false;
     if (engine_.application != nullptr &&
-        !(hdr.poss_dup_flag == "Y" && seq < seqnum_mgr_.next_inbound_unsafe())) {
+        (hdr.poss_dup_flag != "Y" || seq >= seqnum_mgr_.next_inbound_unsafe())) {
         auto cb_r = parse_and_dispatch_(
             frame, inbound_parse_buffer, route,
             [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
@@ -7578,7 +7578,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
             // 104 (contract RR-1): a fromAdmin reject ends the receipt before its reset point.
             from_admin_rejected = true;
         }
-        if (!cb_r && !own_logout && !(mark_vetoed && parse_seqnum(hdr.msg_seq_num) == mark_seq)) {
+        if (!cb_r && !own_logout && (!mark_vetoed || parse_seqnum(hdr.msg_seq_num) != mark_seq)) {
             const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)
