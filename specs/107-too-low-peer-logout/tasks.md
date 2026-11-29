@@ -2550,7 +2550,7 @@ One build or ctest at a time throughout.
      witnesses (cell names checked against the head binaries' `--gtest_list_tests`); its state does not change.
   - *(Done 2026-11-29, `205ba6d3`.)* None owned (the seeded grep and its known positive are in the evidence,
     "T181"); the rows it amends carry the dated note. Re-derive: the grep of step 1, then the rows of step 2.
-- [ ] T182 **Feature-completeness audit (MUST be the FINAL task)**: against the final head, check that:
+- [X] T182 **Feature-completeness audit (MUST be the FINAL task)**: against the final head, check that:
   1. every row of this file is `[X]` or carries a waiver rationale (T180 and T179 recorded as pending where the
      merge has not happened);
   2. the traceability tables hold:
@@ -2564,6 +2564,8 @@ One build or ctest at a time throughout.
 
   Record the verdict, 100 % or fully waived, in `.specify/decisions/107-too-low-peer-logout-completeness.md`, with a
   pointer from the verify record's `## Completeness` section.
+  - *(Done 2026-11-29, audited at `2db81512`, the code of `a87dcf36`.)* Fully waived: the open rows are T176 to T180, each
+    with its rationale in the record; re-run it after any Gate B fix round that changes a cell, a mechanism or a row.
 
 ---
 
