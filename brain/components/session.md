@@ -59,6 +59,10 @@ refs:
   - specs/106-logon-guards-write-bounds/research.md
   - specs/106-logon-guards-write-bounds/data-model.md
   - specs/106-logon-guards-write-bounds/contracts/logon-guards-write-bounds-106.md
+  - specs/107-too-low-peer-logout/spec.md
+  - specs/107-too-low-peer-logout/research.md
+  - specs/107-too-low-peer-logout/data-model.md
+  - specs/107-too-low-peer-logout/contracts/too-low-peer-logout-107.md
   - spec/behaviors-and-limitations.md
 refs_external:
   - research/G19-fix-fpml-iso20022/decisions/2d-threading.md
@@ -1028,6 +1032,76 @@ in `src/session/engine.cpp`. Leads to verify against that source.
   credentials); 105's second `Disconnected` entry for a send held in its store call (105 data-model E-2 I-5). The
   103, 104 and 105 bundles listed in this page's refs are frozen and carry these decisions unannotated: read them with
   this list.
+
+## A received peer Logout that ends the session (107)
+
+Source: `specs/107-too-low-peer-logout/` (research D1 to D11 and its closed enumeration, data-model E-1 to E-13,
+contract C-1 to C-9); the code is `Session::on_inbound_active_too_low_logout_` (the receipt sub-arm),
+`is_receipt_too_low_logout_`, `on_inbound_ending_response_`, `on_inbound_logout_sent_`,
+`on_inbound_active_too_high_logout_`, `acknowledge_peer_logout_`, `claim_peer_logout_none_` and the owed claim record
+`owed_claim_` in `src/session/session.cpp` and `include/fixpp/session/session.hpp`, and the predicate
+`own_logout_on_the_wire_`. Leads to verify against that source.
+
+- **The class is defined once, by frame class, not by route** (ruling R7; research D9; B&L `B-107-1`). Every
+  received peer Logout that ends the session gets the `reset_on_logout` reset after `Disconnected` and one
+  `fromAdmin`, except the frame classes D9's table names, each for a FIX-document or correctness reason, so one frame
+  class gets one disposition on every route that ends on it (SC-002). Why: the route-keyed exception list of 105 and
+  of 107's first plan reproduced "the same Logout, different handling". Not taken (research D9, "Alternatives"):
+  route-keyed exceptions; following QuickFIX on the exception rows where a FIX document says otherwise or the identity
+  is not verified. Research D1, "Alternatives": a class-wide key of every Logout that draws a reply-kind ending (an
+  over-reach at the time; R7 later scoped the class by its ending, not its reply); a predicate in
+  `resend_gap_deadline_` alone (it misses Arm B).
+- **`fromAdmin` runs after fixpp's Logout** (ruling R1; research D2). Why: with QuickFIX's order a send from inside
+  `fromAdmin` would be numbered and written before the ending Logout (nothing refuses it before the Logout's owner is
+  set), and a throwing `fromAdmin` would have to be followed by a write, against the Application contract's terminal
+  close; the in-sequence path already answers first. Not taken (research D2, "Alternatives"): QuickFIX's order;
+  `fromAdmin` first with sends deferred while it runs (a new mechanism for one route).
+- **A rejecting `fromAdmin` writes a Reject after the Logout, and a throwing one ends the session** (ruling R2;
+  research D3). Not taken (research D3, "Alternatives"): no Reject (the application asked for one, every engine sends
+  one, and the in-sequence path does); the Reject before the Logout (it needs D2's rejected order); QuickFIX/J's opt-in
+  QFJ-572 Reject on a throw (fixpp's Application contract ends the session on a throw).
+- **No Reject after fixpp's own Logout** (ruling R8; research D10; FIX 4.4 Vol. 2, "Logout", p. 25). When fixpp is the
+  logout initiator (its armed ending wait, LogoutSent, the give-up's or `close(graceful)`'s Logout in flight), a
+  rejecting `fromAdmin` writes no Reject; one predicate, `own_logout_on_the_wire_`, is read by every Reject decision
+  of the class, so no site tests only the armed wait (Risk R8 of 107's plan). Not taken (research D10,
+  "Alternatives"): R2's Reject on every route (the document takes priority).
+- **The reset point and the event** (research D4). The event fires with or without the knob, as on the other
+  acknowledged routes. Not taken (research D4, "Alternatives"): the event only under the knob; a reset at teardown
+  instead of a reset point (104 RR-2 removed teardown resets for `reset_on_logout`).
+- **The mark's receipt (U-7, ruling R9; research D11).** On a too-high Logout that sets the 103 mark, `fromAdmin` runs
+  at the frame's receipt, after the mark is set and before the bound is spawned, so B-103-7's refusal of a send while
+  the mark is pending covers a send from inside it; a rejecting one sets the mark's veto, which suppresses the reset
+  where the mark is acknowledged or claimed and places its Reject after that Logout (plan I-3, confirmed by ruling
+  R10). Why at receipt: the session is still Active there, so R1's hazard does not arise, and QuickFIX calls
+  `fromAdmin` at the same point; at the acknowledgement the bound has no frame to hand it. Not taken (research D11):
+  the Reject at receipt, where QuickFIX writes it (the U-7 candidate R9 chose defers it).
+- **The owed claim reset (U-8, ruling R9; rulings R26 to R28; research D11; data-model E-13).** An ending that claims a
+  pending mark acknowledges the peer's Logout (103 D4.6), so under the knob the reset is owed at that ending's
+  `Disconnected`, unless the mark carries the veto. The owed outcome (`none`, `reset` or `reject`) is one field,
+  acted on only once the claiming Logout has its MsgSeqNum, at one point per writer (its `assign_outbound`), and a
+  consumer clears a record that never became actionable with no reset and no Reject. The decision is the claiming
+  site's, and `claim_peer_logout_none_` reports the veto only when it moved a pending mark, because the setter assigns
+  the whole mark struct and a claim leaves the veto as it was, so a reconnected Session's first claim would otherwise
+  read the previous connection's veto. Not taken (ruling R27): keying the owed outcome on a list of failure exits
+  (rulings R23 to R26); each review found an exit that fit none of the listed cases.
+- **Surfaces** (research D6; tasks T146). No C-ABI change: the C ABI has no `reset_on_logout` setter, no `fromAdmin`
+  and no event surface, and T146's R4 check read every C-reachable route's returns equal to the base's. Not taken
+  (research D6, "Alternatives"): a 1.20 bump by precedent (a version entry with no C-observable change misleads a
+  consumer that reads the history); a `fixpp_session_config_set_reset_on_logout` setter (a new symbol, outside the
+  spec's scope).
+- **Superseded by name** (research "Supersession"; each named in the code comment that changes it, "107 (B126,
+  fixpp#719), ruling R<n>: …" or "107 D<n> supersedes …"): 103 Risk R8 and B-103-7's "The too-high Logout reaches no
+  `fromAdmin`" (lifted by ruling R7); 103 research D9's "Arm B … ends the session" for a Logout and B-103-10's "no
+  `fromAdmin` … and no event" for the peer's own Logout; 104 RU-2, O19 and W10 ("no fromAdmin" in LogoutSent and in
+  arm S, and arm S's "with the knob off the branch does not run") and 104 RR-3's "The frame's MsgSeqNum is not read"
+  (ruling R13); 104 DQ-12 (except row D11f), DQ-12a, and DQ-14's "or `fromAdmin`"; 105 contract C-2.8's "a claimed
+  pending too-high mark's receipt does not reset"; 105 T143b's "NextNumIn is not advanced, fromAdmin is not called and
+  no receipt reset is made", 105 T042's banner "fromAdmin called for the peer's Logout only at NextNumIn", and 105
+  T143c's deadline ending for the peer's own Logout; `on_inbound_ending_response_`'s "no fromAdmin" off NextNumIn
+  (ruling R5); 028 T009 S4's "Stay Active, counter unchanged" for a Logout with sequence validation off (ruling R9);
+  021 T005 Stage 2's "always silently ignore" for a PossDup Logout above NextNumIn with validation off (ruling R10).
+  The 103, 104 and 105 bundles listed in this page's refs are frozen and carry these decisions unannotated, except
+  104's DQ-12, DQ-12a and DQ-14 rows and 105's Departures table, which 107 amends in place: read them with this list.
 
 ## Runtime flows
 
