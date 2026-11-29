@@ -2102,15 +2102,15 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
     naming "107 (B126, fixpp#719), ruling R9". The PossDup arm's change names "ruling R10".
 - [X] T139 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `session_validation_compat_toggles`, `session_099_routing_tests`,
   `session_inbound_poss_dup_tolerance` and `-L 105` are GREEN. Commit `H7`, then `codegraph sync`.
-- [ ] T140 [US4] In `$M`'s `src/session/session.cpp`: M36: keep the knob-off arm's delivery for a Logout (the session stays). RED:
+- [X] T140 [US4] In `$M`'s `src/session/session.cpp`: M36: keep the knob-off arm's delivery for a Logout (the session stays). RED:
   `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets` and `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept`.
-- [ ] T141 [US4] In `$M`'s `src/session/session.cpp`: M37: two arms, advancing NextNumIn on the validation-off Logout, then writing the too-low Text. RED:
+- [X] T141 [US4] In `$M`'s `src/session/session.cpp`: M37: two arms, advancing NextNumIn on the validation-off Logout, then writing the too-low Text. RED:
   `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets`.
-- [ ] T142 [US4] In `$M`'s `src/session/session.cpp`: M38 (re-aimed by R10): route a PossDup Logout **below** NextNumIn, validation off, to the sub-arm. RED:
+- [X] T142 [US4] In `$M`'s `src/session/session.cpp`: M38 (re-aimed by R10): route a PossDup Logout **below** NextNumIn, validation off, to the sub-arm. RED:
   `ValidationOff107.PossDupLogoutBelow_Ignored_StaysActive`.
-- [ ] T143 [US4] In `$M`'s `src/session/session.cpp`: M41 *(proposed; R10, U-14)*: keep the PossDup arm's ignore for a Logout above NextNumIn with validation
+- [X] T143 [US4] In `$M`'s `src/session/session.cpp`: M41 *(proposed; R10, U-14)*: keep the PossDup arm's ignore for a Logout above NextNumIn with validation
   off. RED: `ValidationOff107.PossDupLogoutAbove_EndsAndResets`.
-- [ ] T143a [US4] In `$M`'s `src/session/session.cpp`: M43 *(proposed; R11)*, two arms: (a) stage 1 moved after the
+- [X] T143a [US4] In `$M`'s `src/session/session.cpp`: M43 *(proposed; R11)*, two arms: (a) stage 1 moved after the
   PossDup arm; (b) stage 1 bypassed for every 35=5 frame. RED under each arm:
   `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` and
   `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin`. Under arm (b) also
