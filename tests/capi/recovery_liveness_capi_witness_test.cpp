@@ -2115,13 +2115,13 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
     return out;
 }
 
-// Arm D (row D4; ruling R34 (6)): the peer's Logout at NextNumIn with PossDupFlag(43)=Y and an
-// OrigSendingTime(122) later than its SendingTime(52). Stage 1 refuses the frame before any parse
-// of it, so its Reject (371=122, 373=10) and the session's Logout are written whichever filler the
-// frame carries. The route's change is the sequence_numbers_reset event (and the reset under
-// reset_on_logout, which no C setter reaches); the C ABI has no event surface, so a C caller can
-// read only the returns below. first_reject is the first Reject the peer read after its Logout:
-// the route's witness.
+// Arm D (row D4; ruling R34 (6), claim-ok: a ruling id): the peer's Logout at NextNumIn with
+// PossDupFlag(43)=Y and an OrigSendingTime(122) later than its SendingTime(52). Stage 1 refuses the
+// frame before any parse of it, so its Reject (371=122, 373=10) and the session's Logout are
+// written whichever filler the frame carries. The route's change is the sequence_numbers_reset
+// event (and the reset under reset_on_logout, which no C setter reaches); the C ABI has no event
+// surface, so a C caller can read only the returns below. first_reject is the first Reject the peer
+// read after its Logout: the route's witness.
 std::string edge_utc_sending_time_after(std::chrono::seconds ahead) {
     std::array<char, 32> buf{};
     auto r = fixpp::core::utc_time_to_fix_string(std::chrono::system_clock::now() + ahead,
