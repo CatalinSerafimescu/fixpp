@@ -2366,11 +2366,11 @@ One build or ctest at a time throughout.
 - [ ] T162 **(orchestrator)** `/simplify` over the implementation diff. The orchestrator triages the findings, and the
   implementer applies each accepted one, behaviour-neutral, in one commit per item or group. After any change, re-run
   `-L 107` and the touched labels.
-- [ ] T163 Bench gate (Article VIII §2, §3; quickstart §6). Read the diff of `src/` against T030's hot-path
+- [X] T163 Bench gate (Article VIII §2, §3; quickstart §6). Read the diff of `src/` against T030's hot-path
   list. If no listed function's in-sequence path changed, record "no bench owed", as the plan states. If one did, a
   paired A-B-A-B `on_inbound_frame_bench` run (105 T138's method, path-length-padded base) is owed, and the
   orchestrator is told before T166.
-- [ ] T163a Allocation reading (plan Constraints; Article VIII §5, XV §1). The instrument exists:
+- [X] T163a Allocation reading (plan Constraints; Article VIII §5, XV §1). The instrument exists:
   `tests/alloc_guard/test_093_pump_active_read_alloc_guard.cpp` (ctest `alloc_guard_093_pump_active_read`), a
   TU-local counter of global operator new over `plain_engine_rig`'s real Active read pump. It replaces operator new
   for the whole binary, so the reading is a standalone binary of its own:
@@ -2394,7 +2394,7 @@ One build or ctest at a time throughout.
   Check; Gate A round 1, F-2), and its window ends inside `fromAdmin`, before E-3 step 7's reset tail and the owed
   resets of D11a to D11d (Gate A round 2, N-4). T163c is the route witness (ruling R18) and T163b the per-message
   regression guard.
-- [ ] T163b The per-message regression guard (plan, Constitution Check, post-design row VIII §5, XV §1; Gate A round
+- [X] T163b The per-message regression guard (plan, Constitution Check, post-design row VIII §5, XV §1; Gate A round
   1, F-2; ruling R18 keeps it beside T163c). In a Linux Release tree on `/mnt/wsl/fixppbuild` at the head (the mallocnesia interceptor registers under
   Release only, `fixpp_add_release_mallocnesia_test` in `tests/alloc_guard/CMakeLists.txt`), run first the known
   positive `alloc_guard_aligned_new_positive_control_mallocnesia` (it must report its `aligned_alloc`), then
