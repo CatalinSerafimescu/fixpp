@@ -252,7 +252,7 @@ that precedes it; each hands such a frame to E-3 instead of delivering or ignori
 
 | E-3 step | For this frame |
 |---|---|
-| 0 | not applied: the knob-off arm has no W-8 absorption today; during the give-up's write the frame takes this route with the leaf writing none (as enumeration D14 (i), (ii)) |
+| 0 | not applied: the knob-off arm has no W-8 absorption today; during the give-up's write the frame takes this route with the leaf writing none (as enumeration D14 (i), (ii)); *(ruling R39 (1))* pinned by `GiveUp107.ValidationOff_LogoutNotAbsorbed_FromAdminOnce_Resets` (`session_107_tests`, both roles; one arm per validation-off caller) |
 | 1 | as E-3 |
 | 2 | the plain reply Logout (no Text), kind reply; none written while fixpp's own Logout is in flight |
 | 3 | the event, as E-3 |

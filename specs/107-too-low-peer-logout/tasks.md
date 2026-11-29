@@ -2028,7 +2028,7 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
   GREEN. Commit `H6`, then `codegraph sync`.
 - [X] T130 [US4] In `$M`'s `src/session/session.cpp`: M27: key the Reject suppression on the armed wait only. RED: `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`,
   `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject`, `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject`
-  and T128a's cell *(ruling R32 (3))*.
+  and T128a's cell *(ruling R32 (3))*; *(ruling R39 (3))* also `CloseInFlight107.InSequenceLogout_FromAdminRejects_NoReject`.
 - [X] T131 [US4] In `$M`'s `src/session/session.cpp`: M28: suppress the Reject where fixpp's Logout is the response. RED:
   `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset` and
   `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`. *(Ruling R38 (2).)* M28's arm (a), row D1's
@@ -2118,6 +2118,10 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` and
   `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` (T091a). This RED list is a floor: arm (b)
   also reaches stage 1's other Logout cells (T086, T087, T088); record every RED it draws.
+  *(Ruling R39 (1), T143a's companion:)* data-model E-12's step 0 ("not applied") is pinned by
+  `GiveUp107.ValidationOff_LogoutNotAbsorbed_FromAdminOnce_Resets` (R38 (1)'s rig with validation off, one arm per
+  validation-off caller). Mutant E12s: both validation-off callers keep the sub-arm's absorb; RED: that cell, under
+  the whole mutant and under each caller's half alone.
 
 ---
 
