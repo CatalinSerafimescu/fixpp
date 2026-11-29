@@ -212,6 +212,9 @@ public:
     // pattern expect_372() set, which runs before start().
     std::atomic<std::uint64_t> reply_frames{0};
     std::atomic<std::uint64_t> fields_372{0};
+    // 107-too-low-peer-logout (tasks.md T163c): called on the run thread when the read ends,
+    // before `ended` is set. Set before start(); empty unless a cell sets it.
+    std::function<void()> on_end{};
 
     void expect_372(std::string_view msg_type) {
         pattern_372_ =
@@ -229,6 +232,7 @@ public:
 private:
     void on_read(std::error_code const& ec, std::size_t n) {
         if (ec) {
+            if (on_end) on_end();
             ended.store(true, std::memory_order_release);
             return;
         }

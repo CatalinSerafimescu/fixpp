@@ -534,6 +534,26 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endforeach()
 endif()
 
+# 107-too-low-peer-logout T163c (ruling R18; plan, Constitution Check, post-design row VIII §5,
+# XV §1): the received-Logout route windows on the run-thread rig, each closed at the peer
+# reader's EOF completion after the reset. Linux only, as the 544 run-thread interceptor cells.
+# The plain registration runs every case without the interceptor, for its post-conditions. The
+# windows are cold (the file header says why), so no interceptor registration asserts them; the
+# file header gives the recipe for reading one.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(test_107_receipt_windows test_107_receipt_windows.cpp)
+  target_link_libraries(test_107_receipt_windows PRIVATE
+    fixpp_session
+    fixpp_mock_clock
+    GTest::gtest
+    GTest::gtest_main
+  )
+  target_include_directories(test_107_receipt_windows PRIVATE "${CMAKE_SOURCE_DIR}/tests" "${CMAKE_SOURCE_DIR}/src")
+  set_target_properties(test_107_receipt_windows PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+  add_test(NAME alloc_guard_107_receipt_windows COMMAND test_107_receipt_windows)
+  set_tests_properties(alloc_guard_107_receipt_windows PROPERTIES LABELS "107;alloc_guard" TIMEOUT 600)
+endif()
+
 # ── fixpp#544 (B35; §3, "The TLS diagnostic"; R-5): W-A's run-thread shape on a TLS
 # session. A diagnostic run by hand before and after the change (its file header has the
 # recipe); it registers no ctest. Built on Linux, where the interceptor runs it.
