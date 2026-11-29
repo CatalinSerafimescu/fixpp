@@ -1888,7 +1888,7 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` (connection 2: R kept,
   Rj 1). A stop cell that reads Rj 0 under arm (a), its write lost to step 2's close, is recorded with that cause and
   goes to the orchestrator.
-- [X] T122d [US4] In `$M`'s `src/session/session.cpp`: M51 *(proposed; ruling R23; arms (c) and (d) ruling R24; arm (d)'s widenings rulings R25 and R26; every arm re-keyed, arm (e) replaced and arm (f) added by ruling R27; arm (g) ruling R28)*: (a)
+- [ ] T122d [US4] In `$M`'s `src/session/session.cpp`: M51 *(proposed; ruling R23; arms (c) and (d) ruling R24; arm (d)'s widenings rulings R25 and R26; every arm re-keyed, arm (e) replaced and arm (f) added by ruling R27; arm (g) ruling R28)*: (a)
   `inbound_logout_leaf_` makes the record actionable before its assignment point (before its `toAdmin` call); (b)
   `send_ending_logout_`'s leaf-error exit leaves the record set; (c) `run_logout_phase1` makes the record actionable
   before its assignment point (before its `toAdmin` call); (d) a vetoed claim writes its Reject keyed on its own claim's
