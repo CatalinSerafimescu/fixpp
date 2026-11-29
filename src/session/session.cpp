@@ -7403,12 +7403,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     // leaf, as on_inbound_active_logout_ reads it.
     bool const own_logout = own_logout_on_the_wire_();
     auto const claim = claim_peer_logout_none_();
-    bool const claimed = claim.moved;
-    bool const mark_vetoed = claim.moved && claim.vetoed;
+    bool const mark_vetoed = claim.vetoed;
     if (mark_vetoed) {
         record_owed_claim_(claim);
     }
-    if (claimed && parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
+    if (claim.moved && parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
         from_admin = false;
     }
     // Step 3's state test reads the state before the leaf: a leaf whose store or write fails can
@@ -7419,7 +7418,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     {
         FIXPP_INBOUND_SPLIT_AWAIT(
             r, tic,
-            inbound_logout_leaf_(tic, sending_time, text, ending_kind::reply, nullptr, claimed));
+            inbound_logout_leaf_(tic, sending_time, text, ending_kind::reply, nullptr, claim.moved));
         if (!r) {
             co_return r;
         }
@@ -7521,7 +7520,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
         // 103 (research D4.6): the in-sequence Logout claims a pending mark; its own
         // acknowledgement is the one.
         auto const claim = claim_peer_logout_none_();
-        mark_vetoed = claim.moved && claim.vetoed;
+        mark_vetoed = claim.vetoed;
         mark_seq = peer_logout_.seq;
         // Active → emit confirming Logout → Disconnected.
         // Emit a confirming Logout via store_then_emit.
