@@ -680,15 +680,15 @@ enum class reply_end : std::uint8_t {
     does_not_fit
 };
 
-// The least TargetCompID length whose too-low Logout (NextNumIn 5, a frame at 3, numbered 3)
-// does not fit inbound_logout_leaf_'s buffer while the Logon does; 0 when none does (B5's
-// measurement in test_103_too_low_logout.cpp, over a large buffer).
-[[nodiscard]] std::size_t overflowing_length(std::string const& st) {
+// The least TargetCompID length whose too-low Logout with Text(58) `text` (NextNumIn 5, a frame
+// at 3, numbered 3) does not fit inbound_logout_leaf_'s buffer while the Logon does; 0 when none
+// does (B5's measurement in test_103_too_low_logout.cpp, over a large buffer).
+[[nodiscard]] std::size_t overflowing_length(std::string_view text, std::string const& st) {
     constexpr std::size_t kLeafBuffer = 256;
     for (std::size_t len = 1; len < kLeafBuffer; ++len) {
         std::string const t(len, 'P');
         std::array<std::byte, 4096> big{};
-        auto const lo = fixpp::session::build_logout(big, 3, "ISLD", t, kTooLow53, "FIX.4.2", st);
+        auto const lo = fixpp::session::build_logout(big, 3, "ISLD", t, text, "FIX.4.2", st);
         if (lo && lo->size() > kLeafBuffer) {
             std::array<std::byte, 4096> big2{};
             auto const lg = fixpp::session::build_logon(
@@ -710,7 +710,7 @@ void reply_ending_107(session_role const role, reply_end const end) {
     auto& s = r.s;
     std::string peer = "TW";
     if (end == reply_end::does_not_fit) {
-        std::size_t const len = overflowing_length(s.sending_time());
+        std::size_t const len = overflowing_length(kTooLow53, s.sending_time());
         ASSERT_NE(len, 0U) << "setup: no TargetCompID length fits the Logon and not the Logout";
         peer = std::string(len, 'P');
         s.cfg.target_comp_id = peer;
@@ -3908,25 +3908,6 @@ TEST(TooHighLogout107, TerminalCloseWhilePending_Vetoed_NothingWritten_ThenInSeq
 // becomes actionable and every consumer clears it with no reset and no Reject.
 // ════════════════════════════════════════════════════════════════════════════════════════
 
-// The least TargetCompID length whose too-low Logout at 3 with kTooLow21 does not fit
-// inbound_logout_leaf_'s buffer while the Logon does; 0 when none does. The public builders run
-// over a large buffer, as overflowing_length does for row D5's Logout.
-[[nodiscard]] std::size_t overflowing_length_21(std::string const& st) {
-    constexpr std::size_t kLeafBuffer = 256;
-    for (std::size_t len = 1; len < kLeafBuffer; ++len) {
-        std::string const t(len, 'P');
-        std::array<std::byte, 4096> big{};
-        auto const lo = fixpp::session::build_logout(big, 3, "ISLD", t, kTooLow21, "FIX.4.2", st);
-        if (lo && lo->size() > kLeafBuffer) {
-            std::array<std::byte, 4096> big2{};
-            auto const lg = fixpp::session::build_logon(
-                big2, 1, "ISLD", t, "FIX.4.2", static_cast<int>(rgs::kHeartBtInt.count()), st);
-            return lg && lg->size() <= kLeafBuffer ? len : 0U;
-        }
-    }
-    return 0U;
-}
-
 // High107 whose peer is `peer`: the session rebuilt with it as TargetCompID, opened, the peer's
 // Logon at 1 fed from it, then High107::start()'s readers and marks.
 [[nodiscard]] bool start_with_peer(High107& h, std::string const& peer) {
@@ -3982,7 +3963,7 @@ void claimed_by_later_ending_unnumbered(session_role role, leaf_stop how, bool v
     if (vetoed) h.app->on_logout = t107::logout_answer::reject;
     std::string peer = "TW";
     if (how == leaf_stop::does_not_fit) {
-        std::size_t const len = overflowing_length_21(h.s.sending_time());
+        std::size_t const len = overflowing_length(kTooLow21, h.s.sending_time());
         ASSERT_NE(len, 0U) << "setup: no TargetCompID length fits the Logon and not the Logout";
         peer = std::string(len, 'P');
     }
