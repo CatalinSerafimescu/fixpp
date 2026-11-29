@@ -6,6 +6,13 @@ status: stable
 
 # Log
 
+- **2026-11-29 — lane W1 (PR #739, squash `38f392f2`), the library half of its close-out: `failure-classes.md` class 24 is
+  widened.** Its scan becomes the W1 note's trait recipe (`.specify/688-707-559-wire-headroom-token.md` §2.2: the union of
+  the `friend` list and the name scan, then one TU evaluating the traits, with its self-check); its form gains the
+  implicit-lifetime clause and the `std::expected` / `std::make_shared` forwarding variant; its instances gain
+  `group_writer_token` (D-707-1) and `dict::detail::snapshot_key` (D-707-2). Owner-approved 2026-11-28 ("yes for
+  both", W1 R-W1-5 F4); the parent half is in `.claude/agents/phase-implementer.md`. Rides 107's PR.
+
 - **2026-11-27 — 106 close-out, row 15: class 28 narrowed.** Its strace test now reads `epoll_wait` (is there a reactor)
   as the rig's signature, and a `timerfd_settime` difference left with the reactor in both arms as the change's own timer
   queue, as 106's read-pump case shows.
