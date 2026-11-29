@@ -2739,6 +2739,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
             // above; fixpp#590, `.specify/563-564-callback-send.md` §2.6, rulings R-8
             // and R-9), so no terminal close ends the timer's wait there.
             close_grace_wake_ = [&close_grace] { close_grace.cancel(); };
+            // Ends once no Logout of the session is in flight; each poll-join below races it
+            // against the grace.
+            auto in_flight_ended = [this]() -> asio::awaitable<void> {
+                auto const ex = co_await asio::this_coro::executor;
+                while (logout_in_flight_) {
+                    co_await asio::post(ex, asio::use_awaitable);
+                }
+            };
             bool timer_arm_won = false;
             if (logout_in_flight_) {
                 // 103 (research D4.6, the poll-join): a Logout of the session is in flight, so
@@ -2746,12 +2754,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                 // grace; its emitter records Disconnected before close() records it and closes
                 // the transport. The grace running out takes the force-close below.
                 // FR-010 case 5, L-103-6.  claim-ok: a spec case and a B&L row, not a tally
-                auto in_flight_ended = [this]() -> asio::awaitable<void> {
-                    auto const ex = co_await asio::this_coro::executor;
-                    while (logout_in_flight_) {
-                        co_await asio::post(ex, asio::use_awaitable);
-                    }
-                };
                 auto joined_or_timeout =
                     co_await (in_flight_ended() ||
                               close_grace.async_wait(asio::as_tuple(asio::use_awaitable)));
@@ -2769,14 +2771,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                     // flight (every other exit of phase 1 records Disconnected, which clears the
                     // owner). Close poll-joins that writer as its own, against the same grace.
                     if (logout_in_flight_ && fsm_state_ != fsm_state::Disconnected) {
-                        auto const ex2 = co_await asio::this_coro::executor;
-                        auto writer_ended = [this, ex2]() -> asio::awaitable<void> {
-                            while (logout_in_flight_) {
-                                co_await asio::post(ex2, asio::use_awaitable);
-                            }
-                        };
                         auto joined =
-                            co_await (writer_ended() ||
+                            co_await (in_flight_ended() ||
                                       close_grace.async_wait(asio::as_tuple(asio::use_awaitable)));
                         timer_arm_won = joined.index() != 0;
                     }
