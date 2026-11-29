@@ -3086,7 +3086,8 @@ struct received_logout_class {
     bool from_admin;  // fromAdmin is called
 };
 [[nodiscard]] received_logout_class classify_received_logout(
-    fixpp::session::detail::FrameHeader const& hdr, fixpp::session::seqnum_t next_inbound) noexcept {
+    fixpp::session::detail::FrameHeader const& hdr,
+    fixpp::session::seqnum_t next_inbound) noexcept {
     auto const seq = parse_seqnum(hdr.msg_seq_num);
     bool const valid_seq = seq != 0;
     bool const poss_dup_below = hdr.poss_dup_flag == "Y" && seq < next_inbound;
@@ -7417,9 +7418,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     // Step 2: the Logout, the leaf's reply kind (no wait). It writes in Active only; a throwing
     // toAdmin or a failed assign records Disconnected and returns the error, with no reset.
     {
-        FIXPP_INBOUND_SPLIT_AWAIT(
-            r, tic,
-            inbound_logout_leaf_(tic, sending_time, text, ending_kind::reply, nullptr, claim.moved));
+        FIXPP_INBOUND_SPLIT_AWAIT(r, tic,
+                                  inbound_logout_leaf_(tic, sending_time, text, ending_kind::reply,
+                                                       nullptr, claim.moved));
         if (!r) {
             co_return r;
         }
@@ -7856,8 +7857,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logout_sent_(
         // missing, unparseable or 0 gets neither fromAdmin nor the reset; a 43=Y frame below
         // NextNumIn gets the reset and no fromAdmin. NextNumIn is not advanced, and no CompID,
         // SendingTime or OrigSendingTime(122) check is made (104 DQ-14).
-        auto const frame_class =
-            classify_received_logout(hdr, seqnum_mgr_.next_inbound_unsafe());
+        auto const frame_class = classify_received_logout(hdr, seqnum_mgr_.next_inbound_unsafe());
         bool resets = frame_class.valid_seq;
         // 107 (data-model E-9 step 3): fromAdmin before Disconnected. A reject writes no Reject,
         // since own_logout_on_the_wire_ holds in LogoutSent (ruling R8, claim-ok: a ruling id;
@@ -8157,8 +8157,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logon_sent_(
             record_state_transition_(fsm_state::Disconnected);
             co_return fixpp::core::expected_t<void>{};
         }
-        auto const frame_class =
-            classify_received_logout(hdr, seqnum_mgr_.next_inbound_unsafe());
+        auto const frame_class = classify_received_logout(hdr, seqnum_mgr_.next_inbound_unsafe());
         bool resets = frame_class.valid_seq;
         if (engine_.application != nullptr && frame_class.from_admin) {
             auto cb_r = parse_and_dispatch_(

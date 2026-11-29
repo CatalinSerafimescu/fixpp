@@ -469,10 +469,10 @@ struct HoldRelease {
 
 // Starts the holder on the session's executor and runs it to the lock.
 [[nodiscard]] inline bool take_manager_lock(GiveUpRig& r, ManagerHold& hold) {
-    asio::co_spawn(fixpp::test_support::session_executor_of(r.session(), r.d.s.ioc),
-                   hold_manager(&fixpp::session::session_test_access::seqnum_mgr(r.session()),
-                                &hold),
-                   asio::detached);
+    asio::co_spawn(
+        fixpp::test_support::session_executor_of(r.session(), r.d.s.ioc),
+        hold_manager(&fixpp::session::session_test_access::seqnum_mgr(r.session()), &hold),
+        asio::detached);
     r.d.s.drain();
     return hold.acquired;
 }
