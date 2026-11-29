@@ -1227,7 +1227,7 @@ every route; the armed route's reset for it is withdrawn.
   Per the O5 pass, each re-pin states row D1's values beside the changed fA (the mark unvetoed): W one Logout (fixpp's
   confirming), Rj 0, ev 1, End EOF with `onLogout` 1, NextNumIn advanced by one; R as row D1 gives it (the reset under
   the knob), asserted only where the cell already reads the store, since a re-pin adds no store reading.
-- [ ] T105 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Rows D11a to D11d (the take-over; U-8). Each cell reads R at the claiming ending's
+- [X] T105 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Rows D11a to D11d (the take-over; U-8). Each cell reads R at the claiming ending's
   Disconnected (after `onLogout`), and the mark's fA (1, at receipt). Each also reads fA 1 over the whole exchange
   (none at the claim), Rj 0, ev 0 (a claiming ending emits none, C-9.6), End the claiming ending's Disconnected with
   `onLogout` 1:
@@ -1277,7 +1277,7 @@ every route; the armed route's reset for it is withdrawn.
     read EOF first).
 
   Today none of these resets (104 DQ-12).
-- [ ] T106 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Vetoed twins (D11a to D11d; I-3 confirmed by R10). In each, the mark's `fromAdmin` rejected at
+- [X] T106 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Vetoed twins (D11a to D11d; I-3 confirmed by R10). In each, the mark's `fromAdmin` rejected at
   receipt; W the claiming Logout, numbered at its writer's assignment point as in its T105 twin (ruling R27, so the
   `reject` is actionable), then Rj 1 with RefSeqNum(45) = S, and R unchanged; fA 1 (at receipt; the rejection
   recorded), ev 0, End the claiming ending's Disconnected with `onLogout` 1:
@@ -1298,7 +1298,7 @@ every route; the armed route's reset for it is withdrawn.
     the base on fA, R and Rj (today: fA 1, the reset made, Rj 0).
   - `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryRejects_OneRejectNoReset` *(proposed)*: the resent
     Logout's `fromAdmin` rejects too; still Rj 1, not 2 (at most one Reject per MsgSeqNum). RED on the base on fA.
-- [ ] T106a [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R19; Gate A round 2, N-1; data-model E-13's
+- [X] T106a [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R19; Gate A round 2, N-1; data-model E-13's
   sub-arm row.)* The receipt sub-arm's claim of a pending mark, the knob on. The test Application keys its rejection on
   the mark, as in T106 (it rejects the delivery made while the too-high mark is pending), never on the call's order.
   Each cell's ev is the sub-arm's own (E-3 step 3), not C-9.6's claiming-ending reading. *(Ruling R27.)* In every cell
@@ -1631,7 +1631,7 @@ every route; the armed route's reset for it is withdrawn.
   once; that is the case T105's `BoundClaimRefused_LogoutInFlight_Resets` reads. The implementer checks this reading at
   the head. A writer found with another suspension before its assignment point goes to the orchestrator, and so does a
   setup witness above that fails at the head (the cells then become a reading, with the failing witness as the reason).
-- [ ] T107 [US4] `tests/session/test_107_too_low_peer_logout.cpp` and the named files. Row D11f and U-13 (outside the class):
+- [X] T107 [US4] `tests/session/test_107_too_low_peer_logout.cpp` and the named files. Row D11f and U-13 (outside the class):
   - [guard] `TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater` *(ruling R22 (2): no longer M33's cell, since a
     terminal close ends the `Session`; kept because it pins the numbers reading, R kept on both connections)*:
     `close(terminal)` while pending, then
@@ -1723,7 +1723,7 @@ every route; the armed route's reset for it is withdrawn.
 
   At the bound's acknowledgement, a veto means no reset, and R2's Reject (RefSeqNum(45) = S) after the acknowledging
   Logout (I-3).
-- [ ] T112 [US4] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the owed claim reset (U-8;
+- [X] T112 [US4] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the owed claim reset (U-8;
   data-model E-13; research decision D11). This is the `Session` layout change: the mark's veto, and one session-strand
   owed-reset flag, *(ruling R26)* one field, `none`, `reset` or `reject` (data-model E-13).
   - `claim_peer_logout_none_` reports whether it moved a pending mark to `none`, and the mark's veto only when it did
@@ -1806,9 +1806,9 @@ every route; the armed route's reset for it is withdrawn.
     only when it reads an actionable `reject` after its leaf returns. A too-high frame at the gap
     deadline while a too-high mark is pending skips step 4 (no `fromAdmin`; row D12's rule). At most one Reject per
     MsgSeqNum (INV-107-4).
-- [ ] T113 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 103`, `-L 104`, `-L 105`, `session_537_gap_deadline` and the 106
+- [X] T113 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 103`, `-L 104`, `-L 105`, `session_537_gap_deadline` and the 106
   labels `-L 106` (the give-up and the claim) are GREEN. Re-read T021's size pins. Commit `H5`, then `codegraph sync`.
-- [ ] T113a [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: *(Ruling R19; data-model E-13.)* At `H5`,
+- [X] T113a [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: *(Ruling R19; data-model E-13.)* At `H5`,
   re-run E-13's claim-site recipe, `git grep -n claim_peer_logout_none_ -- src include`. Its known positive is the
   receipt sub-arm's own claim (T043 step 1), a site the base cannot show. Map every hit to an E-13 row in the evidence
   file's owed-reset table; a hit no row names stops the phase and goes to the orchestrator. Also record, by reading the
