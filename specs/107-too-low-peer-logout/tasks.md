@@ -2049,7 +2049,7 @@ and the reset under the knob (E1). Per R10, a PossDup Logout above NextNumIn tak
 stays ignored (E2-lower). Per R11, stage 1 still runs first: above NextNumIn, a missing or unparseable 122 keeps row
 D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending (T093).
 
-- [ ] T132 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E1; both roles):
+- [X] T132 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E1; both roles):
   - `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets`, below and above NextNumIn: W plain (no Text), ev 1,
     fA 1 after the reply, NextNumIn unchanged, `onLogout` 1 on the pre-reset numbers, R {1, 1}, Rj 0, End EOF.
   - `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept`: the same (W plain, ev 1, fA 1, Rj 0, End EOF with
@@ -2062,11 +2062,11 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
     unchanged, End the late-parse close.
 
   RED: today fA 1 and the session stays Active.
-- [ ] T133 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E2-lower; R10):
+- [X] T133 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E2-lower; R10):
   `ValidationOff107.PossDupLogoutBelow_Ignored_StaysActive` (renamed from research decision D8's
   `ValidationOff107.PossDupLogout_Ignored_StaysActive` by R10's split): 43=Y with a valid 122, below NextNumIn; W none,
   fA 0, R unchanged, End stays Active. [guard: M38], GREEN on the base.
-- [ ] T134 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E2-upper, R10 U-14; rows D4 and D7's
+- [X] T134 [US4] `tests/session/test_107_too_low_peer_logout.cpp` (row E2-upper, R10 U-14; rows D4 and D7's
   validation-off halves, ruling R11):
   - `ValidationOff107.PossDupLogoutAbove_EndsAndResets` *(proposed)*: 43=Y with a valid 122, above NextNumIn; O5 as
     T132's KnobOn (W plain, fA 1, R {1, 1}, Rj 0, ev 1, End EOF with `onLogout` 1), with a knob-off arm (R
@@ -2077,7 +2077,7 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   - `ValidationOff107.PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin` (row D4's validation-off
     half): 43=Y above NextNumIn, 122 later than 52: Rj 1 (371=122, 373=10), then the Logout (W plain), ev 1, fA 0, R
     {1, 1} under the knob, End EOF with `onLogout` 1. RED on the base on R and ev, as `ArmD107.KnobOn_RejectLogoutThenReset_NoFromAdmin`.
-- [ ] T135 [US4] **(read; settled by ruling R11)** `src/session/session.cpp`, read only (rows E2-upper, D4, D7).
+- [X] T135 [US4] **(read; settled by ruling R11)** `src/session/session.cpp`, read only (rows E2-upper, D4, D7).
   Ruling R11 took research's section "T135" option (A): stage 1 runs before the validation-off PossDup and knob-off
   arms. So a 43=Y Logout above NextNumIn whose 122 is missing or unparseable is row D7's, and one whose 122 is later
   than 52 is row D4's (research decision D9's stage-1-refused class: the reset, no `fromAdmin`); T134 holds both
@@ -2085,11 +2085,11 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   off the too-high arm is skipped, stage 1 (`on_inbound_active_poss_dup_`) runs for a 43=Y frame other than 35=4, and
   only then `check_inbound` and `on_inbound_active_out_of_sequence_`'s PossDup and knob-off arms. Record the reading in
   the evidence file. A reading that differs from research's section "T135" goes to the orchestrator before T138.
-- [ ] T136 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified: `W7Admin.D5_SequenceChecksOff` (`session_099_routing_tests`) and
+- [X] T136 [US4] [control] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Unmodified: `W7Admin.D5_SequenceChecksOff` (`session_099_routing_tests`) and
   `ValidationCompatToggles.D5_KnobOff_FaultyLogout_CounterAdvances` (`session_validation_compat_toggles`). Neither
   feeds a readable out-of-sequence Logout.
-- [ ] T137 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C7`), read T132 to T134 on `$B`, and record.
-- [ ] T138 [US4] `src/session/session.cpp`:
+- [X] T137 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C7`), read T132 to T134 on `$B`, and record.
+- [X] T138 [US4] `src/session/session.cpp`:
   - The knob-off arm of `on_inbound_active_out_of_sequence_` hands a 35=5 frame without 43=Y, at any number off
     NextNumIn, to the sub-arm with `acknowledge_peer_logout_`'s plain reply (no Text), kind reply. Research decision D11's
     steps 1 to 8 follow: no W-8 absorption; the leaf writes none when fixpp's own Logout is in flight (D14, D15); the
@@ -2100,7 +2100,7 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
     T138 neither moves nor bypasses stage 1 (M43, T143a).
   - The knob-off arm's "Stay Active, counter unchanged (no advance)" (028 T009, S4) is superseded for the Logout,
     naming "107 (B126, fixpp#719), ruling R9". The PossDup arm's change names "ruling R10".
-- [ ] T139 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `session_validation_compat_toggles`, `session_099_routing_tests`,
+- [X] T139 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `session_validation_compat_toggles`, `session_099_routing_tests`,
   `session_inbound_poss_dup_tolerance` and `-L 105` are GREEN. Commit `H7`, then `codegraph sync`.
 - [ ] T140 [US4] In `$M`'s `src/session/session.cpp`: M36: keep the knob-off arm's delivery for a Logout (the session stays). RED:
   `ValidationOff107.OutOfSequenceLogout_KnobOn_EndsAndResets` and `ValidationOff107.OutOfSequenceLogout_KnobOff_EndsNumbersKept`.
