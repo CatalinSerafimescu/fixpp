@@ -4462,7 +4462,7 @@ void bound_claim_refused_unnumbered(session_role role, in_flight_stop how, bool 
                                                        : t107::ending::stays_active;
     ASSERT_TRUE(r_before_release.has_value()) << "the store could not be read before the release";
     t107::expect_o5(got,
-                    t107::O5{.R = *r_before_release,
+                    t107::O5{.R = r_before_release,
                              .fA = 1,
                              .W = t107::written::none,
                              .text = {},

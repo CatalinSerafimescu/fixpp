@@ -99,7 +99,6 @@ using t105::run_logout_at_gap_deadline;
 using t105::run_response;
 using t105::WaitApp;
 using t105::WaitCell;
-using t105::written_frames;
 
 template <class Fut>
 [[nodiscard]] bool rg_ready(Fut const& f) {
