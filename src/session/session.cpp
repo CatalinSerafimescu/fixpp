@@ -7537,8 +7537,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
     // Wire fromAdmin for inbound Logout (35=5) AFTER the FSM acts
     // (confirming Logout emitted above). Fires on Active→Disconnected
     // transition, while still Active, consistent with US1 wiring.
-    // A fromAdmin reject here emits session Reject(35=3) per FR-005/D4
-    // but the session still disconnects (Logout has been confirmed).
+    // A fromAdmin reject here may emit session Reject(35=3) (FR-005/D4), and
+    // the session still disconnects (Logout has been confirmed). Whether it
+    // emits one is the condition at the Reject's own comment below; the routes
+    // where it does not are in spec/behaviors-and-limitations.md, B-107-1
+    // (107 (B126, fixpp#719), rulings R8 and R43 (c); claim-ok: ruling ids).
     if (engine_.application != nullptr) {
         // T019 note: parse_and_dispatch_'s callback_dispatch_scope ends
         // before it returns, so the depth of all callbacks is back to its
