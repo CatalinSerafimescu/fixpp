@@ -474,6 +474,7 @@ a mandatory task, and its outcome decides 1.20).**
   at tasks T159 with no change owed. What an application now sees per route (a Logout off NextNumIn, in LogonSent or
   LogoutSent, or at a too-high Logout's receipt before the session's end is decided: contract C-3.6) goes to B-107-1
   for application authors (tasks T156), not into the header.
+  *(Ruling R43 (d):)* superseded on the `application.hpp` comment by R41 (3).
 - **TOML:** no new key; `reset_on_logout` already loads, so a TOML-configured session reaches the reset.
 - **Python:** unaffected (it wraps the C ABI).
 - **Ruling R9 (U-7, U-8, U-11).** The validation-off route (U-11) is not C-reachable: no C setter writes
@@ -1228,6 +1229,11 @@ with row D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
   classify the frame (D9); NextNumIn is still not advanced. The new comment names "107 (B126, fixpp#719), ruling R13".
 - `on_inbound_active_logout_`'s "fromAdmin reject on Logout: emit Reject(35=3) but still disconnect": narrowed by ruling
   R8 to the routes where fixpp's Logout is the response (D10).
+- *(Ruling R43 (a):)* 019 FR-005's "engine emits session Reject(35=3)" on a `fromAdmin` reject: narrowed by rulings R8
+  and R41 (3), since on some routes of a received Logout no Reject is sent (B-107-1). `Application::fromAdmin`'s comment
+  (`include/fixpp/session/application.hpp`) says the engine may emit one and names "107 (B126, fixpp#719), rulings R8
+  and R41 (3)"; the 019 T016 header line in `on_inbound_active_logout_` names "107 (B126, fixpp#719), rulings R8 and
+  R43 (c)".
 - 105 contract C-2.8's "a claimed pending too-high mark's receipt does not reset" and 104 DQ-12: superseded by D9 for
   D11a to D11d.
 
