@@ -2061,8 +2061,8 @@ TEST_P(LogoutWait105, PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWait
 }
 
 // Below NextNumIn: the same site, ahead of Arm B's too-low Logout. 107 (B126, fixpp#719)
-// supersedes "no fromAdmin and no reset" here as above: the frame takes the receipt sub-arm with
-// the deadline's Logout (107 data-model E-4).
+// research decision D5 supersedes "no fromAdmin and no reset" here as above: the frame takes the
+// receipt sub-arm with the deadline's Logout (107 data-model E-4).
 TEST_P(LogoutWait105, PeerLogoutBelowNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce) {
     auto const o = run_logout_at_gap_deadline(
         GetParam(), [](WaitCell& c, seqnum_t /*seq*/) { return c.rig.msg("5", 1); });

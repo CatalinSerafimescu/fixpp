@@ -1247,6 +1247,16 @@ with row D4's disposition: the reset under the knob, no `fromAdmin`. Reasons:
 - `resend_gap_deadline_`'s comment ("through send_ending_logout_ ... unless the frame at the deadline is itself the
   peer's Logout (T143c)"; the T143c it names is 105 T143c): a peer Logout without 43=Y at the deadline leaves `send_ending_logout_` for the receipt sub-arm
   (D5, OR-6 and D4); the comment names the sub-arm.
+- *(Ruling R41 (4):)* the gap deadline's own ending (fixpp#537 D-537-5; 105 T143c) for a PossDupFlag(43)=Y Logout below
+  NextNumIn with a valid OrigSendingTime(122), at `on_inbound_active_out_of_sequence_`'s deadline site: superseded by
+  ruling R7 (P-2, row D8d); the frame takes the receipt sub-arm with the deadline's Logout, without `fromAdmin`. The
+  comment at that site names "107 (B126, fixpp#719), ruling R7".
+- *(Ruling R41 (4):)* the banners of 105 T143c's gap-deadline cells in `tests/session/test_105_logout_wait.cpp`, which
+  pinned no `fromAdmin` and no reset for the peer's Logout at the deadline:
+  `PeerLogoutAboveNextNumInAtGapDeadline_*` and `PeerLogoutBelowNextNumInAtGapDeadline_*` are superseded by 107 D5 (the
+  receipt sub-arm), `PeerPossDupLogoutNoOrigSendingTimeAtGapDeadline_*` by ruling R7 (row D8c) and
+  `PeerPossDupLogoutLateOrigSendingTime_*` by ruling R7 (row D4, P-3), each re-pinned with its banner. Each banner names
+  "107 (B126, fixpp#719)" with its decision.
 - 105 T042's banner "fromAdmin called for the peer's Logout only at NextNumIn" (in
   `tests/session/test_105_logout_wait.cpp`): rewritten with the re-pinned cells (D8).
 - *(Ruling R9:)* the knob-off arm's "Stay Active, counter unchanged (no advance)" (028 T009, S4) for a Logout without
