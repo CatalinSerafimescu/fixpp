@@ -2,10 +2,10 @@
 //
 // tests/alloc_guard/test_107_receipt_windows.cpp
 //
-// 107-too-low-peer-logout T163c (ruling R18; plan, Constitution Check, post-design row VIII §5,
-// XV §1): the route windows of the received-Logout endings, on the 544 run-thread rig
-// (tests/support/run_thread_engine_rig.hpp), for the mallocnesia interceptor, which sees
-// std::aligned_alloc. Rows D1 (the peer's in-sequence Logout, the control), D5 (the too-low
+// 107-too-low-peer-logout T163c (ruling R18, claim-ok: a ruling id; plan, Constitution Check,
+// post-design row VIII §5, XV §1): the route windows of the received-Logout endings, on the 544
+// run-thread rig (tests/support/run_thread_engine_rig.hpp), for the mallocnesia interceptor, which
+// sees std::aligned_alloc. Rows D1 (the peer's in-sequence Logout, the control), D5 (the too-low
 // Logout's receipt sub-arm) and D11a (a pending mark claimed through send_ending_logout_ by a
 // too-low non-Logout frame, the owed-reset consumer), each with reset_on_logout set.
 //

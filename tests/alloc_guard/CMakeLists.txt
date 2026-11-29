@@ -534,8 +534,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endforeach()
 endif()
 
-# 107-too-low-peer-logout T163c (ruling R18; plan, Constitution Check, post-design row VIII §5,
-# XV §1): the received-Logout route windows on the run-thread rig, each closed at the peer
+# 107-too-low-peer-logout T163c (ruling R18, claim-ok: a ruling id; plan, Constitution Check,
+# post-design row VIII §5, XV §1): the received-Logout route windows on the run-thread rig, each closed at the peer
 # reader's EOF completion after the reset. Linux only, as the 544 run-thread interceptor cells.
 # The plain registration runs every case without the interceptor, for its post-conditions. The
 # windows are cold (the file header says why), so no interceptor registration asserts them; the
