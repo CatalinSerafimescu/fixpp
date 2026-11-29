@@ -419,6 +419,9 @@ bool stage_gap_deadline(pr::Rig& rig) {
     // Staging (ci/mock-clock-staging-sweep.sh): KIND A, as the loop's advance above: the
     // peer's Logout after it reads the gap deadline from the clock.
     rig.clock->advance(std::chrono::seconds{5});
+    // The handlers the advance made ready (the session's own liveness timers) run here, before
+    // the window, so the window holds the Logout's handling only.
+    rig.settle();
     return pr::frames_of_type(rig.peer.received.substr(mark), "5").empty() &&
            rig.state() != fsm_state::Disconnected;
 }
