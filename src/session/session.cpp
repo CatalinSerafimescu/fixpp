@@ -969,8 +969,7 @@ bool Session::install_reconnected_transport(std::unique_ptr<fixpp::transport::Tr
     // connection exists (the drain waited for its counter), so the mark is cleared here.
     peer_logout_.phase = peer_logout_mark::phase_t::none;
     // 107 (B126, fixpp#719), ruling R23 (2) (claim-ok: a ruling id; data-model E-13): no owed
-    // claim record survives into the new connection; every flag-setting ending's consumer has
-    // taken its record before this point, so this clear is defensive.
+    // claim record survives into the new connection.
     owed_claim_ = owed_claim_record{};
     ++conn_gen_;
     // 104 (contract RR-2 item 6, RR-6 item 2): a received Logout never resets a later
@@ -2767,9 +2766,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                     auto phase1_r = std::get<0>(std::move(phase1_or_timeout));
                     (void)phase1_r;  // timeout is logged-then-proceed (I-07; force-disconnect)
                     // 107 (B126, fixpp#719), ruling R30 (1) (claim-ok: a ruling id; data-model
-                    // E-13): phase 1 returned at its owner test, another writer's Logout in
-                    // flight (every other exit of phase 1 records Disconnected, which clears the
-                    // owner). Close poll-joins that writer as its own, against the same grace.
+                    // E-13): phase 1 returned with another writer's Logout in flight and the
+                    // session not Disconnected; read run_logout_phase1's returns for the exits
+                    // that leave it so. Close poll-joins that writer as its own, against the same
+                    // grace.
                     if (logout_in_flight_ && fsm_state_ != fsm_state::Disconnected) {
                         auto joined =
                             co_await (in_flight_ended() ||
@@ -6207,8 +6207,7 @@ Session::on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte>
                 frame, inbound_parse_buffer, route,
                 [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
             // 107 (ruling R20, claim-ok: a ruling id; data-model E-13's exception row): each exit
-            // that clears the mark
-            // owes nothing.
+            // that clears the mark owes nothing.
             if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
                 peer_logout_.phase = peer_logout_mark::phase_t::none;
                 drop_owed_claim_unless_in_flight_();
@@ -9324,11 +9323,11 @@ asio::awaitable<void> Session::run_liveness_loop() noexcept {
 
 // 107 (B126, fixpp#719), rulings R26 to R28 (claim-ok: ruling ids; data-model E-13, rows D11c
 // and D11d): the give-up's consumer of the owed claim record, on every exit of its write half once
-// its Disconnected is recorded (the post-leaf tail, the early return while the walk holds the gate,
-// and the block after the catch). It acts only when the give-up's leaf was the writer (`writer`):
-// a give-up that found the owner taken leaves the record to the Logout in flight's writer. An
-// actionable `reset` runs the marker-less reset point; an actionable `reject` writes the vetoed
-// mark's Reject after the give-up's Logout.
+// its Disconnected is recorded. Re-derive those exits:
+// `git grep -n 'FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(' -- src`. It acts only when the give-up's leaf
+// was the writer (`writer`): a give-up that found the owner taken leaves the record to the Logout
+// in flight's writer. An actionable `reset` runs the marker-less reset point; an actionable
+// `reject` writes the vetoed mark's Reject after the give-up's Logout.
 // NOLINTBEGIN(cppcoreguidelines-macro-usage): statements with co_await, as the reset-point macros
 #define FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(writer)                                         \
     if (writer) {                                                                         \

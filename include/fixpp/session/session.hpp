@@ -1601,8 +1601,8 @@ private:
     // rejected or threw, runs FIXPP_RECEIVED_LOGOUT_RESET_POINT. It persists nothing and does not
     // advance NextNumIn. from_admin is the frame class's (data-model E-3 step 4, E-8), which each
     // caller passes. 107 (B126, fixpp#719), ruling R9 (claim-ok: a ruling id; data-model E-12):
-    // absorbs is false for the validation-off callers, the knob-off and PossDup arms of
-    // on_inbound_active_out_of_sequence_, which apply no W-8 absorption (E-12's step 0).
+    // absorbs is false for the validation-off callers, which apply no W-8 absorption (E-12's
+    // step 0); the recipe above finds them.
     [[nodiscard]] inbound_result_t on_inbound_active_too_low_logout_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route, std::string_view sending_time, std::string_view text,
@@ -2076,10 +2076,10 @@ private:
         }
         return r;
     }
-    // The endings that owe nothing (close(terminal), Engine::stop(), a silent ending, an exception
-    // exit that clears the mark) drop a leftover record, except while a Logout is in flight: that
+    // An ending that owes nothing drops a leftover record, except while a Logout is in flight: that
     // Logout's writer, or the consumer that joins it, takes it (ruling R28 (3), claim-ok: a ruling
-    // id; E-13's last row: an owed reset already outstanding runs once).
+    // id; E-13's last row: an owed reset already outstanding runs once). Re-derive the endings:
+    // `git grep -n 'drop_owed_claim_unless_in_flight_()' -- src include`.
     void drop_owed_claim_unless_in_flight_() noexcept {
         if (!logout_in_flight_) {
             owed_claim_.kind = owed_claim_record::kind_t::none;
@@ -2088,8 +2088,8 @@ private:
     // The writer's assignment point (data-model E-13): its Logout has its MsgSeqNum.
     void note_claiming_logout_numbered_() noexcept { owed_claim_.numbered = true; }
     // 107 (rulings R26, R27; claim-ok: ruling ids): the reset point of an owed claim reset whose
-    // consumer holds no
-    // receipt marker (close's body, the give-up's tail). A receipt reset point already reached on
+    // consumer holds no receipt marker. Re-derive the consumers:
+    // `git grep -n 'enter_owed_reset_point_()' -- src`. A receipt reset point already reached on
     // this connection (the marker `reached`) runs no second unit; otherwise the marker moves to
     // `reached` and the caller runs the unit, so a receipt arm that reaches its own reset point
     // later runs none.
@@ -2424,12 +2424,10 @@ private:
     // own Logout is on the wire or being written, so fixpp is the logout initiator and a rejecting
     // fromAdmin writes no Reject after it (FIX 4.4 Vol. 2, p. 25). True while an ending wait armed
     // after Active is open, in LogoutSent, and while the session's Logout owner is held. At a
-    // frame's entry the owner can be held only by a writer outside that frame's dispatch: the
-    // liveness give-up's (from its decision), close(graceful)'s phase 1, or an armed R-2 ending's.
-    // The pump finishes a frame before it starts the next, each of its writers either recording
-    // Disconnected (which clears the owner) or arming the wait, and it drains frames while the
-    // bound acknowledges. A site reads it at its entry, before its own leaf takes the owner and
-    // before resolve_ending_wait_ ends a wait. Re-derive the owner's writers with
+    // frame's entry the owner can be held only by a writer outside that frame's dispatch: the pump
+    // finishes a frame before it starts the next, and it drains frames while the bound
+    // acknowledges. A site reads it at its entry, before its own leaf takes the owner and before
+    // resolve_ending_wait_ ends a wait. Re-derive the owner's writers with
     // `git grep -n 'logout_in_flight_ = true' -- src/session`, the leaf's callers with
     // `git grep -n 'inbound_logout_leaf_(' -- src`, and the readers with
     // `git grep -n 'own_logout_on_the_wire_(' -- src`.
