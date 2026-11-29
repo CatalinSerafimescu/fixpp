@@ -309,6 +309,30 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     LABELS "093;alloc_guard")
 endif()
 
+# 107-too-low-peer-logout T163a (plan Constraints; Article VIII §5, XV §1): the allocation
+# reading of the received-Logout routes that gain fromAdmin, each against row D1's, in T044's
+# shape (run_one_for windows that close inside fromAdmin). Standalone ([const §VII.8]): its TU
+# replaces global operator new for the whole binary. Linux only, under the same guard as the
+# 093 entry above; the count is compiled out under ASan, TSan and MSan.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(test_107_receipt_alloc_guard test_107_receipt_alloc_guard.cpp)
+  target_link_libraries(test_107_receipt_alloc_guard PRIVATE
+    fixpp_session
+    fixpp_mock_clock
+    GTest::gtest
+    GTest::gtest_main
+  )
+  target_include_directories(test_107_receipt_alloc_guard PRIVATE
+    "${CMAKE_SOURCE_DIR}/tests"
+  )
+  set_target_properties(test_107_receipt_alloc_guard PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+  )
+  add_test(NAME alloc_guard_107_receipt COMMAND test_107_receipt_alloc_guard)
+  set_tests_properties(alloc_guard_107_receipt PROPERTIES
+    LABELS "107;alloc_guard")
+endif()
+
 # fixpp#495 (`.specify/495-493-486-dict-reify-copy.md` §10 T-14): owned-route
 # dict::reify draws every allocation from the caller's mr. Dual gate: the TU-local
 # operator-new counter (the plain test) plus mallocnesia. The owned cell is the
