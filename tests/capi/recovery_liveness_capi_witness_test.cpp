@@ -1724,6 +1724,11 @@ struct EdgeRun {
     std::string first_logout_text;  // Text(58) of the first Logout the peer read after the mark
     EdgeReach reach;
     EdgeReturns returns;
+    // InFlight scenes only: the flood's call in flight before the writer started, and the call
+    // whose error ended the flood.
+    std::optional<std::uint64_t> held_call;
+    std::uint64_t last_call = 0;
+    bool logouts_follow_parked = false;
 };
 
 std::string edge_describe(EdgeRun const& r) {
@@ -1744,7 +1749,11 @@ std::string edge_describe(EdgeRun const& r) {
            " close_rc=" + std::to_string(r.returns.close_rc) +
            " send_rc=" + std::to_string(r.returns.send_rc) +
            " established_rc=" + std::to_string(r.returns.established_rc) +
-           " established=" + std::to_string(static_cast<int>(r.returns.established));
+           " established=" + std::to_string(static_cast<int>(r.returns.established)) +
+           (r.held_call ? " held_call=" + std::to_string(*r.held_call) + " last_call=" +
+                              std::to_string(r.last_call) + " logouts_follow_parked=" +
+                              std::to_string(static_cast<int>(r.logouts_follow_parked))
+                        : std::string{});
 }
 
 // Reads the peer's line until its connection ends or the deadline, then counts what the peer
@@ -1993,8 +2002,22 @@ EdgeRun edge_deadline(EdgeFrame kind, EdgeSide side) {
 // CONDITIONS this scene depends on, checked by reading (capi_106_give_up_test.cpp states the
 // rig's): a write parks once the peer's window is full; the session reads inbound frames while a
 // write is parked; kFloodParkedFor is under kFloodKeepalive, so the last keepalive is at most
-// kFloodKeepalive old when the peer goes quiet; a Logout in flight behind a parked write stays in
-// flight until the session ends.
+// kFloodKeepalive old when the peer goes quiet.
+//
+// Who releases the parked call. A send path may let it complete while the peer still does not
+// read (a platform's send-buffer growth); the Logout behind it then takes the write gate, and
+// whether the peer reads that Logout depends on whether the completion comes before the
+// connection's close. So:
+//   - close: the cell releases it. Once the session has recorded Disconnected, with the parked call
+//     still not completed (checked), the peer reads until that call is no longer in flight, within
+//     half close()'s grace; fixpp_session_close must then return before its grace (checked). A
+//     route whose ending closes the connection has failed the call first, and the peer reads no
+//     Logout; a route that leaves the close to close() gets close's phase-1 Logout written after
+//     the ending (run_logout_phase1's exit for an ending recorded during its store call), so the
+//     peer reads that one Logout, after the parked call's frame with only Heartbeats between
+//     (logouts_follow_parked).
+//   - give_up: no release. Its reading holds while the parked call stays in flight until the
+//     give-up's connection bound closes the connection.
 constexpr std::uint32_t kFloodHeartBtInt = 1;
 constexpr std::chrono::milliseconds kFloodThreshold{1200};  // 1.2 x HeartBtInt (B-105-5)
 constexpr int kFloodReceiveBuffer = 4096;
@@ -2010,19 +2033,19 @@ constexpr std::chrono::milliseconds kFloodEndedWithin = kLogoutTimeout / 2;
 enum class EdgeWriter : std::uint8_t { give_up, close };
 
 // Writes the peer's keepalive Heartbeats until one call of the flood has been in flight for
-// kFloodParkedFor; false when the flood ends, a write fails or no call parks within
-// kFloodParkBudget.
-bool edge_park(PeerLine& line, SendFlood const& flood) {
+// kFloodParkedFor; that call's index, or nullopt when the flood ends, a write fails or no call
+// parks within kFloodParkBudget.
+std::optional<std::uint64_t> edge_park(PeerLine& line, SendFlood const& flood) {
     auto const until = steady::now() + kFloodParkBudget;
     auto keepalive_at = steady::now() - kFloodKeepalive;
     for (;;) {
         auto const now = steady::now();
-        if (flood.done() || now >= until) return false;
+        if (flood.done() || now >= until) return std::nullopt;
         if (auto const call = flood.in_flight(); call && now - call->started >= kFloodParkedFor) {
-            return true;
+            return call->call;
         }
         if (now - keepalive_at >= kFloodKeepalive) {
-            if (!line.write(line.wire.heartbeat(line.next_seq++))) return false;
+            if (!line.write(line.wire.heartbeat(line.next_seq++))) return std::nullopt;
             keepalive_at = now;
         }
         std::this_thread::sleep_for(kSlice);
@@ -2088,7 +2111,8 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
     }
     {
         SendFlood flood{s, line};
-        if (!edge_park(line, flood)) {
+        out.held_call = edge_park(line, flood);
+        if (!out.held_call) {
             out.setup =
                 "no call of the flood parked; calls returned " + std::to_string(flood.calls());
             return out;
@@ -2126,11 +2150,56 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
             return out;
         }
         (void)after;
+        if (writer == EdgeWriter::close) {
+            // The premise at the ending: the parked call has not completed, so fixpp's Logout is
+            // still behind it. A later call in flight shows it completed before the ending.
+            auto const parked_not_completed = [&] {
+                auto const until = steady::now() + kStepBudget;
+                for (;;) {
+                    if (auto const c = flood.in_flight()) return c->call == *out.held_call;
+                    if (flood.done()) return flood.last_call() == *out.held_call;
+                    if (steady::now() >= until) return false;
+                    std::this_thread::sleep_for(kSlice);
+                }
+            };
+            if (!parked_not_completed()) {
+                out.setup = "the parked call completed before the session recorded Disconnected";
+                return out;
+            }
+            // The release: the peer reads until the parked call is no longer in flight, within
+            // half close()'s grace, so the call completes and the Logout behind it takes the write
+            // gate before the grace's close. On a route whose ending closed the connection the
+            // call has failed already, and the peer reads nothing here.
+            auto const drain_until = close.started_at() + kLogoutTimeout / 2;
+            auto held_in_flight = [&] {
+                auto const c = flood.in_flight();
+                return c && c->call == *out.held_call;
+            };
+            while (held_in_flight() && steady::now() < drain_until) {
+                (void)line.read_next(std::min(drain_until, steady::now() + kSlice));
+            }
+            if (held_in_flight()) {
+                out.setup = "the parked call was still in flight at half close()'s grace";
+                return out;
+            }
+        }
         if (!flood.wait_done(steady::now() + kEdgeReadBound)) {
             out.setup = "the flood did not end after the session's ending";
             return out;
         }
+        out.last_call = flood.last_call();
         edge_read_to_end(line, steady::now() + kEdgeReadBound, mark, out);
+        // Each Logout the peer read follows the parked call's frame, with only Heartbeats between.
+        std::string const held_id = "F106-" + std::to_string(*out.held_call);
+        out.logouts_follow_parked = true;
+        for (std::size_t i = mark; i < line.seen.size(); ++i) {
+            if (!is_type(line.seen[i].frame, "5")) continue;
+            std::size_t j = i;
+            while (j > 0 && is_type(line.seen[j - 1].frame, "0")) --j;
+            if (j == 0 || field(line.seen[j - 1].frame, 11) != held_id) {
+                out.logouts_follow_parked = false;
+            }
+        }
     }
     out.reach = edge_reach(s, EdgePin::closed);
     if (writer == EdgeWriter::close) {
@@ -2138,6 +2207,10 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
         while (!close.done() && steady::now() < close_until) std::this_thread::sleep_for(kSlice);
         if (!close.done()) {
             out.setup = "fixpp_session_close did not return";
+            return out;
+        }
+        if (close.returned_at() - close.started_at() >= kLogoutTimeout) {
+            out.setup = "fixpp_session_close returned at its grace, not at its Logout's end";
             return out;
         }
         out.returns = edge_returns(s, close.rc());
@@ -2217,6 +2290,13 @@ void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site) 
     EXPECT_TRUE(r.reach.read) << site << ": the reach witness could not read the Session";
     EXPECT_GE(r.reach.disconnected, 1U) << site << ": the route did not end the session";
     EXPECT_EQ(r.logouts_after, base.logouts_after) << site << ": Logouts the peer read";
+    if (r.held_call) {
+        // An InFlight scene: the ending was recorded while fixpp's Logout was in flight, and each
+        // Logout the peer read is the one that was held behind the parked call.
+        EXPECT_EQ(r.reach.logout_sent, 0U) << site << ": LogoutSent entries";
+        EXPECT_TRUE(r.logouts_follow_parked)
+            << site << ": a Logout the peer read does not follow the parked call's frame";
+    }
     EXPECT_EQ(r.first_logout_text, base.first_logout_text)
         << site << ": the first Logout's Text(58)";
     EXPECT_EQ(r.rejects_after, base.rejects_after) << site << ": Rejects the peer read";
@@ -2404,6 +2484,24 @@ constexpr EdgeBase kInFlightCloseBase{.logouts_after = 0,
                                       .established = false,
                                       .garbled_rc = FIXPP_ERR_INVALID_HANDLE,
                                       .garbled = 0};
+// Row D15's parseable control: D5's route leaves the connection's close to close(), so once the
+// cell has released the parked call (the InFlight comment), close's phase-1 Logout is written after
+// the ending and the peer reads it, with no Text(58). The C returns are the unparseable twin's.
+constexpr EdgeBase kInFlightCloseParseableBase{.logouts_after = 1,
+                                               .first_logout_text = "",
+                                               .rejects_after = 0,
+                                               .resend_requests_after = 0,
+                                               .eof = true,
+                                               .open = false,
+                                               .established_before_rc = -1,
+                                               .established_before = false,
+                                               .send_before_rc = -1,
+                                               .close_rc = FIXPP_ERR_OK,
+                                               .send_rc = FIXPP_ERR_INVALID_HANDLE,
+                                               .established_rc = FIXPP_ERR_INVALID_HANDLE,
+                                               .established = false,
+                                               .garbled_rc = FIXPP_ERR_INVALID_HANDLE,
+                                               .garbled = 0};
 // Row D4, Arm D: stage 1's Reject, then the session's Logout with no Text(58).
 constexpr EdgeBase kArmDBase{.logouts_after = 1,
                              .first_logout_text = "",
@@ -2535,8 +2633,8 @@ TEST(Capi107Edge, InFlightClose_UnparseableLogout_LaterCallsAsBase) {
                 "InFlightClose/unparseable");
 }
 TEST(Capi107Edge, InFlightClose_ParseableLogout_Control) {
-    edge_expect(edge_in_flight(EdgeFrame::parseable, EdgeWriter::close), kInFlightCloseBase,
-                "InFlightClose/parseable");
+    edge_expect(edge_in_flight(EdgeFrame::parseable, EdgeWriter::close),
+                kInFlightCloseParseableBase, "InFlightClose/parseable");
 }
 
 TEST(Capi107Edge, ArmD_UnparseableLogout_LaterCallsAsBase) {
