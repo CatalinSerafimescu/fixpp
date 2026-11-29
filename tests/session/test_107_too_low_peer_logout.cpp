@@ -2835,8 +2835,9 @@ struct High107 {
     int lo_before = 0;
     t107::ResetEventMark ev;
 
-    High107(session_role role, std::uint32_t t_ms, bool knob = true)
-        : s{rgs::Options{.role = role, .app = app, .logout_timeout_ms = t_ms}} {
+    High107(session_role role, std::uint32_t t_ms, bool knob = true, bool with_clock = true)
+        : s{rgs::Options{
+              .role = role, .with_clock = with_clock, .app = app, .logout_timeout_ms = t_ms}} {
         s.cfg.reset_on_logout = knob;
         s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
         s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
@@ -3897,6 +3898,39 @@ TEST(TooHighLogout107, ClaimedByInSequenceLogout_Vetoed_RejectToAdminThrows_AppC
             << "fromAdmin for the mark and the resent Logout";
         EXPECT_EQ(h.types_since_mark(), "2;5;")
             << "the ResendRequest and the confirming Logout; the Reject is not transmitted";
+        // 107 ruling R46 (3) (claim-ok: a ruling id): a reading pin, the store's reading taken at
+        // the head, not a contract clause. This exit returns before 029 T010's persist of
+        // NextNumIn; fixpp#744 asks what the value should be.
+        EXPECT_EQ(gate_out_in(*h.st), (t107::StoreReading{{4U, 3U}})) << "D11e's reading pin";
+    }
+}
+
+// ── T167 / ruling R46 (1): row D9 with no clock (claim-ok: a ruling id) ─────────────────────
+// The Session is given no clock (rgs::Options::with_clock false), so no mark is set (data-model
+// E-10) and the too-high Logout is acknowledged at once (row D9); fromAdmin rejects. The cell pins
+// what 107 adds on this route: the Reject after the reply, its RefSeqNum(45) and
+// SessionRejectReason(373), and no reset. SendingTime(52) is not read: a Session with no clock
+// writes it with an empty value on every frame, a condition the base has, which fixpp#745 owns.
+TEST(TooHighLogout107, ImmediateAck_NoClock_FromAdminRejects_RejectAfterReply_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        High107 h{role, kMarkT, true, /*with_clock=*/false};
+        h.app->on_logout = t107::logout_answer::reject;
+        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
+        auto const r = h.s.feed(h.s.logout(5));
+        EXPECT_TRUE(r.has_value()) << "the frame's handling returned an error";
+        EXPECT_EQ(h.phase(), 0) << "a mark was set without a clock";
+        EXPECT_EQ(h.app->logout_rejections_returned, 1) << "fromAdmin did not return its rejection";
+        EXPECT_EQ(h.types_since_mark(), "5;3;") << "the reply, then the Reject";
+        auto const rejects = h.s.of_type("3", h.mark);
+        EXPECT_EQ(rejects.size(), 1U) << "not one Reject written after the mark";
+        if (!rejects.empty()) {
+            EXPECT_EQ(t107::field(rejects.front(), 45), "5") << "the Reject's RefSeqNum(45)";
+            EXPECT_EQ(t107::field(rejects.front(), 373), "3")
+                << "the Reject's SessionRejectReason(373)";
+        }
+        EXPECT_NE(gate_out_in(*h.st), (t107::StoreReading{{1U, 1U}})) << "a reset";
+        EXPECT_EQ(h.s.state(), fsm_state::Disconnected);
     }
 }
 
