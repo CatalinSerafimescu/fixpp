@@ -96,7 +96,16 @@ public:
     std::function<fixpp::session::fsm_state()> read_state;
     std::function<std::size_t()> read_events;
     std::function<void()> inside_logout_from_admin;
+    // When set, toAdmin throws for an outbound Logout(35=5) and returns for every other frame.
+    bool throw_on_logout_to_admin = false;
 
+    void toAdmin(const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+                 const fixpp::session::SessionId& id) override {
+        rgs::GapApp::toAdmin(msg, id);
+        if (throw_on_logout_to_admin && msg.msg_type() == "5") {
+            throw std::runtime_error("App107: toAdmin throws on the Logout");
+        }
+    }
     fixpp::core::expected_t<void> fromAdmin(
         const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
         const fixpp::session::SessionId& /*id*/) override {

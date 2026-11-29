@@ -48,6 +48,23 @@ public:
     // Run inside fromApp and toApp, after the base's readings.
     std::function<void()> on_from_app;
     std::function<void()> on_to_app;
+    // fromAdmin's calls for a Logout(35=5); when set, reject_logout decides, inside each such call,
+    // whether it rejects (app_do_not_send). Every other administrative message is accepted.
+    int from_admin_logouts = 0;
+    int logout_rejections = 0;
+    std::function<bool()> reject_logout;
+
+    fixpp::core::expected_t<void> fromAdmin(
+        const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+        const fixpp::session::SessionId& /*id*/) override {
+        if (msg.msg_type() != "5") return {};
+        ++from_admin_logouts;
+        if (reject_logout && reject_logout()) {
+            ++logout_rejections;
+            return std::unexpected(fixpp::core::error::app_do_not_send);
+        }
+        return {};
+    }
 
     fixpp::core::expected_t<void> fromApp(
         const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,

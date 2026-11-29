@@ -45,6 +45,7 @@
 // session/plain_engine_rig.hpp first: test_104_rigs.hpp reads the macro it defines.
 #include "session/plain_engine_rig.hpp"
 #include "session/resend_gap_scene.hpp"
+#include "session/test_103_reconnect_rig.hpp"
 #include "session/test_104_rigs.hpp"
 #include "session/test_104_support.hpp"
 #include "session/test_105_direct_rig.hpp"
@@ -3921,6 +3922,1245 @@ TEST(TooHighLogout107,
 }
 TEST(TooHighLogout107, TerminalCloseWhilePending_Vetoed_NothingWritten_ThenInSequenceLogoutResets) {
     for (auto const role : kRoles) terminal_close_then_in_sequence_logout(role, true);
+}
+
+// ════════════════════════════════════════════════════════════════════════════════════════
+// Phase 8 slice 3 (US4 part c): a claiming Logout that never gets its MsgSeqNum (tasks.md T106c,
+// T106d; data-model E-13's keying, ruling R27, claim-ok: a ruling id) and the endings that read no
+// veto (T107a). Each cell names where the claiming Logout's writer stops: before its assignment
+// point (a toAdmin throw, a failed assign, a Logout that does not fit), so the claim's record never
+// becomes actionable and every consumer clears it with no reset and no Reject.
+// ════════════════════════════════════════════════════════════════════════════════════════
+
+// The least TargetCompID length whose too-low Logout at 3 with kTooLow21 does not fit
+// inbound_logout_leaf_'s buffer while the Logon does; 0 when none does. The public builders run
+// over a large buffer, as overflowing_length does for row D5's Logout.
+[[nodiscard]] std::size_t overflowing_length_21(std::string const& st) {
+    constexpr std::size_t kLeafBuffer = 256;
+    for (std::size_t len = 1; len < kLeafBuffer; ++len) {
+        std::string const t(len, 'P');
+        std::array<std::byte, 4096> big{};
+        auto const lo = fixpp::session::build_logout(big, 3, "ISLD", t, kTooLow21, "FIX.4.2", st);
+        if (lo && lo->size() > kLeafBuffer) {
+            std::array<std::byte, 4096> big2{};
+            auto const lg = fixpp::session::build_logon(
+                big2, 1, "ISLD", t, "FIX.4.2", static_cast<int>(rgs::kHeartBtInt.count()), st);
+            return lg && lg->size() <= kLeafBuffer ? len : 0U;
+        }
+    }
+    return 0U;
+}
+
+// High107 whose peer is `peer`: the session rebuilt with it as TargetCompID, opened, the peer's
+// Logon at 1 fed from it, then High107::start()'s readers and marks.
+[[nodiscard]] bool start_with_peer(High107& h, std::string const& peer) {
+    h.s.cfg.target_comp_id = peer;
+    h.s.session = std::make_unique<fixpp::session::Session>(h.s.engine, h.s.cfg);
+    auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*h.s.session, h.s.ioc),
+                              h.s.session->open(), asio::use_future);
+    if (!h.s.pump_until([&] { return rgs::Scene::ready(fut); }) || !fut.get().has_value()) {
+        return false;
+    }
+    (void)h.s.feed(rgs::Scene::raw("A", 1, peer, h.s.sending_time(),
+                                   "98=0\x01"
+                                   "108=" +
+                                       std::to_string(rgs::kHeartBtInt.count()) + "\x01"));
+    if (h.s.state() != fsm_state::Active || h.s.next_in() != 2U) return false;
+    h.app->read_store = [&h] { return gate_out_in(*h.st); };
+    h.app->read_state = [&h] { return h.s.session->state(); };
+    h.app->read_events = [&h] { return t107::reset_events(*h.s.session); };
+    h.take_marks();
+    h.app->own_logout_on_wire = [&h] { return h.s.count("5", h.mark) != 0U; };
+    return true;
+}
+
+// close(graceful) after an ending that left the session Disconnected: it returns, writes nothing,
+// adds no onLogout, and the store reads `want` at its return.
+void expect_close_after_adds_nothing(High107& h, t107::StoreReading const& want, const char* site) {
+    std::size_t const close_mark = h.s.sent.size();
+    int const lo = h.app->logouts;
+    auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*h.s.session, h.s.ioc),
+                              h.s.session->close(close_mode::graceful), asio::use_future);
+    EXPECT_TRUE(h.s.pump_until([&] { return rgs::Scene::ready(fut); }))
+        << site << ": close(graceful) did not return";
+    h.s.drain();
+    EXPECT_EQ(gate_out_in(*h.st), want) << site << ": R at close(graceful)'s return";
+    EXPECT_EQ(h.s.written(close_mark), "nothing") << site << ": close(graceful) wrote a frame";
+    EXPECT_EQ(h.app->logouts, lo) << site << ": close(graceful) added an onLogout";
+}
+
+// ── T106c / T106d: row D11a, the ending's Logout stops before its assignment point ─────────
+
+enum class leaf_stop : std::uint8_t { to_admin_throws, does_not_fit };
+
+// The mark at 5 (fixpp's ResendRequest at 2), then Arm B on a too-low order at 1: the ending
+// claims the mark in send_ending_logout_, and its leaf stops before its assignment point. The
+// ResendRequest at 2 brought NextNumOut to 3; NextNumIn 2 kept.
+void claimed_by_later_ending_unnumbered(session_role role, leaf_stop how, bool vetoed) {
+    SCOPED_TRACE(std::string{role_name(role)} +
+                 (how == leaf_stop::to_admin_throws ? ", toAdmin throws" : ", does not fit") +
+                 (vetoed ? ", vetoed" : ""));
+    High107 h{role, kMarkT};
+    // The mark's receipt is the scene's only delivery of an inbound Logout to fromAdmin (Arm B
+    // on an order makes none), so rejecting every Logout rejects the mark's.
+    if (vetoed) h.app->on_logout = t107::logout_answer::reject;
+    std::string peer = "TW";
+    if (how == leaf_stop::does_not_fit) {
+        std::size_t const len = overflowing_length_21(h.s.sending_time());
+        ASSERT_NE(len, 0U) << "setup: no TargetCompID length fits the Logon and not the Logout";
+        peer = std::string(len, 'P');
+    }
+    ASSERT_TRUE(how == leaf_stop::to_admin_throws ? h.start() : start_with_peer(h, peer))
+        << "setup: Active at NextNumIn 2";
+    (void)h.s.feed(rgs::Scene::raw("5", 5, peer, h.s.sending_time()));
+    ASSERT_TRUE(h.phase() == 1 && h.s.count("2", h.mark) == 1U && h.s.state() == fsm_state::Active)
+        << "setup: no pending mark with its ResendRequest: " << h.s.written(h.mark);
+    if (how == leaf_stop::to_admin_throws) h.app->throw_on_logout_to_admin = true;
+    auto const r =
+        h.s.feed(rgs::Scene::raw("D", 1, peer, h.s.sending_time(), rgs::Scene::order_fields(1)));
+    bool const returned_as_named =
+        how == leaf_stop::to_admin_throws
+            ? (!r.has_value() && r.error() == fixpp::core::error::app_callback_threw)
+            : r.has_value();
+    auto const end = how == leaf_stop::to_admin_throws ? t107::ending::app_callback_threw
+                                                       : t107::ending::eof_at_once;
+    auto const got = h.read(end, returned_as_named && h.s.state() == fsm_state::Disconnected);
+    EXPECT_EQ(h.phase(), 0) << "the ending did not claim the mark";
+    if (vetoed) {
+        EXPECT_EQ(h.app->logout_rejections_returned, 1) << "the mark's fromAdmin did not reject";
+    }
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 2U},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = end,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "ClaimedByLaterEnding, the Logout unnumbered");
+    EXPECT_EQ(h.types_since_mark(), "2;") << "the ResendRequest alone";
+    expect_close_after_adds_nothing(h, t107::StoreReading{{3U, 2U}}, "the following close");
+}
+
+TEST(TooHighLogout107, ClaimedByLaterEnding_ToAdminThrows_NoReset_CloseAfterNoReset) {
+    for (auto const role : kRoles) {
+        claimed_by_later_ending_unnumbered(role, leaf_stop::to_admin_throws, false);
+    }
+}
+TEST(TooHighLogout107, ClaimedByLaterEnding_LogoutDoesNotFit_NoReset) {
+    for (auto const role : kRoles) {
+        claimed_by_later_ending_unnumbered(role, leaf_stop::does_not_fit, false);
+    }
+}
+TEST(TooHighLogout107, ClaimedByLaterEnding_Vetoed_ToAdminThrows_NoReject_NoReset) {
+    for (auto const role : kRoles) {
+        claimed_by_later_ending_unnumbered(role, leaf_stop::to_admin_throws, true);
+    }
+}
+
+// ── T106d: row D11b, phase 1's Logout stops before its assignment point ──────────────────
+
+enum class phase1_stop : std::uint8_t { to_admin_throws, assign_fails };
+
+// On claimed_by_graceful_close's rig: close(graceful) claims the mark at its commit of closing,
+// and phase 1's Logout stops in its writer (its toAdmin throws, or its assign fails at
+// seqnum_max), which records Disconnected, so close() returns without waiting for its grace. The
+// ResendRequest at 2 brought the store's NextNumOut to 3; NextNumIn 2.
+void claimed_by_graceful_close_unnumbered(session_role role, phase1_stop how, bool vetoed) {
+    SCOPED_TRACE(std::string{role_name(role)} +
+                 (how == phase1_stop::to_admin_throws ? ", toAdmin throws" : ", assign fails") +
+                 (vetoed ? ", vetoed" : ""));
+    t104::Rol104 r{
+        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    // The mark's receipt is the scene's only inbound Logout, so its only rejection.
+    if (vetoed) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    auto const mark = s.sent.size();
+    auto const ev = t107::mark_reset_events(*s.session);
+    (void)s.feed(s.logout(5));
+    ASSERT_EQ(r.phase(), 1) << "setup: no pending mark";
+    ASSERT_EQ(s.count("2", mark), 1U) << "setup: no ResendRequest: " << s.written(mark);
+    auto& mgr = session_test_access::seqnum_mgr(*s.session);
+    seqnum_t const next_in = mgr.next_inbound_unsafe();
+    if (how == phase1_stop::to_admin_throws) {
+        r.app->throw_on_logout_to_admin = true;
+    } else {
+        fixpp::session::seqnum_manager_test_access::set_counters(mgr, next_in,
+                                                                 fixpp::session::seqnum_max);
+    }
+    int const to_admin_before = r.app->to_admin_count("5");
+    r.spawn_close(close_mode::graceful);
+    // Below the close grace (a real timer), so a close() that returned on the grace is a miss.
+    bool const returned = s.pump_until([&] { return r.close_run.done; },
+                                       std::chrono::milliseconds{kWitnessGraceMs} / 2);
+    EXPECT_TRUE(returned) << "close() did not return before its grace";
+    EXPECT_EQ(r.phase(), 0) << "close() did not claim the mark";
+    EXPECT_EQ(r.app->to_admin_count("5") - to_admin_before, 1)
+        << "phase 1's toAdmin was not called for its Logout";
+    t107::O5 got;
+    got.R = out_in(r.store_numbers(t104::store_kind::hooked));
+    got.ev = t107::reset_events_since(*s.session, ev);
+    got.fA = r.app->from_admin_count("5");
+    got.on_logout = r.app->on_logout_calls;
+    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+    got.end = returned && s.state() == fsm_state::Disconnected ? t107::ending::close_after_wait
+                                                               : t107::ending::stays_active;
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 2U},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "ClaimedByGracefulClose, phase 1's Logout unnumbered");
+    if (how == phase1_stop::assign_fails) {
+        // The manager is not reset either: it still holds the counters the cell set.
+        auto const m = r.manager_numbers();
+        EXPECT_EQ(m.out, fixpp::session::seqnum_max) << "the manager's NextNumOut";
+        EXPECT_EQ(m.in, next_in) << "the manager's NextNumIn";
+    }
+    EXPECT_EQ(r.reset_tos().size(), 0U) << "a reset_to call";
+}
+
+TEST(TooHighLogout107, ClaimedByGracefulClose_ToAdminThrows_NoReset) {
+    for (auto const role : kRoles) {
+        claimed_by_graceful_close_unnumbered(role, phase1_stop::to_admin_throws, false);
+    }
+}
+TEST(TooHighLogout107, ClaimedByGracefulClose_AssignFails_NoReset) {
+    for (auto const role : kRoles) {
+        claimed_by_graceful_close_unnumbered(role, phase1_stop::assign_fails, false);
+    }
+}
+TEST(TooHighLogout107, ClaimedByGracefulClose_Vetoed_ToAdminThrows_NoReject_NoReset) {
+    for (auto const role : kRoles) {
+        claimed_by_graceful_close_unnumbered(role, phase1_stop::to_admin_throws, true);
+    }
+}
+
+// ── T106c / T106d: row D11c, the give-up's Logout stops before its assignment point ────────
+
+// A DirectApp toAdmin hook that throws for an outbound Logout(35=5) only, so the ResendRequest,
+// the TestRequest and a Reject pass.
+void throw_on_logout_to_admin(t106::GiveUpRig& r) {
+    r.d.app->to_admin_hook = [](std::string_view m) {
+        if (m == "5") throw std::runtime_error("GiveUpRig: toAdmin throws on the Logout");
+    };
+}
+
+// close(graceful) on a GiveUpRig whose session the give-up ended: it returns, writes nothing
+// and adds no onLogout; R (the GateStore) reads `want` at its return.
+void expect_give_up_close_after_adds_nothing(t106::GiveUpRig& r, t105::gate_store_state& st,
+                                             t107::StoreReading const& want, int lo_after,
+                                             const char* site) {
+    auto const mark = r.d.bw->recorded.size();
+    auto fut = r.spawn(r.session().close(close_mode::graceful));
+    EXPECT_TRUE(r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }))
+        << site << ": close(graceful) did not return";
+    r.d.s.drain();
+    EXPECT_EQ(gate_out_in(st), want) << site << ": R at close(graceful)'s return";
+    EXPECT_EQ(r.d.bw->recorded.size(), mark) << site << ": close(graceful) started a write";
+    EXPECT_EQ(r.d.app->logouts, lo_after) << site << ": close(graceful) added an onLogout";
+}
+
+// Row D11c on claimed_by_give_up's rig: the give-up claims the mark at G and its leaf's toAdmin
+// throws, so the leaf records Disconnected and returns app_callback_threw; the give-up's tail
+// finds the record not actionable. R is read after the liveness loop's exit and again at a
+// following close(graceful)'s return.
+void claimed_by_give_up_to_admin_throws(session_role role, bool vetoed) {
+    SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
+    auto const st = std::make_shared<t105::gate_store_state>();
+    auto const rp = give_up_rig(role, st, kGiveUpMarkT);
+    auto& r = *rp;
+    if (vetoed) r.d.app->refuse_admin_type = "5";
+    ASSERT_TRUE(r.d.to_active()) << "setup";
+    auto const mark = r.d.bw->recorded.size();
+    auto const ev = t107::mark_reset_events(r.session());
+    int const lo_before = r.d.app->logouts;
+    (void)r.d.s.feed(r.d.s.logout(5));
+    ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 1) << "setup: no pending mark";
+    throw_on_logout_to_admin(r);
+    auto const l = r.last_inbound();
+    r.at(l + r.threshold());
+    ASSERT_EQ(r.completed_since("1", mark), 1U) << "setup: no TestRequest at L + T";
+    auto const g = t106::give_up_instant_written(l, r.threshold(), l + r.threshold());
+    int const to_admin_before = r.d.app->to_admin_count("5");
+    r.at(g);
+    EXPECT_EQ(r.records(), 1U) << "no give-up record at G";
+    EXPECT_EQ(session_test_access::peer_logout_phase(r.session()), 0)
+        << "the give-up did not claim the mark";
+    EXPECT_EQ(r.d.app->to_admin_count("5") - to_admin_before, 1)
+        << "the give-up's toAdmin was not called for its Logout";
+    EXPECT_EQ(session_test_access::liveness_count(r.session()), 0)
+        << "the liveness loop did not exit";
+    // No reset: NextNumOut is one past the last frame written, NextNumIn 2.
+    auto const out_unchanged = last_written_seq(r) + 1U;
+    t107::O5 got;
+    got.R = gate_out_in(*st);
+    got.ev = t107::reset_events_since(r.session(), ev);
+    got.fA = r.d.app->from_admin_logouts;
+    got.on_logout = r.d.app->logouts - lo_before;
+    read_w_rj(completed_frames(r, mark), got);
+    got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                       : t107::ending::stays_active;
+    t107::expect_o5(
+        got,
+        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{out_unchanged, 2U},
+                 .fA = 1,
+                 .W = t107::written::none,
+                 .text = {},
+                 .Rj = 0,
+                 .rj_ref = {},
+                 .end = t107::ending::eof_at_once,
+                 .on_logout = 1,
+                 .ev = 0},
+        vetoed ? "ClaimedByGiveUp Vetoed ToAdminThrows" : "ClaimedByGiveUp ToAdminThrows");
+    EXPECT_EQ(started_writes(r, "5", mark), 0U) << "a Logout's write was started";
+    expect_give_up_close_after_adds_nothing(r, *st, t107::StoreReading{{out_unchanged, 2U}},
+                                            r.d.app->logouts, "the following close");
+}
+
+TEST(TooHighLogout107, ClaimedByGiveUp_ToAdminThrows_NoReset_CloseAfterNoReset) {
+    for (auto const role : kRoles) claimed_by_give_up_to_admin_throws(role, false);
+}
+TEST(TooHighLogout107, ClaimedByGiveUp_Vetoed_ToAdminThrows_NoReject_NoReset_CloseAfterNoReset) {
+    for (auto const role : kRoles) claimed_by_give_up_to_admin_throws(role, true);
+}
+
+// ── T106d: row D11d's exits before the assignment point, on the give-up's Logout in flight ───
+
+enum class in_flight_stop : std::uint8_t { to_admin_throws, assign_fails };
+
+// bound_claim_refused's window and scene (an unbounded MemoryStore; the holder of the manager's
+// lock): the bound's refused claim hands its outcome to the give-up's Logout in flight, whose leaf
+// stops before its assignment point after the release. "No reset" reads the store as it was
+// before the release, with the manager's numbers beside it.
+void bound_claim_refused_unnumbered(session_role role, in_flight_stop how, bool vetoed) {
+    SCOPED_TRACE(std::string{role_name(role)} +
+                 (how == in_flight_stop::to_admin_throws ? ", toAdmin throws" : ", assign fails") +
+                 (vetoed ? ", vetoed" : ""));
+    ManagerHold107 hold;
+    t106::GiveUpRig r{role, t106::GiveUpParams{.logout_ms = kGiveUpMarkT}, [](SessionConfig& c) {
+                          c.reset_on_logout = true;
+                          c.store_factory = std::make_shared<fixpp::session::MemoryStoreFactory>(
+                              fixpp::session::MemoryStore::Config{
+                                  .policy = fixpp::session::capacity_policy::unbounded});
+                      }};
+    ManagerHoldRelease107 const releaser{hold, r.d.s};
+    if (vetoed) r.d.app->refuse_admin_type = "5";
+    ASSERT_TRUE(r.d.to_active()) << "setup";
+    auto const ev = t107::mark_reset_events(r.session());
+    int const lo_before = r.d.app->logouts;
+    (void)r.d.s.feed(r.d.s.logout(5));
+    ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 1) << "setup: no pending mark";
+    if (how == in_flight_stop::to_admin_throws) throw_on_logout_to_admin(r);
+    auto const t0 = r.now();
+    auto const l = r.last_inbound();
+    ASSERT_TRUE(take_manager_lock107(r, hold)) << "setup: the holder did not take the lock";
+    auto const mark = r.d.bw->recorded.size();
+    auto& mgr = session_test_access::seqnum_mgr(r.session());
+    seqnum_t const next_in = mgr.next_inbound_unsafe();
+    if (how == in_flight_stop::assign_fails) {
+        fixpp::session::seqnum_manager_test_access::set_counters(mgr, next_in,
+                                                                 fixpp::session::seqnum_max);
+    }
+    r.at(l + r.threshold());
+    ASSERT_TRUE(session_test_access::emit_in_flight(r.session()))
+        << "setup: the loop's TestRequest is not in flight at its instant";
+    auto const g = t106::give_up_instant_emit_not_returned(l, r.threshold());
+    r.at(g);
+    ASSERT_EQ(r.records(), 1U) << "setup: no give-up record at G";
+    auto const t = t0 + std::chrono::milliseconds{kGiveUpMarkT};
+    ASSERT_LT(g, t) << "setup: the mark's bound T is not after G";
+    r.at(t);
+    // Setup witnesses before the release, each fatal: a cut leaf or a bound that fires after the
+    // release also reads no reset.
+    ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 0)
+        << "setup: the mark's bound did not wake and refuse its claim";
+    ASSERT_EQ(r.d.s.state(), fsm_state::Active)
+        << "setup: the session left Active before the release";
+    ASSERT_EQ(started_writes(r, "5", mark), 0U) << "setup: a Logout was started during the hold";
+    ASSERT_FALSE(r.d.closed()) << "setup: the transport was closed before the release";
+    auto const r_before_release = out_in(t104::read_store_numbers(
+        session_test_access::store(r.session()), r.d.s, t104::kReleaseBudget));
+    int const to_admin_before = r.d.app->to_admin_count("5");
+    hold.release();
+    r.d.s.drain();
+    // Setup witness after the release: the give-up's leaf reached its toAdmin.
+    ASSERT_EQ(r.d.app->to_admin_count("5") - to_admin_before, 1)
+        << "setup: toAdmin was not called for an outbound Logout after the release";
+    EXPECT_TRUE(hold.done) << "the holder did not end";
+    EXPECT_EQ(session_test_access::liveness_count(r.session()), 0)
+        << "the liveness loop did not exit";
+    t107::O5 got;
+    got.R = out_in(t104::read_store_numbers(session_test_access::store(r.session()), r.d.s,
+                                            t104::kReleaseBudget));
+    got.ev = t107::reset_events_since(r.session(), ev);
+    got.fA = r.d.app->from_admin_logouts;
+    got.on_logout = r.d.app->logouts - lo_before;
+    read_w_rj(completed_frames(r, mark), got);
+    got.end = r.d.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                       : t107::ending::stays_active;
+    ASSERT_TRUE(r_before_release.has_value()) << "the store could not be read before the release";
+    t107::expect_o5(got,
+                    t107::O5{.R = *r_before_release,
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "BoundClaimRefused, the Logout in flight unnumbered");
+    EXPECT_EQ(started_writes(r, "5", mark), 0U) << "a Logout's write was started";
+    {
+        // Not reset: a reset would leave the manager at {1, 1}. The loop's TestRequest takes its
+        // number after the release, so NextNumOut is not read against the frames written.
+        auto const m = t104::manager_numbers(r.session());
+        if (how == in_flight_stop::assign_fails) {
+            EXPECT_EQ(m.out, fixpp::session::seqnum_max) << "the manager's NextNumOut";
+        } else {
+            EXPECT_GT(m.out, 1U) << "the manager's NextNumOut";
+        }
+        EXPECT_EQ(m.in, next_in) << "the manager's NextNumIn";
+    }
+    // A following close(graceful): it writes nothing and adds no onLogout; R as before.
+    auto const close_mark = r.d.bw->recorded.size();
+    int const lo_after = r.d.app->logouts;
+    auto fut = r.spawn(r.session().close(close_mode::graceful));
+    EXPECT_TRUE(r.d.s.pump_until([&] { return rgs::Scene::ready(fut); }))
+        << "close(graceful) did not return";
+    r.d.s.drain();
+    EXPECT_EQ(out_in(t104::read_store_numbers(session_test_access::store(r.session()), r.d.s,
+                                              t104::kReleaseBudget)),
+              *r_before_release)
+        << "R at close(graceful)'s return";
+    EXPECT_EQ(r.d.bw->recorded.size(), close_mark) << "close(graceful) started a write";
+    EXPECT_EQ(r.d.app->logouts, lo_after) << "close(graceful) added an onLogout";
+}
+
+TEST(TooHighLogout107, BoundClaimRefused_GiveUpInFlight_ToAdminThrows_NoReset) {
+    for (auto const role : kRoles) {
+        bound_claim_refused_unnumbered(role, in_flight_stop::to_admin_throws, false);
+    }
+}
+TEST(TooHighLogout107, BoundClaimRefused_GiveUpInFlight_AssignFails_NoReset) {
+    for (auto const role : kRoles) {
+        bound_claim_refused_unnumbered(role, in_flight_stop::assign_fails, false);
+    }
+}
+TEST(TooHighLogout107, BoundClaimRefused_GiveUpInFlight_Vetoed_ToAdminThrows_NoReject_NoReset) {
+    for (auto const role : kRoles) {
+        bound_claim_refused_unnumbered(role, in_flight_stop::to_admin_throws, true);
+    }
+}
+
+// ── T107a: Engine::stop() while the mark is pending (ruling R20, claim-ok: a ruling id) ─────
+
+// Engine107 (a GateStore; App107), the knob on and reset_on_disconnect off: the too-high Logout
+// at 5 sets the mark (fixpp's ResendRequest at 2), then Engine::stop(). The claim in
+// note_engine_stop_ reads no veto: nothing is written, the numbers are kept.
+void engine_stop_while_pending(session_role role, bool vetoed) {
+    SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
+    Engine107 c;
+    bool const setup = c.start_active(c.cfg(role, true));
+    EXPECT_TRUE(setup) << "setup: Active";
+    if (!setup) {
+        c.rig.stop();
+        return;
+    }
+    if (vetoed) {
+        c.app->inside_logout_from_admin = [&c] {
+            c.app->on_logout = session_test_access::peer_logout_phase(*c.sess) == 1
+                                   ? t107::logout_answer::reject
+                                   : t107::logout_answer::accept;
+        };
+    }
+    c.mark = c.rig.peer.received.size();
+    int const lo_before = c.app->logouts;
+    auto const ev = t107::mark_reset_events(*c.sess);
+    c.rig.peer.send(c.rig.msg("5", 5));
+    bool const pending = c.rig.run_until([&c] {
+        return !pr::frames_of_type(c.wire_since(c.mark), "2").empty() &&
+               session_test_access::peer_logout_phase(*c.sess) == 1;
+    });
+    EXPECT_TRUE(pending) << "setup: no pending mark with its ResendRequest";
+    c.rig.stop();
+    t107::O5 got;
+    got.R = c.store();
+    got.ev = t107::reset_events_since(*c.sess, ev);
+    got.fA = c.app->from_admin_count("5");
+    got.on_logout = c.app->logouts - lo_before;
+    read_w_rj(all_frames(c.wire_since(c.mark)), got);
+    got.end = c.sess->state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                         : t107::ending::stays_active;
+    if (vetoed) {
+        EXPECT_EQ(c.app->logout_rejections_returned, 1) << "the mark's fromAdmin did not reject";
+    }
+    // The ResendRequest at 2 brought NextNumOut to 3; NextNumIn 2 kept.
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 2U},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 0},
+                    vetoed ? "EngineStopWhilePending Vetoed" : "EngineStopWhilePending");
+}
+
+TEST(TooHighLogout107, EngineStopWhilePending_Unvetoed_NothingWritten) {
+    for (auto const role : kRoles) engine_stop_while_pending(role, false);
+}
+TEST(TooHighLogout107, EngineStopWhilePending_Vetoed_NothingWritten) {
+    for (auto const role : kRoles) engine_stop_while_pending(role, true);
+}
+
+// ── T107a: a silent ending, then the in-place reconnect (T112's stale veto) ─────────────────
+
+namespace rc103 = fixpp::test_support::t103_reconnect;
+
+// ResendStateReconnect103.ArmD_MarkClearedAcrossAReconnectThroughDisconnected's route on its
+// lifted Rig, the knob on and a GateStore: the mark at 5, a CompID-mismatch frame ends connection
+// 1 silently, then Session::drive_reconnect() on the same Session (the install clears the mark's
+// phase, not its veto), the peer's 141=Y acknowledgement, and row D1's in-sequence Logout at 2.
+// A veto left over from connection 1's mark would read R kept and a Reject naming its S there.
+void silent_ending_then_reconnect_in_place(bool vetoed) {
+    SCOPED_TRACE(vetoed ? "vetoed" : "unvetoed");
+    auto const st = std::make_shared<t105::gate_store_state>();
+    rc103::Rig r;
+    r.s.cfg.reset_on_logout = true;
+    r.s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+    r.s.session = std::make_unique<fixpp::session::Session>(r.s.engine, r.s.cfg);
+    r.app->session = r.s.session.get();
+    if (vetoed) {
+        r.app->reject_logout = [&r] {
+            return session_test_access::peer_logout_phase(*r.s.session) == 1;
+        };
+    }
+    ASSERT_TRUE(r.open_to_active()) << "setup: Active";
+    ASSERT_EQ(r.s.next_in(), 2U) << "setup: NextNumIn";
+    auto const mark = r.s.sent.size();
+    auto const ev1 = t107::mark_reset_events(*r.s.session);
+    (void)r.s.feed(r.s.logout(5));
+    ASSERT_EQ(session_test_access::peer_logout_phase(*r.s.session), 1) << "setup: no pending mark";
+    ASSERT_EQ(r.s.count("2", mark), 1U) << "setup: no ResendRequest: " << r.s.written(mark);
+    int const lo1 = static_cast<int>(r.app->logout_states.size());
+    (void)r.s.feed(r.s.order_from_other_comp_id(r.s.next_in()));
+    // Connection 1: the silent ending; the ResendRequest at 2 brought NextNumOut to 3, NextNumIn 2.
+    t107::O5 got1;
+    got1.R = gate_out_in(*st);
+    got1.ev = t107::reset_events_since(*r.s.session, ev1);
+    got1.fA = r.app->from_admin_logouts;
+    got1.on_logout = static_cast<int>(r.app->logout_states.size()) - lo1;
+    read_w_rj({r.s.sent.begin() + static_cast<std::ptrdiff_t>(mark), r.s.sent.end()}, got1);
+    got1.end = r.s.state() == fsm_state::Disconnected ? t107::ending::eof_at_once
+                                                      : t107::ending::stays_active;
+    t107::expect_o5(got1,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 2U},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "SilentEndingWhilePending, connection 1");
+    if (vetoed) EXPECT_EQ(r.app->logout_rejections, 1) << "the mark's fromAdmin did not reject";
+    ASSERT_EQ(r.s.state(), fsm_state::Disconnected) << "setup: connection 1 did not end";
+    // Connection 2 on the same Session.
+    auto const rc = r.reconnect();
+    ASSERT_TRUE(rc.has_value()) << "drive_reconnect returned " << static_cast<int>(rc.error());
+    (void)r.s.feed(r.ack(1, true));
+    ASSERT_EQ(r.s.state(), fsm_state::Active) << "connection 2: " << r.after_mark_text();
+    ASSERT_EQ(r.s.next_in(), 2U) << "connection 2's NextNumIn";
+    auto const c2_from = r.after_mark().size();
+    auto const ev2 = t107::mark_reset_events(*r.s.session);
+    int const fa2 = r.app->from_admin_logouts;
+    int const lo2 = static_cast<int>(r.app->logout_states.size());
+    auto const res = r.s.feed(r.s.logout(2));
+    auto const after = r.after_mark();
+    t107::O5 got2;
+    got2.R = gate_out_in(*st);
+    got2.ev = t107::reset_events_since(*r.s.session, ev2);
+    got2.fA = r.app->from_admin_logouts - fa2;
+    got2.on_logout = static_cast<int>(r.app->logout_states.size()) - lo2;
+    read_w_rj({after.begin() + static_cast<std::ptrdiff_t>(c2_from), after.end()}, got2);
+    got2.end = res.has_value() && r.s.state() == fsm_state::Disconnected
+                   ? t107::ending::eof_at_once
+                   : t107::ending::stays_active;
+    // onLogout fires once per Session (record_state_transition_'s onLogout_fired_ guard), and
+    // connection 1's ending fired it, so connection 2's ending adds none.
+    t107::expect_o5(got2,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{1U, 1U},
+                             .fA = 1,
+                             .W = t107::written::plain,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::eof_at_once,
+                             .on_logout = 0,
+                             .ev = 1},
+                    "SilentEndingWhilePending, connection 2");
+}
+
+TEST(TooHighLogout107, SilentEndingWhilePending_Unvetoed_ReconnectInPlace_InSequenceLogoutResets) {
+    silent_ending_then_reconnect_in_place(false);
+}
+TEST(TooHighLogout107, SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets) {
+    silent_ending_then_reconnect_in_place(true);
+}
+
+// ════════════════════════════════════════════════════════════════════════════════════════
+// T106b: a pending mark claimed by close(graceful) at its commit of closing, on its escalation
+// readings (data-model E-13's D11b row, readings (i) and (ii)), the exits before the assignment
+// point, the late assignment (row D11a), close's leave rule on its escalated paths (claim-ok: a
+// ruling id, ruling R36 (3)) and phase 1's owner-test return after closing (claim-ok: a ruling
+// id, ruling R30 (1)). The knob on throughout.
+// ════════════════════════════════════════════════════════════════════════════════════════
+
+// ── Reading (i): a terminal close joins while close(graceful)'s flush hooks run ─────────────
+
+// On Rol104: the mark set, close(graceful) held in its flush (HookedStore's flush_until, until
+// flushes_begun is 1), then close(terminal), then the flush released. Phase 1 never starts, so no
+// Logout gets a number: close's body clears the record unacted. The ResendRequest at 2 brought
+// the store's NextNumOut to 3; NextNumIn 2.
+void escalated_during_its_flush(session_role role, bool vetoed) {
+    SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
+    bool flush_released = false;  // declared before the rig: the flush hook reads it
+    t104::Rol104 r{
+        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
+    struct release_on_exit {
+        bool* f;
+        ~release_on_exit() { *f = true; }
+    } const release_flush{&flush_released};
+    // The mark's receipt is the scene's only inbound Logout, so its only rejection.
+    if (vetoed) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    auto const mark = s.sent.size();
+    auto const ev = t107::mark_reset_events(*s.session);
+    (void)s.feed(s.logout(5));
+    ASSERT_EQ(r.phase(), 1) << "setup: no pending mark";
+    ASSERT_EQ(s.count("2", mark), 1U) << "setup: no ResendRequest: " << s.written(mark);
+    r.spawn_close(close_mode::graceful);
+    ASSERT_TRUE(s.pump_until([&] { return r.log().flushes_begun == 1; }, kHoldWindow))
+        << "setup: close(graceful) did not reach its flush";
+    EXPECT_EQ(r.phase(), 0) << "close(graceful) did not claim the mark at its commit";
+    auto terminal = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                   s.session->close(close_mode::terminal), asio::use_future);
+    (void)s.pump_until([&] { return rgs::Scene::ready(terminal); }, kHoldWindow / 4);
+    bool const graceful_before_flush = r.close_run.done;
+    flush_released = true;
+    bool const graceful_returned = r.close_returned_within(t104::kReleaseBudget);
+    bool const terminal_returned =
+        s.pump_until([&] { return rgs::Scene::ready(terminal); }, t104::kReleaseBudget);
+    EXPECT_FALSE(graceful_before_flush) << "close(graceful) returned while its flush was held";
+    EXPECT_TRUE(graceful_returned) << "close(graceful) did not return";
+    EXPECT_TRUE(terminal_returned) << "close(terminal) did not return";
+    EXPECT_FALSE(r.log().flush_hold_timed_out) << "the flush ended by its bound";
+    t107::O5 got;
+    got.R = out_in(r.store_numbers(t104::store_kind::hooked));
+    got.ev = t107::reset_events_since(*s.session, ev);
+    got.fA = r.app->from_admin_count("5");
+    got.on_logout = r.app->on_logout_calls;
+    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+    got.end = graceful_returned && terminal_returned && s.state() == fsm_state::Disconnected
+                  ? t107::ending::close_after_wait
+                  : t107::ending::stays_active;
+    t107::expect_o5(got,
+                    t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 2U},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 0},
+                    vetoed ? "EscalatedDuringItsFlush Vetoed" : "EscalatedDuringItsFlush");
+    EXPECT_EQ(r.reset_tos().size(), 0U) << "a reset_to call";
+}
+
+TEST(TooHighLogout107, ClaimedByGracefulClose_EscalatedDuringItsFlush_NothingWritten_NoReset) {
+    for (auto const role : kRoles) escalated_during_its_flush(role, false);
+}
+TEST(TooHighLogout107,
+     ClaimedByGracefulClose_EscalatedDuringItsFlush_Vetoed_NothingWritten_NoReset) {
+    for (auto const role : kRoles) escalated_during_its_flush(role, true);
+}
+
+// ── Reading (ii): close(graceful) in the give-up window (GiveUp106.ResendHeldPending's scene) ──
+
+// The give-up rigs of reading (ii): HeartBtInt and T scaled down from GiveUp106's defaults, so
+// the close grace (logout_disconnect_timeout_ms, a real-time timer, and the mark's bound T on the
+// mock clock) can exceed the span from the mark's receipt to G = L + 3T + 1 ns while a cell that
+// waits the grace out stays short.
+constexpr std::chrono::seconds kWindowHeartBtInt{2};
+constexpr std::chrono::milliseconds kWindowT{2000};
+constexpr std::uint32_t kWindowGraceMs = 8000;
+static_assert(std::chrono::milliseconds{kWindowGraceMs} > kWindowT * 3,
+              "the mark's bound T does not fall after G");
+
+// The largest MsgSeqNum(34) a GiveUpRig wrote, or 0 (a replayed GapFill carries an older one).
+[[nodiscard]] seqnum_t max_written_seq(t106::GiveUpRig const& r) {
+    seqnum_t m = 0;
+    for (auto const& w : r.d.bw->recorded) {
+        std::string const f{reinterpret_cast<char const*>(w.bytes.data()), w.bytes.size()};
+        auto const v = t107::field(f, 34);
+        if (!v.empty()) m = std::max(m, static_cast<seqnum_t>(std::stoul(v)));
+    }
+    return m;
+}
+
+// One staged give-up window: the TestRequest at T, then at T + 1 s the too-high Logout at 5 (the
+// mark, fixpp's ResendRequest) and the peer's ResendRequest at 2, whose GapFill write is held, so
+// the walk holds the replay gate. G = L + 3T + 1 ns, L the ResendRequest's instant.
+struct GiveUpWindow {
+    std::shared_ptr<t105::gate_store_state> st = std::make_shared<t105::gate_store_state>();
+    std::unique_ptr<t106::GiveUpRig> rp;
+    std::future<fixpp::core::expected_t<void>> rr_fut;
+    std::size_t mark = 0;
+    t107::ResetEventMark ev;
+    int lo_before = 0;
+    fixpp::core::steady_time_point g{};
+};
+
+[[nodiscard]] bool stage_give_up_window(GiveUpWindow& w, session_role role, bool vetoed,
+                                        std::uint32_t grace_ms) {
+    auto const st = w.st;
+    w.rp = std::make_unique<t106::GiveUpRig>(
+        role,
+        t106::GiveUpParams{
+            .heartbeat = kWindowHeartBtInt, .threshold = kWindowT, .logout_ms = grace_ms},
+        [st](SessionConfig& c) {
+            c.reset_on_logout = true;
+            c.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+        });
+    auto& r = *w.rp;
+    // The mark's receipt is the scene's only inbound Logout, so its only rejection.
+    if (vetoed) r.d.app->refuse_admin_type = "5";
+    if (!r.d.to_active()) return false;
+    auto const t0 = r.now();
+    r.at(t0 + r.threshold());
+    if (r.d.completed("1") != 1U) {
+        ADD_FAILURE() << "setup: no TestRequest at T";
+        return false;
+    }
+    r.at(t0 + r.threshold() + 1s);
+    w.mark = r.d.bw->recorded.size();
+    w.ev = t107::mark_reset_events(r.session());
+    w.lo_before = r.d.app->logouts;
+    (void)r.d.s.feed(r.d.s.logout(5));
+    if (session_test_access::peer_logout_phase(r.session()) != 1 ||
+        r.completed_since("2", w.mark) != 1U) {
+        ADD_FAILURE() << "setup: no pending mark with its ResendRequest";
+        return false;
+    }
+    r.d.hold_write_of("4");
+    w.rr_fut = r.d.s.feed_spawn(r.d.s.resend_request(2));
+    if (!r.d.s.pump_until([&] { return r.d.parked(); })) {
+        ADD_FAILURE() << "setup: the GapFill not held";
+        return false;
+    }
+    w.g = t106::give_up_instant_emit_not_returned(r.last_inbound(), r.threshold());
+    return true;
+}
+
+// The O5 readings of a give-up window cell.
+[[nodiscard]] t107::O5 read_give_up_window(GiveUpWindow& w, t107::ending end) {
+    auto& r = *w.rp;
+    t107::O5 got;
+    got.R = gate_out_in(*w.st);
+    got.ev = t107::reset_events_since(r.session(), w.ev);
+    got.fA = r.d.app->from_admin_logouts;
+    got.on_logout = r.d.app->logouts - w.lo_before;
+    read_w_rj(completed_frames(r, w.mark), got);
+    got.end = end;
+    return got;
+}
+
+enum class window_end : std::uint8_t { released_in_the_grace, grace_runs_out };
+
+// Reading (ii): at G the give-up is decided and waits for the gate; close(graceful) is then
+// called on the session strand, commits closing, claims the mark and poll-joins the give-up's
+// Logout in flight. Released inside the grace, the give-up's leaf numbers and writes its Logout
+// (the record actionable); held past the grace, close's force-close ends the held write and no
+// Logout gets its number.
+void close_in_the_give_up_window(session_role role, bool vetoed, window_end how,
+                                 bool give_up_to_admin_throws) {
+    SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : "") +
+                 (how == window_end::grace_runs_out ? ", the grace runs out" : "") +
+                 (give_up_to_admin_throws ? ", the give-up's toAdmin throws" : ""));
+    GiveUpWindow w;
+    ASSERT_TRUE(stage_give_up_window(w, role, vetoed, kWindowGraceMs)) << "setup";
+    auto& r = *w.rp;
+    if (give_up_to_admin_throws) {
+        // Armed after the GapFill's hold, so only the give-up's Logout reaches it.
+        r.d.app->to_admin_hook = [](std::string_view m) {
+            if (m == "5") throw std::runtime_error("GiveUpRig: toAdmin throws on the Logout");
+        };
+    }
+    r.at(w.g - t106::kInstantGuard);
+    ASSERT_EQ(r.records(), 0U) << "setup: a give-up record before G";
+    r.at(w.g);
+    ASSERT_EQ(r.records(), 1U) << "setup: no give-up record at G";
+    ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 1)
+        << "setup: the mark is not pending at G (its bound acknowledged, or the give-up claimed)";
+    ASSERT_TRUE(session_test_access::logout_in_flight(r.session()))
+        << "setup: the give-up's Logout is not in flight at G";
+    ASSERT_EQ(r.d.s.state(), fsm_state::Active) << "setup: the session left Active at G";
+    auto const started = std::chrono::steady_clock::now();
+    auto close_fut = r.spawn(r.session().close(close_mode::graceful));
+    ASSERT_TRUE(
+        r.d.s.pump_until([&] { return session_test_access::is_closing(r.session()); }, kHoldWindow))
+        << "setup: close(graceful) did not commit closing";
+    EXPECT_EQ(session_test_access::peer_logout_phase(r.session()), 0)
+        << "close(graceful) did not claim the mark at its commit";
+    if (how == window_end::released_in_the_grace) r.d.release();
+    // Released: the pass path never waits the grace, and a run that does is read on the witness
+    // below. Held: close() returns at its grace, so the budget is above it.
+    auto const budget = how == window_end::released_in_the_grace
+                            ? std::chrono::milliseconds{kWindowGraceMs} / 2
+                            : std::chrono::milliseconds{kWindowGraceMs} * 2;
+    bool const returned = r.d.s.pump_until([&] { return rgs::Scene::ready(close_fut); }, budget);
+    auto const elapsed = std::chrono::steady_clock::now() - started;
+    EXPECT_TRUE(returned) << "close() did not return within its budget";
+    if (how == window_end::grace_runs_out) {
+        EXPECT_GE(elapsed, std::chrono::milliseconds{kWindowGraceMs})
+            << "close() returned before its grace ran out";
+    }
+    std::string const text =
+        std::string{kGiveUpTextPrefix107} + std::string{r.completed_field("1", 112)};
+    bool const numbered = how == window_end::released_in_the_grace && !give_up_to_admin_throws;
+    // No reset: NextNumOut one past the largest MsgSeqNum written. NextNumIn: the peer's Logon at
+    // 1, and its ResendRequest at 2 once that frame returns, which is after the held GapFill.
+    auto const out_unchanged = max_written_seq(r) + 1U;
+    t107::StoreReading const kept{
+        {out_unchanged, how == window_end::released_in_the_grace ? 3U : 2U}};
+    auto const got = read_give_up_window(w, returned && r.d.s.state() == fsm_state::Disconnected
+                                                ? t107::ending::close_after_wait
+                                                : t107::ending::stays_active);
+    t107::expect_o5(got,
+                    t107::O5{.R = numbered && !vetoed ? t107::StoreReading{{1U, 1U}} : kept,
+                             .fA = 1,
+                             .W = numbered ? t107::written::text : t107::written::none,
+                             .text = numbered ? text : std::string{},
+                             .Rj = numbered && vetoed ? 1U : 0U,
+                             .rj_ref = numbered && vetoed ? "5" : "",
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "ClaimedByGracefulClose in the give-up window");
+    EXPECT_EQ(r.completed_since("5", w.mark), numbered ? 1U : 0U)
+        << "Logouts written: the give-up's once, none of close's";
+    if (numbered && vetoed) {
+        auto const types = r.completed_types(w.mark);
+        EXPECT_TRUE(types.size() >= 2U && types[types.size() - 2] == "5" && types.back() == "3")
+            << "the Reject does not follow the give-up's Logout";
+    }
+}
+
+TEST(TooHighLogout107, ClaimedByGracefulClose_InTheGiveUpWindow_ResetAfterTheGiveUpsLogout) {
+    for (auto const role : kRoles) {
+        close_in_the_give_up_window(role, false, window_end::released_in_the_grace, false);
+    }
+}
+TEST(TooHighLogout107,
+     ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_RejectAfterTheGiveUpsLogout_NoReset) {
+    for (auto const role : kRoles) {
+        close_in_the_give_up_window(role, true, window_end::released_in_the_grace, false);
+    }
+}
+TEST(TooHighLogout107,
+     ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_GiveUpToAdminThrows_NoReject_NoReset) {
+    for (auto const role : kRoles) {
+        close_in_the_give_up_window(role, true, window_end::released_in_the_grace, true);
+    }
+}
+TEST(TooHighLogout107, ClaimedByGracefulClose_InTheGiveUpWindow_GraceRunsOut_NoReset) {
+    for (auto const role : kRoles) {
+        close_in_the_give_up_window(role, false, window_end::grace_runs_out, false);
+    }
+}
+
+// ── Phase 1 held at the replay gate, before G ──────────────────────────────────────────────
+
+// The give-up window's staging with no mock-clock advance after the mark's receipt, so neither G
+// nor the mark's bound is reached and no give-up is decided: close(graceful) commits closing,
+// claims the mark, and phase 1 waits for the replay gate the resend walk holds. The grace (a
+// small real-time value: no mock-clock deadline competes) runs out, and phase 1 leaves by the
+// gate's refusal before its owner test, toAdmin and its assignment point.
+constexpr std::uint32_t kGateGraceMs = 500;
+
+void held_at_the_replay_gate(session_role role) {
+    SCOPED_TRACE(role_name(role));
+    GiveUpWindow w;
+    ASSERT_TRUE(stage_give_up_window(w, role, false, kGateGraceMs)) << "setup";
+    auto& r = *w.rp;
+    ASSERT_EQ(r.records(), 0U) << "setup: a give-up record";
+    auto const started = std::chrono::steady_clock::now();
+    auto close_fut = r.spawn(r.session().close(close_mode::graceful));
+    ASSERT_TRUE(
+        r.d.s.pump_until([&] { return session_test_access::is_closing(r.session()); }, kHoldWindow))
+        << "setup: close(graceful) did not commit closing";
+    EXPECT_EQ(session_test_access::peer_logout_phase(r.session()), 0)
+        << "close(graceful) did not claim the mark at its commit";
+    bool const returned = r.d.s.pump_until([&] { return rgs::Scene::ready(close_fut); },
+                                           std::chrono::milliseconds{kGateGraceMs} * 8);
+    auto const elapsed = std::chrono::steady_clock::now() - started;
+    EXPECT_TRUE(returned) << "close() did not return";
+    EXPECT_GE(elapsed, std::chrono::milliseconds{kGateGraceMs})
+        << "close() returned before its grace ran out";
+    EXPECT_EQ(r.d.app->to_admin_count("5"), 0) << "phase 1 reached its toAdmin";
+    auto const got = read_give_up_window(w, returned && r.d.s.state() == fsm_state::Disconnected
+                                                ? t107::ending::close_after_wait
+                                                : t107::ending::stays_active);
+    t107::expect_o5(got,
+                    // NextNumIn 2: the ResendRequest's frame has not returned (its GapFill held).
+                    t107::O5{.R = t107::StoreReading{{max_written_seq(r) + 1U, 2U}},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "ClaimedByGracefulClose HeldAtTheReplayGate");
+}
+
+TEST(TooHighLogout107, ClaimedByGracefulClose_HeldAtTheReplayGate_GraceRunsOut_NoReset) {
+    for (auto const role : kRoles) held_at_the_replay_gate(role);
+}
+
+// ── Row D11a's writer short of its number while close() ends its wait ──────────────────────
+
+// The Arm-D frame: a PossDup NewOrderSingle whose OrigSendingTime(122) is later than its
+// SendingTime(52), which stage 1 refuses with a Reject, then the ending's Logout
+// (send_ending_logout_, claiming the mark).
+[[nodiscard]] std::vector<std::byte> arm_d_order(rgs::Scene const& s, std::uint32_t seq) {
+    return s.frame("D", seq, poss_dup_late_122() + rgs::Scene::order_fields(seq));
+}
+
+// The late-assignment cell's rig: GiveUpRig, the mark unvetoed, no mock-clock advance after the
+// mark's receipt (so G, the mark's bound, the R-2 ending's bound and 104's reset wait cannot
+// expire); logout_ms is the real-time close grace.
+constexpr std::uint32_t kLateGraceMs = 500;
+
+void close_grace_ends_the_wait_assigned_later(session_role role) {
+    SCOPED_TRACE(role_name(role));
+    ManagerHold107 hold;
+    auto const st = std::make_shared<t105::gate_store_state>();
+    auto const rp = give_up_rig(role, st, kLateGraceMs);
+    auto& r = *rp;
+    ManagerHoldRelease107 const releaser{hold, r.d.s};
+    ASSERT_TRUE(r.d.to_active()) << "setup";
+    auto const ev = t107::mark_reset_events(r.session());
+    int const lo_before = r.d.app->logouts;
+    auto const mark = r.d.bw->recorded.size();
+    (void)r.d.s.feed(r.d.s.logout(5));
+    ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 1) << "setup: no pending mark";
+    // 1. The Reject's write held after its toAdmin and its assignment.
+    r.hold_write_of("3");
+    auto frame_fut = r.d.s.feed_spawn(arm_d_order(r.d.s, 2));
+    ASSERT_TRUE(r.d.s.pump_until([&] { return r.d.parked(); }, kHoldWindow))
+        << "setup: the Reject's write was not held";
+    // 2. The holder of the manager's lock, taken while that write is held.
+    ASSERT_TRUE(take_manager_lock107(r, hold)) << "setup: the holder did not take the lock";
+    // 3. The Reject completes; send_ending_logout_ claims the mark and its leaf parks in
+    //    assign_outbound on the holder.
+    r.d.release();
+    r.d.s.drain();
+    ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 0)
+        << "setup: the ending did not claim the mark";
+    ASSERT_TRUE(session_test_access::logout_in_flight(r.session()))
+        << "setup: the ending's Logout is not in flight";
+    ASSERT_EQ(started_writes(r, "5", mark), 0U) << "setup: the ending's Logout was started";
+    ASSERT_FALSE(rgs::Scene::ready(frame_fut)) << "setup: the frame returned";
+    // close(graceful): its claim finds none; its poll-join's grace runs out with the leaf still
+    // short of its number, so close's body leaves the record; close then waits in 104's reset
+    // wait, the frame's receipt pending.
+    auto close_fut = r.spawn(r.session().close(close_mode::graceful));
+    bool const waiting = r.d.s.pump_until([&] { return r.d.s.state() == fsm_state::Disconnected; },
+                                          std::chrono::milliseconds{kLateGraceMs} * 8);
+    ASSERT_TRUE(waiting) << "setup: close's grace did not end its poll-join";
+    (void)r.d.s.pump_until([&] { return rgs::Scene::ready(close_fut); },
+                           std::chrono::milliseconds{kLateGraceMs} / 4);
+    // Setup witnesses before the release, each fatal.
+    ASSERT_FALSE(fixpp::session::seqnum_manager_test_access::frozen(
+        session_test_access::seqnum_mgr(r.session())))
+        << "setup: the manager froze before the release";
+    ASSERT_TRUE(session_test_access::logout_seen(r.session()) ==
+                session_test_access::receipt_marker::pending)
+        << "setup: the frame's receipt is not pending";
+    ASSERT_FALSE(rgs::Scene::ready(close_fut)) << "setup: close() returned before the release";
+    hold.release();
+    bool const returned = r.d.s.pump_until([&] { return rgs::Scene::ready(close_fut); },
+                                           std::chrono::milliseconds{kLateGraceMs} * 8);
+    EXPECT_TRUE(returned) << "close() did not return after the release";
+    (void)r.d.s.pump_until([&] { return rgs::Scene::ready(frame_fut); }, kHoldWindow);
+    t107::O5 got;
+    got.R = gate_out_in(*st);
+    got.ev = t107::reset_events_since(r.session(), ev);
+    got.fA = r.d.app->from_admin_logouts;
+    got.on_logout = r.d.app->logouts - lo_before;
+    read_w_rj(completed_frames(r, mark), got);
+    got.end = returned && r.d.s.state() == fsm_state::Disconnected ? t107::ending::close_after_wait
+                                                                   : t107::ending::stays_active;
+    t107::expect_o5(got,
+                    t107::O5{.R = t107::StoreReading{{1U, 1U}},
+                             .fA = 1,
+                             .W = t107::written::none,
+                             .text = {},
+                             .Rj = 1,
+                             .rj_ref = "2",
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "ClaimedByLaterEnding CloseGraceEndsTheWait AssignedLater");
+}
+
+TEST(TooHighLogout107, ClaimedByLaterEnding_CloseGraceEndsTheWait_AssignedLater_Resets) {
+    for (auto const role : kRoles) close_grace_ends_the_wait_assigned_later(role);
+}
+
+// ── Ruling R36 (3): close's leave rule on its escalated paths (claim-ok: a ruling id) ─────────
+
+// Row D11a's writer short of its number (the late-assignment scene, on Rol104: the Reject's store
+// held, then the holder, then the release), and close(graceful) escalated by close(terminal):
+// during its flush, so phase 1 and its poll-join never start, or inside its poll-join, which the
+// escalation's grace wake ends. Close's body reads the Logout in flight short of its number and
+// leaves the record; after the release the leaf assigns and the frame's tail resets, which ends
+// 104's reset wait.
+enum class escalation : std::uint8_t { during_the_flush, in_the_poll_join };
+
+void escalated_with_the_writer_unnumbered(session_role role, escalation when) {
+    SCOPED_TRACE(std::string{role_name(role)} + (when == escalation::during_the_flush
+                                                     ? ", during the flush"
+                                                     : ", in the poll-join"));
+    bool flush_released = false;  // declared before the rig: the flush hook reads it
+    ManagerHold107 hold;
+    t104::Rol104 r{
+        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    if (when == escalation::during_the_flush) {
+        r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
+    }
+    struct release_on_exit {
+        bool* f;
+        ~release_on_exit() { *f = true; }
+    } const release_flush{&flush_released};
+    auto& s = r.s;
+    ManagerHoldRelease107 const releaser{hold, s};
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    auto const mark = s.sent.size();
+    auto const ev = t107::mark_reset_events(*s.session);
+    (void)s.feed(s.logout(5));
+    ASSERT_EQ(r.phase(), 1) << "setup: no pending mark";
+    r.ctl.hold_next_store = true;
+    auto frame_fut = s.feed_spawn(arm_d_order(s, 2));
+    ASSERT_TRUE(s.pump_until([&] { return !r.ctl.hold_next_store; }, kHoldWindow))
+        << "setup: the Reject's store was not held";
+    asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                   hold_manager107(&session_test_access::seqnum_mgr(*s.session), &hold),
+                   asio::detached);
+    ASSERT_TRUE(s.pump_until([&] { return hold.acquired; }, kHoldWindow))
+        << "setup: the holder did not take the lock";
+    r.ctl.released = true;
+    ASSERT_TRUE(s.pump_until([&] { return session_test_access::logout_in_flight(*s.session); },
+                             kHoldWindow))
+        << "setup: the ending's Logout is not in flight";
+    ASSERT_EQ(r.phase(), 0) << "setup: the ending did not claim the mark";
+    ASSERT_EQ(s.count("5", mark), 0U) << "setup: the ending's Logout was written";
+    r.spawn_close(close_mode::graceful);
+    if (when == escalation::during_the_flush) {
+        ASSERT_TRUE(s.pump_until([&] { return r.log().flushes_begun == 1; }, kHoldWindow))
+            << "setup: close(graceful) did not reach its flush";
+    } else {
+        (void)s.pump_until([&] { return r.close_run.done; }, kHoldWindow / 4);
+        ASSERT_FALSE(r.close_run.done) << "setup: close(graceful) returned before its escalation";
+        ASSERT_EQ(s.state(), fsm_state::Active) << "setup: close(graceful) is not in its poll-join";
+    }
+    auto terminal = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                   s.session->close(close_mode::terminal), asio::use_future);
+    flush_released = true;
+    bool const waiting =
+        s.pump_until([&] { return s.state() == fsm_state::Disconnected; }, kHoldWindow);
+    ASSERT_TRUE(waiting) << "setup: close(graceful) did not record its Disconnected";
+    (void)s.pump_until([&] { return r.close_run.done; }, kHoldWindow / 4);
+    // Setup witnesses before the release, each fatal.
+    ASSERT_FALSE(fixpp::session::seqnum_manager_test_access::frozen(
+        session_test_access::seqnum_mgr(*s.session)))
+        << "setup: the manager froze before the release";
+    ASSERT_TRUE(session_test_access::logout_seen(*s.session) ==
+                session_test_access::receipt_marker::pending)
+        << "setup: the frame's receipt is not pending";
+    ASSERT_FALSE(r.close_run.done) << "setup: close(graceful) returned before the release";
+    hold.release();
+    bool const returned = s.pump_until(
+        [&] { return r.close_run.done && rgs::Scene::ready(terminal); }, t104::kReleaseBudget);
+    EXPECT_TRUE(returned) << "close() did not return after the release";
+    (void)s.pump_until([&] { return rgs::Scene::ready(frame_fut); }, kHoldWindow);
+    t107::O5 got;
+    got.R = out_in(r.store_numbers(t104::store_kind::hooked));
+    got.ev = t107::reset_events_since(*s.session, ev);
+    got.fA = r.app->from_admin_count("5");
+    got.on_logout = r.app->on_logout_calls;
+    read_w_rj({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}, got);
+    got.end = returned && s.state() == fsm_state::Disconnected ? t107::ending::close_after_wait
+                                                               : t107::ending::stays_active;
+    t107::expect_o5(got,
+                    // W plain: Rol104's transport is its config-time sink, which close() does not
+                    // close, so the leaf's Logout reaches it after the release.
+                    t107::O5{.R = t107::StoreReading{{1U, 1U}},
+                             .fA = 1,
+                             .W = t107::written::plain,
+                             .text = {},
+                             .Rj = 1,
+                             .rj_ref = "2",
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 0},
+                    "ClaimedByLaterEnding, close escalated with the writer unnumbered");
+    {
+        auto const w = s.written(mark);
+        EXPECT_LT(w.find("35=3"), w.find("35=5")) << "the Reject before the Logout: " << w;
+    }
+    EXPECT_EQ(r.reset_tos().size(), 1U) << "the reset was not made once";
+}
+
+TEST(TooHighLogout107,
+     ClaimedByLaterEnding_CloseEscalatedDuringItsFlush_WriterUnnumbered_AssignedLater_Resets) {
+    for (auto const role : kRoles) {
+        escalated_with_the_writer_unnumbered(role, escalation::during_the_flush);
+    }
+}
+TEST(TooHighLogout107,
+     ClaimedByLaterEnding_CloseEscalatedInItsPollJoin_WriterUnnumbered_AssignedLater_Resets) {
+    for (auto const role : kRoles) {
+        escalated_with_the_writer_unnumbered(role, escalation::in_the_poll_join);
+    }
+}
+
+// ── Ruling R30 (1): phase 1's owner-test return after closing (claim-ok: a ruling id) ─────────
+
+// Two frames delivered back to back from one coroutine, as the read pump delivers a read that
+// framed both: nothing runs on the context between the first frame's return and the second's
+// start. Declared before the rig, so it outlives the delivery.
+struct TwoFrames {
+    std::deque<std::vector<std::byte>> bytes;
+    bool done = false;
+};
+
+void spawn_two_frames(rgs::Scene& s, TwoFrames& d, std::vector<std::byte> a,
+                      std::vector<std::byte> b) {
+    d.bytes.push_back(std::move(a));
+    d.bytes.push_back(std::move(b));
+    auto const first = std::span<const std::byte>{d.bytes[0]};
+    auto const second = std::span<const std::byte>{d.bytes[1]};
+    asio::co_spawn(
+        fixpp::test_support::session_executor_of(*s.session, s.ioc),
+        [&s, &d, first, second]() -> asio::awaitable<void> {
+            (void)co_await s.session->on_inbound_frame(first);
+            (void)co_await s.session->on_inbound_frame(second);
+            d.done = true;
+        },
+        asio::detached);
+}
+
+// On a GiveUpRig (a GateStore): the mark at 5; the peer's ResendRequest at 2 and its Logout at 3
+// framed in one read, the walk's GapFill write held, so the walk holds the replay gate.
+// close(graceful) commits closing, claims the mark (D11b) and enters phase 1, which waits on the
+// gate. Released, the walk ends and the peer's Logout reaches inbound_logout_leaf_ before phase 1
+// resumes: it takes the owner, is numbered, and its write is held. Phase 1 returns at its owner
+// test, and close's body poll-joins that writer; released again, the writer resolves (its Logout
+// written, then row D1's own reset under the knob) and close's body consumes the record. A close
+// that did not wait for the writer would end the held write with its transport's close.
+void peer_logout_takes_the_owner_in_the_gate_wait(session_role role) {
+    SCOPED_TRACE(role_name(role));
+    TwoFrames two;
+    auto const st = std::make_shared<t105::gate_store_state>();
+    auto const rp = give_up_rig(role, st, kWindowGraceMs);
+    auto& r = *rp;
+    ASSERT_TRUE(r.d.to_active()) << "setup";
+    auto const mark = r.d.bw->recorded.size();
+    auto const ev = t107::mark_reset_events(r.session());
+    int const lo_before = r.d.app->logouts;
+    (void)r.d.s.feed(r.d.s.logout(5));
+    ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 1) << "setup: no pending mark";
+    // The writes held, in order: the walk's GapFill, then the peer's Logout's confirming Logout.
+    r.d.app->to_admin_hook = [b = r.d.bw.get(), next = 0](std::string_view m) mutable {
+        if ((next == 0 && m == "4") || (next == 1 && m == "5")) {
+            ++next;
+            b->arm_block();
+        }
+    };
+    spawn_two_frames(r.d.s, two, r.d.s.resend_request(2), r.d.s.logout(3));
+    ASSERT_TRUE(r.d.s.pump_until([&] { return r.d.parked(); }, kHoldWindow))
+        << "setup: the GapFill not held";
+    auto close_fut = r.spawn(r.session().close(close_mode::graceful));
+    ASSERT_TRUE(
+        r.d.s.pump_until([&] { return session_test_access::is_closing(r.session()); }, kHoldWindow))
+        << "setup: close(graceful) did not commit closing";
+    (void)r.d.s.pump_until([&] { return rgs::Scene::ready(close_fut); }, kHoldWindow / 4);
+    ASSERT_FALSE(rgs::Scene::ready(close_fut)) << "setup: close() returned at the gate";
+    ASSERT_FALSE(session_test_access::logout_in_flight(r.session()))
+        << "setup: a Logout in flight before the walk ended";
+    ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 0)
+        << "setup: close(graceful) did not claim the mark";
+    r.d.release();
+    ASSERT_TRUE(r.d.s.pump_until(
+        [&] { return r.d.parked() && session_test_access::logout_in_flight(r.session()); },
+        kHoldWindow))
+        << "setup: the peer's Logout did not take the owner with its write held";
+    (void)r.d.s.pump_until([&] { return rgs::Scene::ready(close_fut); }, kHoldWindow / 4);
+    // Setup witness: phase 1 returned at its owner test and close() waits for the writer.
+    ASSERT_FALSE(rgs::Scene::ready(close_fut)) << "setup: close() did not wait for the writer";
+    ASSERT_EQ(r.completed_since("5", mark), 0U) << "setup: a Logout was written";
+    r.d.release();
+    bool const returned = r.d.s.pump_until([&] { return rgs::Scene::ready(close_fut); },
+                                           std::chrono::milliseconds{kWindowGraceMs} / 2);
+    EXPECT_TRUE(returned) << "close() did not return after the writer resolved";
+    (void)r.d.s.pump_until([&] { return two.done; }, kHoldWindow);
+    t107::O5 got;
+    got.R = gate_out_in(*st);
+    got.ev = t107::reset_events_since(r.session(), ev);
+    got.fA = r.d.app->from_admin_logouts;
+    got.on_logout = r.d.app->logouts - lo_before;
+    read_w_rj(completed_frames(r, mark), got);
+    got.end = returned && r.d.s.state() == fsm_state::Disconnected ? t107::ending::close_after_wait
+                                                                   : t107::ending::stays_active;
+    auto const types = r.completed_types(mark);
+    std::string seq;
+    for (auto const& t : types) seq += t + ";";
+    SCOPED_TRACE("completed since the mark: " + seq);
+    t107::expect_o5(got,
+                    t107::O5{.R = t107::StoreReading{{1U, 1U}},
+                             .fA = 2,
+                             .W = t107::written::plain,
+                             .text = {},
+                             .Rj = 0,
+                             .rj_ref = {},
+                             .end = t107::ending::close_after_wait,
+                             .on_logout = 1,
+                             .ev = 1},
+                    "ClaimedByGracefulClose PeerLogoutTakesTheOwnerInTheGateWait");
+    EXPECT_EQ(seq, "2;4;5;") << "fixpp's ResendRequest, the walk's GapFill, then one Logout";
+}
+
+TEST(TooHighLogout107, ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWait_PollJoined) {
+    for (auto const role : kRoles) peer_logout_takes_the_owner_in_the_gate_wait(role);
 }
 
 }  // namespace
