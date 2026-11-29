@@ -1334,7 +1334,7 @@ every route; the armed route's reset for it is withdrawn.
 
   Rows E1, E2-upper and F1 get a cell only if T113a finds that a mark can be pending when their caller reaches the
   sub-arm; otherwise none, by construction (data-model E-13), recorded for the orchestrator.
-- [ ] T106b [US4] `tests/session/test_107_too_low_peer_logout.cpp` (reading (i)'s pair where T025 places Rol104's cells).
+- [X] T106b [US4] `tests/session/test_107_too_low_peer_logout.cpp` (reading (i)'s pair where T025 places Rol104's cells).
   *(Analyze re-run 4, E2; orchestrator ruling; data-model E-13's D11b row, readings (i) and (ii); Gate A round 3, N-1.)*
   The two escalation readings of a pending mark claimed by `close(graceful)` at the commit of `closing`, the knob on,
   each with an unvetoed and a vetoed mark. The mark is set before `close(graceful)` commits `closing` (the setter
@@ -1497,7 +1497,7 @@ every route; the armed route's reset for it is withdrawn.
     (g) is recorded as uncelled on this route, with that reason.
   Under M21 at `close(graceful)`'s site each unvetoed cell that reads R {1, 1} goes RED (T115); under M34 at that site each vetoed cell whose claiming Logout gets its number (reading (ii)'s; reading (i)'s vetoed cell numbers no Logout, so under ruling R27 the veto cannot change its outcome and M34 cannot kill it; accepted by ruling R28 (5))
   goes RED (T122).
-- [ ] T106c [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R23 (1); Gate A loop instance 2 round 1,
+- [X] T106c [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R23 (1); Gate A loop instance 2 round 1,
   N-1; data-model E-13's keying, ruling R27.)* A claiming ending whose Logout's `toAdmin` throws, the knob on, the mark
   unvetoed. The test Application throws from `toAdmin` for an outbound 35=5 only, so route (a)'s ResendRequest and the
   TestRequest pass. `inbound_logout_leaf_` calls `toAdmin` before `assign_outbound` and `store_then_emit`, so the
@@ -1536,7 +1536,7 @@ every route; the armed route's reset for it is withdrawn.
     `close(graceful)`'s return, Rj 0, fA 1, ev 0, End the ending's Disconnected with `onLogout` 1. RED on the base on fA
     only; R is guarded by M51 arm (e) at `send_ending_logout_`'s tail (T122d). If no length does, the exit is a reading,
     with the seam it would need (a builder-failure hook for the leaf's Logout).
-- [ ] T106d [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Rulings R24, R25 and R26; data-model E-13's keying, ruling R27.)* The
+- [X] T106d [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Rulings R24, R25 and R26; data-model E-13's keying, ruling R27.)* The
   knob on. Each cell is RED on the base on fA only (today: no receipt delivery); R and Rj are the same on the base and
   at the head, so those readings are guarded by M51 alone (T122d).
   *(R24 (1).)* Row D11b with phase 1's Logout failing in its writer, on T025's `Rol104` rig (as T106b's reading (i)),
@@ -1654,7 +1654,7 @@ every route; the armed route's reset for it is withdrawn.
 
   Write the names of these cells and controls back into plan.md's FR-006 pinning table, rows D11f and U-13 (ruling
   R12).
-- [ ] T107a [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R20; Gate A round 3, root cause 1;
+- [X] T107a [US4] `tests/session/test_107_too_low_peer_logout.cpp`. *(Ruling R20; Gate A round 3, root cause 1;
   data-model E-13's `not read` rows.)* The two claim sites that read no veto, and a silent ending followed by an
   in-place reconnect for T112's stale veto, each driven with an unvetoed and a vetoed mark, `reset_on_logout` on and
   `reset_on_disconnect` off (so no teardown reset enters the reading). The test Application keys its rejection on the
@@ -1694,7 +1694,7 @@ every route; the armed route's reset for it is withdrawn.
   store), which drains a Heartbeat, with a Logout at NextNumIn in its place: the frame is drained; NextNumIn unchanged;
   the `fromAdmin` count unchanged across the drained frame; fixpp writes one Logout; R only as the bound's
   acknowledgement makes it. GREEN on the base.
-- [ ] T109 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C5`). Read T101 to T108a on `$B` (with `session_103_tests` and
+- [X] T109 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Commit the cells (`C5`). Read T101 to T108a on `$B` (with `session_103_tests` and
   `session_104_tests` overlaid) and record.
 
 ### Implementation
@@ -1723,7 +1723,7 @@ every route; the armed route's reset for it is withdrawn.
 
   At the bound's acknowledgement, a veto means no reset, and R2's Reject (RefSeqNum(45) = S) after the acknowledging
   Logout (I-3).
-- [ ] T112 [US4] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the owed claim reset (U-8;
+- [X] T112 [US4] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the owed claim reset (U-8;
   data-model E-13; research decision D11). This is the `Session` layout change: the mark's veto, and one session-strand
   owed-reset flag, *(ruling R26)* one field, `none`, `reset` or `reject` (data-model E-13).
   - `claim_peer_logout_none_` reports whether it moved a pending mark to `none`, and the mark's veto only when it did
@@ -1833,7 +1833,7 @@ every route; the armed route's reset for it is withdrawn.
 
 - [X] T114 [US4] In `$M`'s `src/session/session.cpp`: M20: drop `fromAdmin` from the immediate acknowledgement. RED:
   `TooHighLogout107.ImmediateAck_FromAdminAfterReply`.
-- [ ] T115 [US4] In `$M`'s `src/session/session.cpp`: M21: drop the reset at a claim of a pending mark, one claim site per arm. RED:
+- [X] T115 [US4] In `$M`'s `src/session/session.cpp`: M21: drop the reset at a claim of a pending mark, one claim site per arm. RED:
   `TooHighLogout107.ClaimedByLaterEnding_Resets`, `ClaimedByGracefulClose_Resets`, `ClaimedByGiveUp_Resets` and
   `BoundClaimRefused_LogoutInFlight_Resets`; at `close(graceful)`'s site also T106b's
   `ClaimedByGracefulClose_InTheGiveUpWindow_ResetAfterTheGiveUpsLogout` (reading (i)'s unvetoed cell resets nothing
@@ -1847,11 +1847,11 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.Mark_FromAdminThrows_AppCallbackThrew_NothingWritten`.
 - [X] T119 [US4] In `$M`'s `src/session/session.cpp`: M31: call `fromAdmin` outside the mark-setting branch. RED:
   `TooHighLogout107.SecondWhilePending_NoSecondFromAdmin`.
-- [ ] T120 [US4] In `$M`'s `src/session/session.cpp`: M32: call `fromAdmin` again at the bound's acknowledgement. RED:
+- [X] T120 [US4] In `$M`'s `src/session/session.cpp`: M32: call `fromAdmin` again at the bound's acknowledgement. RED:
   `TooHighLogout107.Mark_FromAdminAtReceipt_BeforeResendRequest`, in all four arms. *(Ruling R35 (2).)*
   `TooHighLogoutState103.H_LogoutResentInSequence_OneAckFromAdminTwice` is not M32's cell: there the peer's resent Logout
   claims the mark, so the bound never acknowledges and M32's extra `fromAdmin` never runs.
-- [ ] T121 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: M33 *(ruling R23 (2), superseding R22 (2))*: keep
+- [X] T121 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: M33 *(ruling R23 (2), superseding R22 (2))*: keep
   the owed reset across the transport reinstall. No cell by construction: every flag-setting ending reaches a consumer
   that acts on an actionable record and clears one that is not, before the reinstall (data-model E-13's keying, ruling
   R27; T112), so the reinstall's clear is defensive,
@@ -1859,17 +1859,17 @@ every route; the armed route's reset for it is withdrawn.
   ruling (R23). T107a's silent-ending pair sets no flag on connection 1 and is not M33's cell. If T022 finds a
   flag-setting path that reaches `install_reconnected_transport` unconsumed, M33 is killed on that path: its cell goes
   to the orchestrator.
-- [ ] T122 [US4] In `$M`'s `src/session/session.cpp`: M34: ignore the mark's veto at a claim, one site per arm. RED: the four `*_Vetoed_*` cells of T106,
+- [X] T122 [US4] In `$M`'s `src/session/session.cpp`: M34: ignore the mark's veto at a claim, one site per arm. RED: the four `*_Vetoed_*` cells of T106,
   `TooHighLogout107.Mark_FromAdminRejects_RejectAfterAck_NoReset`, and at `close(graceful)`'s site T106b's
   `ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_RejectAfterTheGiveUpsLogout_NoReset`. *(Ruling R27.)* Not T106b's
   reading-(i) vetoed cell: no Logout gets a number there, so the record is cleared unacted whether or not the veto is
   read, and the outcome is the same with and without the mutant. *(Accepted, ruling R28 (5).)*
-- [ ] T122a [US4] In `$M`'s `src/session/session.cpp`: M47 *(proposed; ruling R16, row D11e)*, two arms: (a) the
+- [X] T122a [US4] In `$M`'s `src/session/session.cpp`: M47 *(proposed; ruling R16, row D11e)*, two arms: (a) the
   in-sequence Logout arm's claim ignores the mark's veto (it resets); (b) the cap of one Reject per MsgSeqNum is removed
   (a second Reject for S when the resent Logout's `fromAdmin` also rejects). RED under arm (a):
   `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryAccepts_OneRejectNoReset` (R reset); under arm (b):
   `TooHighLogout107.ClaimedByInSequenceLogout_Vetoed_SecondDeliveryRejects_OneRejectNoReset` (Rj 2).
-- [ ] T122b [US4] In `$M`'s `src/session/session.cpp`: M49 *(proposed; ruling R19)*, two arms: (a) the receipt sub-arm's
+- [X] T122b [US4] In `$M`'s `src/session/session.cpp`: M49 *(proposed; ruling R19)*, two arms: (a) the receipt sub-arm's
   claim ignores the mark's veto (it resets and writes no veto Reject); (b) the sub-arm delivers `fromAdmin` to a
   too-high frame at the gap deadline while a mark is pending. RED under arm (a):
   `TooHighLogout107.ClaimedByTooLowLogout_Vetoed_RejectAfterItsLogout_NoReset`,
@@ -1877,7 +1877,7 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.AtTheGapDeadline_TooLowLogout_ClaimsPendingMark_Vetoed_RejectAfterTheDeadlineLogout_NoReset` (R
   reset, Rj 0);
   under arm (b): `TooHighLogout107.AtTheGapDeadline_ClaimsPendingMark_NoSecondFromAdmin_Resets` (fA 2).
-- [ ] T122c [US4] In `$M`'s `src/session/session.cpp` and `include/fixpp/session/session.hpp`: M50 *(proposed; ruling
+- [X] T122c [US4] In `$M`'s `src/session/session.cpp` and `include/fixpp/session/session.hpp`: M50 *(proposed; ruling
   R20)*, two arms: (a) the claims at `close(terminal)` and in `note_engine_stop_` read the veto and, when it is set,
   write its Reject as `close(graceful)`'s vetoed claim does (in `close()` before `root_cancel_.emit`; from
   `note_engine_stop_`, a write spawned on the session strand in `Engine::stop()`'s step 1, which the strand runs
@@ -1888,7 +1888,7 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` (connection 2: R kept,
   Rj 1). A stop cell that reads Rj 0 under arm (a), its write lost to step 2's close, is recorded with that cause and
   goes to the orchestrator.
-- [ ] T122d [US4] In `$M`'s `src/session/session.cpp`: M51 *(proposed; ruling R23; arms (c) and (d) ruling R24; arm (d)'s widenings rulings R25 and R26; every arm re-keyed, arm (e) replaced and arm (f) added by ruling R27; arm (g) ruling R28)*: (a)
+- [X] T122d [US4] In `$M`'s `src/session/session.cpp`: M51 *(proposed; ruling R23; arms (c) and (d) ruling R24; arm (d)'s widenings rulings R25 and R26; every arm re-keyed, arm (e) replaced and arm (f) added by ruling R27; arm (g) ruling R28)*: (a)
   `inbound_logout_leaf_` makes the record actionable before its assignment point (before its `toAdmin` call); (b)
   `send_ending_logout_`'s leaf-error exit leaves the record set; (c) `run_logout_phase1` makes the record actionable
   before its assignment point (before its `toAdmin` call); (d) a vetoed claim writes its Reject keyed on its own claim's
@@ -1942,7 +1942,7 @@ every route; the armed route's reset for it is withdrawn.
   is re-run. An arm (f) that stays GREEN with the witness met goes to the orchestrator.
 - [ ] T123 [US4] In `$M`'s `src/session/session.cpp`: M35: no receipt marker at `send_ending_logout_`'s owed reset. RED:
   `TooHighLogout107.ClaimedByLaterEnding_CloseWaitsForTheOwedReset`.
-- [ ] T124 [US4] In `$M`'s `src/session/session.cpp`: M42 *(proposed; R10, U-13; ruling R23 (3))*: keep the owed flag across a
+- [X] T124 [US4] In `$M`'s `src/session/session.cpp`: M42 *(proposed; R10, U-13; ruling R23 (3))*: keep the owed flag across a
   silent ending. Only a scene that sets the flag can kill it: an acknowledging claim, then a silent ending that T023
   finds can run before that claim's consumer, then an in-place reconnect and a connection-2 consumer of the flag. If
   T023 finds such a silent ending, the cell is scened on it (named in T107 at write time, RED under M42); if no scene
