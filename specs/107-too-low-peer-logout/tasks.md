@@ -2467,7 +2467,7 @@ One build or ctest at a time throughout.
 - [X] T167 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Coverage of added lines (Article IX §1, diff coverage 95/85, no uncovered error path). Use fresh per-binary
   profraw from every binary of the targeted set. Every uncovered added line or branch is tested, or waived with a
   one-line rationale (for example a defensive owed-flag clear that T023 ruled unreachable).
-- [ ] T168 **(orchestrator)** windows-msvc-debug in PARENT `/mnt/c/temp/fixpp`.
+- [X] T168 **(orchestrator)** windows-msvc-debug in PARENT `/mnt/c/temp/fixpp`.
   1. Take `.sandbox-lock` (PARENT `research/G19-fix-fpml-iso20022/msvc-local-build-procedure.md` Step 0). A lock held
      by someone else (W1 in `fixpp-parallel` shares the one sandbox) means stop and ask the owner. Never break it, and
      never build while a Linux build runs.
