@@ -3570,12 +3570,12 @@ struct ManagerHoldRelease107 {
 // waits for its number at the held lock; the connection bound decides the give-up at G (owner
 // taken); the mark's bound wakes at T, after G, finds the owner held and refuses its claim: the
 // hand-off. Released, the give-up's leaf numbers and writes the Logout in flight.
-// The store is an unbounded MemoryStore, read through next_seqnum. It is not persistent, so the
-// session persists no inbound advance into it: its NextNumIn reads 1 with or without a reset, and
-// its NextNumOut does not follow every frame written. The reset reads {1, 1}; "no reset" reads
-// the store as it was before the release, with the manager's numbers read beside it. On this window
-// a GateStore session writes no give-up Logout after the release, with or without a mark (re-derive
-// by swapping the factory below for t105::GateStoreFactory and printing r.completed_types(mark)).
+// The cell needs a store on which the give-up's Logout is written after the release; check a store
+// change by printing r.completed_types(mark) after the release. This one is an unbounded
+// MemoryStore, read through next_seqnum. It is not persistent, so the session persists no inbound
+// advance into it: its NextNumIn reads 1 with or without a reset, and its NextNumOut does not
+// follow every frame written. The reset reads {1, 1}; "no reset" reads the store as it was before
+// the release, with the manager's numbers read beside it.
 void bound_claim_refused(session_role role, bool vetoed) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     ManagerHold107 hold;

@@ -2692,7 +2692,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     // phase-1's child timeout (the real child timeout for Logout is 005-owned;
     // this plain co_await runs without a child cancellation_state). terminal
     // skips this block entirely per the mode guard above.
-    bool leave_owed_claim = false;
     if (mode == close_mode::graceful) {
         // A1 dispatch: the factory-type-tag typed thunk (non-null for FileStore;
         // null for MemoryStore / user impls without flush_for_session_close).
@@ -2741,12 +2740,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
             // and R-9), so no terminal close ends the timer's wait there.
             close_grace_wake_ = [&close_grace] { close_grace.cancel(); };
             bool timer_arm_won = false;
-            // 107 (ruling R28 (3), claim-ok: a ruling id; data-model E-13): set when this close
-            // poll-joined another
-            // writer's Logout and the grace ended the join first, read before close's own
-            // Disconnected (which clears the owner): that writer may still be short of its
-            // number, so close's body leaves the record to it.
-            bool joined_writer_unresolved = false;
             if (logout_in_flight_) {
                 // 103 (research D4.6, the poll-join): a Logout of the session is in flight, so
                 // phase 1 sends none. The poll by post, as the liveness join polls, races the
@@ -2763,7 +2756,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                     co_await (in_flight_ended() ||
                               close_grace.async_wait(asio::as_tuple(asio::use_awaitable)));
                 timer_arm_won = joined_or_timeout.index() != 0;
-                joined_writer_unresolved = timer_arm_won;
             } else {
                 auto phase1_or_timeout =
                     co_await (run_logout_phase1() ||
@@ -2787,7 +2779,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                             co_await (writer_ended() ||
                                       close_grace.async_wait(asio::as_tuple(asio::use_awaitable)));
                         timer_arm_won = joined.index() != 0;
-                        joined_writer_unresolved = timer_arm_won;
                     }
                 }
             }
@@ -2814,7 +2805,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                     (void)live->close();
                 }
             }
-            leave_owed_claim = joined_writer_unresolved;
         }
     }
 
@@ -2823,6 +2813,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     // Terminal close: transition directly here (phase 1 skipped, I-9).
     // Any other FSM state (LogonSent, NotConnected, etc.) also becomes
     // Disconnected per the matrix close(terminal)/fatal column.
+    // 107 (B126, fixpp#719), ruling R28 (3) (claim-ok: a ruling id; data-model E-13): read before
+    // close's own Disconnected, which clears the owner. A Logout in flight still short of its
+    // number has a writer that has not resolved (close's grace ended its poll-join, or close
+    // skipped phase 1 while that writer waited), so close's body leaves the record to it.
+    bool const leave_owed_claim = logout_in_flight_ && !owed_claim_.numbered;
     if (fsm_state_ != fsm_state::Disconnected) {
         record_state_transition_(fsm_state::Disconnected);
     }
@@ -2831,8 +2826,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     // E-13's D11b row): close(graceful)'s consumer of the owed claim record, after close's
     // Disconnected and before the root emission and the transport's close. It acts on an
     // actionable record whoever recorded it, and clears one that is not; with no marker, since
-    // close() waits for itself. It leaves the record when its poll-join's grace won, so the writer
-    // that joined resolves it.
+    // close() waits for itself. It leaves the record to a writer that has not resolved.
     if (mode == close_mode::graceful && !leave_owed_claim) {
         auto const owed = take_owed_claim_();
         if (owed.kind == owed_claim_record::kind_t::reset) {
