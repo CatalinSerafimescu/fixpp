@@ -1942,6 +1942,10 @@ every route; the armed route's reset for it is withdrawn.
   exits (a take of the record); then `SeqnumManager::assign_outbound`'s refusals and the manager mutex's lock
   refusals, for one that a later assignment does not also meet, with the cancellations that reach a waiting writer's
   frame.
+  *(Ruling R46 (2).)* Arm (d) at `close(graceful)`'s body is a disclosed survivor. Three legs of the condition above are
+  not settled: `Engine::stop()`'s total cancellation reaching a writer's manager-lock wait while close poll-joins that
+  writer; the posted `sync_lock_alloc_failed` refusal, which a later lock may not meet; and a `reset_to_one` between a
+  writer's overflow refusal and close's consumer. fixpp#744 records them, and the verify record discloses the survivor.
   *(Ruling R37 (3).)* On the give-up's
   route the give-up's tail consumes the record first, so the last cell is killed at the give-up's tail only; on ruling
   R30 (1)'s route the Reject is lost with the transport (ruling R28 (3)), as T106b's vetoed twin pins. Under
@@ -2372,7 +2376,7 @@ RED, or a recorded ruling.
 
 One build or ctest at a time throughout.
 
-- [ ] T162 **(orchestrator)** `/simplify` over the implementation diff. The orchestrator triages the findings, and the
+- [X] T162 **(orchestrator)** `/simplify` over the implementation diff. The orchestrator triages the findings, and the
   implementer applies each accepted one, behaviour-neutral, in one commit per item or group. After any change, re-run
   `-L 107` and the touched labels.
 - [X] T163 Bench gate (Article VIII §2, §3; quickstart §6). Read the diff of `src/` against T030's hot-path
