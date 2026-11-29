@@ -98,12 +98,17 @@ public:
     std::function<void()> inside_logout_from_admin;
     // When set, toAdmin throws for an outbound Logout(35=5) and returns for every other frame.
     bool throw_on_logout_to_admin = false;
+    // When set, toAdmin throws for an outbound Reject(35=3) and returns for every other frame.
+    bool throw_on_reject_to_admin = false;
 
     void toAdmin(const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
                  const fixpp::session::SessionId& id) override {
         rgs::GapApp::toAdmin(msg, id);
         if (throw_on_logout_to_admin && msg.msg_type() == "5") {
             throw std::runtime_error("App107: toAdmin throws on the Logout");
+        }
+        if (throw_on_reject_to_admin && msg.msg_type() == "3") {
+            throw std::runtime_error("App107: toAdmin throws on the Reject");
         }
     }
     fixpp::core::expected_t<void> fromAdmin(

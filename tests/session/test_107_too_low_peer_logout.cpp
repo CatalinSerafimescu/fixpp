@@ -2940,6 +2940,55 @@ TEST(TooHighLogout107, ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset) {
     }
 }
 
+// fromAdmin throws: Disconnected and app_callback_threw after the reply, with no reset and no
+// Reject (data-model E-3 step 4's endings, which acknowledge_peer_logout_ applies). The reply at
+// 2 brings NextNumOut to 3.
+TEST(TooHighLogout107, ImmediateAck_FromAdminThrows_AppCallbackThrew_NoReset) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        High107 h{role, kImmediateT};
+        h.app->on_logout = t107::logout_answer::throw_;
+        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
+        auto const r = h.s.feed(h.s.logout(5));
+        bool const threw = !r.has_value() && r.error() == fixpp::core::error::app_callback_threw &&
+                           h.s.state() == fsm_state::Disconnected;
+        auto const got = h.read(t107::ending::app_callback_threw, threw);
+        t107::expect_o5(got,
+                        t107::O5{.R = std::pair<seqnum_t, seqnum_t>{3U, 2U},
+                                 .fA = 1,
+                                 .W = t107::written::plain,
+                                 .text = {},
+                                 .Rj = 0,
+                                 .rj_ref = {},
+                                 .end = t107::ending::app_callback_threw,
+                                 .on_logout = 1,
+                                 .ev = 1},
+                        "ImmediateAck FromAdminThrows");
+        EXPECT_EQ(h.types_since_mark(), "5;") << "the reply alone";
+    }
+}
+
+// fromAdmin rejects and the Reject's toAdmin throws: the leaf's throw arm (036 ARM-1:
+// Disconnected and app_callback_threw, nothing transmitted) is what the acknowledgement returns.
+TEST(TooHighLogout107, ImmediateAck_FromAdminRejects_RejectToAdminThrows_AppCallbackThrew) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        High107 h{role, kImmediateT};
+        h.app->on_logout = t107::logout_answer::reject;
+        h.app->throw_on_reject_to_admin = true;
+        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
+        auto const r = h.s.feed(h.s.logout(5));
+        EXPECT_FALSE(r.has_value()) << "the frame's handling returned success";
+        if (!r.has_value()) {
+            EXPECT_EQ(r.error(), fixpp::core::error::app_callback_threw);
+        }
+        EXPECT_EQ(h.s.state(), fsm_state::Disconnected);
+        EXPECT_EQ(h.app->logout_rejections_returned, 1) << "fromAdmin did not return its rejection";
+        EXPECT_EQ(h.app->from_admin_count("5"), 1);
+        EXPECT_EQ(h.types_since_mark(), "5;") << "the reply alone; the Reject is not transmitted";
+    }
+}
+
 // ── T102: the mark (row D10; U-7; data-model E-10's table) ──────────────────────────────
 
 // What fromAdmin saw for the too-high Logout: the mark's phase and whether fixpp's
