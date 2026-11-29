@@ -1932,8 +1932,7 @@ every route; the armed route's reset for it is withdrawn.
   `TooHighLogout107.ClaimedByGracefulClose_Vetoed_ToAdminThrows_NoReject_NoReset`,
   `TooHighLogout107.ClaimedByGiveUp_Vetoed_ToAdminThrows_NoReject_NoReset_CloseAfterNoReset` and *(ruling R26)*
   `TooHighLogout107.ClaimedByGracefulClose_InTheGiveUpWindow_Vetoed_GiveUpToAdminThrows_NoReject_NoReset` (Rj 1).
-  *(Ruling R37 (3).)* Arm (d)'s site in `close(graceful)`'s body after its poll-join is equivalent by construction:
-  close's body runs only after the session has read Disconnected, by which time the transport is closed. On the give-up's
+  *(Ruling R37 (3).)* On the give-up's
   route the give-up's tail consumes the record first, so the last cell is killed at the give-up's tail only; on ruling
   R30 (1)'s route the Reject is lost with the transport (ruling R28 (3)), as T106b's vetoed twin pins. Under
   arm (e) at `close(graceful)`'s body: T106b's `ClaimedByGracefulClose_EscalatedDuringItsFlush_NothingWritten_NoReset`,
@@ -2402,12 +2401,12 @@ One build or ctest at a time throughout.
   must read zero. Re-derive the three names from the CMake file first; a count of 0 tests fails the step. Record the
   tree, the preset, the commit and each result in the evidence file. A non-zero window goes to the orchestrator before
   T166.
-- [ ] T163c Ruling R18's route witness (plan, Constitution Check, post-design row VIII §5, XV §1; Gate A round 2, F-1).
+- [X] T163c Ruling R18's route witness (plan, Constitution Check, post-design row VIII §5, XV §1; Gate A round 2, F-1).
   In T163b's Linux Release tree, on the 544 run-thread rig (`tests/support/run_thread_engine_rig.hpp`), whose thread
   stays inside one `io_context::run` (544's condition 3), under the mallocnesia interceptor, which sees
   `aligned_alloc`. New file `tests/alloc_guard/test_107_receipt_windows.cpp` *(proposed)*, suite `B107ReceiptWindows`
-  *(proposed)*, registered in `tests/alloc_guard/CMakeLists.txt` in the `name|case|entry` form of `_b35_rig_cells`,
-  through the same registration helper (re-derive both from the CMake file), labelled 107.
+  *(proposed)*, registered in `tests/alloc_guard/CMakeLists.txt` as one plain ctest entry in a Linux-only block, labelled
+  107 *(ruling R45 (2), below: the interceptor's `name|case|entry` form of `_b35_rig_cells` is not used)*.
   - **Cells**, the knob on: row D1 (the peer's in-sequence Logout, the shipped ending: the control); row D5 (Arm B's
     too-low Logout); row D11a (a pending, unvetoed mark claimed by a too-low non-Logout frame through
     `send_ending_logout_`: the owed-reset consumer; it needs the mark's T > 0 and a clock). A cell the rig cannot drive
@@ -2426,12 +2425,17 @@ One build or ctest at a time throughout.
     closing callback ran once. A window that never reached the reset cannot pass.
   - **Known positive**, run first: an arm that plants an over-limit frame at the window's tail (from the closing
     callback, after the unit and before the disarm), in `B35RunThreadWindows.WA_BL_Arm_OverLimitPlant`'s pattern,
-    registered with the entry `aligned_alloc` (`--expect-violation`). It proves that the window reaches past the reset
-    tail; a positive planted in `fromAdmin` would not.
+    read under the interceptor by hand with the other cells and not registered with `--expect-violation` *(ruling R45
+    (2))*. It proves that the window reaches past the reset tail; a positive planted in `fromAdmin` would not.
   - **Reading.** D1 and D5, D11a all zero: recorded; `L-497-1` condition (7) still claims no zero (R18), and registering
     the cells as zero-asserting gates is an orchestrator ruling. D1 and D5, D11a non-zero with the same attributed
     entries: the disclosed condition (7). D1 zero with D5 or D11a non-zero, or an entry in D5 or D11a that D1 lacks: a
     107 regression, to the orchestrator before T166.
+  - *(Ruling R45 (2).)* The cold-only readings are accepted. The rig's acceptor serves one connection per registered
+    session, so no window follows a warm-up, and no warm or reconnecting rig is built. The per-route bound is asserted by
+    T163a's `alloc_guard_107_receipt` in Release. These cells stay registered because they assert the route's
+    post-conditions (fA, R, Disconnected, the EOF completion), which makes them route witnesses; their allocation
+    counts are recorded in the evidence file, not asserted. The verify record discloses this as a limit of T163c.
 
   Re-derive the names from the CMake file first; a count of 0 tests fails the step. Record the tree, the preset, the
   commit, and each reading with its attributed entries, in the evidence file.
