@@ -25,6 +25,8 @@
 #include <filesystem>
 #include <fixpp/config/toml_config_loader.hpp>
 #include <fixpp/core/error.hpp>
+#include <fixpp/log/format_registry.hpp>
+#include <fixpp/log/logger.hpp>
 #include <fixpp/session/admin_messages.hpp>
 #include <fixpp/session/direction.hpp>
 #include <fixpp/session/memory_store.hpp>
@@ -55,6 +57,7 @@
 #include "session/test_106_support.hpp"
 #include "session/test_107_support.hpp"
 #include "support/hooked_store.hpp"
+#include "support/log_capture.hpp"
 #include "support/memory_store_test_access.hpp"
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
@@ -3520,6 +3523,77 @@ TEST(TooHighLogout107, ClaimedByGracefulClose_Resets) {
 }
 TEST(TooHighLogout107, ClaimedByGracefulClose_Vetoed_RejectAfterItsLogout_NoReset) {
     for (auto const role : kRoles) claimed_by_graceful_close(role, true);
+}
+
+// Row D11b with a store whose reset_to throws (107, Gate B r2 N-1, claim-ok: a finding id;
+// fixpp#708, 104 contract RT-4): close's consumer runs the claim's owed reset unit, which logs
+// RT-4's thrown-reset record and rethrows. close() must still run to its end and publish its
+// result, so a later close() returns. Each pump budget is the sum of close()'s two waits that
+// compete with its return: the grace (logout_disconnect_timeout_ms) and the reset wait's bound
+// (logon_timeout_ms). The record's format and rendering are spelled out here, not taken from the
+// session.
+constexpr char kReceiptResetThrewFormat107[] =
+    "received Logout's sequence reset threw, not retried: part={}";
+
+TEST(TooHighLogout107, ClaimedByGracefulClose_ThrowingResetTo_Logged_CloseCompletes) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        // Declared before the rig: the logger serves the session, and the second close's frame
+        // writes these slots, so both outlive whatever the rig's teardown resumes.
+        fixpp::test_support::LogCapture log;
+        struct SecondClose {
+            bool done = false;
+            std::optional<fixpp::core::expected_t<void>> result;
+        } second;
+        t104::Rol104 r{t104::Opts104{.role = role,
+                                     .store = t104::store_kind::throwing_reset_to,
+                                     .logout_timeout_ms = kWitnessGraceMs,
+                                     .with_clock = true,
+                                     .logger = log.logger}};
+        auto& s = r.s;
+        ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+        (void)s.feed(s.logout(5));
+        ASSERT_EQ(r.phase(), 1) << "setup: no pending mark";
+        auto const budget = std::chrono::milliseconds{s.cfg.logout_disconnect_timeout_ms} +
+                            std::chrono::milliseconds{s.cfg.logon_timeout_ms};
+        r.spawn_close(close_mode::graceful);
+        bool const staged = s.pump_until([&] { return s.state() == fsm_state::LogoutSent; });
+        bool const claimed = r.phase() == 0;
+        // Phase 1's deadline on the mock clock: the peer stays silent, so phase 1 returns and
+        // close's consumer runs the owed reset of the Logout it numbered.
+        s.mock->advance(std::chrono::milliseconds{kWitnessGraceMs} + std::chrono::milliseconds{1});
+        bool const first_returned = s.pump_until([&] { return r.close_run.done; }, budget);
+        asio::co_spawn(
+            fixpp::test_support::session_executor_of(*s.session, s.ioc),
+            [&s, &second]() -> asio::awaitable<void> {
+                second.result = co_await s.session->close(close_mode::terminal);
+                second.done = true;
+            },
+            asio::detached);
+        bool const second_returned = s.pump_until([&] { return second.done; }, budget);
+
+        EXPECT_TRUE(staged) << "setup: close's Logout did not reach LogoutSent";
+        EXPECT_TRUE(claimed) << "close() did not claim the mark";
+        EXPECT_EQ(r.ctl.reset_to_throws, 1) << "the owed reset unit's reset_to did not throw once";
+        EXPECT_FALSE(session_test_access::reset_unit_in_flight(*s.session))
+            << "reset_unit_in_flight_ is set after the unit's reset_to threw";
+        EXPECT_TRUE(first_returned) << "the first close() did not return";
+        EXPECT_TRUE(r.close_run.result.has_value() && r.close_run.result->has_value())
+            << "the first close() returned no value";
+        EXPECT_TRUE(second_returned) << "the second close(terminal) did not return";
+        EXPECT_TRUE(second.result.has_value() && !second.result->has_value() &&
+                    second.result->error() == fixpp::core::error::session_already_closed)
+            << "the second close(terminal) did not return session_already_closed";
+        EXPECT_EQ(s.state(), fsm_state::Disconnected);
+        EXPECT_FALSE(r.close_reset_wait_expired()) << "close_reset_wait_expired was emitted";
+        auto const threw = log.records_of(FIXPP_FORMAT_ID(kReceiptResetThrewFormat107));
+        EXPECT_EQ(threw.size(), 1U) << "RT-4's thrown receipt reset records";
+        if (!threw.empty()) {
+            EXPECT_EQ(fixpp::log::detail::format_record(threw.front()),
+                      "received Logout's sequence reset threw, not retried: part=store")
+                << "the record's rendering";
+        }
+    }
 }
 
 // ── T105 / T106: rows D11c and D11d on t106::GiveUpRig with a GateStore ───────────────────

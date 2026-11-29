@@ -2830,7 +2830,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
             // which the root slot does not reach (`root_cancel_`), and the macro's restore would
             // enable total cancellation on it.
             if (enter_owed_reset_point_()) {
-                co_await run_receipt_reset_unit_();
+                // 107, Gate B r2 N-1 (claim-ok: a finding id): close() must run to its end and
+                // publish close_result_, so a throw out of the unit (fixpp#708: the unit logs
+                // RT-4's record and rethrows) stops here, and close proceeds, as at its teardown
+                // reset (I-07, logged-then-proceed).
+                try {
+                    co_await run_receipt_reset_unit_();
+                } catch (...) {  // NOLINT(bugprone-empty-catch) — the unit logged the throw (RT-4).
+                }
             }
         } else if (owed.kind == owed_claim_record::kind_t::reject && effective_clock_) {
             // The public stamp (sending_time.hpp): this TU's SendingTimeStamp helper is defined
