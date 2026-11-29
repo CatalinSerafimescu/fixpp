@@ -3795,6 +3795,111 @@ TEST(TooHighLogout107, ClaimedByTooLowLogout_BothReject_TwoRejectsInOrder_NoRese
     for (auto const role : kRoles) claimed_by_too_low(role, sub_arm_veto::both);
 }
 
+// ── T167 / ruling R45 (3)(a): the best-effort Reject's toAdmin throws (claim-ok: a ruling id) ──
+// 036 ARM-1's throw arm of the Reject leaf: Disconnected and app_callback_threw, the Reject not
+// transmitted, and the route returns that error at once, so no step after its Reject runs. The
+// seam is set after the scene's last frame before the stimulus, so it throws at the Reject under
+// test; each cell reads that Reject's toAdmin call. A vetoed mark or a rejecting fromAdmin owes no
+// reset, so R is not {1, 1}.
+
+// The frame's handling returned app_callback_threw, the session is Disconnected, and the Reject's
+// toAdmin was called once since `rj_to_admin_before`.
+void expect_reject_to_admin_threw(High107& h, fixpp::core::expected_t<void> const& r,
+                                  int rj_to_admin_before) {
+    EXPECT_FALSE(r.has_value()) << "the frame's handling returned success";
+    if (!r.has_value()) {
+        EXPECT_EQ(r.error(), fixpp::core::error::app_callback_threw);
+    }
+    EXPECT_EQ(h.s.state(), fsm_state::Disconnected);
+    EXPECT_EQ(h.app->to_admin_count("3") - rj_to_admin_before, 1)
+        << "the Reject's toAdmin was not called once";
+    EXPECT_NE(gate_out_in(*h.st), (t107::StoreReading{{1U, 1U}})) << "a reset";
+    EXPECT_EQ(h.app->logouts - h.lo_before, 1) << "onLogout not once";
+}
+
+// Row D11a vetoed: send_ending_logout_'s owed Reject, after the ending's Logout.
+TEST(TooHighLogout107, ClaimedByLaterEnding_Vetoed_RejectToAdminThrows_AppCallbackThrew) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        High107 h{role, kMarkT};
+        h.app->on_logout = t107::logout_answer::reject;
+        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
+        ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
+        h.app->throw_on_reject_to_admin = true;
+        int const rj_to_admin_before = h.app->to_admin_count("3");
+        auto const r = h.s.feed(h.s.order(1));
+        expect_reject_to_admin_threw(h, r, rj_to_admin_before);
+        EXPECT_EQ(h.phase(), 0) << "the ending did not claim the mark";
+        EXPECT_EQ(h.app->from_admin_count("5"), 1) << "fromAdmin other than the mark's receipt";
+        EXPECT_EQ(h.types_since_mark(), "2;5;")
+            << "the ResendRequest and the ending's Logout; the Reject is not transmitted";
+    }
+}
+
+// Row D5 claiming a vetoed mark: the receipt sub-arm's Reject for the mark, after its Logout and
+// before step 3's event and step 4's fromAdmin.
+TEST(TooHighLogout107, ClaimedByTooLowLogout_Vetoed_RejectToAdminThrows_AppCallbackThrew) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        High107 h{role, kMarkT};
+        reject_while_pending(h);
+        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
+        ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
+        h.app->throw_on_reject_to_admin = true;
+        int const rj_to_admin_before = h.app->to_admin_count("3");
+        auto const r = h.s.feed(h.s.logout(1));
+        expect_reject_to_admin_threw(h, r, rj_to_admin_before);
+        EXPECT_EQ(h.phase(), 0) << "the sub-arm did not claim the mark";
+        EXPECT_EQ(h.app->from_admin_count("5"), 1) << "step 4's fromAdmin ran";
+        EXPECT_EQ(t107::reset_events_since(*h.s.session, h.ev), 0U) << "step 3's event was emitted";
+        EXPECT_EQ(h.types_since_mark(), "2;5;")
+            << "the ResendRequest and the too-low Logout; the Reject is not transmitted";
+    }
+}
+
+// Row D5, fromAdmin rejecting: the receipt sub-arm's Reject (RefSeqNum(45) the frame's), after
+// step 3's event and step 4's fromAdmin.
+TEST(TooLowPeerLogout107, FromAdminRejects_RejectToAdminThrows_AppCallbackThrew) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        High107 h{role, kMarkT};
+        h.app->on_logout = t107::logout_answer::reject;
+        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
+        h.app->throw_on_reject_to_admin = true;
+        int const rj_to_admin_before = h.app->to_admin_count("3");
+        auto const r = h.s.feed(h.s.logout(1));
+        expect_reject_to_admin_threw(h, r, rj_to_admin_before);
+        EXPECT_EQ(h.app->logout_rejections_returned, 1) << "fromAdmin did not return its rejection";
+        EXPECT_EQ(h.app->from_admin_count("5"), 1);
+        EXPECT_EQ(t107::reset_events_since(*h.s.session, h.ev), 1U) << "step 3's event";
+        EXPECT_EQ(h.types_since_mark(), "5;")
+            << "the too-low Logout; the Reject is not transmitted";
+    }
+}
+
+// Row D11e: the resent Logout at NextNumIn claims the vetoed mark; on_inbound_active_logout_'s
+// Reject for the mark, after fixpp's confirming Logout.
+TEST(TooHighLogout107, ClaimedByInSequenceLogout_Vetoed_RejectToAdminThrows_AppCallbackThrew) {
+    for (auto const role : kRoles) {
+        SCOPED_TRACE(role_name(role));
+        High107 h{role, kMarkT};
+        reject_while_pending(h);
+        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
+        ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
+        (void)h.s.feed(h.s.gap_fill(2, 5));
+        ASSERT_EQ(h.s.next_in(), 5U) << "setup: the GapFill did not bring NextNumIn to S";
+        ASSERT_EQ(h.phase(), 1) << "setup: the mark is not pending at the resent Logout";
+        h.app->throw_on_reject_to_admin = true;
+        int const rj_to_admin_before = h.app->to_admin_count("3");
+        auto const r = h.s.feed(h.s.logout(5));
+        expect_reject_to_admin_threw(h, r, rj_to_admin_before);
+        EXPECT_EQ(h.app->from_admin_count("5"), 2)
+            << "fromAdmin for the mark and the resent Logout";
+        EXPECT_EQ(h.types_since_mark(), "2;5;")
+            << "the ResendRequest and the confirming Logout; the Reject is not transmitted";
+    }
+}
+
 // Rows D8b and D8a with a mark: the mark set on route (a), its bound T past the gap's deadline
 // (rgs::kGapBound after fixpp's ResendRequest), then the peer's second Logout at the deadline.
 constexpr std::uint32_t kPastTheDeadlineT = 90000;
