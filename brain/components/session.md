@@ -1085,7 +1085,7 @@ contract C-1 to C-9); the code is `Session::on_inbound_active_too_low_logout_` (
   read the previous connection's veto. Not taken (ruling R27): keying the owed outcome on a list of failure exits
   (rulings R23 to R26); each review found an exit that fit none of the listed cases.
 - **Surfaces** (research D6; tasks T146). No C-ABI change: the C ABI has no `reset_on_logout` setter, no `fromAdmin`
-  and no event surface, and T146's R4 check read every C-reachable route's returns equal to the base's. Not taken
+  and no event surface, and `Capi107Edge.*` in ctest `capi_recovery_liveness` pin the base's returns on every C-reachable route (T146's R4 check). Not taken
   (research D6, "Alternatives"): a 1.20 bump by precedent (a version entry with no C-observable change misleads a
   consumer that reads the history); a `fixpp_session_config_set_reset_on_logout` setter (a new symbol, outside the
   spec's scope).
