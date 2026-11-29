@@ -2435,10 +2435,10 @@ One build or ctest at a time throughout.
 
   Re-derive the names from the CMake file first; a count of 0 tests fails the step. Record the tree, the preset, the
   commit, and each reading with its attributed entries, in the evidence file.
-- [ ] T164 clang-format on the touched files only (never `specs/`, never `include/fix/c_api/*.h`):
+- [X] T164 clang-format on the touched files only (never `specs/`, never `include/fix/c_api/*.h`):
   `git diff --name-only --diff-filter=d origin/main...HEAD -- src include tests | grep -E '\.(cpp|hpp|h)$' | grep -vE '^include/fix/c_api/' | xargs clang-format --dry-run --Werror`.
   A file whose `origin/main` copy fails with the same count is checked with `--lines` over this branch's hunks.
-- [ ] T165 clang-tidy, cppcheck (the local 2.22 first on PATH) and IWYU on the touched `src/` and `include/` files
+- [X] T165 clang-tidy, cppcheck (the local 2.22 first on PATH) and IWYU on the touched `src/` and `include/` files
   (Article IX §4). Each new finding against `$B` is fixed or dispositioned. A seeded control must be reported in every
   TU. A TU that cppcheck abandons is not clean.
 - [ ] T166 `.specify/decisions/107-too-low-peer-logout-evidence.md`: Targeted sanitizer lanes `linux-clang-asan`, `linux-clang-ubsan` and `linux-clang-tsan` (owner rule; Article
