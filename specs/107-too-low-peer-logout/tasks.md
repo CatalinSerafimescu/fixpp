@@ -1723,7 +1723,7 @@ every route; the armed route's reset for it is withdrawn.
 
   At the bound's acknowledgement, a veto means no reset, and R2's Reject (RefSeqNum(45) = S) after the acknowledging
   Logout (I-3).
-- [X] T112 [US4] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the owed claim reset (U-8;
+- [ ] T112 [US4] `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the owed claim reset (U-8;
   data-model E-13; research decision D11). This is the `Session` layout change: the mark's veto, and one session-strand
   owed-reset flag, *(ruling R26)* one field, `none`, `reset` or `reject` (data-model E-13).
   - `claim_peer_logout_none_` reports whether it moved a pending mark to `none`, and the mark's veto only when it did
