@@ -5485,7 +5485,8 @@ TEST(TooHighLogout107, ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject) {
 
 // ════════════════════════════════════════════════════════════════════════════════════════
 // Phase 10 (US4 part e): sequence validation off (rows E1, E2-upper, E2-lower, and rows D4 and
-// D7's validation-off halves; tasks.md T132 to T134; rulings R9, R10 and R11; data-model E-12).
+// D7's validation-off halves; tasks.md T132 to T134; data-model E-12).
+// Rulings R9, R10 and R11 (claim-ok: ruling ids).
 // ════════════════════════════════════════════════════════════════════════════════════════
 
 // Direct (T132): a resend_gap Scene with validate_sequence_numbers off, a GateStore, App107 and the
@@ -5673,9 +5674,9 @@ TEST(ValidationOff107, FromAdminThrows_AppCallbackThrew_NoReset) {
     return cfg;
 }
 
-// [guard: M38] Row E2-lower (ruling R10): validation off, 43=Y below NextNumIn, at 3, with a
-// valid 122: the PossDup arm ignores it, nothing written. The Heartbeat at 5 sent after it is the
-// sentinel: NextNumIn 6 once both are handled; NextNumOut stays 2.
+// [guard: M38] Row E2-lower (ruling R10, claim-ok: a ruling id): validation off, 43=Y below
+// NextNumIn, at 3, with a valid 122: the PossDup arm ignores it, nothing written. The Heartbeat at
+// 5 sent after it is the sentinel: NextNumIn 6 once both are handled; NextNumOut stays 2.
 TEST(ValidationOff107, PossDupLogoutBelow_Ignored_StaysActive) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));
@@ -5701,10 +5702,10 @@ TEST(ValidationOff107, PossDupLogoutBelow_Ignored_StaysActive) {
     }
 }
 
-// Row E2-upper (ruling R10, U-14): validation off, 43=Y above NextNumIn, at 7, with a valid 122:
-// stage 1 passes it, and it takes row E1's route: the plain reply, fromAdmin, onLogout on the
-// pre-reset numbers, the event, EOF at once, and the reset under the knob. The Logon at 1 and the
-// reply at 2 bring NextNumOut to 3 inside onLogout.
+// Row E2-upper (ruling R10, U-14, claim-ok: a ruling id): validation off, 43=Y above NextNumIn,
+// at 7, with a valid 122: stage 1 passes it, and it takes row E1's route: the plain reply,
+// fromAdmin, onLogout on the pre-reset numbers, the event, EOF at once, and the reset under the
+// knob. The Logon at 1 and the reply at 2 bring NextNumOut to 3 inside onLogout.
 TEST(ValidationOff107, PossDupLogoutAbove_EndsAndResets) {
     for (auto const role : kRoles) {
         for (bool const knob : {true, false}) {
@@ -5739,9 +5740,9 @@ TEST(ValidationOff107, PossDupLogoutAbove_EndsAndResets) {
     }
 }
 
-// [guard: M43] Row D7's validation-off half above NextNumIn (ruling R11): 43=Y at 7 with 122
-// missing, or unparseable: stage 1's Reject consumes nothing (NextNumIn 5), the session stays
-// Active. The Logon at 1 and the Reject at 2 bring NextNumOut to 3.
+// [guard: M43] Row D7's validation-off half above NextNumIn (ruling R11, claim-ok: a ruling id):
+// 43=Y at 7 with 122 missing, or unparseable: stage 1's Reject consumes nothing (NextNumIn 5), the
+// session stays Active. The Logon at 1 and the Reject at 2 bring NextNumOut to 3.
 TEST(ValidationOff107, PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive) {
     for (auto const role : kRoles) {
         for (auto const& v : kRefused122s) {
@@ -5756,10 +5757,10 @@ TEST(ValidationOff107, PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive) {
     }
 }
 
-// Row D4's validation-off half (ruling R11): 43=Y at 7 with 122 later than 52: stage 1's Arm D,
-// the Reject (371=122, 373=10), then the plain Logout, the event, onLogout and the reset, with no
-// fromAdmin. The Logon at 1, the Reject at 2 and the Logout at 3 bring NextNumOut to 4 inside
-// onLogout; NextNumIn stays 5.
+// Row D4's validation-off half (ruling R11, claim-ok: a ruling id): 43=Y at 7 with 122 later than
+// 52: stage 1's Arm D, the Reject (371=122, 373=10), then the plain Logout, the event, onLogout and
+// the reset, with no fromAdmin. The Logon at 1, the Reject at 2 and the Logout at 3 bring
+// NextNumOut to 4 inside onLogout; NextNumIn stays 5.
 TEST(ValidationOff107, PossDupLogoutAbove_LateOrigSendingTime_RejectLogoutReset_NoFromAdmin) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));

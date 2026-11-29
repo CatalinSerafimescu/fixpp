@@ -2786,13 +2786,14 @@ TEST(TooLowPeerLogout107, LateParseFailure_NoReset) {
     EXPECT_EQ(c.durable_next(direction_t::inbound), 5U) << "R: the durable NextNumIn";
 }
 
-// 107-too-low-peer-logout (tasks.md T132; data-model E-12, step 4; ruling R9): with sequence
-// validation off, the peer's Logout off NextNumIn, without 43=Y, under reset_on_logout, that
-// frames but fails the dictionary parse. The plain reply (no Text(58)) is written at step 2 and the
-// sequence_numbers_reset event emitted at step 3, before the parse; the late parse failure then
-// closes the session (092 contract C-6) with no fromAdmin call and no reset. NextNumIn 5 by the
-// peer's Heartbeats at 2, 3 and 4; the reply is numbered 2, so the durable numbers are NextNumOut 3
-// and NextNumIn 5 when no reset runs. The Logout below NextNumIn is at 3, the one above it at 7.
+// 107-too-low-peer-logout (tasks.md T132; data-model E-12, step 4; ruling R9, claim-ok: a ruling
+// id): with sequence validation off, the peer's Logout off NextNumIn, without 43=Y, under
+// reset_on_logout, that frames but fails the dictionary parse. The plain reply (no Text(58)) is
+// written at step 2 and the sequence_numbers_reset event emitted at step 3, before the parse; the
+// late parse failure then closes the session (092 contract C-6) with no fromAdmin call and no
+// reset. NextNumIn 5 by the peer's Heartbeats at 2, 3 and 4; the reply is numbered 2, so the
+// durable numbers are NextNumOut 3 and NextNumIn 5 when no reset runs. The Logout below NextNumIn
+// is at 3, the one above it at 7.
 TEST(ValidationOff107, LateParseFailure_Closes_NoReset) {
     for (std::uint32_t const seq : {3U, 7U}) {
         SCOPED_TRACE("the peer's Logout at " + std::to_string(seq));
