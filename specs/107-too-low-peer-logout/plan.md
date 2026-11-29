@@ -397,15 +397,15 @@ bundle edit the implementer may make (R12; tasks "Execution rules").
 
 | Row | Pinned by |
 |---|---|
-| A1 | `ResetOnLogout104.NotConnectedLogout_NoReset` (T077); parity `AcceptorFirstFrame` (T144) |
-| A5, B3 | parity `Unreadable` (T144); B3 also the late-parse cells of T025's file |
+| A1 | `ResetOnLogout104.NotConnectedLogout_NoReset` (T077); parity `AcceptorFirstFrame` (T144): `Parity107.AcceptorFirstFrame_SameReadingOnEveryRoute` (`session_107_tests`) |
+| A5, B3 | parity `Unreadable` (T144): `Parity107.Unreadable_SameReadingOnEveryRoute` (`session_107_tests`; A5 by its header-fault variant in LogonSent); B3 also the late-parse cells of T025's file |
 | A6 | `LogoutWait105Acceptor.PreActiveTooLowLogon_PeerLogoutEndsWaitNoReset` (T091: the end and the numbers); `Outside107.PreActiveWait_PeerLogout_NoFromAdmin` *(proposed; T091a: fA 0, ev 0)* |
-| B1 | parity `IdentityRefused` (T144) |
+| B1 | parity `IdentityRefused` (T144): `Parity107.IdentityRefused_SameReadingOnEveryRoute` (`session_107_tests`; the CompIDs and the BeginString) |
 | B2 | `OneMsgType101.W101_32_NonFixt_5ThenD_Reject14_NotLoggedOut` (`session_101_tests`; T091) |
 | B2a | `Outside107.B2a_ValidateRefusedLogoutAtTheGapDeadline_DeadlineEndingNoFromAdminNoReset` (`session_107_tests`; ruling R30 (5)) |
-| C2 | `LogoutWait105Direct.PeerLogoutAtNextNumIn_CheckInboundRefuses_NotDelivered` (T091) |
+| C2 | `LogoutWait105Direct.PeerLogoutAtNextNumIn_CheckInboundRefuses_NotDelivered` (T091); parity `Unreadable` (T144): `Parity107.Unreadable_SameReadingOnEveryRoute` |
 | D2 | `Outside107.PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysActive` *(proposed; T091a)* |
-| D3 | the MsgSeqNum-0 silent ending's existing cells that T017 lists (T091): `ConnectionClose105.PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce` (`session_105_tests`, both roles; a Heartbeat at 34=0) and `ValidationCompatToggles.Seq_KnobOff_SeqZeroStillFatal` (`session_validation_compat_toggles`; an order at 34=0, sequence validation off). Neither feeds a Logout (T017) |
+| D3 | the MsgSeqNum-0 silent ending's existing cells that T017 lists (T091): `ConnectionClose105.PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce` (`session_105_tests`, both roles; a Heartbeat at 34=0) and `ValidationCompatToggles.Seq_KnobOff_SeqZeroStillFatal` (`session_validation_compat_toggles`; an order at 34=0, sequence validation off). Neither feeds a Logout (T017); a Logout at 34=0, missing and unparseable: parity `MsgSeqNumInvalid` (T144), `Parity107.MsgSeqNumInvalid_SameReadingOnEveryRoute` (`session_107_tests`) |
 | D6 | `Outside107.PossDupLogoutBelow_ValidOrigSendingTime_IgnoredStaysActive` *(proposed; T091a)* |
 | D7 | validation on: `Outside107.PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)*; validation off, above NextNumIn (R11): `ValidationOff107.PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive` (T134); validation on, above NextNumIn with a resend outstanding: `Outside107.PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectStaysActive` *(proposed; T091a)* |
 | D11f, U-13 | T107's cells and controls (`TooHighLogout107.TerminalCloseWhilePending_NoOwedResetLater`, `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater`; T107a's terminal pair `TooHighLogout107.TerminalCloseWhilePending_Unvetoed_NothingWritten_ThenInSequenceLogoutResets`, `TooHighLogout107.TerminalCloseWhilePending_Vetoed_NothingWritten_ThenInSequenceLogoutResets`; controls `ResetOnLogout104.TooHighLogout_ClaimedByClose_NoReset`, `TooHighLogoutEngine103.G_PeerEofWhilePending_NoLogout`, `TooHighLogoutState103.J_WrongCompIdWhilePending_CounterZeroWithNoClockMove`); T107a's `Engine::stop()` pair `TooHighLogout107.EngineStopWhilePending_Unvetoed_NothingWritten`, `TooHighLogout107.EngineStopWhilePending_Vetoed_NothingWritten` and its silent-ending pair with an in-place reconnect `TooHighLogout107.SilentEndingWhilePending_Unvetoed_ReconnectInPlace_InSequenceLogoutResets`, `TooHighLogout107.SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequenceLogoutResets` (ruling R20) |

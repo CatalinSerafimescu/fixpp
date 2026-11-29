@@ -2127,7 +2127,7 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
 
 ## Phase 11: User Story 4 (part f) — parity across routes, and the enumeration closed at the head (Priority: P1) (SC-002; contract C-9.9; research decision D9)
 
-- [ ] T144 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Write `Parity107.<FrameClass>_SameReadingOnEveryRoute`,
+- [X] T144 [US4] `tests/session/test_107_too_low_peer_logout.cpp`. Write `Parity107.<FrameClass>_SameReadingOnEveryRoute`,
   one cell per frame class of research decision D9's table, parameterised over that class's enumeration rows that a rig can
   drive. Each reads R, the fA count and the Rj count at EOF, and asserts agreement where the "After 107" column
   agrees: R (with the knob off, NextNumIn only, since NextNumOut moves with what the route writes; spec SC-002), the fA
@@ -2151,7 +2151,7 @@ D7's Reject and the session, and a 122 later than 52 takes row D4's Arm D ending
   and GREEN on the base). Then read at the head (GREEN), and under M1, M2, M11 and M18 (each RED in
   `ReadableLogout`) and under M12, M14, M17, M24 and M44 (the spurious hit: each RED in `PossDupBelow`, `MsgSeqNumInvalid`
   or `Stage1Refused`, whose fA would read 1). Record all readings. Commit `H8`.
-- [ ] T145 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-run T016's recipe (the closed enumeration's) at `H8`. Every hit maps to a row, and every
+- [X] T145 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: Re-run T016's recipe (the closed enumeration's) at `H8`. Every hit maps to a row, and every
   changing row of the map in the "Traceability: enumeration rows → tasks" table below has a GREEN cell at the head
   (`--gtest_list_tests` of the head binaries). A new hit is a missed row, reported (Risk R7). *(Ruling R19:)* re-run
   T113a's claim-site recipe here too, after T138: every `claim_peer_logout_none_` hit maps to a row of data-model E-13,
