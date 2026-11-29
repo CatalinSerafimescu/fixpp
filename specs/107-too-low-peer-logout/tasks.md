@@ -2026,10 +2026,10 @@ rejecting `fromAdmin` writes no Reject there. Where fixpp's Logout is the respon
   the base on fA (the base's route calls no `fromAdmin`).
 - [X] T129 [US4] `.specify/decisions/107-too-low-peer-logout-evidence.md`: At the head: `-L 107`, `-L 104`, `-L 105`, `-L 103` and `session_admin_emit_toadmin_coverage` are
   GREEN. Commit `H6`, then `codegraph sync`.
-- [ ] T130 [US4] In `$M`'s `src/session/session.cpp`: M27: key the Reject suppression on the armed wait only. RED: `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`,
+- [X] T130 [US4] In `$M`'s `src/session/session.cpp`: M27: key the Reject suppression on the armed wait only. RED: `GiveUp107.InSequenceLogout_FromAdminRejects_NoReject`,
   `CloseInFlight107.TooLowLogout_FromAdminRejects_NoReject`, `TooHighLogout107.ImmediateAck_LogoutInFlight_FromAdminRejects_NoReject`
   and T128a's cell *(ruling R32 (3))*.
-- [ ] T131 [US4] In `$M`'s `src/session/session.cpp`: M28: suppress the Reject where fixpp's Logout is the response. RED:
+- [X] T131 [US4] In `$M`'s `src/session/session.cpp`: M28: suppress the Reject where fixpp's Logout is the response. RED:
   `TooLowPeerLogout107.FromAdminRejects_RejectAfterTheLogout_NoReset` and
   `TooHighLogout107.ImmediateAck_FromAdminRejects_RejectAfterReply_NoReset`.
 
