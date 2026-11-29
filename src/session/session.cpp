@@ -6245,6 +6245,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const* hdr,
     inbound_route const* route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // A caller that hands the frame passes both its header and its route; the bound passes neither.
+    assert((route == nullptr) == (hdr == nullptr));
     // 107 (B126, fixpp#719), ruling R9 (I-3; claim-ok: a ruling id; data-model E-10): the bound
     // (no frame, the mark acking) reads the mark's veto here, before its first suspension.
     bool const bound_vetoed = route == nullptr &&
@@ -6272,7 +6274,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     // returns app_callback_threw with no reset; a late parse failure closes.
     bool rejected = bound_vetoed;
     seqnum_t reject_ref = mark_seq;
-    if (route != nullptr && hdr != nullptr && engine_.application != nullptr) {
+    if (route != nullptr && engine_.application != nullptr) {
         auto cb_r = parse_and_dispatch_(
             frame, inbound_parse_buffer, *route,
             [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
