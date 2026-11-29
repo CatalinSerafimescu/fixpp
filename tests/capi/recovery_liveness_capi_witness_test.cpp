@@ -2130,13 +2130,16 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
         std::uint32_t const seq =
             writer == EdgeWriter::give_up ? line.next_seq + 3U : line.next_seq - 1U;
         auto const mark = line.seen.size();
+        // Both read before the write: a route whose ending closes the connection can fail the
+        // parked call before the statement after the write runs.
         auto const parked = flood.in_flight();
+        bool const flood_done = flood.done();
         auto const written_at = steady::now();
         if (!line.write(edge_logout(line.wire, seq, kind))) {
             out.setup = "the peer could not write its Logout";
             return out;
         }
-        if (!parked || flood.done()) {
+        if (!parked || flood_done) {
             out.setup = "the flood's call was not in flight when the peer wrote its Logout";
             return out;
         }
