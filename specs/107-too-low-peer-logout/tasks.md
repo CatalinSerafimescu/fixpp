@@ -2537,7 +2537,7 @@ One build or ctest at a time throughout.
 
 ### Mandatory close-out tasks (ALWAYS emit — Gate-B preconditions, Article XVII §8)
 
-- [ ] T181 **Catalogue close-out**: `spec/feature-catalogue.md` and `spec/coverage-index.md`.
+- [X] T181 **Catalogue close-out**: `spec/feature-catalogue.md` and `spec/coverage-index.md`.
   1. Read `spec/feature-catalogue.md` for every OFFICIAL row whose Feature column names 107, or whose subject is
      fixpp#719 or B126: `grep -nE '107-too-low|#719|B126' spec/feature-catalogue.md`, with a seeded row first.
   2. Then read, by subject, the rows of this feature's normative references: FIX-SL §4.8.1 (too low), §4.8.7 (PossDup),
@@ -2548,6 +2548,8 @@ One build or ctest at a time throughout.
      record "none owned" after the check.
   4. A row that this feature amends but does not own gets a dated "107 amends this row" note naming B-107-1 and its
      witnesses (cell names checked against the head binaries' `--gtest_list_tests`); its state does not change.
+  - *(Done 2026-11-29, `205ba6d3`.)* None owned (the seeded grep and its known positive are in the evidence,
+    "T181"); the rows it amends carry the dated note. Re-derive: the grep of step 1, then the rows of step 2.
 - [ ] T182 **Feature-completeness audit (MUST be the FINAL task)**: against the final head, check that:
   1. every row of this file is `[X]` or carries a waiver rationale (T180 and T179 recorded as pending where the
      merge has not happened);
