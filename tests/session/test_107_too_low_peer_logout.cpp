@@ -5091,8 +5091,8 @@ void spawn_two_frames(rgs::Scene& s, TwoFrames& d, std::vector<std::byte> a,
 // test, and close's body poll-joins that writer; released again, the writer resolves (its Logout
 // written, then row D1's own reset under the knob) and close's body consumes the record. A close
 // that did not wait for the writer would end the held write with its transport's close.
-void peer_logout_takes_the_owner_in_the_gate_wait(session_role role) {
-    SCOPED_TRACE(role_name(role));
+void peer_logout_takes_the_owner_in_the_gate_wait(session_role role, bool vetoed) {
+    SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     TwoFrames two;
     auto const st = std::make_shared<t105::gate_store_state>();
     auto const rp = give_up_rig(role, st, kWindowGraceMs);
@@ -5101,9 +5101,14 @@ void peer_logout_takes_the_owner_in_the_gate_wait(session_role role) {
     auto const mark = r.d.bw->recorded.size();
     auto const ev = t107::mark_reset_events(r.session());
     int const lo_before = r.d.app->logouts;
+    // Vetoed: fromAdmin refuses a 35=5 only while the mark's frame is fed, so the mark's
+    // fromAdmin at receipt rejects and the peer's later Logout's own fromAdmin accepts.
+    if (vetoed) r.d.app->refuse_admin_type = "5";
     (void)r.d.s.feed(r.d.s.logout(5));
+    r.d.app->refuse_admin_type.clear();
     ASSERT_EQ(session_test_access::peer_logout_phase(r.session()), 1) << "setup: no pending mark";
-    // fA at the receipt, read here as well, ahead of the fatal witnesses below.
+    // fA at the receipt, read here as well, ahead of the fatal witnesses below. Vetoed, that
+    // call is the one fromAdmin ran with the refusal set, so it returned the rejection.
     EXPECT_EQ(r.d.app->from_admin_logouts, 1) << "fA at the mark's receipt";
     // The writes held, in order: the walk's GapFill, then the peer's Logout's confirming Logout.
     r.d.app->to_admin_hook = [b = r.d.bw.get(), next = 0](std::string_view m) mutable {
@@ -5161,12 +5166,21 @@ void peer_logout_takes_the_owner_in_the_gate_wait(session_role role) {
                              .end = t107::ending::close_after_wait,
                              .on_logout = 1,
                              .ev = 1},
-                    "ClaimedByGracefulClose PeerLogoutTakesTheOwnerInTheGateWait");
+                    vetoed ? "ClaimedByGracefulClose PeerLogoutTakesTheOwnerInTheGateWait Vetoed"
+                           : "ClaimedByGracefulClose PeerLogoutTakesTheOwnerInTheGateWait");
     EXPECT_EQ(seq, "2;4;5;") << "fixpp's ResendRequest, the walk's GapFill, then one Logout";
 }
 
 TEST(TooHighLogout107, ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWait_PollJoined) {
-    for (auto const role : kRoles) peer_logout_takes_the_owner_in_the_gate_wait(role);
+    for (auto const role : kRoles) peer_logout_takes_the_owner_in_the_gate_wait(role, false);
+}
+// 107 (B126, fixpp#719), ruling R37 (3) (claim-ok: a ruling id): the vetoed twin. Close's body
+// runs after the session read Disconnected, its transport closed, so the veto's Reject is not
+// written (ruling R28 (3)); the peer's in-sequence Logout, its own fromAdmin accepting, keeps row
+// D1's reset.
+TEST(TooHighLogout107,
+     ClaimedByGracefulClose_PeerLogoutTakesTheOwnerInTheGateWait_Vetoed_PollJoined_NoReject) {
+    for (auto const role : kRoles) peer_logout_takes_the_owner_in_the_gate_wait(role, true);
 }
 
 }  // namespace
