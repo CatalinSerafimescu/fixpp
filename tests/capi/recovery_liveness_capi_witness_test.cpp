@@ -1716,7 +1716,8 @@ EdgeReturns edge_returns(CSession& s, std::optional<fixpp_error_t> close_rc = st
 }
 
 // One scene's readings.
-// InFlight scenes only: what became of the flood's parked call, read once the flood has ended.
+// InFlight scenes only: what became of the flood's tracked call (the InFlight comment), read once
+// the flood has ended.
 //   failed: it was the flood's failing call, so it never completed; whether its bytes reached the
 //     peer depends on the platform's send path, so the peer's reading of its frame is not part of
 //     it;
@@ -1747,9 +1748,11 @@ struct EdgeRun {
     std::string first_logout_text;  // Text(58) of the first Logout the peer read after the mark
     EdgeReach reach;
     EdgeReturns returns;
-    // InFlight scenes only: the flood's call in flight before the writer started, and the call
-    // whose error ended the flood.
+    // InFlight scenes only: the flood's call in flight before the writer started; the call in
+    // flight when the peer wrote its Logout, which the readings below follow (for close, the same
+    // call, checked); and the call whose error ended the flood.
     std::optional<std::uint64_t> held_call;
+    std::uint64_t tracked_call = 0;
     std::uint64_t last_call = 0;
     bool logouts_follow_parked = false;
     EdgeHeld held = EdgeHeld::not_applicable;
@@ -1777,7 +1780,8 @@ std::string edge_describe(EdgeRun const& r) {
            " send_rc=" + std::to_string(r.returns.send_rc) +
            " established_rc=" + std::to_string(r.returns.established_rc) +
            " established=" + std::to_string(static_cast<int>(r.returns.established)) +
-           (r.held_call ? " held_call=" + std::to_string(*r.held_call) + " last_call=" +
+           (r.held_call ? " held_call=" + std::to_string(*r.held_call) +
+                              " tracked_call=" + std::to_string(r.tracked_call) + " last_call=" +
                               std::to_string(r.last_call) + " logouts_follow_parked=" +
                               std::to_string(static_cast<int>(r.logouts_follow_parked)) +
                               " held=" + std::string{edge_held_name(r.held)} +
@@ -2025,30 +2029,33 @@ EdgeRun edge_deadline(EdgeFrame kind, EdgeSide side) {
 // The reach witness, on the Session's executor: before the peer's Logout, a Logout of fixpp's is in
 // flight with the state still Active; after it, the session records Disconnected within
 // kFloodEndedWithin, which is under the competing bound (kLogoutTimeout from the writer's start,
-// the give-up's connection bound and close()'s grace alike), with the flood's parked call still in
-// flight when the Logout was written. The peer then reads to the end of its connection.
+// the give-up's connection bound and close()'s grace alike), with a call of the flood in flight
+// when the Logout was written. The peer then reads to the end of its connection.
 //
 // CONDITIONS this scene depends on, checked by reading (capi_106_give_up_test.cpp states the
 // rig's): a write parks once the peer's window is full; the session reads inbound frames while a
 // write is parked; kFloodParkedFor is under kFloodKeepalive, so the last keepalive is at most
 // kFloodKeepalive old when the peer goes quiet.
 //
-// Who releases the parked call. A send path may let it complete while the peer still does not
+// Who releases the flood's call. A send path may let it complete while the peer still does not
 // read (a platform's send-buffer growth); what waits behind it then takes the write gate, and
 // whether the peer reads that depends on whether the completion comes before the connection's
-// close. So the cell releases it, for both writers: at the writer's Logout the call in flight is
-// the parked one (checked), and once the session has recorded Disconnected it has still not
-// completed (checked); the peer then reads until that call is no longer in flight, before the
-// competing timer's earliest expiry (checked). What the peer reads then (EdgeHeld):
+// close. So the cell releases it, for both writers. The call it follows is the flood's call in
+// flight when the peer writes its Logout (the tracked call): for close it is the parked one
+// (checked); for give_up it may be a later call, since the parked one may complete during the
+// wait for the give-up (ruling R54 (1), claim-ok: a ruling id). Once the session has recorded
+// Disconnected the tracked call has still not completed (checked); the peer then reads until that
+// call is no longer in flight, before the competing timer's earliest expiry (checked). What the
+// peer reads then (EdgeHeld, of the tracked call):
 //   - A route whose ending closes the connection has failed the call first (failed): the peer
 //     reads no Logout, and whether it reads the call's own frame depends on the platform's send
 //     path.
-//   - close, on a route that leaves the close to close(): the peer reads the parked call's frame
+//   - close, on a route that leaves the close to close(): the peer reads the tracked call's frame
 //     (read) and then close's phase-1 Logout, written after the ending (run_logout_phase1's exit
 //     for an ending recorded during its store call), with only Heartbeats between
 //     (logouts_follow_parked); fixpp_session_close must return before its grace (checked).
 //   - give_up, on a route that leaves the close to the give-up's ending write limit: the peer
-//     reads the parked call's frame (read), no Logout, and every number the session assigned
+//     reads the tracked call's frame (read), no Logout, and every number the session assigned
 //     (numbered_unread). This holds while the give-up is decided
 //     with the liveness loop's own emit parked behind the flood (run_connection_bound_'s give-up
 //     row): the give-up's Logout is then written by the loop's write half once that emit returns,
@@ -2191,7 +2198,7 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
             writer == EdgeWriter::give_up ? line.next_seq + 3U : line.next_seq - 1U;
         auto const mark = line.seen.size();
         // Both read before the write: a route whose ending closes the connection can fail the
-        // parked call before the statement after the write runs.
+        // flood's call before the statement after the write runs.
         auto const parked = flood.in_flight();
         bool const flood_done = flood.done();
         auto const written_at = steady::now();
@@ -2203,11 +2210,13 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
             out.setup = "the flood's call was not in flight when the peer wrote its Logout";
             return out;
         }
-        if (parked->call != *out.held_call) {
+        if (writer == EdgeWriter::close && parked->call != *out.held_call) {
             out.setup =
                 "the flood's call in flight when the peer wrote its Logout was not the parked one";
             return out;
         }
+        out.tracked_call = parked->call;
+        std::uint64_t const tracked = out.tracked_call;
         auto const [after, ended] =
             edge_probe_until(s, written_at + kFloodEndedWithin,
                              [](EdgeProbe const& p) { return p.disconnected != 0; });
@@ -2218,39 +2227,39 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
             return out;
         }
         (void)after;
-        // The premise at the ending: the parked call has not completed, so what waits behind it
+        // The premise at the ending: the tracked call has not completed, so what waits behind it
         // is still waiting. A later call in flight shows it completed before the ending.
-        auto const parked_not_completed = [&] {
+        auto const tracked_not_completed = [&] {
             auto const until = std::min(steady::now() + kStepBudget, timer_earliest);
             for (;;) {
-                if (auto const c = flood.in_flight()) return c->call == *out.held_call;
-                if (flood.done()) return flood.last_call() == *out.held_call;
+                if (auto const c = flood.in_flight()) return c->call == tracked;
+                if (flood.done()) return flood.last_call() == tracked;
                 if (steady::now() >= until) return false;
                 std::this_thread::sleep_for(kSlice);
             }
         };
-        if (!parked_not_completed()) {
-            out.setup = "the parked call completed before the session recorded Disconnected";
+        if (!tracked_not_completed()) {
+            out.setup = "the tracked call completed before the session recorded Disconnected";
             return out;
         }
         if (steady::now() >= timer_earliest) {
             out.setup = "the rig reached the release after the competing timer's earliest expiry";
             return out;
         }
-        // The release: the peer reads until the parked call is no longer in flight, before the
+        // The release: the peer reads until the tracked call is no longer in flight, before the
         // competing timer's earliest expiry, so the call completes and what waits behind it takes
         // the write gate before that timer's close. On a route whose ending closed the connection
         // the call has failed already, and the peer reads nothing here.
         auto held_in_flight = [&] {
             auto const c = flood.in_flight();
-            return c && c->call == *out.held_call;
+            return c && c->call == tracked;
         };
         while (held_in_flight() && steady::now() < timer_earliest) {
             (void)line.read_next(std::min(timer_earliest, steady::now() + kSlice));
         }
         if (held_in_flight()) {
             out.setup =
-                "the parked call was still in flight at the competing timer's earliest expiry";
+                "the tracked call was still in flight at the competing timer's earliest expiry";
             return out;
         }
         if (!flood.wait_done(steady::now() + kEdgeReadBound)) {
@@ -2259,12 +2268,12 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
         }
         out.last_call = flood.last_call();
         edge_read_to_end(line, steady::now() + kEdgeReadBound, mark, out);
-        // Each Logout the peer read follows the parked call's frame, with only Heartbeats between.
-        std::string const held_id = "F106-" + std::to_string(*out.held_call);
+        // Each Logout the peer read follows the tracked call's frame, with only Heartbeats between.
+        std::string const held_id = "F106-" + std::to_string(tracked);
         bool const held_read =
             std::any_of(line.seen.begin() + static_cast<std::ptrdiff_t>(mark), line.seen.end(),
                         [&](Seen const& f) { return field(f.frame, 11) == held_id; });
-        if (out.last_call == *out.held_call && flood.rc() != FIXPP_ERR_OK) {
+        if (out.last_call == tracked && flood.rc() != FIXPP_ERR_OK) {
             out.held = EdgeHeld::failed;
         } else if (held_read) {
             out.held = EdgeHeld::read;
@@ -2391,14 +2400,14 @@ void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site,
     EXPECT_EQ(r.logouts_after, base.logouts_after) << site << ": Logouts the peer read";
     if (r.held_call) {
         // An InFlight scene: the ending was recorded while fixpp's Logout was in flight, and each
-        // Logout the peer read is the one that was held behind the parked call.
+        // Logout the peer read is the one that was held behind the tracked call.
         EXPECT_EQ(r.reach.logout_sent, 0U) << site << ": LogoutSent entries";
         EXPECT_TRUE(r.logouts_follow_parked)
-            << site << ": a Logout the peer read does not follow the parked call's frame";
+            << site << ": a Logout the peer read does not follow the tracked call's frame";
         EXPECT_NE(held, EdgeHeld::not_applicable)
-            << site << ": no pinned reading of the parked call";
+            << site << ": no pinned reading of the tracked call";
         EXPECT_EQ(edge_held_name(r.held), edge_held_name(held))
-            << site << ": what became of the parked call";
+            << site << ": what became of the tracked call";
         if (held == EdgeHeld::read) {
             EXPECT_EQ(r.numbered_unread, 0)
                 << site << ": numbers the session assigned that the peer did not read";
