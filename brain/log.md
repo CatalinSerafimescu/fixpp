@@ -6,6 +6,7 @@ status: stable
 
 # Log
 
+- **2026-11-30 — 107 (PR #746, squash `07346d11`): `failure-classes.md` gains classes 30–33 (owner-approved close-out row 15).** They are a rig that reads a store it did not write (an empty store reads as a reset), a mutant named by its site but not that site's other mutant, a census scoped to a named set or keyword, and a name check against merged lists. The parent half is in `.claude/agents/phase-implementer.md` ("Four instrument forms from 107"). These land on `main` after the merge, docs only, outside Gate B's reviewed range.
 - **2026-11-29 — lane W1 (PR #739, squash `38f392f2`), the library half of its close-out: `failure-classes.md` class 24 is
   widened.** Its scan becomes the W1 note's trait recipe (`.specify/688-707-559-wire-headroom-token.md` §2.2: the union of
   the `friend` list and the name scan, then one TU evaluating the traits, with its self-check); its form gains the

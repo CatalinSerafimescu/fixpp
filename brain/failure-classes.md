@@ -1366,6 +1366,92 @@ in exactly the races the new tests did not drive.
 - **Sibling.** Class 10 (an assessment scoped to one of a change's effects certifies a site the other effect breaks)
   and class 20 (enumerate every site mechanically, then fix by construction).
 
+### 30. A rig that reads a store it did not write reads an empty store, and an empty store reads as a reset
+
+An empty session store holds the numbers a fresh session starts with, which are the numbers a reset leaves. If a cell
+builds its configuration or its store on one rig and reads the numbers from another, it reads an empty store. Every
+"the reset was made" assertion then passes, whether or not the code reset anything. The arm that would expose this is
+the one whose expected reading differs from the empty store: knob off, or no reset owed.
+
+- **Trigger:** a cell asserts a reset (NextNumIn and NextNumOut back to 1, or an empty store), or compares stored numbers
+  across routes.
+- **Procedure:**
+  - Prove the store the cell reads is the one the session writes. Before the frame under test, read a value only that
+    session could have written there, such as the Logon's advance.
+  - Pair every reset assertion with an arm whose expected reading is not the empty store (the knob off, or a frame class
+    with no reset), and make that arm read the same store.
+  - Show the pair can fail by building the config on a second rig: the knob-off arm must go RED.
+- **Scanning heuristic:** in a cell that constructs more than one rig, or a factory and a store separately, find where
+  the reads happen and check they use the store the session was given.
+- **Instance (107-too-low-peer-logout, Phase 11, ruling R40 (7)).** The parity cells' first draft built the config on a
+  second rig. Every knob-on arm passed with no reset made, and the knob-off arm exposed it. See
+  [components/session](./components/session.md).
+- **Sibling.** Class 1 (an instrument fails toward clean): this is that class with the fake clean being a reset.
+
+### 31. A mutant named by its site is not its sibling's mutant at the same site
+
+Two mutants can edit the same function in different ways. One deletes a whole branch; the other narrows the condition
+that leads into it. A ruling written about one, from a measurement of the other, settles neither. If the deletion
+turns a cell RED, the narrower edit is not killed. If the narrower edit survives, the branch is not dead. Reasoning
+"the site is unreachable, so the mutant is equivalent" fails when the measurement behind it came from a different edit.
+
+- **Trigger:** a finding, ruling or review proposes that code is dead, or that a mutant is equivalent, and cites a run.
+- **Procedure:**
+  - Name the exact edit, and its arm file, that the measurement used. Re-run that arm on a fresh mutant build before
+    the ruling.
+  - Compare the edit with the mutant table. A whole-branch deletion is the shape of a different, usually already
+    recorded, mutant. Say which.
+  - When a deletion goes RED, the cell that went RED kills the deletion. Record it there, and leave the narrower mutant's
+    record alone until its own arm has run.
+- **Scanning heuristic:** for a ruling that says "dead", "unreachable" or "equivalent", find the arm file behind it and
+  diff it against the mutant it names.
+- **Instance (107-too-low-peer-logout, rulings R42 (3), R44, R45 (1)).** `/simplify` S-2 removed close(graceful)'s
+  Reject branch as dead. The removal turned a D11b cell RED, and R44 then credited that cell to M51 (d). The removal was
+  M34's shape; M51 (d)'s own arm still passed. See
+  [components/session](./components/session.md).
+- **Sibling.** Class 10 (an assessment scoped to one of a change's effects).
+
+### 32. A census scoped to a named set, or matched by a keyword, reports clean on what it never examined
+
+A census that runs over "the targeted set" of test binaries, or that finds its cases by a word in their names, can only
+report on what it reaches. A test that pins the old behaviour in a binary outside the set, or under an id that does not
+contain the keyword, is never examined. The census reads clean, and the old pin surfaces only in a full run.
+
+- **Trigger:** a census or sweep that claims "no other test pins the old behaviour".
+- **Procedure:**
+  - Scope the census to every test binary, or to every file under `tests/`, not to a named set. Say how many files or
+    binaries it examined.
+  - Find cases by what they do, not by their name. Derive the inputs that build the frame under study from the factory
+    that builds them, then search for those inputs.
+  - Seed a known positive outside the named set, and check that the census finds it.
+  - Keep the one full ctest: it is the backstop for exactly this miss.
+- **Scanning heuristic:** in a census recipe, look for a fixed list of binaries or labels, or a keyword grep over test
+  names. Each is a scope the census cannot see past.
+- **Instance (107-too-low-peer-logout, T169 and ruling R49 (2)).** The census covered T028's set. The one full ctest
+  found pre-107 `adm=0` pins in `session_099_establishment_tests`, which was outside that set, including an input
+  whose id never names its MsgType. See [components/session](./components/session.md).
+- **Sibling.** Class 1's "a proven PATTERN is not a proven TRAVERSAL".
+
+### 33. A name check against merged lists cannot catch a name credited to the wrong place
+
+A check that tests "this cell name exists" against the merged `--gtest_list_tests` output of every binary passes a cell
+that a record credits to the wrong ctest. A check that reads only the line carrying a row's ID misses an edit in that
+row's later paragraph. Both answer a weaker question than the one the record asks: "is this cell in that ctest", or
+"does this row say that anywhere".
+
+- **Trigger:** a record (coverage index, B&L, a task) pairs a cell with a ctest, or a check decides a row's content by
+  its ID line.
+- **Procedure:**
+  - Pair each cited name with the binary of the ctest the record names: resolve ctest to binary through the build
+    tree's `CTestTestfile.cmake`, and list that binary alone.
+  - Read the whole row, every line up to the next row's ID, before deciding what it says.
+  - Seed one mis-credit, a real cell under the wrong ctest, and check that the pairing flags it.
+- **Scanning heuristic:** in a check script, look for a union of test lists, or a grep for an ID that prints a single line.
+- **Instance (107-too-low-peer-logout, ruling R51, Gate B G-8).** The coverage index credited a 105-seam cell to
+  `session_107_tests`. T181's B-537-2 check read only its ID line and missed the amendment in its second paragraph.
+  See [components/session](./components/session.md).
+- **Sibling.** Class 32 (a census that reports on what it reaches); class 1.
+
 ## How to query the instances
 
 The corpus is private and machine-local. From the parent repo:
