@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <asio/error.hpp>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -1716,8 +1717,10 @@ EdgeReturns edge_returns(CSession& s, std::optional<fixpp_error_t> close_rc = st
 
 // One scene's readings.
 // InFlight scenes only: what became of the flood's parked call, read once the flood has ended.
+//   failed: it was the flood's failing call, so it never completed; whether its bytes reached the
+//     peer depends on the platform's send path, so the peer's reading of its frame is not part of
+//     it;
 //   read: it completed and the peer read its frame;
-//   failed: it was the flood's failing call, so it never completed;
 //   unseen: it completed and the peer did not read its frame (a write discarded by the close).
 enum class EdgeHeld : std::uint8_t { not_applicable, read, failed, unseen };
 
@@ -1750,6 +1753,9 @@ struct EdgeRun {
     std::uint64_t last_call = 0;
     bool logouts_follow_parked = false;
     EdgeHeld held = EdgeHeld::not_applicable;
+    // The session's next outbound number less one, less the highest MsgSeqNum the peer read: a
+    // frame numbered and then lost to the close (a Logout written and discarded) leaves it above 0.
+    std::int64_t numbered_unread = 0;
 };
 
 std::string edge_describe(EdgeRun const& r) {
@@ -1774,7 +1780,8 @@ std::string edge_describe(EdgeRun const& r) {
            (r.held_call ? " held_call=" + std::to_string(*r.held_call) + " last_call=" +
                               std::to_string(r.last_call) + " logouts_follow_parked=" +
                               std::to_string(static_cast<int>(r.logouts_follow_parked)) +
-                              " held=" + std::string{edge_held_name(r.held)}
+                              " held=" + std::string{edge_held_name(r.held)} +
+                              " numbered_unread=" + std::to_string(r.numbered_unread)
                         : std::string{});
 }
 
@@ -2033,14 +2040,16 @@ EdgeRun edge_deadline(EdgeFrame kind, EdgeSide side) {
 // the parked one (checked), and once the session has recorded Disconnected it has still not
 // completed (checked); the peer then reads until that call is no longer in flight, before the
 // competing timer's earliest expiry (checked). What the peer reads then (EdgeHeld):
-//   - A route whose ending closes the connection has failed the call first: the peer reads
-//     neither its frame nor a Logout (failed).
+//   - A route whose ending closes the connection has failed the call first (failed): the peer
+//     reads no Logout, and whether it reads the call's own frame depends on the platform's send
+//     path.
 //   - close, on a route that leaves the close to close(): the peer reads the parked call's frame
 //     (read) and then close's phase-1 Logout, written after the ending (run_logout_phase1's exit
 //     for an ending recorded during its store call), with only Heartbeats between
 //     (logouts_follow_parked); fixpp_session_close must return before its grace (checked).
 //   - give_up, on a route that leaves the close to the give-up's ending write limit: the peer
-//     reads the parked call's frame (read) and no Logout. This holds while the give-up is decided
+//     reads the parked call's frame (read), no Logout, and every number the session assigned
+//     (numbered_unread). This holds while the give-up is decided
 //     with the liveness loop's own emit parked behind the flood (run_connection_bound_'s give-up
 //     row): the give-up's Logout is then written by the loop's write half once that emit returns,
 //     after the ending, and inbound_logout_leaf_'s entry test (the give-up's kind tests the state
@@ -2255,13 +2264,30 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
         bool const held_read =
             std::any_of(line.seen.begin() + static_cast<std::ptrdiff_t>(mark), line.seen.end(),
                         [&](Seen const& f) { return field(f.frame, 11) == held_id; });
-        if (held_read) {
-            out.held = EdgeHeld::read;
-        } else if (out.last_call == *out.held_call && flood.rc() != FIXPP_ERR_OK) {
+        if (out.last_call == *out.held_call && flood.rc() != FIXPP_ERR_OK) {
             out.held = EdgeHeld::failed;
+        } else if (held_read) {
+            out.held = EdgeHeld::read;
         } else {
             out.held = EdgeHeld::unseen;
         }
+        auto const next_outbound = std::make_shared<std::int64_t>(0);
+        if (!edge_on_strand(s, [next_outbound](fixpp::session::Session& q) {
+                *next_outbound = static_cast<std::int64_t>(
+                    fixpp::session::session_test_access::seqnum_mgr(q).peek_outbound());
+            })) {
+            out.setup = "the session's next outbound number could not be read";
+            return out;
+        }
+        std::int64_t highest_read = 0;
+        for (auto const& f : line.seen) {
+            std::string const v = field(f.frame, 34);
+            std::int64_t n = 0;
+            if (std::from_chars(v.data(), v.data() + v.size(), n).ec == std::errc{}) {
+                highest_read = std::max(highest_read, n);
+            }
+        }
+        out.numbered_unread = *next_outbound - 1 - highest_read;
         out.logouts_follow_parked = true;
         for (std::size_t i = mark; i < line.seen.size(); ++i) {
             if (!is_type(line.seen[i].frame, "5")) continue;
@@ -2373,6 +2399,10 @@ void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site,
             << site << ": no pinned reading of the parked call";
         EXPECT_EQ(edge_held_name(r.held), edge_held_name(held))
             << site << ": what became of the parked call";
+        if (held == EdgeHeld::read) {
+            EXPECT_EQ(r.numbered_unread, 0)
+                << site << ": numbers the session assigned that the peer did not read";
+        }
     }
     EXPECT_EQ(r.first_logout_text, base.first_logout_text)
         << site << ": the first Logout's Text(58)";
