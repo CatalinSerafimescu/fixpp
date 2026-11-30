@@ -50,6 +50,7 @@
 #include <functional>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -1717,7 +1718,8 @@ EdgeReturns edge_returns(CSession& s, std::optional<fixpp_error_t> close_rc = st
 
 // One scene's readings.
 // InFlight scenes only: what became of the flood's tracked call (the InFlight comment), read once
-// the flood has ended.
+// the flood has ended. Every InFlight cell accepts read or failed (ruling R56 (1), claim-ok: a
+// ruling id); unseen fails it.
 //   failed: it was the flood's failing call, so it never completed; whether its bytes reached the
 //     peer depends on the platform's send path, so the peer's reading of its frame is not part of
 //     it;
@@ -1759,6 +1761,11 @@ struct EdgeRun {
     // The session's next outbound number less one, less the highest MsgSeqNum the peer read: a
     // frame numbered and then lost to the close (a Logout written and discarded) leaves it above 0.
     std::int64_t numbered_unread = 0;
+    // The flood's calls that returned OK (every call before last_call), how many of them have no
+    // frame the peer read, and the first such call.
+    std::uint64_t ok_calls = 0;
+    std::uint64_t ok_unread = 0;
+    std::optional<std::uint64_t> first_ok_unread;
 };
 
 std::string edge_describe(EdgeRun const& r) {
@@ -1780,13 +1787,17 @@ std::string edge_describe(EdgeRun const& r) {
            " send_rc=" + std::to_string(r.returns.send_rc) +
            " established_rc=" + std::to_string(r.returns.established_rc) +
            " established=" + std::to_string(static_cast<int>(r.returns.established)) +
-           (r.held_call ? " held_call=" + std::to_string(*r.held_call) +
-                              " tracked_call=" + std::to_string(r.tracked_call) + " last_call=" +
-                              std::to_string(r.last_call) + " logouts_follow_parked=" +
-                              std::to_string(static_cast<int>(r.logouts_follow_parked)) +
-                              " held=" + std::string{edge_held_name(r.held)} +
-                              " numbered_unread=" + std::to_string(r.numbered_unread)
-                        : std::string{});
+           (r.held_call
+                ? " held_call=" + std::to_string(*r.held_call) +
+                      " tracked_call=" + std::to_string(r.tracked_call) +
+                      " last_call=" + std::to_string(r.last_call) + " logouts_follow_parked=" +
+                      std::to_string(static_cast<int>(r.logouts_follow_parked)) +
+                      " held=" + std::string{edge_held_name(r.held)} +
+                      " numbered_unread=" + std::to_string(r.numbered_unread) + " ok_calls=" +
+                      std::to_string(r.ok_calls) + " ok_unread=" + std::to_string(r.ok_unread) +
+                      (r.first_ok_unread ? " first_ok_unread=" + std::to_string(*r.first_ok_unread)
+                                         : std::string{})
+                : std::string{});
 }
 
 // Reads the peer's line until its connection ends or the deadline, then counts what the peer
@@ -2062,6 +2073,15 @@ EdgeRun edge_deadline(EdgeFrame kind, EdgeSide side) {
 //     after the ending, and inbound_logout_leaf_'s entry test (the give-up's kind tests the state
 //     alone) writes none. A give-up Logout already waiting at the write gate would be written after
 //     the release, and the peer would read it.
+// Whether the tracked call completes (read) or fails at the close (failed) depends on the
+// platform's send path, not on the route alone, so every InFlight cell accepts either
+// (ruling R56, claim-ok: a ruling id). What each outcome pins:
+//   - read: numbered_unread is 0, so a frame numbered and then lost to the close (a Logout written
+//     and discarded) fails the cell.
+//   - failed: what the writer queued behind the failed call is numbered and never sent, on the
+//     base too, so numbered_unread is not pinned. The cell rests on the Logouts the peer read, the
+//     C returns, and, under either outcome, the check that the peer read the frame of every flood
+//     call that returned OK (ok_unread).
 // The competing timer (close()'s grace; the give-up's ending write limit) runs kLogoutTimeout from
 // its start. Its earliest expiry is taken kLogoutTimeout after an instant proven to precede that
 // start: for close, BlockedClose::started_at(), since close() arms its grace before
@@ -2297,6 +2317,17 @@ EdgeRun edge_in_flight(EdgeFrame kind, EdgeWriter writer) {
             }
         }
         out.numbered_unread = *next_outbound - 1 - highest_read;
+        // The flood's calls before last_call returned OK; each one's frame the peer read, wherever
+        // in line.seen. The failed call's own frame is not looked for (EdgeHeld's failed).
+        std::set<std::string> read_ids;
+        for (auto const& f : line.seen) read_ids.insert(field(f.frame, 11));
+        out.ok_calls = out.last_call;
+        for (std::uint64_t n = 0; n < out.last_call; ++n) {
+            if (!read_ids.contains("F106-" + std::to_string(n))) {
+                if (!out.first_ok_unread) out.first_ok_unread = n;
+                ++out.ok_unread;
+            }
+        }
         out.logouts_follow_parked = true;
         for (std::size_t i = mark; i < line.seen.size(); ++i) {
             if (!is_type(line.seen[i].frame, "5")) continue;
@@ -2390,9 +2421,7 @@ struct EdgeBase {
     std::uint64_t garbled;
 };
 
-// held: an InFlight scene's pinned EdgeHeld reading; not_applicable for every other scene.
-void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site,
-                 EdgeHeld held = EdgeHeld::not_applicable) {
+void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site) {
     std::cout << "[ EDGE107  ] " << site << ": " << edge_describe(r) << '\n';
     ASSERT_EQ(r.setup, "") << site << ": setup";
     EXPECT_TRUE(r.reach.read) << site << ": the reach witness could not read the Session";
@@ -2404,14 +2433,14 @@ void edge_expect(EdgeRun const& r, EdgeBase const& base, std::string_view site,
         EXPECT_EQ(r.reach.logout_sent, 0U) << site << ": LogoutSent entries";
         EXPECT_TRUE(r.logouts_follow_parked)
             << site << ": a Logout the peer read does not follow the tracked call's frame";
-        EXPECT_NE(held, EdgeHeld::not_applicable)
-            << site << ": no pinned reading of the tracked call";
-        EXPECT_EQ(edge_held_name(r.held), edge_held_name(held))
-            << site << ": what became of the tracked call";
-        if (held == EdgeHeld::read) {
+        EXPECT_TRUE(r.held == EdgeHeld::read || r.held == EdgeHeld::failed)
+            << site << ": what became of the tracked call: " << edge_held_name(r.held);
+        if (r.held == EdgeHeld::read) {
             EXPECT_EQ(r.numbered_unread, 0)
                 << site << ": numbers the session assigned that the peer did not read";
         }
+        EXPECT_EQ(r.ok_unread, 0U)
+            << site << ": flood calls that returned OK whose frame the peer did not read";
     }
     EXPECT_EQ(r.first_logout_text, base.first_logout_text)
         << site << ": the first Logout's Text(58)";
@@ -2738,19 +2767,19 @@ TEST(Capi107Edge, DeadlineAbove_ParseableLogout_Control) {
 
 TEST(Capi107Edge, InFlightGiveUp_UnparseableLogout_LaterCallsAsBase) {
     edge_expect(edge_in_flight(EdgeFrame::unparseable, EdgeWriter::give_up), kInFlightGiveUpBase,
-                "InFlightGiveUp/unparseable", EdgeHeld::failed);
+                "InFlightGiveUp/unparseable");
 }
 TEST(Capi107Edge, InFlightGiveUp_ParseableLogout_Control) {
     edge_expect(edge_in_flight(EdgeFrame::parseable, EdgeWriter::give_up), kInFlightGiveUpBase,
-                "InFlightGiveUp/parseable", EdgeHeld::read);
+                "InFlightGiveUp/parseable");
 }
 TEST(Capi107Edge, InFlightClose_UnparseableLogout_LaterCallsAsBase) {
     edge_expect(edge_in_flight(EdgeFrame::unparseable, EdgeWriter::close), kInFlightCloseBase,
-                "InFlightClose/unparseable", EdgeHeld::failed);
+                "InFlightClose/unparseable");
 }
 TEST(Capi107Edge, InFlightClose_ParseableLogout_Control) {
     edge_expect(edge_in_flight(EdgeFrame::parseable, EdgeWriter::close),
-                kInFlightCloseParseableBase, "InFlightClose/parseable", EdgeHeld::read);
+                kInFlightCloseParseableBase, "InFlightClose/parseable");
 }
 
 TEST(Capi107Edge, ArmD_UnparseableLogout_LaterCallsAsBase) {
