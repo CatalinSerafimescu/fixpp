@@ -1947,72 +1947,14 @@ namespace t106 = fixpp::test_support::t106;
 namespace rgs = fixpp::test_support::resend_gap;
 
 constexpr std::string_view kGiveUpText = "TestRequest unanswered";
-constexpr std::string_view kGiveUpTextPrefix = "TestRequest unanswered, TestReqID ";
+using t106::kGiveUpTextPrefix;
 constexpr std::string_view kTestRequest = "1";
 constexpr std::string_view kHeartbeat = "0";
 constexpr std::string_view kLogout = "5";
 
-// A holder of the manager's lock. It parks on a timer that only release() cancels, so a drain
-// (poll until no handler is ready) does not spin on it while it holds. Declared before the rig
-// that owns the io_context, and released by a HoldRelease declared after it.
-struct ManagerHold {
-    bool acquired = false;
-    bool released = false;
-    bool done = false;
-    asio::steady_timer* wait = nullptr;  // the holder's timer while it holds
-    void release() {
-        released = true;
-        if (wait != nullptr) wait->cancel();
-    }
-};
-
-asio::awaitable<void> hold_manager(fixpp::session::SeqnumManager* m, ManagerHold* h) {
-    auto guard = co_await seqnum_manager_test_access::mutex(*m).async_lock();
-    if (guard.has_value()) {
-        h->acquired = true;
-        asio::steady_timer t{co_await asio::this_coro::executor,
-                             asio::steady_timer::time_point::max()};
-        h->wait = &t;
-        while (!h->released) {
-            std::error_code ec;
-            co_await t.async_wait(asio::redirect_error(asio::use_awaitable, ec));
-        }
-        h->wait = nullptr;
-    }
-    h->done = true;
-}
-
-// Releases the holder and runs what that makes ready, on every exit of the cell, before the rig's
-// teardown.
-struct HoldRelease {
-    ManagerHold& h;
-    rgs::Scene& s;
-    HoldRelease(ManagerHold& hold, rgs::Scene& scene) : h{hold}, s{scene} {}
-    HoldRelease(HoldRelease const&) = delete;
-    HoldRelease& operator=(HoldRelease const&) = delete;
-    ~HoldRelease() {
-        h.release();
-        s.drain();
-    }
-};
-
-// Starts the holder on the session's executor and runs it to the lock.
-[[nodiscard]] bool take_manager_lock(t106::GiveUpRig& r, ManagerHold& hold) {
-    asio::co_spawn(fixpp::test_support::session_executor_of(r.session(), r.d.s.ioc),
-                   hold_manager(&session_test_access::seqnum_mgr(r.session()), &hold),
-                   asio::detached);
-    r.d.s.drain();
-    return hold.acquired;
-}
-
-[[nodiscard]] std::size_t started_since(t106::GiveUpRig const& r, std::string_view type,
-                                        std::size_t from) {
-    std::size_t n = 0;
-    for (std::size_t i = from; i < r.d.bw->recorded.size(); ++i) {
-        if (fixpp::test_support::extract_tag(r.d.bw->recorded[i].bytes, 35) == type) ++n;
-    }
-    return n;
-}
+using t106::HoldRelease;
+using t106::ManagerHold;
+using t106::take_manager_lock;
 
 // Which of the loop's two emits a cell drives. TestRequest: due at L + T with the peer silent
 // after the Logon. Heartbeat: the peer's Heartbeat at 5 s moves L there, so the loop's Heartbeat
@@ -2064,7 +2006,7 @@ TEST_P(EmitNumber106, GiveUpWhileNumbered_WritesTheLogout) {
     r.at(due);
     ASSERT_TRUE(session_test_access::emit_in_flight(r.session()))
         << "setup: the loop's emit is not in flight at its instant";
-    ASSERT_EQ(started_since(r, type_of(e), mark), 0U) << "setup: the emit did not wait";
+    ASSERT_EQ(r.started_since(type_of(e), mark), 0U) << "setup: the emit did not wait";
     auto const g = t106::give_up_instant_emit_not_returned(l, r.threshold());
     r.at(g - t106::kInstantGuard);
     EXPECT_EQ(r.records(), 0U) << "a give-up record before G";
@@ -2074,7 +2016,7 @@ TEST_P(EmitNumber106, GiveUpWhileNumbered_WritesTheLogout) {
     r.d.s.drain();
 
     EXPECT_TRUE(hold.done) << "the holder did not end";
-    EXPECT_EQ(started_since(r, type_of(e), mark), 0U) << "the emit was written after the give-up";
+    EXPECT_EQ(r.started_since(type_of(e), mark), 0U) << "the emit was written after the give-up";
     EXPECT_FALSE(session_test_access::emit_in_flight(r.session())) << "the emit's mark is set";
     EXPECT_EQ(r.completed_since(kLogout, mark), 1U) << "the give-up's Logout";
     auto const text = r.completed_field(kLogout, 58);
@@ -2141,7 +2083,7 @@ TEST_P(EmitNumber106, ToAdminThrows_MarkCleared) {
 
     ASSERT_TRUE(threw) << "setup: the emit's toAdmin did not run";
     EXPECT_FALSE(session_test_access::emit_in_flight(r.session())) << "the emit's mark is set";
-    EXPECT_EQ(started_since(r, type_of(e), mark), 0U) << "the emit was written";
+    EXPECT_EQ(r.started_since(type_of(e), mark), 0U) << "the emit was written";
     EXPECT_EQ(r.d.s.state(), fsm_state::Disconnected);
 }
 
@@ -2160,7 +2102,7 @@ TEST_P(EmitNumber106, AssignFails_MarkCleared) {
     r.at(due);
 
     EXPECT_FALSE(session_test_access::emit_in_flight(r.session())) << "the emit's mark is set";
-    EXPECT_EQ(started_since(r, type_of(e), mark), 0U) << "the emit was written";
+    EXPECT_EQ(r.started_since(type_of(e), mark), 0U) << "the emit was written";
     EXPECT_EQ(r.d.s.state(), fsm_state::Disconnected);
 }
 
@@ -2193,7 +2135,7 @@ TEST_P(EmitNumber106, GiveUpWhileStored_EndingBoundSpawnFails_NoLogout) {
     r.d.s.drain();
 
     EXPECT_EQ(gate->parked, 0U) << "the store call did not return";
-    EXPECT_EQ(started_since(r, kLogout, mark), 0U) << "a Logout was started";
+    EXPECT_EQ(r.started_since(kLogout, mark), 0U) << "a Logout was started";
     EXPECT_FALSE(session_test_access::emit_in_flight(r.session())) << "the emit's mark is set";
     EXPECT_EQ(r.d.s.state(), fsm_state::Disconnected);
 }

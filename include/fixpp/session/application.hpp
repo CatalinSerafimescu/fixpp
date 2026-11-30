@@ -80,8 +80,11 @@ public:
 
     // fromAdmin: inbound admin message (MsgType 0/1/2/3/4/5), after FSM
     //   processing (FR-004). Default: accept.
-    //   return {} (value) ⇒ accepted; return unexpected(e) ⇒ engine emits
-    //   session Reject(35=3) to the peer (FR-005).
+    //   return {} (value) ⇒ accepted; return unexpected(e) ⇒ the engine may
+    //   emit a session Reject(35=3) to the peer (FR-005).
+    //   spec/behaviors-and-limitations.md, B-107-1, names the routes of a
+    //   received Logout on which it emits none (107 (B126, fixpp#719),
+    //   rulings R8 and R41 (3), claim-ok: ruling ids).
     virtual fixpp::core::expected_t<void> fromAdmin(
         const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& /*msg*/,
         const SessionId& /*id*/) {

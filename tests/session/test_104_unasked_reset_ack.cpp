@@ -591,9 +591,21 @@ TEST(UnaskedResetAck104, Mtls_Unauthorised_NoReset) {
         auto& s = r.s;
         ASSERT_TRUE(r.open_to_logon_sent()) << "setup: the session did not reach LogonSent";
         // A Logout in LogonSent ends the first connection; reset_on_logout is off, so it
-        // makes no reset.
+        // makes no reset. 107 (B126, fixpp#719), ruling R33 (claim-ok: the Supersession table's
+        // required ruling id): arm S runs its Logout branch whatever the knob, so its mTLS gate
+        // refuses the first connection, which has no live identity, and emits the gate's event.
+        // The twin therefore counts the event only after a mark taken once that connection has
+        // ended, and the ring must not wrap between the mark and the read, so the count stays
+        // exact.
         (void)s.feed(r.peer("5", 2));
         ASSERT_EQ(s.state(), fsm_state::Disconnected) << "setup: the first connection did not end";
+        auto const gate_events = [&s] {
+            return std::ranges::count_if(s.session->recent_events(), [](auto const& ev) {
+                return std::holds_alternative<
+                    fixpp::session::session_event_compid_authorization_failed>(ev);
+            });
+        };
+        auto const gate_mark = gate_events();
         auto rc_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
                                      s.session->drive_reconnect(), asio::use_future);
         ASSERT_TRUE(s.pump_until([&] { return rg::Scene::ready(rc_fut); }))
@@ -606,8 +618,9 @@ TEST(UnaskedResetAck104, Mtls_Unauthorised_NoReset) {
         auto const tos = reset_tos(r.log());
         EXPECT_EQ(tos, (std::vector<Numbers>{{.in = 2, .out = 1}}))
             << "reset_to calls: " << tos.size();
-        EXPECT_FALSE(t104::compid_authorization_failed(*s.session))
-            << "an authorisation-failed event";
+        EXPECT_LT(s.session->recent_events().size(), fixpp::session::kSessionEventRingCapacity)
+            << "setup: the event ring wrapped after the mark";
+        EXPECT_EQ(gate_events(), gate_mark) << "an authorisation-failed event";
     }
 }
 

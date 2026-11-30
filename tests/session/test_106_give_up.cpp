@@ -60,7 +60,7 @@ using ns = std::chrono::nanoseconds;
 using expected_void = fixpp::core::expected_t<void>;
 
 constexpr std::string_view kGiveUpText = "TestRequest unanswered";
-constexpr std::string_view kGiveUpTextPrefix = "TestRequest unanswered, TestReqID ";
+using t106::kGiveUpTextPrefix;
 
 enum class scene : std::uint8_t {
     test_request_blocked,     // the loop's TestRequest write held

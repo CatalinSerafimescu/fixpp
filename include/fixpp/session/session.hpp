@@ -1560,12 +1560,17 @@ private:
     [[nodiscard]] inbound_result_t on_inbound_active_sequence_reset_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route) noexcept;
-    // fixpp#537 (D-537-8): `hdr` is read for a Heartbeat that opens the gap.
+    // fixpp#537 (D-537-8): `hdr` is read for a Heartbeat that opens the gap. 107 (B126,
+    // fixpp#719), ruling R7 (claim-ok: a ruling id): `frame` and `route` reach a too-high
+    // Logout's fromAdmin (on_inbound_active_too_high_logout_).
     [[nodiscard]] inbound_result_t on_inbound_active_too_high_(
-        bool tic, fixpp::session::detail::FrameHeader const& hdr, seqnum_t next_expected,
-        seqnum_t seq) noexcept;
+        bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+        inbound_route const& route, seqnum_t next_expected, seqnum_t seq) noexcept;
+    // 107 (B126, fixpp#719; data-model E-4, E-8): `frame` and `route` reach the receipt
+    // sub-arm, to which Arm D and the stage-1 deadline calls hand a refused 35=5 frame.
     [[nodiscard]] inbound_continue_t on_inbound_active_poss_dup_(
-        bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept;
+        bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+        inbound_route const& route) noexcept;
     // fixpp#537 (.specify/536-537-538-recovery-liveness.md §4.3, D-537-1 and D-537-2)
     // supersedes this arm's ending of the session at a second frame above NextNumIn while a
     // resend is outstanding: the frame is ignored.
@@ -1578,6 +1583,30 @@ private:
     [[nodiscard]] inbound_result_t on_inbound_active_logout_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route) noexcept;
+    // 107 (B126, fixpp#719; data-model E-1): the too-low peer Logout, one of the frames the receipt
+    // sub-arm below takes: MsgType(35) 5, a MsgSeqNum(34) that parses, is not 0 and is below
+    // NextNumIn, no PossDupFlag(43)=Y, and sequence validation on. A caller reaches it with no
+    // ending wait armed: an armed wait routes a 35=5 frame to on_inbound_ending_response_ first.
+    [[nodiscard]] bool is_receipt_too_low_logout_(
+        fixpp::session::detail::FrameHeader const& hdr) const noexcept;
+    // 107 (B126, fixpp#719; research decisions D1 to D5; data-model E-2 to E-4): the receipt
+    // sub-arm, beside on_inbound_active_logout_, for a received peer Logout that ends the session
+    // on the route its caller hands over; at the gap deadline resend_gap_deadline_ hands it the
+    // frame with the deadline's Text(58). Re-derive the callers: `git grep -n
+    // 'on_inbound_active_too_low_logout_(' -- src`. Absorbed during an ending
+    // in progress (W-8); otherwise it owns the receipt, claims a pending too-high mark, writes the
+    // Logout through inbound_logout_leaf_ (the reply kind; text is its Text(58)), emits the
+    // sequence_numbers_reset event in Active, calls fromAdmin when from_admin is set (a reject adds
+    // the best-effort Reject), records Disconnected and, under reset_on_logout unless fromAdmin
+    // rejected or threw, runs FIXPP_RECEIVED_LOGOUT_RESET_POINT. It persists nothing and does not
+    // advance NextNumIn. from_admin is the frame class's (data-model E-3 step 4, E-8), which each
+    // caller passes. 107 (B126, fixpp#719), ruling R9 (claim-ok: a ruling id; data-model E-12):
+    // absorbs is false for the validation-off callers, which apply no W-8 absorption (E-12's
+    // step 0); the recipe above finds them.
+    [[nodiscard]] inbound_result_t on_inbound_active_too_low_logout_(
+        bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+        inbound_route const& route, std::string_view sending_time, std::string_view text,
+        bool from_admin, bool absorbs = true) noexcept;
     [[nodiscard]] inbound_result_t on_inbound_active_from_admin_failed_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr,
         fixpp::core::expected_t<dispatch_outcome> cb_r) noexcept;
@@ -1600,9 +1629,15 @@ private:
     // NextNumIn can take while a resend is outstanding without ending the session. nullopt:
     // not expired, the caller goes on. Otherwise the caller returns the value at once: the
     // session has sent a Logout with a Text(58), where it could be built, and is
-    // Disconnected. Off when HeartBtInt <= 0 or the session has no clock.
+    // Disconnected. Off when HeartBtInt <= 0 or the session has no clock. 107 (B126,
+    // fixpp#719; data-model E-4): a caller that passes receipt_route (and the frame) hands the
+    // peer's Logout to on_inbound_active_too_low_logout_ past the deadline, with the deadline's
+    // Text(58) as its Logout's and receipt_from_admin as its from_admin; with none the deadline's
+    // own ending runs, as before.
     [[nodiscard]] inbound_continue_t resend_gap_deadline_(
-        bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept;
+        bool tic, fixpp::session::detail::FrameHeader const& hdr,
+        std::span<const std::byte> receipt_frame = {}, inbound_route const* receipt_route = nullptr,
+        bool receipt_from_admin = true) noexcept;
     // fixpp#537 (D-537-6, D-537-8): the in-sequence TestReqID(112) disposition for a
     // Heartbeat that does not advance NextNumIn, by classify_test_req_id_ (105, ruling D-d).
     // False only for a mismatch, and the session is then Disconnected. The caller tests that a
@@ -1970,7 +2005,11 @@ private:
         engine_stop_requested_ = true;
         replay_gate_.wake_all();
         // 103 (research D4.4, D4.6): engine stop claims a pending mark and wakes the bound.
-        claim_peer_logout_none_();
+        // 107 (B126, fixpp#719), ruling R20 (claim-ok: a ruling id; data-model E-13's row): this
+        // claim reads no veto and records nothing; a record no Logout in flight can still act on
+        // is dropped.
+        (void)claim_peer_logout_none_();
+        drop_owed_claim_unless_in_flight_();
         // 106 (data-model E-3, the wakers): Engine::stop()'s step 1 wakes the connection bound,
         // which leaves on the closing_or_stopped_() term.
         wake_connection_bound_();
@@ -1979,13 +2018,88 @@ private:
     // ── 103 (fixpp#577, research D4.2 to D4.6) — a too-high Logout ─────────────
     // The pending-Logout mark: the too-high Logout's MsgSeqNum S, its arrival time, and
     // the phase (data-model "Pending-Logout mark"). Session strand only.
+    // 107 (B126, fixpp#719), ruling R9 (U-7; claim-ok: a ruling id; data-model E-10, E-13): the
+    // veto, set when the receipt's fromAdmin rejects the too-high Logout; the bound's
+    // acknowledgement then writes no reset and the Reject (RefSeqNum(45) = seq) after its Logout.
+    // Only the setter's whole-struct assignment clears it.
     struct peer_logout_mark {
         enum class phase_t : std::uint8_t { none, pending, acking };
         seqnum_t seq = 0;
         fixpp::core::steady_time_point at;
         phase_t phase = phase_t::none;
+        bool vetoed = false;
     };
     peer_logout_mark peer_logout_;
+    // 107 (B126, fixpp#719), rulings R26 to R28 and R30 (1) (claim-ok: ruling ids; data-model
+    // E-13): the owed claim record, one field for both owed kinds. A claim that moved a pending
+    // mark records what its claiming Logout owes: `reset` for an unvetoed mark under
+    // reset_on_logout, `reject` for a vetoed one (its Reject's RefSeqNum(45) is `ref`). The record
+    // is actionable once the session's Logout in flight has its MsgSeqNum: `numbered` is cleared
+    // where a writer takes the Logout owner (`git grep -n 'logout_in_flight_ = true' --
+    // src/session`) and set at that writer's assignment point (the success of its assign_outbound),
+    // so a claim made after the number is actionable at once. A consumer takes the record with
+    // take_owed_claim_(), which clears it, and acts on an actionable one only. Re-derive the
+    // writers and consumers: `git grep -n 'owed_claim_' -- src include`. Session strand only.
+    struct owed_claim_record {
+        enum class kind_t : std::uint8_t { none, reset, reject };
+        kind_t kind = kind_t::none;
+        bool numbered = false;
+        seqnum_t ref = 0;
+    };
+    owed_claim_record owed_claim_;
+    // What a claim of the mark did: whether it moved a pending mark to `none`, and the mark's veto
+    // only when it did (ruling R20, claim-ok: a ruling id; the veto outlives the phase, so a claim
+    // that moved no mark reports none).
+    struct mark_claim {
+        bool moved = false;
+        bool vetoed = false;
+    };
+    // Records the owed outcome of an acknowledging claim (data-model E-13's field row).
+    void record_owed_claim_(mark_claim const c) noexcept {
+        if (!c.moved) {
+            return;
+        }
+        if (c.vetoed) {
+            owed_claim_.kind = owed_claim_record::kind_t::reject;
+            owed_claim_.ref = peer_logout_.seq;
+        } else if (cfg_.reset_on_logout) {
+            owed_claim_.kind = owed_claim_record::kind_t::reset;
+        }
+    }
+    // The consumer's read and clear, with no suspension between: the record when it is
+    // actionable, otherwise kind `none`; the field is left `none` either way.
+    [[nodiscard]] owed_claim_record take_owed_claim_() noexcept {
+        owed_claim_record r = owed_claim_;
+        owed_claim_.kind = owed_claim_record::kind_t::none;
+        if (!r.numbered) {
+            r.kind = owed_claim_record::kind_t::none;
+        }
+        return r;
+    }
+    // An ending that owes nothing drops a leftover record, except while a Logout is in flight: that
+    // Logout's writer, or the consumer that joins it, takes it (ruling R28 (3), claim-ok: a ruling
+    // id; E-13's last row: an owed reset already outstanding runs once). Re-derive the endings:
+    // `git grep -n 'drop_owed_claim_unless_in_flight_()' -- src include`.
+    void drop_owed_claim_unless_in_flight_() noexcept {
+        if (!logout_in_flight_) {
+            owed_claim_.kind = owed_claim_record::kind_t::none;
+        }
+    }
+    // The writer's assignment point (data-model E-13): its Logout has its MsgSeqNum.
+    void note_claiming_logout_numbered_() noexcept { owed_claim_.numbered = true; }
+    // 107 (rulings R26, R27; claim-ok: ruling ids): the reset point of an owed claim reset whose
+    // consumer holds no receipt marker. Re-derive the consumers:
+    // `git grep -n 'enter_owed_reset_point_()' -- src`. A receipt reset point already reached on
+    // this connection (the marker `reached`) runs no second unit; otherwise the marker moves to
+    // `reached` and the caller runs the unit, so a receipt arm that reaches its own reset point
+    // later runs none.
+    [[nodiscard]] bool enter_owed_reset_point_() noexcept {
+        if (logout_seen_ == receipt_marker::reached) {
+            return false;
+        }
+        mark_reset_point_reached_();
+        return true;
+    }
     // The bound's wake (research D4.4): published by the bound and cleared in its body
     // when its race ends; on an exception exit before that clear, a frame-local clearer
     // clears it while the exception unwinds the frame (data-model "Pending-Logout mark").
@@ -2030,21 +2144,36 @@ private:
     // FR-021's crossing clause), the acknowledgement at once (D4.5), returned as the frame's
     // result; otherwise the mark and its bound when
     // the phase is `none`, and nullopt, so the caller goes on (route (a) to fixpp's own
-    // ResendRequest, route (b) to the frame's end).
+    // ResendRequest, route (b) to the frame's end). 107 (B126, fixpp#719), ruling R7 (claim-ok: a
+    // ruling id; research decision D11; data-model E-10): both callers hand over the frame and
+    // its route. The immediate acknowledgement hands them to acknowledge_peer_logout_; the
+    // mark-setting branch sets the mark, then calls fromAdmin, then spawns the bound.
     [[nodiscard]] asio::awaitable<std::optional<fixpp::core::expected_t<void>>>
-    on_inbound_active_too_high_logout_(bool tic, seqnum_t seq) noexcept;
+    on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte> frame,
+                                       fixpp::session::detail::FrameHeader const& hdr,
+                                       inbound_route const& route, seqnum_t seq) noexcept;
     // The acknowledgement (research D4.5): the in-sequence route's Logout, its event and its
-    // Disconnected.
+    // Disconnected. 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id; R1's order;
+    // data-model E-10): with a frame (the immediate acknowledgement, route set) fromAdmin runs
+    // after the event and before Disconnected; with none (the bound) no fromAdmin runs and the
+    // mark's veto is read instead.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> acknowledge_peer_logout_(
-        bool tic) noexcept;
+        bool tic, std::span<const std::byte> frame = {},
+        fixpp::session::detail::FrameHeader const* hdr = nullptr,
+        inbound_route const* route = nullptr) noexcept;
     // Research D4.3: close_filled_resend_gap_(), then the bound's wake when N passes S.
     void note_inbound_advance_() noexcept;
-    // Research D4.6's `pending → none` claim, with the bound's wake.
-    void claim_peer_logout_none_() noexcept {
+    // Research D4.6's `pending → none` claim, with the bound's wake. 107 (B126, fixpp#719), ruling
+    // R20 (claim-ok: a ruling id; tasks T112): it reports whether it moved a pending mark, and the
+    // mark's veto only when it did.
+    mark_claim claim_peer_logout_none_() noexcept {
+        mark_claim c;
         if (peer_logout_.phase == peer_logout_mark::phase_t::pending) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
+            c = mark_claim{.moved = true, .vetoed = peer_logout_.vetoed};
         }
         wake_peer_logout_bound_();
+        return c;
     }
     void wake_peer_logout_bound_() noexcept {
         if (peer_logout_wake_) {
@@ -2287,6 +2416,25 @@ private:
             return;
         }
         record_state_transition_(fsm_state::Disconnected);
+        // 107 (B126, fixpp#719), ruling R10 (U-13; claim-ok: a ruling id; data-model E-13): a
+        // silent ending owes nothing.
+        drop_owed_claim_unless_in_flight_();
+    }
+    // 107 (B126, fixpp#719), ruling R8 (claim-ok: a ruling id; plan I-1; data-model E-11): fixpp's
+    // own Logout is on the wire or being written, so fixpp is the logout initiator and a rejecting
+    // fromAdmin writes no Reject after it (FIX 4.4 Vol. 2, p. 25). True while an ending wait armed
+    // after Active is open, in LogoutSent, and while the session's Logout owner is held. At a
+    // frame's entry the owner can be held only by a writer outside that frame's dispatch: the pump
+    // finishes a frame before it starts the next, and it drains frames while the bound
+    // acknowledges. A site reads it at its entry, before its own leaf takes the owner and before
+    // resolve_ending_wait_ ends a wait. Re-derive the owner's writers with
+    // `git grep -n 'logout_in_flight_ = true' -- src/session`, the leaf's callers with
+    // `git grep -n 'inbound_logout_leaf_(' -- src`, and the readers with
+    // `git grep -n 'own_logout_on_the_wire_(' -- src`.
+    [[nodiscard]] bool own_logout_on_the_wire_() const noexcept {
+        return (ending_wait_.phase == ending_wait_state::phase_t::armed &&
+                ending_wait_.from_active()) ||
+               fsm_state_ == fsm_state::LogoutSent || logout_in_flight_;
     }
     // The peer's Logout during a wait armed after Active (research D2 item 3): at NextNumIn the
     // in-sequence route (check_inbound, then on_inbound_active_logout_), off NextNumIn its own.

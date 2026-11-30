@@ -1164,6 +1164,13 @@ bytes, which is well-defined C++, and anyone can call the function. The restrict
 comment and the records describe is then false.
 - A user-provided private default constructor does not help.
 - A deleted copy and move is still accepted by clang's `bit_cast`.
+- **A second forgeable case:** a key is also forgeable when it is an implicit-lifetime type *and* a
+  non-friend can copy it. Implicit object creation (`std::start_lifetime_as`, for example) yields an
+  lvalue, which a by-value parameter then copies.
+- **The library's own forwarding is a variant of the same hole.** `std::expected`'s in-place
+  constructor, or `std::make_shared`, copies a key with a private copy constructor inside the
+  standard library, where the friendship does not reach, so the friend's own code stops compiling or
+  is tempted to reopen the copy. Build the prvalue in the friend's scope and move it into the result.
 
 - **Trigger:** you write or review a tag or key type whose only purpose is to limit who can call a
   function, or a record that claims "only `X` can …" on the strength of one.
@@ -1179,16 +1186,42 @@ comment and the records describe is then false.
     to fail. Build on MSVC as well as gcc and clang.
   - In the records, state the key's conditions. Never list "the only other routes": a list of
     escape routes is a claim, and every entry in it can be wrong.
-- **Scanning heuristic:** grep the headers for a type named `*_token`, `*_key` or `passkey` with a
-  private default constructor and a `friend`, then check `std::is_trivially_copyable_v` on it.
+- **Scan by trait, not by name** (the W1 design note `.specify/688-707-559-wire-headroom-token.md`
+  §2.2). A passkey is a class whose only purpose is to be named as a parameter and whose constructor
+  only a friend may call; a hit is a candidate only if its class is empty (no non-static data member)
+  and has no member function but its constructors. The recipe is the union of two lists, then a
+  compile:
+  1. `git grep -n -E 'friend ' -- include`: every friend declaration, of a class or of a function. A
+     `friend (class|struct)` grep misses a key whose only friend is a function.
+  2. `git grep -n -E '(_key|_token|_tag|passkey)\b[^;(]*\{' -- include | grep -E 'struct|class'`:
+     the name scan, for a key that befriends nothing.
+  3. One TU that includes each candidate's header and evaluates `std::is_trivially_copyable_v`, a
+     `bit_castable` concept and `__builtin_is_implicit_lifetime` on each.
+  - **Self-check:** lists 1 and 2 together must name every type the census dispositions, its own
+    findings included. A recipe that misses one of its own findings reports clean because it cannot
+    report anything else.
 - **Instance (104-sequence-reset-fidelity, PR #706, Gate B rounds 1 and 2).**
   - `SeqnumManager::freeze_key` in `include/fixpp/session/seqnum_manager.hpp` was empty and
     trivially copyable, so the claim that only `Session` can freeze the numbers was false. The fix
     is `57cf067a`.
   - Round 2 found that both escape routes round 1's records had enumerated were wrong. They were
     fixed by deleting the list (`c6755592`).
-  - The sibling `group_writer_token` in `include/fixpp/wire/writer.hpp` has the same shape:
-    fixpp#707.
+  - The sibling `group_writer_token` in `include/fixpp/wire/writer.hpp` had the same shape:
+    fixpp#707, the instance below.
+- **Instance (lane W1, PR #739, squash `38f392f2`; fixpp#707).**
+  - `wire::group_writer_token` (`include/fixpp/wire/writer.hpp`) was trivially copyable, so
+    `std::bit_cast` could make one outside `Writer` (D-707-1). Its copy constructor is now
+    user-provided and private; `std::in_place` would copy the token inside the standard library, so
+    `Writer::open_group` builds the `group_writer` in its own scope and moves it into the result (the
+    forwarding variant above).
+  - The trait census found `dict::detail::snapshot_key` (`include/fixpp/dict/dictionary_snapshot.hpp`)
+    in the same shape (D-707-2). Its only friend is a function, `make_dictionary_snapshot`, so the
+    name-and-`friend class` scan this class used to give could not list it.
+  - `snapshot_key` is passed through `std::make_shared`, which would copy it outside the friend:
+    the same forwarding variant, closed the same way.
+  - The pins: `group_writer_token`'s in `tests/wire/type_shape_pins_test.cpp`, against a same-shape
+    replica; `snapshot_key`'s in `tests/dictionary/dictionary_snapshot_test.cpp`; each with the
+    implicit-lifetime conjunction where the compiler offers the trait.
 - **Sibling.** Class 17 (trust keyed on a textual proxy): a check that admits whatever shares the
   proxy. Here the proxy is the key's type, and its bytes are the forgery.
 

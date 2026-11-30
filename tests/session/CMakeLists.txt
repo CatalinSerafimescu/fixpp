@@ -508,6 +508,21 @@ target_link_libraries(session_106_tests PRIVATE fixpp::config_toml)
 target_compile_definitions(session_106_tests PRIVATE
   FIXPP_CONFIG_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/config/fixtures")
 
+# 107-too-low-peer-logout (tasks.md T008): the feature's Session cells, in
+# add_session_105_bucket's shape, so `ctest -L 107 --no-tests=error` selects them. Each cell task
+# appends its cells to its file.
+add_session_105_bucket(session_107_tests "session;107"
+  test_107_too_low_peer_logout.cpp                                      # 107 T008
+)
+# 107 T040: TooLowPeerLogout107.Toml_ResetOnLogout_Resets drives the SessionConfig load_toml_config
+# returns.
+target_link_libraries(session_107_tests PRIVATE fixpp::config_toml)
+# MSVC C1128: under the debug configuration this TU's section count exceeds the default
+# COFF object-format limit. /bigobj lifts the 2^16 cap.
+target_compile_options(session_107_tests PRIVATE
+  $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
+)
+
 # 103 T023: test_reset_seqnum_policy_matrix.cpp's AS5 cells use mock_reconnect_factory.hpp's
 # FaultStoreFactory, whose header includes the mock transport.
 set_source_files_properties(test_reset_seqnum_policy_matrix.cpp PROPERTIES

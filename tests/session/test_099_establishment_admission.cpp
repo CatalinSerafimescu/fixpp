@@ -17,6 +17,13 @@
 // validating or not; and a frame with two MsgTypes is refused in establishment on every session
 // (D6, FR-006, superseding 099 E-7's non-validating paragraph), so the off twin's `D…A` and `0…A`
 // with Logon fields disconnect as the validating rows do.
+//
+// 107-too-low-peer-logout (B126, fixpp#719) supersedes the fromAdmin reading of the rows marked
+// "107 (R7, FR-010)" (claim-ok: a ruling id): a received peer Logout that ends the session
+// reaches fromAdmin once. In LogonSent that is research row A3 (this rig leaves reset_on_logout
+// off, and no mTLS identity is refused); in LogoutSent row A7, which takes the frame by its first
+// 35 (101 FR-004), so `5…D` too. LogonSent refuses `5…D` before reading it as a Logout (row A5),
+// so that row has none.
 
 #include <gtest/gtest.h>
 
@@ -116,7 +123,8 @@ const KeyedRow kLogonSent[] = {
      .input = "TestRequest missing 112",
      .t = "R 1/112 1 45=1 | stays | k | app=0 adm=0"},
     {.cell = "LS-admin", .input = "TestRequest", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "LS-admin", .input = "Logout", .t = "- | Disc | k | app=0 adm=0"},
+    // 107 (R7, FR-010): row A3 (claim-ok: a ruling id)
+    {.cell = "LS-admin", .input = "Logout", .t = "- | Disc | k | app=0 adm=1"},
 };
 
 const KeyedRow kLogoutSent[] = {
@@ -126,8 +134,8 @@ const KeyedRow kLogoutSent[] = {
     {.cell = "LO-a", .input = "rep35 D..A past", .t = "- | stays | k | app=0 adm=0"},
     // 101 FR-004
     {.cell = "LO-a", .input = "rep35 D..5 past", .t = "- | stays | k | app=0 adm=0"},
-    // 101 FR-004
-    {.cell = "LO-a", .input = "rep35 5..D past", .t = "- | Disc | k | app=0 adm=0"},
+    // 101 FR-004; 107 (R7, FR-010): row A7 (claim-ok: a ruling id)
+    {.cell = "LO-a", .input = "rep35 5..D past", .t = "- | Disc | k | app=0 adm=1"},
     {.cell = "LO-a", .input = "rep35 0..D past", .t = "- | stays | k | app=0 adm=0"},
     {.cell = "LO-a", .input = "rep35 3..D past", .t = "- | stays | k | app=0 adm=0"},
     {.cell = "LO-a", .input = "rep35 4..D past", .t = "- | stays | k | app=0 adm=0"},
@@ -175,7 +183,8 @@ const KeyedRow kLogoutSent[] = {
     {.cell = "LO-admin", .input = "Heartbeat", .t = "- | stays | k | app=0 adm=0"},
     {.cell = "LO-admin", .input = "TestRequest missing 112", .t = "- | stays | k | app=0 adm=0"},
     {.cell = "LO-admin", .input = "TestRequest", .t = "- | stays | k | app=0 adm=0"},
-    {.cell = "LO-admin", .input = "Logout", .t = "- | Disc | k | app=0 adm=0"},
+    // 107 (R7, FR-010): row A7 (claim-ok: a ruling id)
+    {.cell = "LO-admin", .input = "Logout", .t = "- | Disc | k | app=0 adm=1"},
 };
 
 class W9NotConnected : public testing::TestWithParam<KeyedCell> {};
@@ -280,7 +289,8 @@ const KeyedRow kLogonSentOff[] = {
     {.cell = "LS-admin", .input = "Heartbeat", .t = "- | Disc | k | app=0 adm=0"},
     {.cell = "LS-admin", .input = "TestRequest missing 112", .t = "- | Disc | k | app=0 adm=0"},
     {.cell = "LS-admin", .input = "TestRequest", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "LS-admin", .input = "Logout", .t = "- | Disc | k | app=0 adm=0"},
+    // 107 (R7, FR-010): row A3 (claim-ok: a ruling id)
+    {.cell = "LS-admin", .input = "Logout", .t = "- | Disc | k | app=0 adm=1"},
 };
 
 const KeyedRow kLogoutSentOff[] = {
@@ -290,8 +300,8 @@ const KeyedRow kLogoutSentOff[] = {
     {.cell = "LO-a", .input = "rep35 D..A past", .t = "- | stays | k | app=0 adm=0"},
     // 101 FR-004
     {.cell = "LO-a", .input = "rep35 D..5 past", .t = "- | stays | k | app=0 adm=0"},
-    // 101 FR-004
-    {.cell = "LO-a", .input = "rep35 5..D past", .t = "- | Disc | k | app=0 adm=0"},
+    // 101 FR-004; 107 (R7, FR-010): row A7 (claim-ok: a ruling id)
+    {.cell = "LO-a", .input = "rep35 5..D past", .t = "- | Disc | k | app=0 adm=1"},
     {.cell = "LO-a", .input = "rep35 0..D past", .t = "- | stays | k | app=0 adm=0"},
     {.cell = "LO-a", .input = "rep35 3..D past", .t = "- | stays | k | app=0 adm=0"},
     {.cell = "LO-a", .input = "rep35 4..D past", .t = "- | stays | k | app=0 adm=0"},
@@ -337,7 +347,8 @@ const KeyedRow kLogoutSentOff[] = {
     {.cell = "LO-admin", .input = "Heartbeat", .t = "- | stays | k | app=0 adm=0"},
     {.cell = "LO-admin", .input = "TestRequest missing 112", .t = "- | stays | k | app=0 adm=0"},
     {.cell = "LO-admin", .input = "TestRequest", .t = "- | stays | k | app=0 adm=0"},
-    {.cell = "LO-admin", .input = "Logout", .t = "- | Disc | k | app=0 adm=0"},
+    // 107 (R7, FR-010): row A7 (claim-ok: a ruling id)
+    {.cell = "LO-admin", .input = "Logout", .t = "- | Disc | k | app=0 adm=1"},
 };
 
 class W9NotConnectedOff : public testing::TestWithParam<KeyedCell> {};
