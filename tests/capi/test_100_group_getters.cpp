@@ -689,34 +689,90 @@ fixpp::wire::OffsetTable::Config raised_caps() {
     return {.max_offset_entries = 4U * kPastInstanceCap,
             .max_group_entries_per_instance = 4U * kPastInstanceCap};
 }
-read_out d7_nested(std::uint16_t tag, bool repeat) {
-    static std::vector<std::byte> const buf = frame44(oversized_instance(kPastInstanceCap,
-                                                                         "802=1\x01"
-                                                                         "523=S\x01"
-                                                                         "803=1\x01"));
+// D7: a nested sub-table over its entry cap (R-W2-28). The sub-table is built under the root's
+// Config (W2 D-667-1), so it exceeds the root's entry cap only where it holds more entries than
+// the root does over the same bytes: group 690 is delimited by RawData(96) with RawDataLength(95)
+// a member, so the root reads instance 2's 96 whole by the 95 of instance 1, while the sub-table
+// over instance 2 alone splits that value at each SOH. In that instance, 700 is a registered
+// nested group the value carries and 58 is a scalar the split value carries. After the reads of
+// `tag`, a read of 700 on the same cursor must answer the sub-build's failure, which only a
+// sub-table that failed on that cap gives; under a raised entry cap the same 700 read completes.
+fixpp::dict::table_view d7_data_split_tv() {
+    fixpp::dict::table_view_builder b;
+    b.add_valid("U", 35).add_valid("U", 690);
+    b.set_group_first(690, 96).add_group_member(690, 96).add_group_member(690, 95);
+    b.add_group_member(690, 700);
+    b.set_group_first(700, 701).add_group_member(700, 701);
+    return std::move(b).build();
+}
+std::vector<std::byte> d7_data_split_frame() {
+    std::string value = std::string{"a\x01"} +
+                        "700=1\x01"
+                        "701=x\x01";
+    for (int i = 0; i < 10; ++i) {
+        value += "58=f\x01";
+    }
+    value += "58=g";
+    return frame44(std::string{"35=U\x01"
+                               "690=2\x01"
+                               "96=x\x01"
+                               "95="} +
+                   std::to_string(value.size()) +
+                   "\x01"
+                   "96=" +
+                   value +
+                   "\x01"
+                   "58=t\x01");
+}
+// The root's entry cap: at least the root's own entries, fewer than the sub-table's.
+constexpr std::size_t kD7RootEntryCap = 10;
+// The nested getter for `tag` in instance 1 of 690 under `entry_cap`, read twice when `repeat`;
+// `then_700`, when non-null, receives a read of 700 made on the same cursor after those reads.
+read_out d7_data_split_read(std::uint16_t tag, bool repeat, std::size_t entry_cap,
+                            read_out* then_700) {
+    auto const tv = d7_data_split_tv();
+    auto const buf = d7_data_split_frame();
     auto const fv = fixpp::wire::test::make_frame_view(buf);
     if (!fv) {
         ADD_FAILURE() << "setup: frame";
         return {};
     }
     std::pmr::monotonic_buffer_resource arena;
-    Parser<access_mode::Index> parser{fix44().tv};
-    auto const mv = parser.parse(*fv, &arena, raised_caps());
+    Parser<access_mode::Index> parser{tv};
+    auto const mv = parser.parse(*fv, &arena,
+                                 fixpp::wire::OffsetTable::Config{.max_offset_entries = entry_cap});
     if (!mv) {
-        ADD_FAILURE() << "setup: the raised caps admit the frame";
+        ADD_FAILURE() << "setup: the root fits entry cap " << entry_cap;
         return {};
     }
     inbound_handle const h{*mv};
-    auto const outer = get_group(h.ptr(), 453);
-    if (outer.rc != FIXPP_ERR_OK || outer.count != 1U) {
-        ADD_FAILURE() << "setup: the outer read with raised caps: " << rc_name(outer.rc);
+    auto const outer = get_group(h.ptr(), 690);
+    if (outer.rc != FIXPP_ERR_OK || outer.count != 2U) {
+        ADD_FAILURE() << "setup: the outer read: " << rc_name(outer.rc) << ", count "
+                      << outer.count;
         return {};
     }
-    auto const r1 = get_nested(outer.g, 0, tag);
-    if (!repeat) {
-        return r1;
+    auto r = get_nested(outer.g, 1, tag);
+    if (repeat) {
+        r = get_nested(outer.g, 1, tag);
     }
-    return get_nested(outer.g, 0, tag);
+    if (then_700 != nullptr) {
+        *then_700 = get_nested(outer.g, 1, 700);
+    }
+    return r;
+}
+read_out d7_nested(std::uint16_t tag, bool repeat) {
+    read_out twin_700;
+    (void)d7_data_split_read(700, false, 100, &twin_700);
+    EXPECT_EQ(twin_700.rc, FIXPP_ERR_OK)
+        << "setup: under a raised entry cap the 700 read completes: " << rc_name(twin_700.rc);
+    EXPECT_EQ(twin_700.count, 1U) << "setup: under a raised entry cap, one 700 instance";
+    read_out reach_700;
+    auto const r = d7_data_split_read(tag, repeat, kD7RootEntryCap, &reach_700);
+    EXPECT_EQ(reach_700.rc, FIXPP_ERR_WIRE_LIMIT_EXCEEDED)
+        << "setup: the sub-table that served the read failed on the root's entry cap: "
+        << rc_name(reach_700.rc);
+    return r;
 }
 // Reads NoPartySubIDs(802) from instance 0 `reads` times on one view; each read must answer the
 // one nested instance with its members PartySubID(523) = "S" and PartySubIDType(803) = 1.
@@ -753,10 +809,10 @@ void expect_d7i_nested_ok(int reads) {
 }
 TEST(GroupGetters100, D7i_NestedReadInheritsRootCaps_Ok) { expect_d7i_nested_ok(1); }
 TEST(GroupGetters100, D7i_NestedReadInheritsRootCaps_RepeatOk) { expect_d7i_nested_ok(2); }
-// US2.5's D7 origin: a present scalar in the same instance.
+// US2.5's D7 origin: a present scalar in the instance whose sub-table failed (`d7_nested`).
 TEST(GroupGetters100, US2_5_NestedPresentScalarD7_TypeMismatch) {
-    expect_code(d7_nested(447, false), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar first");
-    expect_code(d7_nested(447, true), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar repeat");
+    expect_code(d7_nested(58, false), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar first");
+    expect_code(d7_nested(58, true), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar repeat");
 }
 
 // ── D10 (FR-007): the group cache records only completed reads ─────────────────────

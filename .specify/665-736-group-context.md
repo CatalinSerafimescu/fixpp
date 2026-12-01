@@ -1857,6 +1857,7 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §5.5 item 10 | pin (its three mutants) | P10b's fix | — |
 | §6.3 item 1 (the flipped `D7i_` cells) | RED | P2's fix | — |
 | §6.3 item 2 (`D7ii_` cells) | control | P2's fix | — |
+| R-W2-28's five re-targeted D7 cells (`GroupGetters100.US2_5_NestedPresentScalarD7_TypeMismatch`; `GroupReadStatus100.D11_NestedAbsentD7_NotFailed`, `_NestedPresentScalarD7_NotFailed`, `T039_D11_Control_NestedAbsentD7_OkNotAGroup`, `_NestedPresentScalarD7_OkNotAGroup`) | pin (the mutant that drops `resolve_nested_result`'s not-registered-or-absent return) | none: re-targeted at the start of P4, no fix; read on the commit that re-targets them | — |
 | §7.4 items 1, 2 | RED | P3's fix | — |
 | §7.4 items 3, 4b | pin (3: a context-checked failed-row rule; 4b: the skip-null mutant) | P3's fix | — |
 | §7.4 items 4, 5 | control | P3's fix | — |
