@@ -355,12 +355,12 @@ the binaries of the shape re-pins (T025) with their filters.
 
 ### Re-pins (before the code)
 
-- [ ] T024 [P] `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
+- [X] T024 [P] `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
   `tests/capi/error_surface_test.cpp`: add the `wire_field_value_empty` slot's row (name, and C code
   `FIXPP_ERR_WIRE_CONFORMANCE`) as each file's convention requires (Article X §4: append-only). These rows name a slot
   T026 creates, so they cannot compile before it: T024 is committed together with T026, the one re-pin that lands in
   its implementation's commit, and it has no RED reading (a compile failure is not RED); the evidence records that.
-- [ ] T025 The cells whose Reject moves under C-1.1 to C-1.3, keyed on the judging table, not on the BeginString
+- [X] T025 The cells whose Reject moves under C-1.1 to C-1.3, keyed on the judging table, not on the BeginString
   (S-R47): a session whose table (on FIXT the transport route's) defines MsgType 3 and drops one of 371, 372, 373 for
   the reason the cell asserts, or whose Text C-1.2 composes. On the stock tables: FIX.4.0 and FIX.4.1 every Reject,
   FIX.4.2 reasons above 11, FIX.4.3 reasons above 17 and 99; an inline table that defines MsgType 3 by its own
@@ -377,17 +377,17 @@ the binaries of the shape re-pins (T025) with their filters.
 
 ### Implementation
 
-- [ ] T026 `include/fixpp/core/error.hpp`, `src/capi/error.cpp`, `include/fixpp/wire/errors.hpp` (a helper only if
+- [X] T026 `include/fixpp/core/error.hpp`, `src/capi/error.cpp`, `include/fixpp/wire/errors.hpp` (a helper only if
   the validator uses the helpers): the new slot `wire_field_value_empty` with its name in the switch, mapped to
   `FIXPP_ERR_WIRE_CONFORMANCE` (data-model E-4; plan Constitution Check X §4: no new `fixpp_error_t`).
-- [ ] T027 `include/fixpp/wire/reject_reason_map.hpp`: arms `wire_field_value_empty → 4` and
+- [X] T027 `include/fixpp/wire/reject_reason_map.hpp`: arms `wire_field_value_empty → 4` and
   `wire_invalid_field_format → 6`; the fail-closed default returns 99 (FR-006, S-R2); the header comment that describes
   3 as "other" or "unsupported message type" is corrected.
-- [ ] T028 `src/session/admin_messages.cpp` and an internal header under `src/session/` *(proposed
+- [X] T028 `src/session/admin_messages.cpp` and an internal header under `src/session/` *(proposed
   `detail::build_shaped_reject`; name the implementer's)*: a session-internal Reject encoder taking explicit presence for
   371, 372, 373 and 58, writing the public builder's field order otherwise (research D1 "Where it lives"; data-model
   E-14's first row). `build_reject` and `build_reject_with_text` are not touched.
-- [ ] T029 `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the shaping step *(proposed
+- [X] T029 `include/fixpp/session/session.hpp`, `src/session/session.cpp`: the shaping step *(proposed
   `shape_session_reject_`)*, data-model E-2: the judging table is `transport_route_`'s owner on FIXT, else `inbound_tv_`; a
   table that does not define MsgType 3 keeps today's shape; 371 only for a non-zero tag the table declares on MsgType 3;
   372 only for a non-empty MsgType the table declares; 373 only where the table declares it and `enum_valid(373,
@@ -399,7 +399,7 @@ the binaries of the shape re-pins (T025) with their filters.
   buffer and never allocated. Called by `build_inbound_reject_` before the build (so the over-ceiling retry without 372
   works on the shaped fields) and at `apply_inbound_sequence_reset`'s direct build site. The superseded B-101-4 reading is
   named in the comment ("108 D1 supersedes 101 …").
-- [ ] T030 At the head: `ctest -L 108`, `error_101_completeness`, the capi error binaries and every re-pinned
+- [X] T030 At the head: `ctest -L 108`, `error_101_completeness`, the capi error binaries and every re-pinned
   binary of T025 (with filters) are GREEN; T019, T020 (its kinds so far) and T022
   GREEN. Comment-claim check on the added comments. Commit `H2`; `codegraph sync`.
 
