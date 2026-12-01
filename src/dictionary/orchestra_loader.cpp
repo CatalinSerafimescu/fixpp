@@ -1275,11 +1275,9 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     detail::maybe_drop_first_group_ctx_delim_run_for_testing(h);  // Gate B r1 F1 test seam
     if (auto const bad = detail::find_incomplete_group_context(h, structural_group_tags); bad) {
         throw orchestra_parse_error(
-            "dict::orchestra_parse_error: group context for NumInGroup tag " +
-            std::to_string(bad->second) + " in message '" +
-            std::string{messages_[bad->first].msg_type} +
-            "' is registered by as_table_view() but has no per-context delimiter "
-            "record (FR-023 completeness invariant)");
+            "dict::orchestra_parse_error: NumInGroup tag " + std::to_string(bad->second) +
+            " has members in message '" + std::string{messages_[bad->first].msg_type} +
+            "' but no group occurrence record there (FR-023 completeness invariant)");
     }
 
     // Emit components (PMR ComponentRef array) — mirrors xml_loader.cpp's "Emit components" block.

@@ -1417,13 +1417,16 @@ seeds may omit: the loaders refuse or skip an undeclared tag.
 - *(R-W2-26: the "by construction" bullet that stood here is deleted. A sub-table tokenises its instance slice
   itself, so it need not index a subset of the root's entries: a Data value the root read whole can split into
   more entries there.)*
-- **This is a C-ABI result change** (`[const §X.7]`: a call that returned `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` now returns
-  `FIXPP_ERR_OK` with the instances). `message.h`'s row 2 and its "defensive" paragraph are amended and
-  marked with W2's one C-ABI minor, 1.21 (S-R16 in the 108 rulings, which assumes 108 merges first; R-W2-5: whichever
-  of 108 and W2 merges second takes the next number, so re-read `include/fix/c_api/version.h` after merging
-  `origin/main`), BREAKING by §X.7's definition though no caller can be broken
-  by a read that now succeeds. The amended text states the CONDITION ("a nested sub-table is built under the root's
-  `Config`"), not a result such as "the entry-cap leg is unreachable" (Opus N-14).
+- **This is a C-ABI result change in both directions** (`[const §X.7]`; R-W2-26): a nested read that the default
+  `Config` admitted and the root's caps do not now returns `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` where it returned
+  `FIXPP_ERR_OK`, and one that exceeded the default caps within the root's (the D7i shapes) now returns
+  `FIXPP_ERR_OK` with the instances where it returned `FIXPP_ERR_WIRE_LIMIT_EXCEEDED`. `message.h`'s row 2 and its
+  "defensive" paragraph are amended and marked with W2's one C-ABI minor, 1.21 (S-R16 in the 108 rulings, which
+  assumes 108 merges first; R-W2-5: whichever of 108 and W2 merges second takes the next number, so re-read
+  `include/fix/c_api/version.h` after merging `origin/main`), BREAKING by §X.7's definition: a caller that read
+  the nested getter's `OK` under tighter root caps now gets `WIRE_LIMIT_EXCEEDED`. The amended text states the
+  CONDITION ("a nested sub-table is built under the root's `Config`"), not a result such as "the entry-cap leg is
+  unreachable" (Opus N-14).
 - DoS: the root's caps already bound the whole frame; inheriting them adds no work the root's build did not
   already admit.
 
@@ -1857,6 +1860,8 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §6.3 item 1 (the flipped `D7i_` cells) | RED | P2's fix | — |
 | §6.3 item 2 (`D7ii_` cells) | control | P2's fix | — |
 | R-W2-28's five re-targeted D7 cells (`GroupGetters100.US2_5_NestedPresentScalarD7_TypeMismatch`; `GroupReadStatus100.D11_NestedAbsentD7_NotFailed`, `_NestedPresentScalarD7_NotFailed`, `T039_D11_Control_NestedAbsentD7_OkNotAGroup`, `_NestedPresentScalarD7_OkNotAGroup`) | pin (the mutant that drops `resolve_nested_result`'s not-registered-or-absent return) | none: re-targeted at the start of P4, no fix; read on the commit that re-targets them | — |
+| R-W2-30 item 1's relabelled `Divergent100.C_Xml_RootGroupAtTheRootDefinition`, `C_Orchestra_RootGroupAtTheRootDefinition` | pin (the mutant that skips depth-0 records in `build_table_view`'s registration loop) | none: relabelled at the start of P6a, no fix; read on the commit that relabels them | — |
+| R-W2-30 item 1's `Divergent100.C_HandBuilt_RootGroupAtItsOccurrenceRecord` (a hand-built table keeps (C)'s condition) | pin (the mutant that drops `wire_group_resolve`'s per-occurrence probe) | none: added at the start of P6a; read on the commit that adds it | — |
 | §7.4 items 1, 2 | RED | P3's fix | — |
 | §7.4 items 3, 4b | pin (3: a context-checked failed-row rule; 4b: the skip-null mutant) | P3's fix | — |
 | §7.4 items 4, 5 | control | P3's fix | — |

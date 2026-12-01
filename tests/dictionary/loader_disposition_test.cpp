@@ -785,9 +785,9 @@ TEST(LoaderDisposition, ContextWithoutDelimiterRecordRejectedAtFinalize) {
         threw = true;
         what = e.what();
     }
-    ASSERT_TRUE(threw) << "FR-023 / C-3.4: a registered context with no delimiter record must "
-                          "reject the load.";
-    EXPECT_NE(what.find("no per-context delimiter record (FR-023 completeness invariant)"),
+    ASSERT_TRUE(threw) << "FR-023 / C-3.4: a count tag with members and no occurrence record "
+                          "in its message must reject the load.";
+    EXPECT_NE(what.find("but no group occurrence record there (FR-023 completeness invariant)"),
               std::string::npos)
         << "the diagnostic must name the FR-023 completeness invariant specifically; got: " << what;
     EXPECT_NE(what.find("600"), std::string::npos)
@@ -822,7 +822,7 @@ TEST(LoaderDisposition, ContextWithoutDelimiterRecordRejectedAtFinalizeOrchestra
     }
     ASSERT_TRUE(caught_derived) << "FR-023 / C-3.4 must reject in the Orchestra loader too, as "
                                    "its own orchestra_parse_error (FR-006c).";
-    EXPECT_NE(what.find("no per-context delimiter record (FR-023 completeness invariant)"),
+    EXPECT_NE(what.find("but no group occurrence record there (FR-023 completeness invariant)"),
               std::string::npos)
         << "the diagnostic must name the FR-023 completeness invariant specifically; got: " << what;
     EXPECT_NE(what.find("600"), std::string::npos)
@@ -858,10 +858,10 @@ TEST(LoaderDisposition, ContextWithoutDelimiterRecordRejectedAtFinalizeIntTyped)
         threw = true;
         what = e.what();
     }
-    ASSERT_TRUE(threw) << "FR-023 / C-3.4: an Int-typed registered context with no delimiter "
-                          "record must reject the load — the sweep's candidate source is "
-                          "structural (as_table_view()'s own predicate), not FieldRef.type.";
-    EXPECT_NE(what.find("no per-context delimiter record (FR-023 completeness invariant)"),
+    ASSERT_TRUE(threw) << "FR-023 / C-3.4: an Int-typed count tag with members and no "
+                          "occurrence record must reject the load — the sweep's candidate "
+                          "source is structural, not FieldRef.type.";
+    EXPECT_NE(what.find("but no group occurrence record there (FR-023 completeness invariant)"),
               std::string::npos)
         << "the diagnostic must name the FR-023 completeness invariant specifically; got: " << what;
     EXPECT_NE(what.find("600"), std::string::npos)
@@ -895,7 +895,7 @@ TEST(LoaderDisposition, ContextWithoutDelimiterRecordRejectedAtFinalizeIntTypedO
     ASSERT_TRUE(caught_derived) << "FR-023 / C-3.4 must reject an Int-typed context in the "
                                    "Orchestra loader too, as its own orchestra_parse_error "
                                    "(FR-006c).";
-    EXPECT_NE(what.find("no per-context delimiter record (FR-023 completeness invariant)"),
+    EXPECT_NE(what.find("but no group occurrence record there (FR-023 completeness invariant)"),
               std::string::npos)
         << "the diagnostic must name the FR-023 completeness invariant specifically; got: " << what;
     EXPECT_NE(what.find("600"), std::string::npos)
