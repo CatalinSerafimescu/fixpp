@@ -345,8 +345,9 @@ const RejectKind kGateFormat{"gate_format",
                              "Incorrect data format for value",
                              "Incorrect data format for value",
                              KindMode::gate_format};
-const RejectKind* const kKinds[] = {&kGateEnum,     &kOrder,       &kVeto99,    &kUndefined11,
-                                    &kUnsupported, &kGateEmpty,   &kGateFormat};
+// The unsupported kind last: its reply-count ASSERT ends the loop on a tree that writes none.
+const RejectKind* const kKinds[] = {&kGateEnum,  &kOrder,      &kVeto99,     &kUndefined11,
+                                    &kGateEmpty, &kGateFormat, &kUnsupported};
 
 // fromAdmin rejects frames of one MsgType with one error and accepts every other.
 class VetoApp final : public rg::GapApp {
