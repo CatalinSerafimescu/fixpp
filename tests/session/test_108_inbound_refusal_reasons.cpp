@@ -233,14 +233,16 @@ std::unique_ptr<rg::Scene> version_scene(
     return s;
 }
 
-// A frame from the peer on `v`: 35, 34, 49, 52, 56 in that order, then `extra`; stamped now.
+// A frame on `v`, from the peer unless `sender` and `target` say otherwise: 35, 34, 49, 52, 56 in
+// that order, then `extra`; stamped now.
 std::vector<std::byte> vframe(Version const& v, rg::Scene const& s, std::string_view msg_type,
-                              std::uint32_t seq, std::string_view extra = {}) {
+                              std::uint32_t seq, std::string_view extra = {},
+                              std::string_view sender = "TW", std::string_view target = "ISLD") {
     std::string body = "35=" + std::string{msg_type} + "\x01";
     body += "34=" + std::to_string(seq) + "\x01";
-    body += "49=TW\x01";
+    body += "49=" + std::string{sender} + "\x01";
     body += "52=" + s.sending_time() + "\x01";
-    body += "56=ISLD\x01";
+    body += "56=" + std::string{target} + "\x01";
     body += std::string{extra};
     std::string full = "8=" + std::string{v.begin_string} + "\x01" +
                        "9=" + std::to_string(body.size()) + "\x01" + body;
@@ -481,6 +483,17 @@ TEST_P(Refusal108, FixppPair_NoRejectOfOwnReject) {
     }
     ASSERT_TRUE(session_test_access::has_validator(*peer->session))
         << "setup: the receiving session does not validate";
+    // The receiving session in Active, as a peer that reads the reply is: on FIXT its Logon's
+    // DefaultApplVerID(1137) is what routes an application MsgType (the BusinessMessageReject).
+    (void)peer->feed(vframe(v, *peer, "A", 1,
+                            v.fixt ? std::string_view{"98=0\x01"
+                                                      "108=30\x01"
+                                                      "1137=9\x01"}
+                                   : std::string_view{"98=0\x01"
+                                                      "108=30\x01"},
+                            "ISLD", "TW"));
+    ASSERT_EQ(peer->state(), fsm_state::Active)
+        << "setup: the receiving session did not reach Active: " << peer->written();
     for (RejectKind const* k : kKinds) {
         SCOPED_TRACE(std::string{v.label} + " " + k->name);
         auto s = kind_scene(*k, v);

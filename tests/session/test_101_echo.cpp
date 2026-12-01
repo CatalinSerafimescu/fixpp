@@ -62,10 +62,16 @@ RejectSite gate_site() { return {"gate", spec(Kind::fix44), 11, 0, kTextInvalidM
 RejectSite leaf_site() {
     return {"inbound_reject_leaf_", spec(Kind::fix44).off(), 1, 122, {}, "43=Y\x01", true};
 }
-// The zero-argument emit_session_reject_: an application MsgType with no Application.
+// The no-Application site: an application MsgType with no Application. 108 (B65/B106) D10
+// supersedes 019's reason 3: the MsgType is one the table does not define, so 11.
 RejectSite no_app_site() {
-    return {
-        "emit_session_reject_", spec(Kind::fix44).off().without_application(), 3, 0, {}, {}, false};
+    return {"emit_session_reject_",
+            spec(Kind::fix44).off().without_application(),
+            11,
+            0,
+            {},
+            {},
+            false};
 }
 
 // The site's Reject for a MsgType of `n` bytes, on a fresh session in Active.

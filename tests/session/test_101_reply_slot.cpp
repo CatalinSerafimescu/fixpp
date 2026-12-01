@@ -199,9 +199,11 @@ std::vector<BoundarySite> boundary_sites() {
     return {
         {"gate", spec(Kind::fix44), 11, 0, kTextInvalidMsgType, {}, kSite},
         {"inbound_reject_leaf_", spec(Kind::fix44).off(), 1, 122, {}, "43=Y\x01", kSite},
+        // 108 (B65/B106) D10: the no-Application site answers a MsgType the table does not
+        // define with 11.
         {"emit_session_reject_",
          spec(Kind::fix44).off().without_application(),
-         3,
+         11,
          0,
          {},
          {},
