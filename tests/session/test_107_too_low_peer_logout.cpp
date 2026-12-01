@@ -4000,7 +4000,8 @@ TEST(TooHighLogout107, ImmediateAck_NoClock_FromAdminRejects_RejectAfterReply_No
         EXPECT_EQ(rejects.size(), 1U) << "not one Reject written after the mark";
         if (!rejects.empty()) {
             EXPECT_EQ(t107::field(rejects.front(), 45), "5") << "the Reject's RefSeqNum(45)";
-            EXPECT_EQ(t107::field(rejects.front(), 373), "3")
+            // 108 D2: the veto's app_do_not_send, which the reason map does not name.
+            EXPECT_EQ(t107::field(rejects.front(), 373), "99")
                 << "the Reject's SessionRejectReason(373)";
         }
         EXPECT_NE(gate_out_in(*h.st), (t107::StoreReading{{1U, 1U}})) << "a reset";

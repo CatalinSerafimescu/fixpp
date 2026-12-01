@@ -828,7 +828,7 @@ TEST_F(AdminEmitNoAppCoverageTest, EmitSessionReject_NoAppUnknownType_NoOp) {
     // SC-005 / FR-006 byte-identity oracle (builder-transparency witness).
     // Build the SAME frame the session would build, using the SAME args:
     //   rj_seq=2 (peek_outbound=2), ref_seq=2 (fed frame seq), ref_msg_type="D",
-    //   ref_tag_id=0, reason=3, sender="ISLD", target="TW",
+    //   ref_tag_id=0, reason=11, sender="ISLD", target="TW",
     //   begin_string="FIX.4.2", sending_time=kGoodSendingTime (fixed mock clock).
     // fire_to_admin_'s null-app short-circuit is a no-op → the captured frame
     // must equal the builder output byte-for-byte.
@@ -842,8 +842,9 @@ TEST_F(AdminEmitNoAppCoverageTest, EmitSessionReject_NoAppUnknownType_NoOp) {
                                      rj_seq, "ISLD", "TW", ref_seq,
                                      0,    // RefTagID: n/a for MsgType/veto rejection
                                      "D",  // RefMsgType: the fed frame's 35= value
-                                     3,    // SessionRejectReason = 3 (unknown msg type)
-                                     "FIX.4.2", kGoodSendingTime);
+                                     // 108 (B65/B106) D10 supersedes 019's reason 3: the minimal
+                                     // dictionary defines no MsgType D, so 11 (Invalid MsgType).
+                                     11, "FIX.4.2", kGoodSendingTime);
     ASSERT_TRUE(expected_r.has_value())
         << "build_reject oracle must succeed (fixed args; buffer large enough)";
 
@@ -1017,12 +1018,12 @@ TEST_F(AdminEmitToAdminCoverageTest, Reject_Q3SendingTimeAccuracy) {
 //
 // Scenario: acceptor Active; fromAdmin_rejects=true; feed SequenceReset(35=4)
 //   Reset-mode (123 absent) → fromAdmin veto → Reject (on_inbound_frame's SeqReset-veto arm,
-//   reason=3). Session survives (best-effort site: co_return ok after emit attempt).
+//   reason=99). Session survives (best-effort site: co_return ok after emit attempt).
 // Pre-036: fire_to_admin_ NOT called → toAdmin_delta==0 → RED.
 // Post-036: fire_to_admin_ wired in `if (assign_r)` block → delta==1 → GREEN.
 //
-// Discriminator: assert 373=3 (InvalidMsgType/Unsupported) NOT 373=5
-//   (ValueIsIncorrect). This distinguishes T007 (fromAdmin veto)
+// Discriminator: assert 373=99 (108 D2: the veto's app_do_not_send, which the reason map does
+//   not name) NOT 373=5 (ValueIsIncorrect). This distinguishes T007 (fromAdmin veto)
 //   from T012 (NewSeqNo too-low, 373=5).
 //
 // Anchors: spec.md FR-001/FR-002; on_inbound_frame's SeqReset-veto arm; plan.md Decision-1
@@ -1050,10 +1051,10 @@ TEST_F(AdminEmitToAdminCoverageTest, Reject_SequenceResetVeto) {
     EXPECT_EQ(count_frames_with_type_in_window(captured_frames, "3", frames_before), 1U)
         << "SeqReset fromAdmin veto must emit exactly one Reject(35=3) in the window";
 
-    // Discriminator: 373=3 (not 373=5) confirms this is the fromAdmin-veto path,
+    // Discriminator: 373=99 (not 373=5) confirms this is the fromAdmin-veto path,
     // not the NewSeqNo-too-low path.
-    EXPECT_TRUE(any_reject_with_reason(captured_frames, "3"))
-        << "SeqReset veto Reject must have SessionRejectReason=3 (fromAdmin-veto arm), "
+    EXPECT_TRUE(any_reject_with_reason(captured_frames, "99"))
+        << "SeqReset veto Reject must have SessionRejectReason=99 (fromAdmin-veto arm), "
         << "not 373=5 (NewSeqNo-too-low arm)";
 
     // Session must survive (best-effort site returns ok).
@@ -1313,7 +1314,7 @@ TEST_F(AdminEmitToAdminCoverageTest, Reject_LogoutVeto) {
 // Post-036: fire_to_admin_ wired → delta==1 → GREEN.
 //
 // Discriminator: assert 373=5 (ValueIsIncorrect) — distinguishes this from
-//   T007 which emits 373=3 (fromAdmin veto path).
+//   T007 which emits 373=99 (fromAdmin veto path).
 //
 // Anchors: spec.md FR-001/FR-002; apply_inbound_sequence_reset's too-low arm; plan.md Decision-1
 // SeqReset-too-low. ════════════════════════════════════════════════════════════════════════════
@@ -1345,12 +1346,12 @@ TEST_F(AdminEmitToAdminCoverageTest, Reject_SeqResetNewSeqNoTooLow) {
     EXPECT_EQ(count_frames_with_type_in_window(captured_frames, "3", frames_before), 1U)
         << "NewSeqNo too-low must emit exactly one Reject(35=3) in the window";
 
-    // Discriminator: 373=5 (ValueIsIncorrect) — MUST not be 373=3.
+    // Discriminator: 373=5 (ValueIsIncorrect) — MUST not be 373=99.
     // 373=5 confirms the NewSeqNo-too-low arm, not the fromAdmin
-    // veto arm which emits 373=3.
+    // veto arm which emits 373=99.
     EXPECT_TRUE(any_reject_with_reason(captured_frames, "5"))
         << "NewSeqNo too-low Reject must have 373=5 (ValueIsIncorrect), "
-        << "not 373=3 (which would indicate the wrong fromAdmin-veto arm)";
+        << "not 373=99 (which would indicate the wrong fromAdmin-veto arm)";
 
     // Session must survive (apply_inbound_sequence_reset returns ok after Reject).
     EXPECT_EQ(sess.state(), fsm_state::Active) << "NewSeqNo too-low Reject: session must survive";
