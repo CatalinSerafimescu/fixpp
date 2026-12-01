@@ -707,6 +707,7 @@ void OrchestraLoaderState::expand_field_list(
             // group-required member of the CURRENT immediately-enclosing group.
             if (req && group_scope_component_required && enclosing_group_no_tag != 0) {
                 group_required_pairs_out.emplace_back(enclosing_group_no_tag, tag);
+                detail::capture_required_member(delim_cap, tag);  // W2 D-665-1
             }
         } else if (tag_name == "fixr:componentRef") {
             auto const xml_id =
@@ -781,6 +782,7 @@ void OrchestraLoaderState::expand_field_list(
             // AND (symmetric with xml_loader.cpp).
             if (greq && group_scope_component_required && enclosing_group_no_tag != 0) {
                 group_required_pairs_out.emplace_back(enclosing_group_no_tag, no_tag);
+                detail::capture_required_member(delim_cap, no_tag);  // W2 D-665-1
             }
 
             // FR-023 (082) is NOT implemented here — the Orchestra sibling of
@@ -834,14 +836,15 @@ void OrchestraLoaderState::expand_field_list(
                               /*group_scope_component_required=*/greq);  // 081 D-3
             if (delim_cap != nullptr) {
                 std::uint16_t const captured = delim_cap->pending.back();
-                detail::MsgFieldsRun const members = detail::close_member_level(*delim_cap);
+                detail::ClosedMemberLevel const runs = detail::close_member_level(*delim_cap);
                 delim_cap->pending.pop_back();
                 delim_cap->path.pop_back();
                 if (captured != 0) {
                     delim_cap->out.push_back(detail::CapturedDelim{
                         .rec = detail::make_group_ctx_delim(delim_cap->path, no_tag, captured),
                         .full_path = delim_cap->path,
-                        .members = members});
+                        .members = runs.members,
+                        .required = runs.required});
                 }
                 // 083 T036 (FR-006 / C-6.1), symmetric with xml_loader.cpp:
                 // `captured == 0` means this group emitted no first member, so

@@ -200,8 +200,7 @@ struct group_ctx_equal {
 // `parent_path` is a fixed `kMaxGroupContextDepth` array and whose `pushed()`
 // DROPS the push at capacity rather than growing. The hazard is that "clamped
 // key" and "raw ancestor chain" are the same type here — `std::span<std::uint16_t
-// const>` — so nothing at a call site distinguishes them, and the dict layer now
-// has an UNCLAMPED chain builder (`detail::group_parent_path`) one step away.
+// const>` — so nothing at a call site distinguishes them.
 //
 // Debug-only on purpose: these accessors are `noexcept` and sit on the
 // validator's per-group path, so this must cost nothing in release. It converts

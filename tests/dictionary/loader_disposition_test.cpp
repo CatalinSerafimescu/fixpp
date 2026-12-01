@@ -32,7 +32,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 // Gate B r1 F1 (fixpp#216 P1-1): the direct `find_incomplete_group_context()`
@@ -1125,63 +1124,6 @@ TEST(LoaderDisposition, DeepAncestorChainLoadsAndResolvesDelimiter) {
 }
 
 // ============================================================================
-// fixpp#264 review (Codex P1, confirmed) — a CYCLIC ancestor relation must be
-// reported as a violation, never resolved to a truncated key.
-//
-// Truncating at the repeat is not fail-closed: the truncated array is a
-// well-formed key, and for a self-parented group it is EXACTLY the key of that
-// group's own inner occurrence. The probe then matches a record that really is
-// in the pool and reports the dictionary complete — turning a load rejection
-// into a silently wrong context table.
-//
-// This is a DIRECT unit test of the sweep on a hand-built handle, deliberately
-// not an XML fixture. Reaching `immediate_parent[G] == G` through a loader
-// depends on which of two equal-tag FieldRefs survives an UNSTABLE sort, so an
-// XML fixture would pin the standard library's sort rather than this code. The
-// hand-built relation is the same state with none of that dependence — same
-// shape as FindIncompleteGroupContextDetectsMissingRecord above.
-//
-// The `[100]` delimiter record is the whole point of the fixture: it is what a
-// truncated probe key would COLLIDE with. Drop it and the test passes for the
-// wrong reason (a miss rather than a refusal to build a key).
-// ============================================================================
-TEST(LoaderDisposition, CyclicAncestorRelationIsAViolationNotATruncatedKey) {
-    std::array<std::byte, 4096> buf{};
-    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
-    fixpp::dict::detail::dict_metadata_handle h{&mr};
-
-    // NoG(100) enclosed by ITSELF — the post-dedup state a self-nested group
-    // leaves behind when the inner occurrence is the survivor.
-    fixpp::dict::FieldRef group_fr{};
-    group_fr.tag = 100;
-    group_fr.type = fixpp::dict::field_data_type::NumInGroup;
-    group_fr.group_no_tag = 100;
-
-    fixpp::dict::FieldRef member_fr{};
-    member_fr.tag = 120;
-    member_fr.type = fixpp::dict::field_data_type::String;
-    member_fr.group_no_tag = 100;
-
-    h.fields_.push_back(group_fr);
-    h.fields_.push_back(member_fr);
-    h.per_msg_field_offsets_.push_back({.start = 0, .count = 2});
-
-    // The record a truncated `[100]` key would collide with.
-    std::array<std::uint16_t, 1> const inner_path{100};
-    h.group_ctx_delim_pool_.push_back(
-        fixpp::dict::detail::make_group_ctx_delim(inner_path, 100, 120));
-    h.per_msg_group_ctx_delim_offsets_.push_back({.start = 0, .count = 1});
-
-    std::array<std::uint16_t, 1> const structural_tags{100};
-    auto const bad = fixpp::dict::detail::find_incomplete_group_context(h, structural_tags);
-    ASSERT_TRUE(bad.has_value())
-        << "a cyclic ancestor relation must be reported as a violation. A truncated `[100]` "
-           "probe key MATCHES the inner record in this pool, so a walk that truncates instead "
-           "of refusing reports the dictionary complete and loads a wrong context table.";
-    EXPECT_EQ(bad->second, 100);
-}
-
-// ============================================================================
 // fixpp#264 review F1 — two contexts that differ only PAST the clamp must be
 // REFUSED at load, not silently merged.
 //
@@ -1304,10 +1246,12 @@ TEST(LoaderDisposition, BenignDuplicateCaptureIsKeptNotRejected) {
     // duplicate. Not a collision: nothing is being lost by keeping one.
     cap.out.push_back({.rec = fixpp::dict::detail::make_group_ctx_delim(chain, 9000, 9001),
                        .full_path = chain,
-                       .members = {}});
+                       .members = {},
+                       .required = {}});
     cap.out.push_back({.rec = fixpp::dict::detail::make_group_ctx_delim(chain, 9000, 9001),
                        .full_path = chain,
-                       .members = {}});
+                       .members = {},
+                       .required = {}});
 
     auto const clash = fixpp::dict::detail::flush_group_ctx_delims(h, cap);
     ASSERT_FALSE(clash.has_value())
@@ -1319,44 +1263,6 @@ TEST(LoaderDisposition, BenignDuplicateCaptureIsKeptNotRejected) {
         << "the duplicate must be collapsed to ONE record, not stored twice.";
     ASSERT_EQ(h.group_ctx_delim_pool_.size(), 1U);
     EXPECT_EQ(h.group_ctx_delim_pool_[0].delimiter, 9001);
-}
-
-// ============================================================================
-// fixpp#264 — `detail::group_parent_path`'s edges, stated as a unit.
-//
-// The walk feeds both the FR-023 probe and `as_table_view()`, and the two must
-// build byte-identical keys, so its behaviour at the edges is contract, not
-// incidental. Kept as a direct unit test because the loader-level fixtures
-// reach only the ordinary interior case.
-// ============================================================================
-TEST(LoaderDisposition, GroupParentPathEdges) {
-    using fixpp::dict::detail::group_parent_path;
-    std::unordered_map<std::uint16_t, std::uint16_t> rel{
-        {902, 901},  // 902's parent is 901
-        {901, 0},    // 901 is a root
-    };
-
-    // Ordinary interior case: innermost-out, returned OUTERMOST-first.
-    auto const ordinary = group_parent_path(902, rel);
-    ASSERT_TRUE(ordinary.has_value());
-    EXPECT_EQ(*ordinary, (std::vector<std::uint16_t>{901, 902}));
-
-    // start == 0 means "top level": no ancestors, not a one-element path.
-    auto const top = group_parent_path(0, rel);
-    ASSERT_TRUE(top.has_value());
-    EXPECT_TRUE(top->empty());
-
-    // A tag ABSENT from the relation is a root — the lookup's miss branch. It
-    // contributes itself and stops, rather than being dropped or looping.
-    auto const unknown = group_parent_path(777, rel);
-    ASSERT_TRUE(unknown.has_value());
-    EXPECT_EQ(*unknown, (std::vector<std::uint16_t>{777}));
-
-    // A cycle yields NO path. Returning a truncated one would be a well-formed
-    // key that can collide with a real context — see the walk's own comment.
-    std::unordered_map<std::uint16_t, std::uint16_t> cyclic{{100, 200}, {200, 100}};
-    EXPECT_FALSE(group_parent_path(100, cyclic).has_value());
-    EXPECT_FALSE(group_parent_path(100, {{100, 100}}).has_value()) << "self-parent is a cycle too.";
 }
 
 // ============================================================================

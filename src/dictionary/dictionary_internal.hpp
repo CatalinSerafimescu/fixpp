@@ -33,7 +33,6 @@
 #include <span>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -220,9 +219,8 @@ struct GroupCtxDelim {
 };
 
 // C-2.2 ("keyed IDENTICALLY to `make_group_ctx_key`") made structural rather
-// than asserted: ONE function builds the key, and both the store side
-// (xml_loader) and the lookup side (`group_ctx_delimiter_impl`) go through it,
-// so the depth clamp cannot drift between them. The clamp mirrors
+// than asserted: ONE function builds the key, at the loaders' capture sites and
+// the section sink, so the depth clamp cannot drift between them. The clamp mirrors
 // `make_group_ctx_key`'s `std::min(parent_path.size(), kMaxGroupContextDepth)`
 // (include/fixpp/dict/table_view.hpp's `make_group_ctx_key`) — a path deeper than K=16 clamps
 // rather than growing unbounded.
@@ -259,82 +257,6 @@ struct GroupCtxDelim {
     return false;
 }
 
-// fixpp#264 — the ONE walk that builds a group context's ancestor chain: count
-// tags from `start` outward to the root, reversed to OUTERMOST FIRST, matching
-// `GroupCtxDelim::parent_path` and `group_ctx_key::parent_path`. Both EXCLUDE
-// the group's own `no_tag` (C-1.3 / Entity 1), so callers pass the group count
-// tag's OWN `group_no_tag`, not its `no_tag`.
-//
-// This walk is deliberately UNCLAMPED. The K = `kMaxGroupContextDepth` clamp
-// belongs to `make_group_ctx_delim` / `make_group_ctx_key` alone, which keep
-// the first — i.e. the OUTERMOST — K entries. Applying a clamp here instead
-// stops the walk early and therefore keeps the INNERMOST K, which is a
-// DIFFERENT key for the same context whenever the chain is longer than K. That
-// is what fixpp#264 was: the FR-023 completeness probe clamped during its walk
-// while `as_table_view()` and the loaders' capture path clamped after theirs,
-// so a chain of K+1 or more produced two keys, the probe's `lower_bound` missed
-// a record that was present, and a well-formed dictionary was rejected at load.
-// One walk here plus one clamp in the key builders is what keeps the two sides
-// from drifting again; do not reintroduce a bound in this function.
-//
-// A tag absent from `immediate_parent` is a root. A CYCLE yields `nullopt`, and
-// that distinction is the whole point: it must NOT yield a shortened path.
-//
-// Truncating at the repeat looks fail-closed and is not. The truncated array is
-// a WELL-FORMED key, so it can COLLIDE with a context the loaders legitimately
-// registered rather than miss every one of them. A self-parented group
-// (`immediate_parent[G] == G`) truncates to `[G]` — exactly the key of that
-// group's own inner occurrence — so the completeness probe MATCHES a record
-// instead of reporting a violation, and the dictionary loads with the outer
-// context absent and the count tag injected into the inner one's member set.
-// That is an acceptance change at ANY depth, not just past the clamp, and it
-// turns a rejection into a silently wrong answer.
-//
-// This is reachable, not theoretical. Each loader reduces a message's field run
-// to one `FieldRef` per tag with an UNSTABLE sort (`std::ranges::sort` +
-// `unique`, `xml_loader.cpp` / `orchestra_loader.cpp`), so which of two
-// equal-tag occurrences survives is unspecified — and when the inner occurrence
-// of a self-nested group wins, `immediate_parent[G] == G` is what the relation
-// holds. Do not re-derive how often that happens: it depends on the standard
-// library's sort, so any count measured here would be a fact about one
-// toolchain. The CONDITION is that the relation is not guaranteed acyclic; the
-// walk owes termination and a non-colliding answer regardless.
-//
-// Both callers treat `nullopt` as a violation: the FR-023 probe reports the
-// offending tag (rejecting the load, which is what this did before #264 shared
-// the walk) and `as_table_view()` skips the context rather than registering a
-// colliding one.
-//
-// The bound is PIGEONHOLE, not a scan. `immediate_parent` maps each tag to one
-// parent, so a walk that has pushed more entries than the relation has keys must
-// have revisited one. That is exact, costs O(depth), and — unlike a
-// `std::ranges::find` over the accumulated path — does not make a deep chain
-// quadratic per walk and cubic across a dictionary.
-//
-// The walk is otherwise UNCLAMPED by design. The K = `kMaxGroupContextDepth`
-// clamp belongs to `make_group_ctx_delim` / `make_group_ctx_key` alone, which
-// keep the first — i.e. the OUTERMOST — K entries. Clamping here instead stops
-// the walk early and so keeps the INNERMOST K, a different key for the same
-// context once the chain is longer than K. That was #264. One walk plus one
-// clamp, in that order, is what keeps the two sides from drifting again — do not
-// reintroduce a depth bound here, INCLUDING a "we discard past K anyway" bound,
-// which reproduces the original defect exactly.
-[[nodiscard]] inline std::optional<std::vector<std::uint16_t>> group_parent_path(
-    std::uint16_t start, std::unordered_map<std::uint16_t, std::uint16_t> const& immediate_parent) {
-    std::vector<std::uint16_t> path;
-    std::uint16_t cur = start;
-    while (cur != 0) {
-        if (path.size() > immediate_parent.size()) {
-            return std::nullopt;  // pigeonhole: a tag was revisited ⇒ cycle
-        }
-        path.push_back(cur);
-        auto const it = immediate_parent.find(cur);
-        cur = (it != immediate_parent.end()) ? it->second : std::uint16_t{0};
-    }
-    std::ranges::reverse(path);
-    return path;
-}
-
 // 083 T026/T027 — the loaders' shared per-message capture state for Entity 2
 // (research.md D-1 "first-emission capture"; contracts/group_ctx_delims.md
 // C-1.1/C-1.2/C-1.3). Defined here rather than in either loader so the XML and
@@ -369,6 +291,10 @@ struct CapturedDelim {
     // `flush_group_ctx_delims`' key de-duplication carries one occurrence's delimiter
     // and members.
     MsgFieldsRun members;
+    // W2 D-665-1: the same occurrence's group-relative required direct members
+    // (`capture_required_member`), sorted and unique, a run of
+    // `DelimCapture::required_pool`.
+    MsgFieldsRun required;
 };
 
 struct DelimCapture {
@@ -383,6 +309,10 @@ struct DelimCapture {
     std::size_t open_levels = 0;
     // 100: every closed occurrence's members, one run per `CapturedDelim`.
     std::vector<std::uint16_t> member_pool;
+    // W2 D-665-1: the required twins of `members` and `member_pool`, opened and closed
+    // with them.
+    std::vector<std::vector<std::uint16_t>> required;
+    std::vector<std::uint16_t> required_pool;
     std::vector<CapturedDelim> out;  // this message's records
 };
 
@@ -411,35 +341,69 @@ inline void capture_member_emission(DelimCapture* cap, std::uint16_t tag) {
     cap->members[cap->open_levels - 1].push_back(tag);
 }
 
+// W2 D-665-1 (fixpp#665): a direct member that is required relative to the
+// currently-open group (the predicate that feeds the loaders'
+// `group_required_pairs_out`, called beside it). A nested group's own count tag is a
+// member of the OUTER level, so the call for it precedes the descent.
+inline void capture_required_member(DelimCapture* cap, std::uint16_t tag) {
+    if (cap == nullptr || cap->open_levels == 0) {
+        return;
+    }
+    cap->required[cap->open_levels - 1].push_back(tag);
+}
+
 // 100: opens the member level of a group the loader descends into, beside the push
-// of its count tag onto `path`.
+// of its count tag onto `path`. W2 D-665-1: its required level with it.
 inline void open_member_level(DelimCapture& cap) {
     if (cap.members.size() == cap.open_levels) {
         cap.members.emplace_back();
+        cap.required.emplace_back();
     }
     cap.members[cap.open_levels].clear();
+    cap.required[cap.open_levels].clear();
     ++cap.open_levels;
 }
 
+// The runs `close_member_level` returns: one occurrence's members (emission order,
+// repeats kept) and its required members (sorted, unique).
+struct ClosedMemberLevel {
+    MsgFieldsRun members;
+    MsgFieldsRun required;
+};
+
 // 100: closes the innermost member level, beside the pop of `path`: appends its
-// members to `member_pool` and returns their run.
-inline MsgFieldsRun close_member_level(DelimCapture& cap) {
-    auto const& level = cap.members[--cap.open_levels];
-    MsgFieldsRun const run{.start = static_cast<std::uint32_t>(cap.member_pool.size()),
-                           .count = static_cast<std::uint32_t>(level.size())};
+// members to `member_pool` and returns their run. W2 D-665-1: appends its required
+// members, sorted and unique, to `required_pool` and returns that run too.
+inline ClosedMemberLevel close_member_level(DelimCapture& cap) {
+    --cap.open_levels;
+    auto const& level = cap.members[cap.open_levels];
+    MsgFieldsRun const members{.start = static_cast<std::uint32_t>(cap.member_pool.size()),
+                               .count = static_cast<std::uint32_t>(level.size())};
     cap.member_pool.insert(cap.member_pool.end(), level.begin(), level.end());
-    return run;
+    auto& req = cap.required[cap.open_levels];
+    std::ranges::sort(req);
+    req.erase(std::ranges::unique(req).begin(), req.end());
+    MsgFieldsRun const required{.start = static_cast<std::uint32_t>(cap.required_pool.size()),
+                                .count = static_cast<std::uint32_t>(req.size())};
+    cap.required_pool.insert(cap.required_pool.end(), req.begin(), req.end());
+    return {.members = members, .required = required};
 }
 
 // 083 T041 — the FR-023 / C-3.4 completeness invariant, shared by both loaders
 // (C-1.5: a one-loader fix is a half-restructure).
 //
-// Every group context `as_table_view()` will enumerate and register MUST have
-// an Entity-2 record. Returns the offending `no_tag` on the first violation, or
-// 0 if the message is complete.
+// W2 D-665-1 (fixpp#665, R-W2-7; .specify/665-736-group-context.md §2.4): a
+// cross-check of a message's expansion against its captures. Every count tag the
+// message's de-duplicated run marks as a group with members must own at least one
+// Entity-2 record in that message, at any path. `as_table_view()` registers the
+// capture records themselves, so the sweep builds no key: a key built from the
+// de-duplicated run's `group_no_tag` chain can name a path no capture holds, or be
+// truncated or cyclic, when one count tag's surviving `FieldRef` comes from another
+// occurrence. A capture's path is its expansion's stack, which cannot cycle. Returns
+// the offending `no_tag` on the first violation, or 0 if the message is complete.
 //
 // Gate B r1 F1 (fixpp#261 PR review, 2026-08-13) — the predicate below is
-// STRUCTURAL, matching `as_table_view()` exactly. History: 082 made
+// STRUCTURAL (a set of group tags), not `fr.type`. History: 082 made
 // `as_table_view()` decide group-ness structurally (`group_first_field(t) !=
 // 0`, in `Dictionary::as_table_view()`) while this sweep still tested
 // `fr.type == NumInGroup`, so on FIX 4.0/4.1/4.2 — whose `<group>` count
@@ -462,17 +426,14 @@ inline MsgFieldsRun close_member_level(DelimCapture& cap) {
 // (xml_loader.cpp's 083 T028/T029 projection loop, orchestra_loader.cpp's 083 T030 projection
 // loop), so there was never an ordering problem to solve — only the wrong table being read.
 //
-// The `first_field_tag != 0` filter is load-bearing: dropping it would widen
-// the sweep past its consumer and manufacture false load rejections on the
-// declared-but-message-unreachable groups `as_table_view()` also declines to
-// register (tags 384/627 on FIX50/SP1/SP2).
+// The `first_field_tag != 0` filter leaves out a group no message's capture
+// reached (a group declared but reachable from no message). Such a group has no
+// member in any message's run either, so the C-3.4a leg below excludes it as well.
 //
-// The registration predicate otherwise still mirrors `Dictionary::
-// as_table_view()`: a context exists iff, on this message's deduped field
-// run, the count tag is a structural group tag AND at least one `FieldRef`
-// has `group_no_tag == no_tag` — C-3.4a's `!members.empty()` leg, which is
-// what keeps a message that merely REUSES a group tag as a plain scalar from
-// reading as a violation.
+// A count tag is a candidate iff, on this message's deduped field run, it is a
+// structural group tag AND at least one `FieldRef` has `group_no_tag == no_tag` —
+// C-3.4a's `!members.empty()` leg, which is what keeps a message that merely
+// REUSES a group tag as a plain scalar from reading as a violation.
 //
 // Enforced at `finalize()` and deliberately NOT at `as_table_view()`, which is
 // contractually non-throwing (established by 072, L-063-4) and must stay so —
@@ -483,23 +444,10 @@ inline MsgFieldsRun close_member_level(DelimCapture& cap) {
     // Gate B r1 F1: sorted, unique structural group tags — see the doc
     // comment above for the exact set definition and why it is loader-side.
     std::span<std::uint16_t const> structural_group_tags) noexcept {
-    // /simplify: the three scans below were each linear, making this
-    // O(G²)/O(depth·G²) in groups-per-message on the largest dictionaries
-    // (FIX50SP2, Orchestra). Each is replaced with the lookup structure the
-    // sibling code already uses for the same job — `as_table_view()` builds
-    // its immediate-parent chain with an unordered_map (dictionary.cpp), and
-    // `group_ctx_delimiter_impl` resolves the very same `delims` data with
-    // `lower_bound` rather than a scan. Load-time only, but the correct
-    // pattern was a few lines away in both cases.
-    //
-    // Immediate-parent chain over count tags only, as dictionary.cpp builds it.
-    std::unordered_map<std::uint16_t, std::uint16_t> immediate_parent;
     // Every tag that is some group's container — the C-3.4a "has members" test.
+    // A hash set and a `lower_bound` per candidate, rather than nested scans.
     std::unordered_set<std::uint16_t> has_members;
     for (auto const& fr : fields) {
-        if (std::ranges::binary_search(structural_group_tags, fr.tag)) {
-            immediate_parent.emplace(fr.tag, fr.group_no_tag);
-        }
         if (fr.group_no_tag != 0) {
             has_members.insert(fr.group_no_tag);
         }
@@ -511,28 +459,16 @@ inline MsgFieldsRun close_member_level(DelimCapture& cap) {
         if (!has_members.contains(fr.tag)) {
             continue;  // C-3.4a: scalar reuse contributes no context
         }
-        // fixpp#264: the chain is walked UNCLAMPED and `make_group_ctx_delim`
-        // applies the K clamp, exactly as the registration side does. Clamping
-        // here instead kept the innermost K and built a different key.
-        auto const path = group_parent_path(fr.group_no_tag, immediate_parent);
-        if (!path) {
-            // A cyclic ancestor relation has no context key, so no record can
-            // satisfy it. Report the violation — the disposition this check had
-            // before #264 made the walk unbounded, restored deliberately.
-            return fr.tag;
-        }
-        GroupCtxDelim const probe = make_group_ctx_delim(*path, fr.tag, /*delimiter=*/0);
-        // PRECONDITION: `delims` is sorted by `group_ctx_delim_less`. Both call
-        // sites (each loader's `finalize()`) sort the per-message records with
-        // exactly that comparator immediately before flushing them into the
-        // pool this span is a contiguous run of, and `group_ctx_delimiter_impl`
-        // already relies on the same ordering to `lower_bound` this data at
-        // runtime. Stated rather than assumed, because a scan tolerated an
-        // unsorted span and this does not — an unsorted span would yield a
-        // spurious "no record" and a false load-time rejection.
-        auto const it = std::ranges::lower_bound(delims, probe, group_ctx_delim_less);
-        if (it == delims.end() || group_ctx_delim_less(probe, *it)) {
-            return fr.tag;  // no record for a context as_table_view() will register
+        // PRECONDITION: `delims` is sorted by `group_ctx_delim_less`, whose first
+        // key is `no_tag`. Both call sites (each loader's `finalize()`) sort the
+        // per-message records with exactly that comparator immediately before
+        // flushing them into the pool this span is a contiguous run of. Stated
+        // rather than assumed, because a scan tolerated an unsorted span and this
+        // does not — an unsorted span would yield a spurious "no record" and a
+        // false load-time rejection.
+        auto const it = std::ranges::lower_bound(delims, fr.tag, {}, &GroupCtxDelim::no_tag);
+        if (it == delims.end() || it->no_tag != fr.tag) {
+            return fr.tag;  // no record for this count tag at any path in this message
         }
     }
     return 0;
@@ -560,6 +496,8 @@ public:
           per_msg_group_ctx_delim_offsets_(mr),
           group_ctx_member_runs_(mr),
           group_ctx_member_pool_(mr),
+          group_ctx_required_runs_(mr),
+          group_ctx_required_pool_(mr),
           section_group_pool_(mr),
           section_group_member_runs_(mr),
           section_group_member_pool_(mr),
@@ -628,17 +566,14 @@ public:
     // Gate B r1 F1 (fixpp#201): the CONTEXT-exact (per-message) twin — every
     // (enclosing group no_tag, tag) pair this message's own expansion reached
     // with `own_req && group-scope-component-AND-since-nearest-enclosing-
-    // group-boundary` true. Consumed by `Dictionary::as_table_view()`'s
-    // context-store loop (filtered to the no_tag being populated) in place of
-    // the old blind `m.rule==Required` filter.
+    // group-boundary` true, a union over the message's occurrences. W2 D-665-1:
+    // `Dictionary::as_table_view()` registers each occurrence's own required run
+    // (`for_each_group_ctx_record`) rather than this union.
     [[nodiscard]] std::span<std::pair<std::uint16_t, std::uint16_t> const>
     msg_group_required_pairs_impl(std::string_view msg_type) const noexcept;
 
     // 083 T025 (Entity 2): every per-context delimiter record this message's
-    // own expansion produced, sorted by `group_ctx_delim_less`. Consumed by
-    // `Dictionary::as_table_view()`'s context-store loop in place of the
-    // global `group_first_field(no_tag)`, and by the loaders' finalize()
-    // completeness invariant (FR-023 / C-3.4).
+    // own expansion produced, sorted by `group_ctx_delim_less`.
     [[nodiscard]] std::span<GroupCtxDelim const> msg_group_ctx_delims_impl(
         std::string_view msg_type) const noexcept;
 
@@ -646,25 +581,16 @@ public:
     // as indices; `count == 0` when it returns an empty span.
     [[nodiscard]] MsgFieldsRun msg_group_ctx_delim_run(std::string_view msg_type) const noexcept;
 
-    // 083 T025 (Entity 2): the delimiter for ONE context. Returns 0 when no
-    // record exists — which is distinguishable from a real answer because a
-    // stored record's delimiter is never 0 (FR-006). There is deliberately NO
-    // fallback to `group_first_field(no_tag)`: that would reinstate the exact
-    // defect this feature removes (data-model.md Entity 2, "no silent
-    // fallback exists"). Callers that need a fail-closed disposition act on
-    // the 0.
-    [[nodiscard]] std::uint16_t group_ctx_delimiter_impl(std::string_view msg_type,
-                                                         std::span<std::uint16_t const> parent_path,
-                                                         std::uint16_t no_tag) const noexcept;
-
-    // 100: calls `fn(record, members)` for each delimiter record of `msg_type`, in pool
-    // order, with that record's direct members (`group_ctx_member_runs_` is parallel to
-    // `group_ctx_delim_pool_`).
+    // 100: calls `fn(record, members, required)` for each delimiter record of `msg_type`,
+    // in pool order, with that record's direct members (`group_ctx_member_runs_` is
+    // parallel to `group_ctx_delim_pool_`) and, W2 D-665-1, its required direct members
+    // (`group_ctx_required_runs_`, parallel too).
     template <class Fn>
     void for_each_group_ctx_record(std::string_view msg_type, Fn const& fn) const {
         auto const run = msg_group_ctx_delim_run(msg_type);
         for (std::size_t i = run.start; i < std::size_t{run.start} + run.count; ++i) {
-            fn(group_ctx_delim_pool_[i], run_at(group_ctx_member_runs_, group_ctx_member_pool_, i));
+            fn(group_ctx_delim_pool_[i], run_at(group_ctx_member_runs_, group_ctx_member_pool_, i),
+               run_at(group_ctx_required_runs_, group_ctx_required_pool_, i));
         }
     }
 
@@ -768,6 +694,12 @@ public:
     // `flush_group_ctx_delims`; read by `Dictionary::as_table_view()`.
     std::pmr::vector<MsgFieldsRun> group_ctx_member_runs_;
     std::pmr::vector<std::uint16_t> group_ctx_member_pool_;
+
+    // W2 D-665-1 (fixpp#665): one required-member run per delimiter record, parallel to
+    // `group_ctx_delim_pool_`, into `group_ctx_required_pool_`, each sorted and unique.
+    // Written by `flush_group_ctx_delims`; read by `Dictionary::as_table_view()`.
+    std::pmr::vector<MsgFieldsRun> group_ctx_required_runs_;
+    std::pmr::vector<std::uint16_t> group_ctx_required_pool_;
 
     // 100 (research D2 "Section records"): the header and trailer section-group
     // records the loaders' section walks fill, at every depth: each record's key
@@ -902,6 +834,10 @@ void maybe_drop_first_group_ctx_delim_run_for_testing(dict_metadata_handle& h) n
         push_run(h.group_ctx_member_runs_, h.group_ctx_member_pool_,
                  std::span<std::uint16_t const>{cap.member_pool}.subspan(captured.members.start,
                                                                          captured.members.count));
+        // W2 D-665-1: and its required members, in a third parallel run.
+        push_run(h.group_ctx_required_runs_, h.group_ctx_required_pool_,
+                 std::span<std::uint16_t const>{cap.required_pool}.subspan(
+                     captured.required.start, captured.required.count));
     }
     h.per_msg_group_ctx_delim_offsets_.push_back(run);
     return std::nullopt;

@@ -607,6 +607,7 @@ void LoaderState::expand_field_list(
             // message-root `component_required` above.
             if (req && group_scope_component_required && enclosing_group_no_tag != 0) {
                 group_required_pairs_out.emplace_back(enclosing_group_no_tag, info.tag);
+                detail::capture_required_member(delim_cap, info.tag);  // W2 D-665-1
             }
         } else if (tag_name == "component") {
             auto const cname = std::string{child.attribute("name").as_string("")};
@@ -662,6 +663,7 @@ void LoaderState::expand_field_list(
             // handled separately, once we recurse into ITS scope below).
             if (greq && group_scope_component_required && enclosing_group_no_tag != 0) {
                 group_required_pairs_out.emplace_back(enclosing_group_no_tag, no_tag);
+                detail::capture_required_member(delim_cap, no_tag);  // W2 D-665-1
             }
             // FR-023 (082) is NOT implemented here. It is satisfied by 083's
             // T036 `captured == 0` disposition below, which rejects
@@ -731,14 +733,15 @@ void LoaderState::expand_field_list(
                               /*group_scope_component_required=*/greq);
             if (delim_cap != nullptr) {
                 std::uint16_t const captured = delim_cap->pending.back();
-                detail::MsgFieldsRun const members = detail::close_member_level(*delim_cap);
+                detail::ClosedMemberLevel const runs = detail::close_member_level(*delim_cap);
                 delim_cap->pending.pop_back();
                 delim_cap->path.pop_back();
                 if (captured != 0) {
                     delim_cap->out.push_back(detail::CapturedDelim{
                         .rec = detail::make_group_ctx_delim(delim_cap->path, no_tag, captured),
                         .full_path = delim_cap->path,
-                        .members = members});
+                        .members = runs.members,
+                        .required = runs.required});
                 }
                 // 083 T036 (FR-006 / C-6.1): `captured == 0` means this
                 // <group> emitted no first member at all, so its delimiter is

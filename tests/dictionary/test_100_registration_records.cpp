@@ -984,14 +984,14 @@ TEST(RegistrationRecords100, DelimCapture_MemberLevels_EachRunHoldsItsOwnLevel) 
     fixpp::dict::detail::open_member_level(cap);
     emit(20);
     emit(21);
-    MsgFieldsRun const inner = fixpp::dict::detail::close_member_level(cap);
+    MsgFieldsRun const inner = fixpp::dict::detail::close_member_level(cap).members;
     emit(11);
-    MsgFieldsRun const outer = fixpp::dict::detail::close_member_level(cap);
+    MsgFieldsRun const outer = fixpp::dict::detail::close_member_level(cap).members;
     fixpp::dict::detail::open_member_level(cap);
     fixpp::dict::detail::open_member_level(cap);
     emit(30);
-    MsgFieldsRun const reopened = fixpp::dict::detail::close_member_level(cap);
-    MsgFieldsRun const empty_outer = fixpp::dict::detail::close_member_level(cap);
+    MsgFieldsRun const reopened = fixpp::dict::detail::close_member_level(cap).members;
+    MsgFieldsRun const empty_outer = fixpp::dict::detail::close_member_level(cap).members;
     emit(2);  // no level open
     std::vector<tag_t> const want_inner{20, 21};
     std::vector<tag_t> const want_outer{10, 11};

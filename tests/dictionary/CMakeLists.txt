@@ -705,3 +705,4 @@ set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS 103)
 # whose sources W2 edits (re-derive as for 103 above). Select with `-L '^w2$'`. APPEND, at the end
 # of the file, so it follows every LABELS setter for these entries.
 set_property(TEST dictionary_099_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_100_tests APPEND PROPERTY LABELS w2)
