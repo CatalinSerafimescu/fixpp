@@ -364,21 +364,18 @@ std::string extract_field_from_transport(std::span<const std::byte> frame,
 // Same violation stimulus as T012 W3 (NOS without required ClOrdID(11))
 // but with validate_inbound_messages==false.
 //
-// Pre-existing session behavior (prior release): a NewOrderSingle(35=D) in Active
-// state with no Application registered triggers the session's existing
-// "unsupported message type for state" path → Reject with SessionRejectReason=3.
-// This is NOT a validation-induced Reject (reason=1); it is the unchanged
-// prior-release behavior for app messages when no Application is registered.
+// A NewOrderSingle(35=D) in Active with no Application registered takes the session's
+// unsupported-MsgType path, whose answer 108-inbound-refusal-reasons contract C-5.1 gives
+// (from FIX.4.2 a BusinessMessageReject; re-derive from that contract, not from here). That
+// answer is not the validation gate's, whose required-field answer is a Reject with reason 1.
 //
-// The test asserts: no Reject with reason=1 (which is what the validation gate
-// would emit for required-field-missing).  A Reject with reason=3 is allowed
-// because that is the prior-release behavior — the test proves the VALIDATION
-// gate did NOT fire (no additional reason=1 Reject).
+// The test asserts: no Reject with reason=1, and the session stays Active. The unsupported
+// path's answer is allowed whatever its MsgType — the test proves the VALIDATION gate did NOT
+// fire (no reason=1 Reject).
 //
-// This is the T015 assertion for "missing required field" — validation off means
-// the message follows exactly the prior-release path (Reject(373=3)), not the
-// validation path (Reject(373=1)).  "Accepted and dispatched" = "prior-release
-// behavior preserved" = "no validation-induced Reject with reason=1".
+// This is the T015 assertion for "missing required field" — validation off means the message
+// follows the no-Application path, not the validation path (Reject(373=1)). "Accepted and
+// dispatched" = "no validation-induced Reject with reason=1".
 TEST(ValidateGateDefaultOff, T015_RequiredFieldMissing_NoValidationReject) {
     ValidateDefaultOffFixture fix;
     auto cfg = fix.make_cfg_default();
@@ -396,8 +393,7 @@ TEST(ValidateGateDefaultOff, T015_RequiredFieldMissing_NoValidationReject) {
     fix.feed(sess, violation_frame);
 
     // The validation gate must NOT have fired (no reason=1 Reject).
-    // A reason=3 Reject from the pre-existing "no-Application" path is acceptable
-    // (it is the prior-release behavior — unchanged by this feature).
+    // The no-Application path's own answer is acceptable.
     bool has_validation_reject = false;
     for (auto const& f : fix.transport.sent_frames()) {
         if (extract_field_from_transport(f, 35) == "3") {
@@ -409,10 +405,10 @@ TEST(ValidateGateDefaultOff, T015_RequiredFieldMissing_NoValidationReject) {
     }
     EXPECT_FALSE(has_validation_reject)
         << "W_Off3: validation must NOT emit Reject(373=1) when flag is off; "
-           "a pre-existing Reject(373=3) from the no-Application path is acceptable";
+           "the no-Application path's own answer is acceptable";
 
-    // The session should not have disconnected (the pre-existing Reject(373=3)
-    // is non-terminal — session stays Active per prior-release behavior).
+    // The session should not have disconnected (the no-Application path's answer is
+    // non-terminal).
     EXPECT_EQ(sess.state(), fsm_state::Active)
         << "W_Off3: session must remain Active after a non-terminal Reject";
 }

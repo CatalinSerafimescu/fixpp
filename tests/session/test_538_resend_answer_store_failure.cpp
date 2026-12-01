@@ -618,12 +618,10 @@ TEST(ResendAnswerBeginSeqNo580, SevenZero_NoStore_OneGapFillFromOne) {
 // validates against the vendored FIX 4.4 dictionary the gate Rejects each before the arm
 // runs, with RefTagID(371)=7, and the session stays up.
 //
-// The validating arms pin a departure, not a conformance witness. The validator maps an
-// empty value and a value its type check refuses to SessionRejectReason(373)=5; the FIX
-// Session Layer Test Cases (June 2020), test 14, require 373=4 for a tag with no value
-// (sub-case 14d) and 373=6 for a value in the wrong data format (sub-case 14f), and QuickFIX
-// sends 4 or 6. That gap is B-075-4 and L-075-1; fixpp#694 tracks it. This cell makes no
-// claim on TC-010.
+// The validating arms: 108 D5 (B106) supersedes their 373=5. The validator answers an empty
+// value with SessionRejectReason(373)=4 and a value its type check refuses with 373=6, as the
+// FIX Session Layer Test Cases (June 2020), test 14, require (sub-cases 14d and 14f) and
+// QuickFIX sends. This cell makes no claim on TC-010.
 TEST(ResendAnswerBeginSeqNo580,
      SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne) {
     auto const fix44 = [](bool const validate) {
@@ -636,8 +634,9 @@ TEST(ResendAnswerBeginSeqNo580,
     struct Arm {
         char const* name;
         char const* begin_field;
+        char const* gate_reason;  // the validating arm's SessionRejectReason(373)
     };
-    for (Arm const arm : {Arm{"empty", "7=\x01"}, Arm{"non-numeric", "7=X\x01"}}) {
+    for (Arm const arm : {Arm{"empty", "7=\x01", "4"}, Arm{"non-numeric", "7=X\x01", "6"}}) {
         SCOPED_TRACE(arm.name);
         ActiveSession gate{fix44(true)};
         ASSERT_TRUE(gate.setup(kStoredFor580))
@@ -649,7 +648,8 @@ TEST(ResendAnswerBeginSeqNo580,
         ASSERT_EQ(ag.written.size(), 1U) << printable(ag.written);
         EXPECT_EQ(plain_rig::field_value(ag.written.front(), "35"), "3") << printable(ag.written);
         EXPECT_EQ(plain_rig::field_value(ag.written.front(), "371"), "7") << printable(ag.written);
-        EXPECT_EQ(plain_rig::field_value(ag.written.front(), "373"), "5") << printable(ag.written);
+        EXPECT_EQ(plain_rig::field_value(ag.written.front(), "373"), arm.gate_reason)
+            << printable(ag.written);
         EXPECT_TRUE(replayed_numbers(ag.written).empty()) << printable(ag.written);
 
         ActiveSession lax{fix44(false)};

@@ -4,7 +4,7 @@
 //   - check_field_type Float path (valid decimal, invalid decimal)
 //   - check_field_type Int path (empty value, leading minus, non-digit char)
 //   - check_field_type Char path (wrong length)
-//   - check_field_type String/Boolean/Data/Length/default (no-op, returns ok)
+//   - check_field_type String/Boolean/Data/Length/default (accepted values)
 //   - validate_field(): enum-violation path
 //   - validate_field(): valid enum path
 //   - validate() with type structural error (Int field with bad value)
@@ -12,7 +12,7 @@
 //   - required_fields(), field_valid_for(), group_first_field() via base class
 //     virtual dispatch
 //   Round-2 additions:
-//   - validate_field() returning specific wire_field_value_out_of_range for Int
+//   - validate_field() returning its specific format error for Int
 //   - validate_field() returning specific wire_field_value_truncated for Float
 //     precision-loss re-mapping (decimal_precision_loss → wire_field_value_truncated)
 //   - validate() with unexpected tag → wire_unexpected_tag
@@ -172,7 +172,8 @@ TEST(ValidatorTypeCheck, IntFieldEmptyValueRejected) {
     std::vector<std::byte> empty_val;
     auto rc = v.validate_field(34, std::span<const std::byte>{empty_val.data(), empty_val.size()});
     ASSERT_FALSE(rc.has_value()) << "empty Int value must be rejected";
-    EXPECT_EQ(rc.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106): has-value runs first, for every type.
+    EXPECT_EQ(rc.error(), error::wire_field_value_empty);
 }
 
 TEST(ValidatorTypeCheck, IntFieldNonDigitCharRejected) {
@@ -184,7 +185,8 @@ TEST(ValidatorTypeCheck, IntFieldNonDigitCharRejected) {
     auto val = bv("12A3");
     auto rc = v.validate_field(34, std::span<const std::byte>{val.data(), val.size()});
     ASSERT_FALSE(rc.has_value()) << "Int with non-digit char must be rejected";
-    EXPECT_EQ(rc.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106) supersedes 075's wire_field_value_out_of_range for a format fault.
+    EXPECT_EQ(rc.error(), error::wire_invalid_field_format);
 }
 
 TEST(ValidatorTypeCheck, IntFieldWidthOverflowPassesValidatorEnforcedDownstream) {
@@ -225,7 +227,8 @@ TEST(ValidatorTypeCheck, CharFieldWrongLengthRejected) {
     auto val = bv("AB");
     auto rc = v.validate_field(54, std::span<const std::byte>{val.data(), val.size()});
     ASSERT_FALSE(rc.has_value()) << "multi-byte Char must be rejected";
-    EXPECT_EQ(rc.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106) supersedes 075's wire_field_value_out_of_range for a format fault.
+    EXPECT_EQ(rc.error(), error::wire_invalid_field_format);
 }
 
 // ── check_field_type: String/Boolean/Data/Length default paths ───────────────
@@ -247,7 +250,7 @@ TEST(ValidatorTypeCheck, BooleanFieldAccepted) {
 
     auto val = bv("Y");
     auto rc = v.validate_field(50, std::span<const std::byte>{val.data(), val.size()});
-    EXPECT_TRUE(rc.has_value()) << "Boolean field must be accepted (no structural check)";
+    EXPECT_TRUE(rc.has_value()) << "Boolean Y must be accepted";
 }
 
 TEST(ValidatorTypeCheck, DataFieldAccepted) {
@@ -261,8 +264,8 @@ TEST(ValidatorTypeCheck, DataFieldAccepted) {
 }
 
 // ── validate_field(): enum domain checking (075 FR-021 artifact #2, T024) ────
-// FR-020: enum_valid() is now REAL (075 T017); validate_field() calls it as
-// its FIRST statement, so an out-of-domain value is now
+// FR-020: enum_valid() is now REAL (075 T017); validate_field() calls it
+// (after has-value and format, 108 D5), so an out-of-domain value is now
 // genuinely rejected. Previously (Phase-1 stub) this test asserted the
 // OPPOSITE — accept — per FR-012 that re-baseline is called out explicitly
 // here, not silently.
@@ -320,24 +323,20 @@ TEST(ValidatorTypeCheck, ValidateFieldEnumMultiValueOneUndeclaredRejected) {
     EXPECT_EQ(rc.error(), error::wire_field_value_out_of_range);
 }
 
-TEST(ValidatorTypeCheck, ValidateFieldEnumEmptyValueAccepted) {
-    // FR-008 Floor 2: empty field value bypasses the enum check unconditionally,
-    // even when the tag carries a non-empty codeset.
+TEST(ValidatorTypeCheck, ValidateFieldEnumEmptyValueRejectedAsEmpty) {
+    // 108 D5 (B106) supersedes this cell's FR-008 reading: validate_field tests
+    // has-value before format and enumeration, so an empty value of an
+    // enum-backed Char is the empty value's error, whatever the codeset; the
+    // enumeration's own empty floor (Floor 2) is table_view's, pinned there
+    // (TableViewEnumDomainTest.EmptyValueBypassesEnumCheckAndAccepts).
     table_view_builder tb;
     tb.add_valid("D", 54).set_type(54, field_type::Char).add_enum(54, "1").add_enum(54, "2");
     dictionary_driven_validator v{std::move(tb).build()};
 
     std::vector<std::byte> empty_val;
     auto rc = v.validate_field(54, std::span<const std::byte>{empty_val.data(), empty_val.size()});
-    // validate_field's enum arm accepts the empty value (Floor 2); the Char
-    // structural check then rejects on length — so the overall result still
-    // rejects, but via check_field_type, not the enum arm. Assert that
-    // directly: a hand-crafted enum-only probe via table_view confirms the
-    // bypass (see TableViewTest.EnumValidRealDomainCheck for the direct pin).
-    EXPECT_FALSE(rc.has_value())
-        << "empty Char value rejects via the TYPE arm (Char requires exactly 1 byte), "
-           "not the enum arm (FR-008 Floor 2 bypasses the enum check unconditionally)";
-    EXPECT_EQ(rc.error(), error::wire_field_value_out_of_range);
+    ASSERT_FALSE(rc.has_value()) << "an empty enum-backed Char value must be rejected";
+    EXPECT_EQ(rc.error(), error::wire_field_value_empty);
 }
 
 // ── validate_field(): FIX50SP2 store-only tag (ApplVerID/1128) ──────────────
@@ -443,7 +442,8 @@ TEST(ValidatorTypeCheck, ValidateWithBadIntFieldRejected) {
 
     auto result = v.validate(mv, &scratch_mr, nullptr);
     ASSERT_FALSE(result.has_value()) << "validate() with bad Int field must return error";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106) supersedes 075's wire_field_value_out_of_range for a format fault.
+    EXPECT_EQ(result.error(), error::wire_invalid_field_format);
 }
 
 // ── validate() with Float structural check ────────────────────────────────────
@@ -532,23 +532,24 @@ TEST(ValidatorTypeCheck, CharFieldEmptyValueRejected) {
     std::vector<std::byte> empty_val;
     auto rc = v.validate_field(54, std::span<const std::byte>{empty_val.data(), empty_val.size()});
     ASSERT_FALSE(rc.has_value()) << "empty Char value must be rejected";
-    EXPECT_EQ(rc.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106): has-value runs first, for every type.
+    EXPECT_EQ(rc.error(), error::wire_field_value_empty);
 }
 
 // ── Round-2: field-error return — validate_field Int bad value ────────────────
-// Exercises the check_field_type Int path returning wire_field_value_out_of_range
-// through validate_field (which calls check_field_type directly).
+// Exercises the check_field_type Int path's format error through validate_field.
+// 108 D5 (B106) supersedes that path's wire_field_value_out_of_range.
 
 TEST(ValidatorTypeCheck, ValidateFieldIntNonDigitReturnsSpecificError) {
     table_view_builder tb;
     tb.set_type(34, field_type::Int);
     dictionary_driven_validator v{std::move(tb).build()};
 
-    auto val = bv("abc");  // non-digit → wire_field_value_out_of_range
+    auto val = bv("abc");  // non-digit
     auto rc = v.validate_field(34, std::span<const std::byte>{val.data(), val.size()});
     ASSERT_FALSE(rc.has_value()) << "validate_field must reject non-digit Int";
-    EXPECT_EQ(rc.error(), error::wire_field_value_out_of_range)
-        << "expected wire_field_value_out_of_range (slot 40)";
+    EXPECT_EQ(rc.error(), error::wire_invalid_field_format)
+        << "expected wire_invalid_field_format";
 }
 
 // ── validate() — a tag outside the message ──────────────────────────────────

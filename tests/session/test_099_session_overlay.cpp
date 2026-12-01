@@ -148,9 +148,10 @@ const HeaderCase kHeaderCases[] = {
      .field = "5021=Z\x01",
      .ending = "R 5/5021 D 45=2 | stays | c | app=0 adm=0"},
     {.name = "IntValid", .field = "5022=7\x01", .ending = kDelivered},
+    // 108 D5 (B106) supersedes this row's reason 5: a malformed Int is a format fault (6).
     {.name = "IntInvalid",
      .field = "5022=abc\x01",
-     .ending = "R 5/5022 D 45=2 | stays | c | app=0 adm=0"},
+     .ending = "R 6/5022 D 45=2 | stays | c | app=0 adm=0"},
 };
 
 class W3cHeader : public testing::TestWithParam<HeaderCase> {};

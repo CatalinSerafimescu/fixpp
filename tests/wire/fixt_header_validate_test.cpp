@@ -279,7 +279,8 @@ TEST_P(FixtHeaderValidateTest, MalformedMsgSeqNumRejected) {
     std::uint16_t ref_tag = 0;
     auto result = v.validate(mv, &scratch_mr, &ref_tag);
     ASSERT_FALSE(result.has_value()) << GetParam() << ": MsgSeqNum(34)=abc must be rejected";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106) supersedes 081's wire_field_value_out_of_range for a malformed value.
+    EXPECT_EQ(result.error(), error::wire_invalid_field_format);
     EXPECT_EQ(ref_tag, std::uint16_t{34});
 }
 
@@ -301,7 +302,8 @@ TEST_P(FixtHeaderValidateTest, MalformedApplExtIdRejected) {
     std::uint16_t ref_tag = 0;
     auto result = v.validate(mv, &scratch_mr, &ref_tag);
     ASSERT_FALSE(result.has_value()) << GetParam() << ": ApplExtID(1156)=abc must be rejected";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106) supersedes 081's wire_field_value_out_of_range for a malformed value.
+    EXPECT_EQ(result.error(), error::wire_invalid_field_format);
     EXPECT_EQ(ref_tag, std::uint16_t{1156});
 }
 
@@ -353,7 +355,8 @@ TEST_P(FixtHeaderValidateTest, MalformedSecureDataLenRejected) {
     std::uint16_t ref_tag = 0;
     auto result = v.validate(mv, &scratch_mr, &ref_tag);
     ASSERT_FALSE(result.has_value()) << GetParam() << ": SecureDataLen(90)=abc must be rejected";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106) supersedes 081's wire_field_value_out_of_range for a malformed value.
+    EXPECT_EQ(result.error(), error::wire_invalid_field_format);
     EXPECT_EQ(ref_tag, std::uint16_t{90});
 }
 
@@ -373,7 +376,8 @@ TEST_P(FixtHeaderValidateTest, MalformedSignatureLengthRejected) {
     std::uint16_t ref_tag = 0;
     auto result = v.validate(mv, &scratch_mr, &ref_tag);
     ASSERT_FALSE(result.has_value()) << GetParam() << ": SignatureLength(93)=abc must be rejected";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106) supersedes 081's wire_field_value_out_of_range for a malformed value.
+    EXPECT_EQ(result.error(), error::wire_invalid_field_format);
     EXPECT_EQ(ref_tag, std::uint16_t{93});
 }
 
@@ -393,7 +397,8 @@ TEST_P(FixtHeaderValidateTest, MalformedXmlDataLenRejected) {
     std::uint16_t ref_tag = 0;
     auto result = v.validate(mv, &scratch_mr, &ref_tag);
     ASSERT_FALSE(result.has_value()) << GetParam() << ": XmlDataLen(212)=abc must be rejected";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range);
+    // 108 D5 (B106) supersedes 081's wire_field_value_out_of_range for a malformed value.
+    EXPECT_EQ(result.error(), error::wire_invalid_field_format);
     EXPECT_EQ(ref_tag, std::uint16_t{212});
 }
 

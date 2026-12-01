@@ -8,10 +8,11 @@
 //      `dict::table_view` (built by `Dictionary::as_table_view()`) WITHOUT any
 //      include of the test mock — closing RC-A. This is the RC-A compile-
 //      witness (no mock included in this TU).
-//  (2) T009a: Float garbage value (e.g. "abc") → validate() returns
-//      `wire_field_value_out_of_range` (slot 40, SessionRejectReason=5),
-//      NOT a raw decimal error (decimal_invalid_input=10). Proves the remap
-//      in validator.hpp's T009a remap (data-model E-4 / FR-004).
+//  (2) T009a: Float garbage value (e.g. "abc") → validate() returns a wire_*
+//      slot, NOT a raw decimal error (decimal_invalid_input). 108 D5 (B106;
+//      spec D-18) supersedes the slot T009a chose: a format fault is
+//      `wire_invalid_field_format` (SessionRejectReason 6). Proves the remap
+//      in validator.hpp's check_field_type Float arm.
 //
 // Anchors:
 //   spec: 041-validation-gate-wiring/spec.md FR-003/FR-004
@@ -256,15 +257,14 @@ TEST(ValidatorProductionTableView, UnknownMsgTypeRejectsAsInvalidMsgType) {
     EXPECT_FALSE(tv_direct.field_valid_for("Z", 98));
 }
 
-// ── T009a-1 RED→GREEN: Float garbage value → wire_field_value_out_of_range ───
+// ── T009a-1: Float garbage value → wire_invalid_field_format ─────────────────
 // Data-model E-4 / FR-004 Float parse-error remap:
-//   decimal_t::parse("abc") → decimal_invalid_input (slot 10) — a non-wire_*
-//   error. The validator MUST remap to wire_field_value_out_of_range (slot 40)
-//   so validate() never leaks raw decimal errors.
-//
-// This test is RED before T009a's remap and GREEN after.
+//   decimal_t::parse("abc") → decimal_invalid_input — a non-wire_* error. The
+//   validator MUST remap it so validate() never leaks raw decimal errors; 108
+//   D5 (B106; spec D-18) supersedes T009a's wire_field_value_out_of_range with
+//   wire_invalid_field_format for this input.
 
-TEST(ValidatorProductionTableView, FloatGarbageValueRemappedToWireOutOfRange) {
+TEST(ValidatorProductionTableView, FloatGarbageValueRemappedToWireInvalidFormat) {
     std::vector<std::byte> buf(2U * 1024U * 1024U);
     std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
     auto dict = load_tiny_dict(&mr);
@@ -272,8 +272,7 @@ TEST(ValidatorProductionTableView, FloatGarbageValueRemappedToWireOutOfRange) {
     dictionary_driven_validator v{std::move(tv)};
 
     // OrderQty(38) is QTY → field_type::Float.
-    // Value "abc" is not a valid decimal → decimal_invalid_input before fix,
-    // wire_field_value_out_of_range after fix (T009a).
+    // Value "abc" is not a valid decimal → decimal_invalid_input, remapped.
     auto frame = make_frame(
         "35=A\x01"
         "38=abc\x01");
@@ -287,18 +286,18 @@ TEST(ValidatorProductionTableView, FloatGarbageValueRemappedToWireOutOfRange) {
 
     auto result = v.validate(mv, &scratch_mr, nullptr);
     ASSERT_FALSE(result.has_value()) << "validate() with garbage Float value must return an error";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range)
-        << "garbage Float must map to wire_field_value_out_of_range (slot 40), "
-        << "not a raw decimal error (slot 10 = decimal_invalid_input); "
-        << "got slot " << static_cast<int>(result.error());
+    EXPECT_EQ(result.error(), error::wire_invalid_field_format)
+        << "garbage Float must map to wire_invalid_field_format, not a raw decimal error "
+        << "(decimal_invalid_input); got slot " << static_cast<int>(result.error());
 }
 
 // ── T009a-2: any Float parse error maps to a wire_* slot (not a raw decimal)──
 // Structural invariant (E-4): whatever error the Float arm returns from
-// validate_field(), it MUST be a wire_* slot (38–42), never a raw decimal
-// error slot (10/11/12). This witnesses the invariant across two input shapes:
-//   (a) garbage bytes ("abc") → decimal_invalid_input → wire_field_value_out_of_range
-//   (b) a valid decimal with many sig digits → may succeed OR return a wire_* error
+// validate_field(), it MUST be a wire_* slot, never a raw decimal error. This
+// witnesses the invariant across two input shapes:
+//   (a) garbage bytes → decimal_invalid_input → wire_invalid_field_format (108 D5
+//       supersedes T009a's wire_field_value_out_of_range here)
+//   (b) a valid short decimal → succeeds
 //
 // NOTE: the decimal_precision_loss → wire_field_value_truncated path requires
 // the decimal implementation to emit decimal_precision_loss (slot 12); whether
@@ -319,10 +318,9 @@ TEST(ValidatorProductionTableView, FloatParseErrorAlwaysMapsToWireSlot) {
         std::memcpy(val.data(), garbage.data(), garbage.size());
         auto rc = v.validate_field(38, std::span<const std::byte>{val.data(), val.size()});
         ASSERT_FALSE(rc.has_value()) << "garbage Float value must produce an error";
-        // Must be a wire_* slot (38–42), not a raw decimal slot (10–12).
-        auto const slot = static_cast<int>(rc.error());
-        EXPECT_GE(slot, 38) << "Float error must be a wire_* slot (>=38); got " << slot;
-        EXPECT_LE(slot, 42) << "Float error must be a wire_* slot (<=42); got " << slot;
+        // The format fault's wire_* slot, not a raw decimal slot.
+        EXPECT_EQ(rc.error(), error::wire_invalid_field_format)
+            << "got slot " << static_cast<int>(rc.error());
     }
 
     // (b) A valid short decimal — must succeed.

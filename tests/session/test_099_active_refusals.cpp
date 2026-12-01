@@ -95,7 +95,11 @@ const KeyedRow kActiveRows[] = {
      .l = "R 5/1137 A 45=2 | stays | k | app=0 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=9", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=10", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=empty", .t = "- | stays | c | app=1 adm=0"},
+    // 108 D5 (B106; contract C-9a pair E16): an empty value draws Reject 4; a Logon in Active is
+    // not consumed.
+    {.cell = "AC-e",
+     .input = "Logon 1137=empty",
+     .t = "R 4/1137 A 45=2 | stays | k | app=0 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=4", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 141=Y 1137=4", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e",
