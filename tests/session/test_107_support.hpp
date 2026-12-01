@@ -189,6 +189,7 @@ struct PeerReading {
     std::string logout_text;       // its Text(58), when it carries one
     std::size_t rejects = 0;
     std::string reject_ref_seq;  // RefSeqNum(45) of the first Reject
+    std::string reject_reason;   // SessionRejectReason(373) of the first Reject (108)
     std::size_t resend_requests = 0;
     bool eof = false;
 };
@@ -205,7 +206,10 @@ struct PeerReading {
             }
             ++r.logouts;
         } else if (type == "3") {
-            if (r.rejects == 0) r.reject_ref_seq = field(f, 45);
+            if (r.rejects == 0) {
+                r.reject_ref_seq = field(f, 45);
+                r.reject_reason = field(f, 373);
+            }
             ++r.rejects;
         } else if (type == "2") {
             ++r.resend_requests;

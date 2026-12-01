@@ -234,6 +234,17 @@ constexpr auto kHoldWindow =
     return std::string{reinterpret_cast<const char*>(b.data()), b.size()};
 }
 
+// 108 (contract C-3.1; data-model E-5): SessionRejectReason(373) of each Reject in `frames`, each
+// followed by ';'. Every rejecting fromAdmin in this file returns app_do_not_send, which the
+// reason map does not name, so a vetoed mark's owed Reject reads "99;".
+[[nodiscard]] std::string reject_reasons(std::vector<std::string> const& frames) {
+    std::string out;
+    for (auto const& f : frames) {
+        if (t107::field(f, 35) == "3") out += t107::field(f, 373) + ";";
+    }
+    return out;
+}
+
 // The O5 readings W and Rj from the frames the session wrote after a mark.
 void read_w_rj(std::vector<std::string> const& frames, t107::O5& got) {
     auto const p = t107::read_peer(frames, false);
@@ -3150,6 +3161,8 @@ TEST(TooHighLogout107, Mark_FromAdminRejects_RejectAfterAck_NoReset) {
                                  .on_logout = 1,
                                  .ev = 1},
                         "Mark FromAdminRejects");
+        EXPECT_EQ(reject_reasons(h.s.of_type("3", h.mark)), "99;")
+            << "the bound's Reject's SessionRejectReason(373)";
         EXPECT_EQ(h.types_since_mark(), "2;5;3;")
             << "the ResendRequest, the bound's Logout, then the Reject";
     }
@@ -3395,6 +3408,8 @@ void claimed_by_later_ending(session_role role, bool vetoed,
                                  .on_logout = 1,
                                  .ev = 0},
                         "ClaimedByLaterEnding Vetoed");
+        EXPECT_EQ(reject_reasons(h.s.of_type("3", h.mark)), "99;")
+            << "the owed Reject's SessionRejectReason(373)";
         EXPECT_EQ(h.types_since_mark(), "2;5;3;")
             << "the ResendRequest, the Logout, then the Reject";
         EXPECT_EQ(h.app->logout_rejections_returned, 1) << "the mark's fromAdmin did not reject";
@@ -3516,6 +3531,9 @@ void claimed_by_graceful_close(session_role role, bool vetoed,
                              .on_logout = 1,
                              .ev = 0},
                     vetoed ? "ClaimedByGracefulClose Vetoed" : "ClaimedByGracefulClose");
+    EXPECT_EQ(reject_reasons({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}),
+              vetoed ? "99;" : "")
+        << "the owed Reject's SessionRejectReason(373)";
 }
 
 TEST(TooHighLogout107, ClaimedByGracefulClose_Resets) {
@@ -3659,6 +3677,8 @@ void claimed_by_give_up(session_role role, bool vetoed, std::optional<t107::O5>*
                              .on_logout = 1,
                              .ev = 0},
                     vetoed ? "ClaimedByGiveUp Vetoed" : "ClaimedByGiveUp");
+    EXPECT_EQ(reject_reasons(frames), vetoed ? "99;" : "")
+        << "the owed Reject's SessionRejectReason(373)";
     if (vetoed) {
         std::vector<std::string> types;
         for (auto const& f : frames) types.push_back(t107::field(f, 35));
@@ -3768,6 +3788,8 @@ void bound_claim_refused(session_role role, bool vetoed, std::optional<t107::O5>
                  .on_logout = 1,
                  .ev = 0},
         vetoed ? "BoundClaimRefused Vetoed" : "BoundClaimRefused");
+    EXPECT_EQ(reject_reasons(frames), vetoed ? "99;" : "")
+        << "the owed Reject's SessionRejectReason(373)";
 }
 
 TEST(TooHighLogout107, BoundClaimRefused_LogoutInFlight_Resets) {
@@ -3809,6 +3831,8 @@ void claimed_by_in_sequence_vetoed(session_role role, bool second_rejects) {
                  .on_logout = 1,
                  .ev = 1},
         second_rejects ? "ClaimedByInSequenceLogout BothReject" : "ClaimedByInSequenceLogout");
+    EXPECT_EQ(reject_reasons(h.s.of_type("3", h.mark)), "99;")
+        << "the claimed mark's Reject's SessionRejectReason(373)";
     EXPECT_EQ(h.types_since_mark(), "2;5;3;") << "the ResendRequest, the Logout, then one Reject";
     EXPECT_EQ(h.s.next_in(), 6U) << "NextNumIn was not advanced by one";
 }
@@ -3855,6 +3879,9 @@ void claimed_by_too_low(session_role role, sub_arm_veto v) {
                  .on_logout = 1,
                  .ev = 1},
         "ClaimedByTooLowLogout");
+    EXPECT_EQ(reject_reasons(h.s.of_type("3", h.mark)),
+              v == sub_arm_veto::none ? "" : (v == sub_arm_veto::mark_only ? "99;" : "99;99;"))
+        << "the Rejects' SessionRejectReason(373)";
     if (v == sub_arm_veto::both) {
         EXPECT_EQ(reject_refs_since(h.s, h.mark), "5;1;") << "the Rejects' RefSeqNum(45), in order";
     }
