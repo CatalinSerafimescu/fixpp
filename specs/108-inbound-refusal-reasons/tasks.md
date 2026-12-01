@@ -151,13 +151,13 @@ time.
   parser, error semantics, codegen layout, ABI surface). **Converged 2026-12-01 at loop 2 round 3** (Codex P1=0 P2=0
   P3=1; Opus P1=0 P2=0 P3=5; P3s applied), recorded in `.specify/decisions/108-inbound-refusal-reasons-gatea.md` and
   plan.md "## Gate A". A later bundle change re-runs T002 and re-reads every task citing the changed clause.
-- [ ] T002 **(orchestrator)** `/speckit-analyze` (agent `spec-analyzer`) over spec.md, plan.md and this tasks.md
+- [X] T002 **(orchestrator)** `/speckit-analyze` (agent `spec-analyzer`) over spec.md, plan.md and this tasks.md
   (Article XVI §4; plan Constitution Check "`/analyze` owed after `/tasks`"). Triage every CRITICAL and HIGH finding and
   remediate it in the bundle or this file; record the report in the evidence file. First run on `5acc03c1` (PARENT
   `research/G19-fix-fpml-iso20022/research/reviews/analyze_108-inbound-refusal-reasons.md`), remediated per S-R37.
-- [ ] T003 **(orchestrator)** `/speckit-checklist-audit` (`.specify/pipeline.md` step 9; blocks implementation)
+- [X] T003 **(orchestrator)** `/speckit-checklist-audit` (`.specify/pipeline.md` step 9; blocks implementation)
   over `specs/108-inbound-refusal-reasons/checklists/`. A SPEC-FIXED item re-runs T002.
-- [ ] T004 **(orchestrator)** Record the user's `/plan` sign-off, the fourth control of the Constitution Check
+- [X] T004 **(orchestrator)** Record the user's `/plan` sign-off, the fourth control of the Constitution Check
   (Appendix A, X §6, XI §7, XII §9): satisfied by the owner's end-to-end delegation of 2026-12-01 ("Both end-to-end"),
   recorded in PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md`.
   Record its date, its words, the bundle head after T002 and the pointer in the evidence file. **No task of
@@ -170,29 +170,29 @@ time.
 **Purpose**: the trees, the evidence file, the test registration, the #727 reading, and every census the later phases
 assert over. Each census first shows its known positive. **Blocks every later phase.**
 
-- [ ] T005 Check that `git -C $T rev-parse --abbrev-ref HEAD` is `108-inbound-refusal-reasons` and that the
+- [X] T005 Check that `git -C $T rev-parse --abbrev-ref HEAD` is `108-inbound-refusal-reasons` and that the
   branch's commits since `43b56978` touch only `specs/108-inbound-refusal-reasons/` (and `.specify/feature.json`). Run
   the base-equivalence recipe and record its output. Then `df -h /mnt/wsl/fixppbuild`; create `$B` and `$M` with
   `git worktree add --detach`; run `codegraph sync` in `$T` and confirm `codegraph status --json` names `$T` with a
   nonzero `fileCount`.
-- [ ] T006 Create `.specify/decisions/108-inbound-refusal-reasons-evidence.md` with a section for each census of
+- [X] T006 Create `.specify/decisions/108-inbound-refusal-reasons-evidence.md` with a section for each census of
   this phase, each phase's RED and GREEN readings, the mutant table, the bench and allocation readings, and each lane run
   of Phases 19 and 20.
-- [ ] T007 [P] `tests/session/CMakeLists.txt`: register ctest `session_108_tests` (labels `session;108`) through
+- [X] T007 [P] `tests/session/CMakeLists.txt`: register ctest `session_108_tests` (labels `session;108`) through
   `add_session_105_bucket`, over `tests/session/test_108_inbound_refusal_reasons.cpp` (a compiling stub), with
   `target_link_libraries(session_108_tests PRIVATE fixpp::config_toml)` (the TOML cell of Phase 14) and MSVC's
   `/bigobj` as `session_107_tests` has. Find every list a new entry or label must join:
   `git grep -nE 'session_107_tests|add_session_105_bucket' -- ci tools .github tests` (known positive: the 107 entries).
   Confirm `ctest -L 108 --no-tests=error` selects it.
-- [ ] T008 [P] `tests/wire/CMakeLists.txt`: add `tests/wire/test_108_validator_value_checks.cpp` (a compiling
+- [X] T008 [P] `tests/wire/CMakeLists.txt`: add `tests/wire/test_108_validator_value_checks.cpp` (a compiling
   stub, suite `ValueChecks108`) to `wire_dict_tests` and append label `108` to that test
   (`set_property(TEST wire_dict_tests APPEND PROPERTY LABELS 108)`, as `wire_pure_tests` appends its labels), so
   `ctest -L 108` selects both binaries.
-- [ ] T009 [P] Census C-1, the Reject call sites (SC-005, FR-006): `git grep -nE
+- [X] T009 [P] Census C-1, the Reject call sites (SC-005, FR-006): `git grep -nE
   'emit_session_reject_\(|inbound_reject_leaf_\(|inbound_reject_best_effort_leaf_\(|build_reject(_with_text)?\(|build_inbound_reject_\('
   -- src/session`. Known positive on the base: the two-argument `emit_session_reject_` calls and
   `inbound_reject_best_effort_leaf_`'s literal 3. Record each hit with the 373 it names (or "implicit").
-- [ ] T010 [P] Census C-2, the refusal arms, two passes (quickstart C-2): (1) the helper census
+- [X] T010 [P] Census C-2, the refusal arms, two passes (quickstart C-2): (1) the helper census
   (`emit_session_reject_|inbound_reject_leaf_|inbound_reject_best_effort_leaf_|inbound_business_reject_leaf_|end_session_silently_|send_ending_logout_`
   in `src/session/session.cpp`, each kept when reached from `on_inbound_active_`); (2) the control-flow audit over every
   `co_return` and `slow.k =` in `on_inbound_active_` and each `Session::on_inbound_active_*` sub-arm. Known positive:
@@ -234,30 +234,30 @@ assert over. Each census first shows its known positive. **Blocks every later ph
 
   Record each hit with the phase whose re-pin task owns it (the re-pin tasks below cite this list). Row 6a's census is
   not a grep: it is Phase 10's run-the-binaries method.
-- [ ] T013 [P] Census C-5, size pins (quickstart C-5; data-model E-13): `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader|ending_wait_state|peer_logout_mark)\)'
+- [X] T013 [P] Census C-5, size pins (quickstart C-5; data-model E-13): `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader|ending_wait_state|peer_logout_mark)\)'
   -- include src tests bench`, and the same for each by-value holder (`git grep -nE 'SessionConfig [a-z_]+;' -- include src`).
   First show the known positive: the same pattern with `OffsetTable::Config` finds its pin in
   `tests/wire/offset_table_test.cpp`. A zero for 108's types proves nothing alone; T214's full `-k 0` build is the
   instrument of record. Record each pin; Phases 3, 5a, 8a, 8b and 14 grow a by-value type and re-read this list.
-- [ ] T014 [P] Census C-6, the too-low Logout sites (FR-018; contract C-7.2): `git grep -n 'write_too_low_text(' --
+- [X] T014 [P] Census C-6, the too-low Logout sites (FR-018; contract C-7.2): `git grep -n 'write_too_low_text(' --
   src/session`, then each hit's enclosing function's callers, repeated until a caller writes a Logout with the text
   (`refuse_logon_with_logout_`, `send_ending_logout_`, `on_inbound_active_too_low_logout_`'s Logout) or passes it on as a
   parameter. Known positive: 107's too-low peer-Logout reply, reached through `on_inbound_active_too_low_logout_`'s
   `text` parameter from `on_inbound_active_out_of_sequence_`. The list of (builder caller → Logout write) pairs is the
   site manifest Phase 14's TEST_P rows follow.
-- [ ] T015 [P] The bench set (quickstart §6; research D6; S-R15): `grep -nE 'valid|scan_frame|on_inbound'
+- [X] T015 [P] The bench set (quickstart §6; research D6; S-R15): `grep -nE 'valid|scan_frame|on_inbound'
   bench/ci-suite.txt`, each row read for its tier-2 column. Known positives: `bench/wire/validator_bench`, `paired`, and
   S-R15's `bin/scan_frame_header_bench` and `bin/on_inbound_frame_bench`, both `no` (their local paired run is their only
   timing evidence).
   Every row it finds is in the set Phase 19's paired run covers, `bench/wire/validate_group_bench` included (it calls
   `validator.validate()`, whose `check_fields` T049 changes; S-R37). Record the set.
-- [ ] T016 Record the targeted set (Test scope above): quickstart §3's binaries (`session_108_tests`,
+- [X] T016 Record the targeted set (Test scope above): quickstart §3's binaries (`session_108_tests`,
   `wire_dict_tests`, `wire_pure_tests`, `session_pure_tests`, `session_inbound_poss_dup_validation`,
   `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`,
   `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`), the binaries
   of every pin contract C-9 names (each mapped from its file to its ctest entry), and every binary T012 found. Each
   phase that touches a new binary appends it to this record; T211 and T213 diff it against a re-derivation at the head.
-- [ ] T017 The CONFORMS and OUT pins (FR-022; SC-009): read on `$B`, each in its binary with its filter, every pin
+- [X] T017 The CONFORMS and OUT pins (FR-022; SC-009): read on `$B`, each in its binary with its filter, every pin
   contract C-9 names that exists on the base, for rows 1, 1b, 2, 3, 8, 9, 11, 13, 13a, 13b, 13c, 14, 15, 16, 20, 22,
   24a, 24b, 27 and 28 and the identity wait's absorption, and C-9a's leaf pins (re-derive the 103 and 107 sets with the `git grep` recipes C-9a "Leaf pins" gives; known
   positive `HeartbeatKnobOff105.MismatchedTestReqId_EndsAndCloses`). Each must pass on the base; one that does not goes to
@@ -278,7 +278,7 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   - the identity wait's absorption (S-R32): `LogoutWait105.Absorbed_CompIdMismatch_ThenAppMessageAndPeerLogout` (T084a keeps it unmodified);
   - row 27: `TooLowPeerLogout107.LateParseFailure_NoReset`, `Capi107Edge.Witness_InSequenceUnparseableHeartbeat_LateParseCloses`;
   - leaf pins: `W7Application.D4_PossDupRedelivery` (10k), `ValidationCompatToggles.Seq_KnobOff_AdminVsAppFanOut` (10m), `HeartbeatKnobOff105.AbsentTestReqId_Answers` (10f's knob-off half), 105's mismatch cells and their `LogoutWait105.Absorbed_TestReqIdMismatch*` cells, the 103 `TooHighLogoutState103` set and the `ValidationOff107` R9 rows.
-- [ ] T018 [P] `tests/session/test_106_identity_first.cpp` (`session_106_tests`; quickstart §2.1, S-R9;
+- [X] T018 [P] `tests/session/test_106_identity_first.cpp` (`session_106_tests`; quickstart §2.1, S-R9;
   FR-021; class row 30). Replace `kOut`'s `static_assert` with a per-cell outbound seed, then write
   `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` (User Story 7: store next outbound 8, next inbound 5; a
   first-frame Logon at 5 with an undeclared tag; exactly one frame written, Reject 34=8, 45=5, 371 = the tag; store and
