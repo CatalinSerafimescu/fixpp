@@ -404,6 +404,12 @@ void OffsetTable::check_alive() const noexcept {
 // contract. Copies the constituent fields (never the `group_context` type
 // itself, which offset_table.hpp only forward-declares).
 void OffsetTable::set_group_context(group_context const& ctx) const noexcept {
+    // W2 D-736-1 (fixpp#736): a table with no entries stores no context. No group read on such a
+    // table reaches the stored context (group_resolved returns first), and the shared empty view
+    // dict::reify hands every null handle is such a table, so a `const` call must not write it.
+    if (entries_.empty()) {
+        return;
+    }
     group_ctx_msg_type_ = ctx.msg_type;
     group_ctx_parent_path_ = ctx.parent_path;
     group_ctx_depth_ = ctx.depth;
@@ -964,11 +970,16 @@ group_slices_result OffsetTable::group_slices_status(std::uint16_t no_tag) const
     // 100 (research D10): an answer that needs no slices (absent, not a
     // group, zero instances read). Recomputing it allocates nothing and
     // yields the same answer, so a row that does not fit leaves it uncached.
-    try {
-        group_index_.push_back(
-            group_span{.data = nullptr, .count = 0, .no_tag = no_tag, .is_group = is_group});
-    } catch (std::bad_alloc const&) {
-        // Served uncached: the repeat recomputes the same answer.
+    // W2 D-736-1 (fixpp#736): a table with no entries caches no row either, so
+    // a `const` read never writes the shared empty view dict::reify hands
+    // every null handle (nor a table whose own build failed).
+    if (!entries_.empty()) {
+        try {
+            group_index_.push_back(
+                group_span{.data = nullptr, .count = 0, .no_tag = no_tag, .is_group = is_group});
+        } catch (std::bad_alloc const&) {
+            // Served uncached: the repeat recomputes the same answer.
+        }
     }
     return {.slices = {}, .status = group_read_status::ok, .is_group = is_group};
 }
@@ -1127,6 +1138,15 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
     // build_nested_subview, but with len=0 so it never builds/allocs
     // — must not regress the FR-004b zero-alloc-on-repeat gate.
     (void)frame_view_slice_access::make(slice_data, 0, gen).bytes();
+    // W2 D-736-1 (fixpp#736): a root with no entries has handed out no instance
+    // slice, so any slice passed here belongs to another table, outside this
+    // overload's precondition. Declined as a tag the read cannot establish as a
+    // group, before the cache scan, so nothing is cached or built on the root
+    // (the shared empty view dict::reify hands every null handle is one).
+    if (entries_.empty()) {
+        return nested_slices_result{
+            .slices = {}, .status = group_read_status::ok, .is_group = false};
+    }
     // fixpp#426 (Gate B r9 R-1): a row matches only when it was built with the
     // SAME bundle this call carries. Both warm branches below serve a cached
     // sub-table, and neither used to look at `hooks` at all — so the first
