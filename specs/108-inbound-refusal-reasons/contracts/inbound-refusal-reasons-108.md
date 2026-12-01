@@ -19,8 +19,8 @@ and an inline table that defines MsgType 3 is judged by its own declarations.
 C-1.2. Text(58) (S-R48, S-R49). The shaping step writes a Text of its own only where it drops a field the site gave:
 where the table does not declare 371 on MsgType 3 (the old-shape tables: FIX.4.0, FIX.4.1), or where 373 is dropped
 because the enumeration does not define the reason. There the Text is the site's text where the site has one; else
-the reason's QuickFIX literal (`session_reject_reason_text`, which carries every `SessionRejectReason_*_TEXT` of
-QuickFIX C++'s `Values.h`, S-R49); else "Other" for reason 99 (spec D-10); and where 371 was dropped and the Reject
+the reason's QuickFIX literal (`session_reject_reason_text`, which carries the `Values.h` literal of every reason QuickFIX
+C++'s `Session::generateReject` gives one, S-R49); else "Other" for reason 99 (spec D-10); and where 371 was dropped and the Reject
 names a tag, "<text> (<tag>)" (no Text where there is no text to suffix). Everywhere else, a table that does not
 define MsgType 3 included, the Reject's Text is the site's as today, and a site with no text writes no 58: a
 departure from QuickFIX C++, which writes the reason's literal on every Reject that has one (follow-up F-10).

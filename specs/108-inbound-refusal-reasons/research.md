@@ -141,9 +141,10 @@ B-101-4 states), because no validating peer on that table could judge it:
 2. Text(58) (S-R48): composed only where step 1 drops a field the site gave, that is where the table does not
    declare 371 on MsgType 3 (below FIX.4.2) or where step 1 drops 373 for its enumeration. There: the site's text when
    it has one (the validate gate's, `dispose_unparseable_`'s, `refuse_active_frame_`'s, the ResendRequest's); else
-   the reason's QuickFIX literal (`session_reject_reason_text`, which gains every `SessionRejectReason_*_TEXT` of
-   C++'s `Values.h` it lacked, among them 9 "CompID problem", 10 "SendingTime accuracy problem" and 16 "Incorrect
-   NumInGroup count for repeating group", S-R49); else "Other" for 99 (SL §11.11's name; spec D-10). When 371 was
+   the reason's QuickFIX literal (`session_reject_reason_text`, which gains the `Values.h` literal of every reason C++'s
+   `generateReject` gives one and it lacked: 9 "CompID problem", 10 "SendingTime accuracy problem" and 16 "Incorrect
+   NumInGroup count for repeating group", S-R49; `Values.h`'s texts for 3, 7 and 8, which `generateReject` does not
+   write, stay out, so the output below FIX.4.2 matches C++'s); else "Other" for 99 (SL §11.11's name; spec D-10). When 371 was
    dropped and the Reject has a tag, Text becomes "<text> (<tag>)", as C++'s `populateRejectReason` writes. Elsewhere
    (every field kept, or a table that does not define MsgType 3) the Text is the site's as today, and a site with no
    text writes no 58.

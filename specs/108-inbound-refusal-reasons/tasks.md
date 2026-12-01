@@ -392,7 +392,8 @@ the binaries of the shape re-pins (T025) with their filters.
   table that does not define MsgType 3 keeps today's shape; 371 only for a non-zero tag the table declares on MsgType 3;
   372 only for a non-empty MsgType the table declares; 373 only where the table declares it and `enum_valid(373,
   reason)`; Text per C-1.2 (S-R48: only where 371 is not declared or 373 was dropped by the enumeration, the site's
-  text; else `session_reject_reason_text`, which gains `Values.h`'s texts for every reason it lacks, S-R49; else
+  text; else `session_reject_reason_text`, which gains the `Values.h` literal of every
+  reason C++'s `generateReject` gives one (9, 10, 16), S-R49; else
   "Other" for a dropped 99; "<text> (<tag>)" where 371 was dropped and a tag exists; elsewhere the site's text as
   today), composed in a bounded stack buffer of the caller's frame, cut at the
   buffer and never allocated. Called by `build_inbound_reject_` before the build (so the over-ceiling retry without 372
