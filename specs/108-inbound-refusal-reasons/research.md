@@ -184,7 +184,8 @@ symbol or output: rejected (public builder contract; F-1); the internal encoder 
 **Decision.** Every Reject that answers a `fromAdmin` veto carries
 `wire_error_to_session_reject_reason(cb_r.error())`; the map's default arm returns 99, not 3. **No RefTagID**: an
 `expected_t` error carries no tag (C++'s exception does; recorded departure, spec B&L delta). **Text**: per D1 step 2
-(the reason's literal; none for 99 where 373 is written). The map gains the arms this feature's slots need (D5) and
+(S-R48: none where 373 is written, the veto site having no text; the reason's literal, or "Other" for 99, where 373 is
+dropped). The map gains the arms this feature's slots need (D5) and
 an arm `wire_invalid_field_format → 6`, so an application that vetoes with the error fixpp's own time and field parsers
 return (`fix_time`) gets "Incorrect data format", as QuickFIX's IncorrectDataFormat does.
 
