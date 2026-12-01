@@ -50,7 +50,7 @@
 //                      NoOther on the same slice, which reuses that sub-table.
 //   NestedColdBuild  — per iteration: parse and the cold build alone, so the
 //                      reuse call's cost is NestedSliceReuse minus this row.
-// Each row counts, through a counting resource under the parse arena, the
+// Each row counts, through a counting resource that wraps the parse arena, the
 // allocations of a sub-table (an allocation of `sizeof(OffsetTable)` bytes) and,
 // for the exact hit, every allocation, inside the timed loop, and reports them per
 // iteration; its warm-up refuses to run (SkipWithError) unless one untimed pass

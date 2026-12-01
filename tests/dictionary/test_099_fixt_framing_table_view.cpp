@@ -188,6 +188,28 @@ std::vector<std::string> group_ctx_lines(Store const& store) {
     return lines;
 }
 
+// A record store's entries (100's `occurrence_records_` / `section_records_`), keyed as
+// `group_ctx_lines` keys them; a section record's key has an empty msg_type. Each record is
+// rendered as its delimiter and its members in stored order only: a field `group_record` gains
+// later goes to a dump of its own, so this one's literal does not move with it
+// (.specify/665-736-group-context.md §2.6 item 9).
+template <class Store>
+std::vector<std::string> record_lines(Store const& store) {
+    std::vector<std::string> lines;
+    lines.reserve(store.size());
+    for (auto const& [key, record] : store) {
+        std::string s = key.msg_type + "/depth=" + std::to_string(key.depth) + "/path=";
+        for (std::size_t i = 0; i < key.depth; ++i) {
+            s += std::to_string(key.parent_path[i]);
+            s += '.';
+        }
+        s += "/no=" + std::to_string(key.no_tag) + " delimiter=" + std::to_string(record.delimiter) +
+             " members=" + join_in_order(record.members);
+        lines.push_back(std::move(s));
+    }
+    return lines;
+}
+
 // The canonical dump of a table: every store `table_view_test_access` reads, one call each. Add a
 // store here when that header gains one.
 std::string canonical_dump(dd::table_view const& tv) {
@@ -214,6 +236,16 @@ std::string canonical_dump(dd::table_view const& tv) {
     emit(out, "data_pair_length_tag", tag_value_lines(access::data_pair_length_tag(tv)));
     emit(out, "has_nonstandard_pair", {access::has_nonstandard_pair(tv) ? "1" : "0"});
     emit(out, "header_bits", word_lines(access::header_bits(tv)));
+    {
+        std::vector<std::string> tags;
+        for (const auto t : access::defined_tags(tv)) {
+            tags.push_back(std::to_string(t));
+        }
+        emit(out, "defined_tags", std::move(tags));
+    }
+    emit(out, "ctx_key_bits", word_lines(access::ctx_key_bits(tv)));
+    emit(out, "occurrence_records", record_lines(access::occurrence_records(tv)));
+    emit(out, "section_records", record_lines(access::section_records(tv)));
     return out;
 }
 
@@ -225,16 +257,16 @@ struct VendoredHash {
 // One row per file of dictionaries/, every file a loader reads. A literal is its file's
 // canonical dump's FNV-1a 64, recorded by tasks.md T006.
 const VendoredHash kVendored[] = {
-    {.file = "FIX40.xml", .literal = 0xe84640c9433acba2ULL},
-    {.file = "FIX41.xml", .literal = 0x7c58f6abfe64a108ULL},
-    {.file = "FIX42.xml", .literal = 0xe5739dda716d8732ULL},
-    {.file = "FIX43.xml", .literal = 0x6e4beab588e9e5d1ULL},
-    {.file = "FIX44.xml", .literal = 0x645442c49557393aULL},
-    {.file = "FIX50.xml", .literal = 0xe6be16b585a12850ULL},
-    {.file = "FIX50SP1.xml", .literal = 0x33af764d534a765dULL},
-    {.file = "FIX50SP2.xml", .literal = 0x85e0014214253c0bULL},
-    {.file = "FIXT11.xml", .literal = 0x99a62ff60a54c244ULL},
-    {.file = "orchestra/OrchestraFIXLatest.xml", .literal = 0xd55ac82e9e1883baULL},
+    {.file = "FIX40.xml", .literal = 0x8469e46ba1f7f2d1ULL},
+    {.file = "FIX41.xml", .literal = 0xcb00e466de3877afULL},
+    {.file = "FIX42.xml", .literal = 0xcbf154f05f4e76eaULL},
+    {.file = "FIX43.xml", .literal = 0x72ab7f01e6d13908ULL},
+    {.file = "FIX44.xml", .literal = 0x585ab61ee004589eULL},
+    {.file = "FIX50.xml", .literal = 0xdd2fbc226a2dada4ULL},
+    {.file = "FIX50SP1.xml", .literal = 0xa2de91ba671ed5e9ULL},
+    {.file = "FIX50SP2.xml", .literal = 0xbc40d962f3b01251ULL},
+    {.file = "FIXT11.xml", .literal = 0xf894e1d4f4f0598dULL},
+    {.file = "orchestra/OrchestraFIXLatest.xml", .literal = 0x436cfc12ef6b42d8ULL},
 };
 
 class W17NoArgument : public testing::TestWithParam<VendoredHash> {};
@@ -318,6 +350,41 @@ const std::set<std::string>& kBareGroupStores() {
     static const std::set<std::string> value{"group_first", "group_members", "group_bits"};
     return value;
 }
+// Compared as sets by the two W17Overload cells below, not line by line: the framed and paired
+// forms define tags the narrower form does not.
+constexpr std::string_view kDefinedTagsStore = "defined_tags";
+
+std::set<unsigned> defined_tag_set(dd::table_view const& tv) {
+    const auto& tags = access::defined_tags(tv);
+    return {tags.begin(), tags.end()};
+}
+
+std::set<unsigned> set_minus(std::set<unsigned> const& a, std::set<unsigned> const& b) {
+    std::set<unsigned> out;
+    std::ranges::set_difference(a, b, std::inserter(out, out.end()));
+    return out;
+}
+
+// The tags `as_table_view(fixt_framing)` defines and `as_table_view()` does not, per vendored
+// file. Spelled out here rather than read from the framing table the builder walks, so a change to
+// that table moves only one side of the comparison.
+const std::map<std::string, std::set<unsigned>>& kFramingOnlyDefinedTags() {
+    static const std::map<std::string, std::set<unsigned>> value{
+        {"FIX40.xml",
+         {142, 143, 144, 145, 212, 213, 347, 369, 627, 628, 629, 630, 1128, 1129, 1156}},
+        {"FIX41.xml", {212, 213, 347, 369, 627, 628, 629, 630, 1128, 1129, 1156}},
+        {"FIX42.xml", {627, 628, 629, 630, 1128, 1129, 1156}},
+        {"FIX43.xml", {1128, 1129, 1156}},
+        {"FIX44.xml", {1128, 1129, 1156}},
+        {"FIX50.xml", {}},
+        {"FIX50SP1.xml", {}},
+        {"FIX50SP2.xml", {}},
+        {"FIXT11.xml", {}},
+        {"orchestra/OrchestraFIXLatest.xml", {}},
+    };
+    return value;
+}
+
 const std::set<std::string>& kPairStores() {
     static const std::set<std::string> value{"length_pair_data_tag", "data_pair_length_tag",
                                              "has_nonstandard_pair"};
@@ -355,8 +422,19 @@ TEST_P(W17Overload, EveryStoreEqualButTheNamedExceptions) {
         if (!own_header_declares && kBareGroupStores().contains(store)) {
             continue;  // the next cell reads these, entry by entry
         }
+        if (store == kDefinedTagsStore) {
+            continue;  // compared as sets below
+        }
         EXPECT_EQ(framed_stores.at(store), text) << GetParam().file << ": store " << store;
     }
+
+    const auto plain_tags = defined_tag_set(plain);
+    const auto framed_tags = defined_tag_set(framed);
+    EXPECT_EQ(set_minus(plain_tags, framed_tags), std::set<unsigned>{})
+        << GetParam().file << ": the framed form drops a tag the plain form defines";
+    const auto expected = kFramingOnlyDefinedTags().find(GetParam().file);
+    ASSERT_NE(expected, kFramingOnlyDefinedTags().end()) << GetParam().file << ": no expected set";
+    EXPECT_EQ(set_minus(framed_tags, plain_tags), expected->second) << GetParam().file;
 }
 
 TEST_P(W17Overload, NoHopsMetadata_ExactlyOnFilesWhoseHeaderDoesNotDeclareIt) {
@@ -443,10 +521,15 @@ TEST_P(W17Overload, ExtraPairsFormDiffersInThePairStoresOnly) {
     const auto paired_stores = by_store(canonical_dump(paired));
     ASSERT_EQ(framed_stores.size(), paired_stores.size());
     for (const auto& [store, text] : framed_stores) {
-        if (!kPairStores().contains(store)) {
+        if (!kPairStores().contains(store) && store != kDefinedTagsStore) {
             EXPECT_EQ(paired_stores.at(store), text) << GetParam().file << ": store " << store;
         }
     }
+    const auto framed_tags = defined_tag_set(framed);
+    const auto paired_tags = defined_tag_set(paired);
+    EXPECT_EQ(set_minus(framed_tags, paired_tags), std::set<unsigned>{}) << GetParam().file;
+    EXPECT_EQ(set_minus(paired_tags, framed_tags), (std::set<unsigned>{5030, 5031}))
+        << GetParam().file;
 
     EXPECT_FALSE(framed.has_nonstandard_pair());
     EXPECT_TRUE(paired.has_nonstandard_pair());
