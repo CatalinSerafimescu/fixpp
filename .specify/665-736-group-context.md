@@ -1,6 +1,10 @@
 # fixpp#665, #666, #667, #668, #685, #686, #736 — group context after 100: one definition per key, the validator's bare fallback, nested caps and cache keys, the first-seen survivor, the delimiter guard, and the shared empty view (lane W2 = B96)
 
-> **Status: v0.6 — Gate A CONVERGED (loop 2 round 2, 2026-12-01: Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=0 P3=7, P3s applied). Loop 1 exhausted at round 3 (owner chose hand-edit + one targeted round). Owner-delegated sign-off (2026-12-01, parent decisions/speckit/pr-w2-665-736-group-context-owner-rulings.md).** Issue-mode design note. Branch
+> **Status: v0.7 — /analyze fixes (R-W2-20) + R-W2-21 delta; scoped Codex review pending.** v0.7 (2026-12-01)
+> applies the issue-mode `/analyze` on v0.6 (parent
+> `research/reviews/analyze_665_666_667_668_685_686_736_group_context.md`) under R-W2-20 and R-W2-21; "### v0.7 delta"
+> below lists every section v0.7 changes, so the scoped review R-W2-21 asks for can read the delta alone.
+> **v0.6 — Gate A CONVERGED (loop 2 round 2, 2026-12-01: Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=0 P3=7, P3s applied). Loop 1 exhausted at round 3 (owner chose hand-edit + one targeted round). Owner-delegated sign-off (2026-12-01, parent decisions/speckit/pr-w2-665-736-group-context-owner-rulings.md).** Issue-mode design note. Branch
 > `wire-665-736-group-context`, cut from `origin/main` at `43b56978`. Nothing is implemented.
 > Loop 2 round 2 (Gate A round 5) applied 2026-12-01: Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=0 P3=7;
 > v0.6 applies the seven P3s (N-1..N-7: step 2b's over-reach witness and the cell for its place, the enveloped
@@ -45,8 +49,8 @@
 > CLASS on its first finding and fix it by construction (§0). The owner delegated W2 end to end on 2026-12-01
 > (parent `decisions/speckit/pr-w2-665-736-group-context-owner-rulings.md`). The orchestrator's rulings R-W2-1..6
 > on v0.1's Q-1..Q-6, R-W2-7..12 (round 1's proposals), R-W2-13..15 (round 2's), R-W2-16 (the targeted round 4's)
-> and R-W2-17..19 (v0.5's proposals), each recorded as accepted, are applied below as decisions; §13.1 maps each to
-> its decision, §13.2 keeps the options weighed for R-W2-13..16, and §13.3 those weighed for R-W2-17..19.
+> R-W2-17..19 (v0.5's proposals) and R-W2-20..21 (the `/analyze` on v0.6), each recorded as accepted, are applied below
+> as decisions; §13.1 maps each to its decision, §13.2 keeps the options weighed for R-W2-13..16, and §13.3 those weighed for R-W2-17..19.
 >
 > *Read* means read from source at `43b56978`; *run* names a command a reader can repeat. The census
 > scripts and every seed are inlined in §A (or cited at a tracked path) so Gate A and Gate B can re-run them; their results are a Python model of the loaders'
@@ -55,13 +59,83 @@
 > it. The scope pass this note starts from (parent `research/findings/w2-b96-scope-and-b106-overlap-2026-12-01.md`)
 > is treated as leads; §14 lists where this note contradicts it.
 
+### v0.7 delta
+
+Every section v0.7 changes, so a scoped review can read the delta alone. Passages that add a mechanism or replace a
+wording name "v0.7" or the analyzer's finding id in place; `git diff` of this file against v0.6 shows every changed line.
+
+**R-W2-21 (analyze C1, option (b)): a new loader mechanism, the scope of the scoped Codex Gate A review.**
+- **D-665-2 row** (Decisions table): one group definition reached again at a section key by a reference whose
+  required scope gives a different required set is refused at that reference.
+- **§2.5** has three new bullets:
+  - *the section walks' required plumbing* (analyze C3): a `scope` parameter in both lambdas, the group interior
+    seeded true, and `greq ? intrinsic : ∅` at record time;
+  - *a section key reached twice by one group definition*: `SectionWalk` keeps the first reference's `greq` and an
+    intrinsic-set flag per `(def, path)`, and `enter` gets a three-way result; the call sites in both loaders; the
+    check, the false-positive arm, why XML cannot fire;
+  - *open*: the same dedup at a component reference inside a section group (`665S_COMPREF`). It is not covered by
+    R-W2-21 (its premise read in both `expand_field_list`s); a disposition is owed before P6.
+- **§2.1** "Reach": the two new axes; the dedup.
+- **§2.6:**
+  - item 5's parenthesis;
+  - item 6's required-only twin is now two definitions;
+  - new item 6b, the RED cell: Orchestra, both orders, every tag declared. The XML RED twin the brief asked for cannot be built (§2.5),
+    so XML gets a control instead;
+  - new item 6c, the controls: the Orchestra empty-intrinsic control, and the XML control;
+  - item 8 has four arms: the reference-check deletion and the raw-`presence` mutant are new.
+- **§8 `B-665-2`:** detected at the reference.
+- **§10:** the codegen-layout row, and the controls paragraph (the scoped review).
+- **§12 item 12:** three new surface rows.
+- **§13.1:** the R-W2-21 row.
+- **§A:**
+  - heading;
+  - §A.0 "New in v0.7";
+  - §A.1: the `swalk` of both scripts (the dedup, the intrinsic seeding, `can_req`) and the two axes;
+  - §A.2: five seeds, `seed_orch_req_ref.xml`, `seed_orch_req_ref_ctl.xml`, `seed_orch_665s_req.xml`,
+    `seed_665s_compref.xml` and `seed_orch_665s_compref.xml`, and three table rows;
+  - §A.3: the commands, the v0.7 run, the two columns. Results are zero or non-zero only.
+
+**R-W2-20 (wording and specification fixes; no new mechanism):**
+- **Status header and rulings paragraph.**
+- **D1:** §8 has a new "Per-declaration BREAKING marks" bullet (`dict.h`'s two load declarations, `message.h`,
+  `session.h`, the PR description); also §8's C-ABI bullet and §10's ABI row.
+- **B1:** §12 item 4 has a new "How every run above is made" block: the +5 % band and min-per-tree, A tree = commit 1,
+  path padding, preset, repetitions, pinning, A-A with `.text`, CI paired rows read from the job output, re-run after
+  the last merge, and over-band rows to the PR thread. The Orchestra-load bullet no longer copies into a base tree.
+- **C2:** §4.4 "Section occurrences": the ancestor check runs in `flush`, over unclamped paths.
+- **C3:** §2.5, listed above (shared with R-W2-21).
+- **C4:** §1.5 has a new "Registration, specified" block: the `fixpp_codegen_generate` block; an exactly-one-test
+  pass expression plus a sanitizer fail expression; `--gtest_fail_if_no_test_selected` is not available.
+- **C5:** §5.5 header, the fixture rule.
+- **C6:** §2.4: the widened `group_parent_path` recipe, `GroupParentPathEdges` deleted, and the `table_view.hpp`
+  comment. §9's pattern list and its known positives.
+- **C7:** §2.6 header (`w2` on every edited entry, selector `-L '^w2$'`) and §12 item 2.
+- **E1:** §12 item 7: the MSVC list completed and derived from `compile_commands.json`.
+- **E2:** new §12 item 13, the fuzz smoke.
+- **E3:** §11 rewritten: the peer named 108, and the new §11.1 with phases P0–P12, adjusted for R-W2-21 in P0's
+  preconditions and in P6.
+- **F1:** §7.3: `fixpp::wire::detail::same_group_context`, and the test helper's real location.
+- **LOWs applied now:**
+  - C8: names for §2.6 items 9.3, 9.4, 9.6 and §12 item 11's cells;
+  - E4: §6.3 item 5;
+  - E5: §3.5 item 1 adds libc++;
+  - E6: §12 item 2;
+  - F2: §8, `L-100-1`'s bullet rather than `B-100-4`, disposed of with `L-100-1`;
+  - F3: fixpp#748, #749, #750 cited in §5.3, §5.4 and `B-666-1`;
+  - F4: §6.2, §8, §11: "1.21 (S-R16)" and the name 108.
+- **§13.1:** the R-W2-20 row, the heading, and R-W2-12's row now points to §11.1 P0.
+
+**Not applied:** analyze B2, the per-cell base definition and cell ledger. It is MEDIUM, and R-W2-20 does not list
+it. §11.1 carries only the phase list's "each RED run on the phase's parent commit". The Gate A history sections are
+records and are not edited.
+
 **Decisions.**
 
 | Id | Issue | Decision |
 |---|---|---|
 | D-736-1 | #736 | No `const` member of `OffsetTable` writes a table that has no entries. The guard sits in each writer: `set_group_context`, the caching tail of `group_slices_status`, and `nested_group_slices` (after its null-slice return and its INV-G6 liveness check, before the cache scan). So both public routes to the shared `kEmpty` view (`group<>()` and `offsets().…`) are covered by one rule, and `MessageView::first_unknown_` already follows it (W1 D-688-2). No per-handle empty view. |
 | D-665-1 | #665 (L-100-1 bullets 1, 2), #685's membership effect | `Dictionary::build_table_view` registers each context-keyed group (`group_ctx_`) from the loaders' per-occurrence capture records (the occurrence's own path, delimiter, direct members and group-relative required members), never from the tag-de-duplicated message run. The FR-023 sweep stops deriving context paths from that run (§2.4; R-W2-7). |
-| D-665-2 | #665 (N5-1, the section-key bullet); R-W2-2 | One canonical group definition, `{delimiter, sorted-unique direct members, sorted-unique required members}`, built by one shared helper from both capture paths (each loader's message expansion and its section walk). It is a COMPARISON form, never a storage form: a key two occurrences reach with different canonical definitions is refused at load, in `flush_group_ctx_delims` for message keys and in `SectionGroupSink` for section keys, shared by both loaders, each comparing sorted-unique copies; every store keeps today's order (§2.5). `group_record` gains the required set (R-W2-2), so `add_occurrence_group`, `add_section_group` and `group_ctx_` hold, at a key, the same delimiter and equal member and required sets. A deviation from QuickFIX, recorded in the B&L. |
+| D-665-2 | #665 (N5-1, the section-key bullet); R-W2-2 | One canonical group definition, `{delimiter, sorted-unique direct members, sorted-unique required members}`, built by one shared helper from both capture paths (each loader's message expansion and its section walk). It is a COMPARISON form, never a storage form: a key two occurrences reach with different canonical definitions is refused at load, in `flush_group_ctx_delims` for message keys and in `SectionGroupSink` for section keys, shared by both loaders, each comparing sorted-unique copies; every store keeps today's order (§2.5). At a section key, one group definition that the section walk's visited dedup reaches again by a reference whose required scope gives a different required set is refused at that reference, without walking the definition twice, as the same clash kind (R-W2-21, §2.5). `group_record` gains the required set (R-W2-2), so `add_occurrence_group`, `add_section_group` and `group_ctx_` hold, at a key, the same delimiter and equal member and required sets. A deviation from QuickFIX, recorded in the B&L. |
 | D-685-1 | #685 | Both loaders' per-message de-duplication keeps the first occurrence in expansion order (header, body, trailer; document order): `std::ranges::stable_sort` in one shared helper. No refusal of repeated tags. |
 | D-686-1 | #686; R-W2-3, R-W2-4 | The delimiter guard checks every per-occurrence record against every ANCESTOR occurrence on its unclamped path (each message capture against the captures its `full_path` names; each section record against its enclosing section records), in a helper both loaders share. The 072 first-seen block in both `finalize`s is deleted (R-W2-4). Ancestor width rather than parent only is R-W2-8. A hand-built `table_view` stays the caller's responsibility (R-W2-3; L-063-4's FR-005a residual). |
 | D-666-1 | #666 | The validator's Step-3 walk asks the read's own resolver, `table_view::wire_group_resolve`, for registration, delimiter, members and (R-W2-2) required members, at every level and in both nested probes, except inside D-666-2's two base-verdict walks (steps 1b and 2b), which keep the base's three-argument context-overload probes over W2's stores (R-W2-17, R-W2-18). `wire_group_resolve` gains a pre-filter by construction: a third private bitset, "has a record key", set by both record methods (`add_occurrence_group`, `add_section_group`); the resolver answers "not registered" at once when none of `group_bit`, `ctx_key_bit` and that bit is set (R-W2-9). A registered answer with an empty definition consumes the count field only, as the read does (§5.3). |
@@ -216,6 +290,26 @@ each labelled `dictionary;tsan;736` (the `736` label is the selector, never `-R`
 that every `TEST` in the file has an entry is not added; the recipe `grep -c '^TEST' <file>` against
 `ctest -N -L 736` is run at implementation and at Gate B.
 
+**Registration, specified (v0.7; analyze C4).**
+- **The block.** The binary uses a generated FIX 4.4 group type and `Reify.hpp`, so it is defined inside
+  `tests/dictionary/CMakeLists.txt`' `if(TARGET fixpp_codegen_generate)` block, beside (not in) the
+  `FIXPP_REIFY_STANDALONE` list, with that list's settings written out: `add_dependencies(… fixpp_codegen_generate)`,
+  `${_REIFY_CODEGEN_INC}` and `${CMAKE_SOURCE_DIR}/tests` as include directories, and
+  `FIXPP_DICT_DATA_DIR` as a compile definition (read: the list's `foreach`).
+- **Each entry asserts that exactly one test ran.** A `--gtest_filter` that matches nothing runs zero tests and exits
+  0, and `grep -c '^TEST'` against `ctest -N -L 736` counts entries, not executions, so that recipe alone reports clean
+  by construction. Each entry therefore sets `PASS_REGULAR_EXPRESSION "\\[  PASSED  \\] 1 test\\."`. A pass expression
+  makes ctest ignore the exit code, and a TSan report without `halt_on_error` still lets gtest print that line, so
+  each entry also sets `FAIL_REGULAR_EXPRESSION "FAILED|ThreadSanitizer|AddressSanitizer|runtime error:"` (the
+  belt `cmake/Helpers.cmake`' fuzz-replay entries use for UBSan). GoogleTest's `--gtest_fail_if_no_test_selected` is
+  not available: the vendored GTest 1.17.0 has `fail_if_no_test_linked` and no `fail_if_no_test_selected` (re-derive:
+  `strings <conan gtest package>/lib/libgtest.a | grep -E 'fail_if_no_test|recreate_environments'`; the
+  `recreate_environments` hit is the known positive that the instrument reads the flag table). Precedent for one
+  binary with several filtered entries: `capi_send_recv_test` in `tests/capi/CMakeLists.txt`.
+- **Known positives:** an entry given a misspelled filter is RED (no `1 test.` line), run once at implementation and
+  recorded; T1–T4 on the base TSan lane are RED through the fail expression. The `grep -c '^TEST'` recipe stays, for
+  "every cell has an entry".
+
 Set-up shared by the threaded cells: reify two handles from one parsed FIX 4.4 frame (as W1's cell does), move
 each into a keeper, and give each thread its own moved-from husk; assert only the addresses
 (`&ha.view() == &hb.view()`) on the main thread.
@@ -287,10 +381,13 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   reached twice with different definitions, whether in delimiter or members (`665SAMEKEY`) or in the required set
   alone (`REQ_SAMEKEY`); no count tag reached at two parent paths in one message, with any definitions
   (`MULTIPATH_ANY`); and no section key with two definitions, required-only ones included (`665S`, `665S_REQ`; XML
-  header/trailer, and FIX Latest's 1024/1025 walk). Each axis reported non-zero on its seed in the same run. The
-  required-only axes model the loaders' group-relative predicate (§A.0), which v0.1's census omitted (Codex C-5);
-  the Orchestra seed for them is one group referenced at one key with two `presence` values, the shape that makes a
-  required-only difference Orchestra-specific.
+  header/trailer, and FIX Latest's 1024/1025 walk), and, since v0.7, no section key one group definition reaches by
+  two references with different derived required sets (`665S_REQREF`, Orchestra) and no component referenced twice
+  inside one section group with different required scopes (`665S_COMPREF`). Each axis reported non-zero on its seed in
+  the same run. The required-only axes model the loaders' group-relative predicate (§A.0), which v0.1's census omitted
+  (Codex C-5). One group referenced at one key with two `presence` values is the shape that makes a required-only
+  difference Orchestra-specific; at a section key the loaders' visited dedup walks it once, so v0.7's census models
+  the dedup and counts that shape on its own axis (`665S_REQREF`; R-W2-21, analyze C1).
 - **What that does and does not imply.** D-665-1 and D-665-2 leave every pre-W2 store of every shipped
   `table_view` unchanged, and each record's pre-W2 projection (delimiter, member set) too. **Member ORDER is a
   condition, not a result (Codex r4 2).** A record keeps the selected capture's members in emission order
@@ -365,8 +462,15 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   the run marks as a group with members (C-3.4a's `has_members` leg, unchanged) must own at least one capture
   record in that message, at any path. That cannot refuse a per-occurrence shape, and the existing FR-023 seam
   (`maybe_drop_first_group_ctx_delim_run_for_testing`, which drops a message's whole run) should still turn its
-  cells RED: a reading, which the implementation confirms first by running those cells against the narrowed sweep. `group_parent_path` then has no caller (re-derive: `git grep -n 'group_parent_path' -- src`) and is removed
-  with its doc comment.
+  cells RED: a reading, which the implementation confirms first by running those cells against the narrowed sweep. `group_parent_path` then has no caller in `src` and is removed with its doc comment. **Every reference to it
+  (analyze C6):** re-derive with `git grep -n group_parent_path -- include src tests tools` (a `src`-only grep misses
+  the two below). `LoaderDisposition.GroupParentPathEdges` (`tests/dictionary/loader_disposition_test.cpp`, fixpp#264's
+  unit cell of the function's edges) is deleted with the function: the hazard it pins, a truncated or cyclic
+  parent-chain key, has no builder left, and its reason moves into the narrowed sweep's doc comment beside
+  `CyclicAncestor…`'s (below). `make_ctx_query`'s rationale comment in `include/fixpp/dict/table_view.hpp`, which names
+  `detail::group_parent_path` as an unclamped chain builder "one step away", is rewritten to the condition it guards
+  (a clamped key and a raw ancestor chain share one span type, so nothing at a call site tells them apart), naming no
+  function W2 deletes. A hit the recipe finds that is not dispositioned here is a finding.
 - **The sweep's direct cells (Opus r3 N-2).** Besides the seam, unit cells call the sweep on hand-built handles.
   Re-derive them: `git grep -n -p -E 'find_incomplete_group_context|find_context_without_delim_record' -- tests`
   (`-p` prints each hit's enclosing `TEST(…)` line), and disposition every hit in the verify record by one condition:
@@ -410,11 +514,64 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   "agree by construction" comment is rewritten to the condition.
 - **Section keys: `SectionGroupSink`.** `record` takes the members as walked (emission order, so the delimiter
   stays the first emission at the group's level, never the front of a re-ordered vector) and the required set, and
-  builds the canonical copy it compares; it keeps that copy per key beside the stored record (the two section walks,
-  `LoaderState::collect_section_groups` and `OrchestraLoaderState::collect_section_groups`, compute the required
-  bit by the same predicate, seeded at each section group's boundary from the reference's own `required=` /
-  `presence`). On an existing key with a different canonical definition it records a clash, and `flush` reports it
-  the same way. Header-before-trailer first-wins stays for equal definitions.
+  builds the canonical copy it compares; it keeps that copy per key beside the stored record. On an existing key with
+  a different canonical definition it records a clash, and `flush` reports it the same way. Header-before-trailer
+  first-wins stays for equal definitions.
+- **The section walks' required plumbing is new (v0.7; analyze C3).** Neither walk carries a required scope today
+  (read: both `collect_section_groups` lambdas take `(self, node, level)`). W2 adds one parameter, `bool scope`, to both
+  lambdas, one plumbing change that also carries R-W2-21's check below:
+  - a field, or a nested group's count tag, emitted at an open group's level gets the bit `own && scope`, where `own`
+    is its `required="Y"` / `presence="required"` (for a count tag, the group reference's own value);
+  - a component reference walks its definition with `scope && own(reference)`;
+  - at each group boundary the walk of the group's interior starts at `scope = true`, not at the reference's value, so
+    the members' bits form the definition's *intrinsic* required set; the record's required set is computed at record
+    time as `greq ? intrinsic : ∅`, where `greq` is the group reference's own `required=` / `presence`;
+  - the section's own level (`level == nullptr`) carries no bits.
+
+  That is the loaders' predicate (`req && group_scope_component_required`, the scope reset to `greq` at the boundary and
+  ANDed with each `componentRef` inside it, 081 D-3; read in both `expand_field_list`s): ANDing `greq` once at the
+  boundary or into every member gives the same bit. The split exists so the walk holds the intrinsic set, which the
+  check below needs.
+- **A section key reached twice by one group definition (v0.7; R-W2-21, analyze C1).** `SectionWalk::enter` answers
+  `false` both for a definition on the current walk (a cycle) and for one already visited at this `path` (the dedup,
+  `visited_.emplace(def, path)`). So a `fixr:group` that 1024 references with `presence="required"` and 1025 references
+  without, both at path `[]`, is walked once, at the first reference; the second never reaches `record`, and the sink's
+  comparison cannot see its required set. R-W2-21: the clash is detected at the reference, without walking the
+  definition twice.
+  - `SectionWalk` keeps, per visited group `(def, path)`, the first reference's `greq` and whether the definition's
+    intrinsic required set is non-empty. It is written when that first walk records. No later reference at the same
+    `path` can come earlier: a reference inside the definition's own walk is at a longer `path`, and is on the current
+    walk anyway.
+  - `enter`'s two `false` answers are told apart (a three-way result: entered, on the current walk, visited). Only
+    "visited" at a group reference runs the check; never "on the current walk", never a component reference.
+  - **Call sites, in both loaders' section walks.** The XML `<group>` branch of `LoaderState::collect_section_groups`
+    passes the group node's own `required=` to the group form of `enter`; the `fixr:groupRef` branch of
+    `OrchestraLoaderState::collect_section_groups` passes the reference's `presence`. Each branch reports the
+    intrinsic-set flag to `SectionWalk` when it records. The component branches and the Orchestra walk's 1024 / 1025
+    root entries use the plain form and never run the check.
+  - **The check:** the later reference's `greq` differs from the stored one AND the stored intrinsic set is non-empty.
+    Then the two references give different required sets at one key (`∅` and the intrinsic set), and the walk records
+    a definition clash in the sink at that key (`path`, the count tag), the clash kind `record` records for two
+    definitions; `flush` reports it the same way, so each loader throws its own type naming the kind (FR-006c's rule).
+    One reporting path.
+  - A different `greq` over an empty intrinsic set gives `∅` twice: equal definitions, which load (the false-positive
+    arm). Comparing the raw `presence` values instead would refuse them; §2.6 item 6c's control pins that.
+  - **XML: the check cannot fire, by construction.** The XML boundary scope is the `<group>` element's own `required=`
+    (read: `LoaderState::expand_field_list` resets `group_scope_component_required` to `greq`, read from the `<group>`
+    node), and an XML group definition is that node, so one definition carries one `greq`. XML reaches one `<group>`
+    node twice at one path only through a `<component>` referenced twice there, which the dedup already skips at the
+    component, and a component reference's `required=` is discarded at the group boundary. Two distinct `<group>`
+    nodes with one count tag at one key are two definitions, which `record`'s comparison catches (`seed_665s_req.xml`).
+    The check sits in the shared `SectionWalk` and runs in both walks; XML's cell is a control (§2.6 item 6c).
+  - **Open, not covered by R-W2-21 (found writing v0.7):** the same dedup skips a COMPONENT reference met twice
+    inside one section group at one path. The section record then takes the first reference's bits for that
+    component's members, while the message expansion walks both references and its capture takes the union of their
+    required pairs (read: both `expand_field_list`s' component branches recurse on every reference, with no visited
+    set, and push a `(no_tag, tag)` pair for each required emission). Where the later reference is required and the first is not, the section record's required set
+    lacks members the capture of the same header group has (XML: every message expands the header). It is a
+    required-set difference inside one occurrence, not a clash between occurrences, and R-W2-21 rules on group
+    references only. Census axis `665S_COMPREF` counts the shape (§A.0); its disposition is owed by the orchestrator
+    or the scoped review before P6 (§11.1).
 - **The record stores.** `group_record` gains `required` (R-W2-2), filled by `add_occurrence_group` (from the
   capture) and `add_section_group` (from the sink), and `wire_group_resolution` / `wire_group_def` gain a
   `required` span returned from the same selected record as the delimiter and members. Three sites, one
@@ -427,8 +584,13 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
 
 ### 2.6 Tests (RED first)
 
-In `tests/dictionary/loader_disposition_test.cpp` (`dictionary_pure_tests`, labels include `dictionary;100`;
-W2 appends a `w2` label to the entry, after its last LABELS setter, as 097–102 did):
+In `tests/dictionary/loader_disposition_test.cpp` (`dictionary_pure_tests`, labels include `dictionary;100`).
+**The `w2` label (v0.7; analyze C7):** W2 appends `w2` to EVERY ctest entry whose sources W2 edits, not only this one,
+re-derived from the diff (`git diff --name-only origin/main..HEAD -- tests` mapped to entries as in §12 item 2), each
+appended after the entry's last LABELS setter in its own CMake file, the end-of-file APPEND pattern 103 used in
+`tests/dictionary/CMakeLists.txt`. The selector is `-L '^w2$'` (`-L` is a regular expression, so a bare `w2` would also
+match any later label containing it). Known positive: `ctest -N -L '^w2$'` lists `wire_dict_tests`, `capi_pure_tests` and
+the alloc-gate entries as well as `dictionary_pure_tests`; a run listing one entry is not this recipe.
 
 1. **RED, bullet 2 (shape C):** a custom XML whose message `M` reaches `NoB` under `NoA` with `{X610}` and
    under `NoZ` with `{Y620}` (the `seed_div.xml` header shape moved into the body). Assert
@@ -449,19 +611,41 @@ W2 appends a `w2` label to the entry, after its last LABELS setter, as 097–102
    different required sets: XML `NoT` in the body (`T2` optional) and the trailer (`T2` required) (census seed
    `seed_req_samekey.xml`); Orchestra: one group referenced twice at the message root, once directly with
    `presence="required"` and once through a body component without, with 1024 and 1025 not referencing it, so only
-   the message check sees the key twice (the census seed `seed_orch_req.xml` also clashes in the section walk and is
-   not this cell's fixture). Refused. Loads on the base.
-6. **RED, section key:** an Orchestra repository whose components 1024 and 1025 both `groupRef` one numInGroup
-   with different first members, and no message referencing either: refused. Its required-only twin (1024 references
-   the group `presence="required"`, 1025 without) is refused too. Both load on the base. No message expands the
-   sections, so only the section check can turn these RED (the isolation Opus N-6 asks for). (The XML twin needs a
-   message-free dictionary; included if the XML loader accepts one: the cell's first job is to check.)
+   the message check sees the key twice (the census seed `seed_orch_req.xml` also clashes at its section reference,
+   R-W2-21, and is not this cell's fixture). Refused. Loads on the base.
+6. **RED, section key (the sink's comparison):** an Orchestra repository whose components 1024 and 1025 both `groupRef`
+   one numInGroup with different first members, and no message referencing either: refused. Its required-only twin is
+   two group definitions with one numInGroup and equal members, one member required in one definition only, 1024
+   referencing one and 1025 the other, both `presence="required"` (`seed_orch_665s_req.xml`'s shape; v0.7: one
+   definition referenced twice is item 6b's shape, which the sink never sees): refused too. Both load on the base. No
+   message expands the sections, so only the section check can turn these RED (the isolation Opus N-6 asks for). (The
+   XML twin needs a message-free dictionary; included if the XML loader accepts one: the cell's first job is to check.)
+6b. **RED, one definition referenced twice at a section key (v0.7; R-W2-21):** an Orchestra repository whose 1024
+   references one group `presence="required"` and whose 1025 references the same group without, the group holding a
+   member that is `presence="required"` in its own right, and whose messages reference neither 1024, 1025 nor the group
+   (`seed_orch_req_ref.xml`'s shape, inlined in the cell by §5.5's fixture rule, with every tag declared in
+   `<fixr:fields>`: the census seeds declare none, and both section walks skip a tag their field maps lack
+   (`fields_by_tag_`, `by_name_`), so a verbatim seed would drop the group and 6c would load for the wrong reason).
+   Refused with the definition-clash kind
+   (`orchestra_parse_error` naming it), in both orders (the required reference first, and the optional one first).
+   Loads on the base (the dedup skips the second reference; the cell's first job is to confirm it). Only the
+   reference-time check can turn it RED: no message capture holds the key, and the sink receives one record.
+6c. **Controls for 6b (v0.7; the false-positive arm), each must load:**
+   1. Orchestra: 6b's shape with no member required in its own right (`seed_orch_req_ref_ctl.xml`, tags declared as in
+      6b): the two references differ in `presence` and give `∅` twice. Its known positive is item 8's raw-`presence`
+      arm, which turns it RED only if the fixture reaches the check.
+   2. XML (6b's XML twin cannot be built, §2.5): one `<component>` holding `<group name="NoT" required="Y">` with a
+      member `required="Y"`, referenced from `<header>` with `required="Y"` and from `<trailer>` with `required="N"`:
+      one definition, one `greq`, one required set. It pins that a component reference's `required=` does not enter
+      the comparison.
 7. **Controls (false-positive arm), both loaders:** a group reached twice at one key with the same canonical
    definition loads; so do two occurrences whose members differ only in order or repeats (Opus N-12); all ten
    shipped dictionaries load (the existing `LoaderDisposition` all-dictionaries cell).
-8. **Per-half mutation arms (Gate B evidence, Opus N-6):** delete D-665-2's message check and re-run: cells 4 and 5
-   go RED (load) and 6 stays green; delete its section check: 6 goes RED and 4 and 5 stay green. A half whose
-   deletion leaves its own cell green is not pinned.
+8. **Per-half mutation arms (Gate B evidence, Opus N-6; v0.7 adds the third half and the raw-`presence` arm):**
+   delete D-665-2's message check and re-run: cells 4 and 5 go RED (load) and 6 and 6b stay green; delete the sink's
+   comparison: 6 goes RED and 4, 5 and 6b stay green; delete R-W2-21's reference-time check: 6b goes RED (loads, both
+   orders) and 4, 5 and 6 stay green; make the check compare the references' raw `presence` (drop the intrinsic-set
+   test): 6c.1 goes RED (refused) and 6b stays green. A half whose deletion leaves its own cell green is not pinned.
 9. **The shipped stores, seen by an instrument that can see them (Opus N-2; R-W2-12).**
    `W17NoArgument.CanonicalDumpHash` (`tests/dictionary/test_099_fixt_framing_table_view.cpp`,
    `dictionary_099_tests`) hashes `canonical_dump` of every shipped dictionary's `table_view` against a literal.
@@ -477,15 +661,19 @@ W2 appends a `w2` label to the entry, after its last LABELS setter, as 097–102
       reports.
    2. Every later W2 commit keeps that literal green: a move is a finding, not a regeneration.
    3. The W2-only data (each record's required set, the record-key bitset, the root-scalar store) is emitted by a
-      second dump function with its own literal, established once the stores exist.
-   4. A separate cell asserts, at every message key of every shipped dictionary, that `occurrence_records_[k]` and
+      second dump function with its own literal, established once the stores exist. Names (v0.7; analyze C8):
+      `canonical_dump_w2` beside `canonical_dump` in `tests/dictionary/test_099_fixt_framing_table_view.cpp`, and the
+      cell `W17NoArgument.CanonicalDumpW2Hash`, a `TEST_P` over the same dictionaries as `CanonicalDumpHash`
+      (`dictionary_099_tests`).
+   4. A separate cell, `W17NoArgument.OccurrenceAndContextRecordsAgreeAsSets` (same file and entry; v0.7 name), asserts, at every message key of every shipped dictionary, that `occurrence_records_[k]` and
       `group_ctx_[k]` have the same delimiter and equal member and required SETS: R-W2-6's redundancy as an
       invariant. A set comparison, because the two stores keep different member orders (§2.5).
    5. Known positives, run at implementation and recorded at Gate B: a mutant that drops one member in the new
       registration loop moves the first literal; a mutant that drops one required member in ONE store's fill only
       (the `add_group_required_member_ctx` loop, not `add_occurrence_group`) turns item 4's cell RED. A mutant in the
       shared capture changes both sides alike and cannot.
-   6. **Section delimiters (Opus r3 N-1).** A cell asserts, through `table_view_test_access`, that a section
+   6. **Section delimiters (Opus r3 N-1).** A cell, `LoaderDisposition.W2SectionDelimiterIsDeclarationFirst`
+      (`tests/dictionary/loader_disposition_test.cpp`, `dictionary_pure_tests`; v0.7 name), asserts, through `table_view_test_access`, that a section
       record's delimiter is its group's declaration-first member, on a custom header group whose declaration-first
       member is not its lowest tag, in both loaders (XML: a `<header>` group; Orchestra: a `groupRef` in component
       1024). A custom fixture, so the shape exists whatever the shipped header groups declare. Known positive: a
@@ -566,7 +754,8 @@ A new file `tests/dictionary/test_w2_dedup_first_seen.cpp` in `dictionary_pure_t
    insertion-sort cutoff and several positions of the duplicate: assert `field_ref(msg, tag)` equals the first
    occurrence in expansion order (rule, group_no_tag, component_index). **Its RED is not guaranteed on any one
    lane** — an unspecified order can coincide with the first — so the cell's first job is a base run per lane
-   (clang/libstdc++, gcc/libstdc++, and MSVC at its `-k 0` build), recorded at Gate B with which shapes were
+   (clang/libstdc++, gcc/libstdc++, clang/libc++ on `linux-clang-libc++` (v0.7; analyze E5: tier 3 runs the
+   `linux-clang-libc++*` lanes, whose `std::sort` differs), and MSVC at its `-k 0` build), recorded at Gate B with which shapes were
    RED. The sweep's parameters are fixed by that run: the smallest set that is RED on the base on the CI's
    libstdc++ lane. Until it runs, the RED is a reading. **If no shape is RED on the base on any Linux lane**
    (Opus N-13), the cell stays as a regression pin labelled green-on-base in the verify record, the MSVC base run
@@ -656,7 +845,13 @@ ancestor width is a further step from QuickFIX and gets its own line in `B-686-1
   delimiter is a collision. The unclamped `full_path` is used, so the check holds past `kMaxGroupContextDepth`.
 - **Section occurrences:** `SectionGroupSink` checks each nested section record against each enclosing section
   record on its unclamped path the same way: every ancestor, not the parent alone (§4.5 item 3b is the cell only the
-  ancestor loop can turn RED).
+  ancestor loop can turn RED). **Where the check runs (v0.7; analyze C2):** both walks call `w.sink.record(w.path, …)`
+  after the recursion, so a nested record reaches the sink before its ancestors, and the sink stores only the clamped
+  key. So `record` also keeps each record's unclamped `(path, no_tag)` and delimiter (a sink-private map, built at
+  load), and the ancestor check runs in `flush`, once every record is in: for a record with unclamped path `p`, the
+  ancestor at depth `i` is the record at unclamped `(p[0..i), p[i])`. The map is keyed by the unclamped pair, so the
+  lookup does not depend on which record first-wins kept at a clamped key; first-wins for the stored records is
+  unchanged.
 - The result kind joins D-665-2's `{kind, …}`; both loaders throw `group_delimiter_collision_error::make(no_tag,
   delimiter, ancestor)`, as their 072 blocks do today.
 - **The 072 first-seen block is deleted** in both `finalize`s (R-W2-4). Every pair it could rightly refuse
@@ -791,7 +986,7 @@ In `tests/dictionary/loader_disposition_test.cpp`:
     twin is a message that declares the section's count tag as a root `fieldRef`; whether Step 1 admits it is the
     twin cell's first assertion (§5.5 item 6).
   That the read answers "present, zero instances" for a count tag a message declares as a root scalar is a read-side
-  answer W2 does not change; it is filed as a lead against the read if the twin reaches it.
+  answer W2 does not change; it is filed against the read as fixpp#748 (v0.7; analyze F3).
 - **The cost, as the code will run (Opus N-4).** A tag with none of the three bits: three bit tests (today's gate
   tests one, `group_bit`, inside the context overload). A registered count tag: one `group_ctx_` probe, as today.
   A count tag the level does not register: the two record probes, then D-666-2's root-scalar probe at the root.
@@ -873,8 +1068,8 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   - *Shipped reach.* Zero: `HOPS_CTX` (§A) is zero on every shipped dictionary and non-zero on `seed_hops.xml`. On a
     shipped table where arm 3 already registers 627, step 1 answers first and step 1b is not reached.
   - *Residual, pre-existing, not changed:* in the custom shape the read does not register 627 at that root (arm 3
-    fails on the base too), so the validator walks a hop group the read does not split. Filed as a read-side lead
-    and named in `B-666-1`.
+    fails on the base too), so the validator walks a hop group the read does not split. Filed as a read-side lead,
+    fixpp#749 (v0.7), and named in `B-666-1`.
   - *One construction (R-W2-18).* Step 1b's body is step 2b's base-verdict step, so both steps that keep today's
     verdict keep it by one construction, at every level. R-W2-13's first body (the bare definition at the root, W2's
     resolver below it) is superseded; §13.3 records where the two differ.
@@ -916,7 +1111,8 @@ In `tests/dictionary/loader_disposition_test.cpp`:
     pSessionDataDictionary)` and `setGroup("_header_", …, *pSessionDataDictionary)`). The base reads the
     application table's bare definition instead, and walks a session-header scalar as a group where the application
     table knows it as a count tag. Both are pre-existing, kept by R-W2-16, recorded in `B-666-1`, and filed as one
-    labelled lead (R-W2-16's option (a), the session dictionary as the authority for header groups and scalars).
+    labelled lead, fixpp#750 (R-W2-16's option (a), the session dictionary as the authority for header groups and
+    scalars).
   - *Shipped reach (Opus r5 N-4).* Step 2b fires only for a tag in two sets at once: the component-expanded tag set
     of a session dictionary's `<header>` (fields, group count tags and group members), and the count tags
     (`NUMINGROUP` / `NumInGroup` fields) of an application dictionary a FIXT session routes with it. Step 2b is
@@ -943,7 +1139,17 @@ In `tests/dictionary/loader_disposition_test.cpp`:
 
 ### 5.5 Tests (RED first)
 
-A new file `tests/wire/test_w2_validator_group_registration.cpp` in `wire_dict_tests` (it needs real dictionaries):
+A new file `tests/wire/test_w2_validator_group_registration.cpp` in `wire_dict_tests` (it needs real dictionaries).
+**Fixtures (v0.7; analyze C5), for every new W2 cell in any file:** a custom dictionary is either a string literal
+inlined in the cell's file, or built with `tests/support/divergent_dicts_100.hpp`'s builders (`fixpp::test100::div`:
+`xml_dict`, `orch_dict` and their element helpers, and research D9's divergent dictionaries (A), (B), (C)), which any
+test target with `${CMAKE_SOURCE_DIR}/tests` on its include path can include (`wire_dict_tests` has it). No new
+`tests/support/` header is added. `kScalarReuseXml` is a file-local constant of
+`tests/dictionary/loader_disposition_test.cpp`, so item 1 restates `V2`'s shape inline; item 3 uses the header's
+divergent dictionaries, not the `Divergent100` cells' file (`tests/capi/test_100_section_divergent.cpp`). A census seed
+(§A.2: inlined in this note, or `seed_div.xml` in the parent repository) is copied into its cell as a literal: a
+library test reads neither. The copy declares every tag it uses (`<fields>` / `<fixr:fields>`), which the census
+seeds may omit: the loaders refuse or skip an undeclared tag.
 
 1. **RED, root scalar reuse:** `kScalarReuseXml`'s `V2` with `600=2` validated strictly: the message passes
    (600 is a root scalar of `V2`), as the read answers (`group_slices_status(600).is_group == false`). RED on the
@@ -1096,8 +1302,9 @@ A new file `tests/wire/test_w2_validator_group_registration.cpp` in `wire_dict_t
   one instance can exceed the sub-table's smaller per-build budget).
 - **This is a C-ABI result change** (`[const §X.7]`: a call that returned `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` now returns
   `FIXPP_ERR_OK` with the instances). `message.h`'s row 2 and its "defensive" paragraph are amended and
-  marked with W2's one C-ABI minor (R-W2-5: whichever of 108 and W2 merges second takes the next number, re-read
-  from `include/fix/c_api/version.h` after the merge), BREAKING by §X.7's definition though no caller can be broken
+  marked with W2's one C-ABI minor, 1.21 (S-R16 in the 108 rulings, which assumes 108 merges first; R-W2-5: whichever
+  of 108 and W2 merges second takes the next number, so re-read `include/fix/c_api/version.h` after merging
+  `origin/main`), BREAKING by §X.7's definition though no caller can be broken
   by a read that now succeeds. The amended text states the CONDITION ("a nested sub-table is built under the root's
   `Config`"), not a result such as "the entry-cap leg is unreachable" (Opus N-14).
 - DoS: the root's caps already bound the whole frame; inheriting them adds no work the root's build did not
@@ -1123,6 +1330,8 @@ this recipe: the C-ABI control is what keeps `message.h` row 2's remaining leg p
    wire_offset_table_full (research D7)") and research D7 (i); 100's data-model and quickstart where they cite
    construction (i). Re-derive: `git grep -n -E 'D7 ?\(i\)|default .?Config|default entry cap' -- specs/100-wire-group-read-integrity include src tests`.
    `specs/100-…` is frozen: its records are flagged in brain `components/wire.md` (§9), not edited.
+5. **Mutant and bench (v0.7; analyze E4):** the Gate B mutant passes the default `Config` to `build_nested_subview`
+   again; every flipped D7i cell must go RED. No bench: D-667-1 changes an out-of-line parameter and no hot path.
 
 ---
 
@@ -1152,8 +1361,12 @@ this recipe: the C-ABI control is what keeps `message.h` row 2's remaining leg p
 ### 7.3 D-668-1 — the shape, and its interaction with D-736-1
 
 - Equality is `msg_type` by content, `depth`, and the first `depth` path elements: one helper,
-  `same_group_context(a, b)`, beside `group_context`. A test helper of that name exists in
-  `tests/capi/message_write_test.cpp`; the library one does not replace it.
+  `fixpp::wire::detail::same_group_context(a, b)`, beside `group_context`. **Namespace (v0.7; analyze F1):** a test
+  helper of that name and signature exists in `tests/support/copy_site_fixtures.hpp` (`fixpp::test_support`), brought
+  in by `using` in `tests/capi/message_write_test.cpp` and called qualified in `tests/dictionary/reify_dispatch_test.cpp`.
+  A library function in `fixpp::wire` would be found by argument-dependent lookup for `wire::group_context` arguments and
+  make the unqualified call ambiguous; ADL searches `fixpp::wire` only, not its `detail`, so the library helper lives
+  in `detail`. The test helper stays.
 - **Today's reuse contract, read in `OffsetTable::nested_group_slices` (6-argument):** an exact
   `(slice, bundle, no_tag)` row returns `resolve_nested_result(row.table, …)` whatever the row holds; a different
   `no_tag` takes `table = row.table` from the FIRST `(slice, bundle)` row, so a null first row makes the call
@@ -1217,9 +1430,11 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
   (R-W2-3), so the row stays live, narrowed, with an "Amended (W2)" line.
 - **Amended:** `B-688-1`'s threading bullet: "A null reify handle's shared empty view is never written by
   `unknown_fields()`" becomes "… is never written by any `const` member (D-736-1)".
-- **Amended:** `B-100-1` / `B-100-5` where they state the nested entry-cap ending (D-667-1), and `B-100-4`
-  where it says the validator keeps the bare fallback (D-666-1: after W2 it keeps it only inside the base-verdict walks
-  of §5.4 steps 1b and 2b).
+- **Amended:** `B-100-1` / `B-100-5` where they state the nested entry-cap ending (D-667-1). v0.7 (analyze F2): the
+  sentence that the validator keeps the bare fallback at these keys is a bullet of `L-100-1`, not of `B-100-4` as v0.6
+  said (re-derive: `grep -n 'keeps the bare fallback' spec/behaviors-and-limitations.md`). It is disposed of with
+  `L-100-1`'s bullet 4 under "Closed" above; only if that row stays live is it amended in place, to "after W2 the
+  validator keeps the bare fallback only inside the base-verdict walks of §5.4 steps 1b and 2b".
 - **New:**
   - `B-736-1` — a null (moved-from) reify handle's view is safe to read from any number of threads; no
     `const` member writes a table with no entries. A nested read through an empty root declines.
@@ -1227,8 +1442,8 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
     different definitions, reads each at its own definition, required members included (QuickFIX parity).
   - `B-665-2` — **deviation from QuickFIX, BREAKING (a load that succeeded now fails):** a dictionary that defines
     one count tag differently at one key, in delimiter, member set or required set (body and trailer at the root;
-    header and trailer in Orchestra; one Orchestra group referenced at one key with two `presence` values), is
-    refused at load, with the kind named.
+    header and trailer in Orchestra; one Orchestra group referenced at one key with two `presence` values that give two
+    required sets, at a section key detected at the reference, R-W2-21), is refused at load, with the kind named.
   - `B-665-3` — **C++ source change:** `dict::group_record` gains `required`; `table_view`'s
     `wire_group_resolution` gains a `required` span; `table_view` gains the record-key bitset and the root-scalar
     store, and `table_view_builder` a method to fill the latter. A C++ consumer that compiles against
@@ -1258,7 +1473,7 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
     the standard header's hop group (627, a framing tag) is validated as a group at every message root as before, also
     on a custom FIX 5.x dictionary in which one message references `HopGrp` (QuickFIX parity: NoHops is a header
     field there). Residual, pre-existing: in that custom shape the read does not register 627 at the other messages'
-    roots, so the validator walks a hop group the read does not split (a read-side lead, not changed by W2).
+    roots, so the validator walks a hop group the read does not split (a read-side lead, fixpp#749, not changed by W2).
     **FIXT envelope (R-W2-16):** on a FIXT route, a tag Step 1 admits through the session dictionary's header and
     the application table does not register at the root keeps its base verdict, at every level of its group (§5.4
     step 2b). Residual, pre-existing, unchanged: that verdict reads the application table's bare definition, where
@@ -1268,7 +1483,7 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
     that root): pre-existing and unchanged, under the same lead (Opus r5 N-4). Such a tag keeps the base verdict even
     where the application message declares it as a root scalar, where R-W2-1 makes it a plain field on other routes
     (R-W2-19). Custom-only. The session dictionary as the
-    authority is filed as a labelled lead (R-W2-16's option (a); cited by number once filed).
+    authority is filed as a labelled lead, fixpp#750 (R-W2-16's option (a)).
   - `B-667-1` — **BREAKING by `[const §X.7]`:** nested reads run under the root's caps; the nested getter's
     entry-cap ending is gone.
   - `B-668-1` — the six-argument `nested_group_slices` answers each context by its own registration; a sub-table
@@ -1283,6 +1498,18 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
   `grep -n -i 'validat' include/fix/c_api/version.h`); D-665-2 and D-686-1 (`fixpp_dict_load_from_xml`
   / `_with_overlay` refuse a custom dictionary they loaded); R-W2-4 and the FR-023 narrowing (a dictionary they
   refused now loads). No envelope-route line: R-W2-16 keeps the verdict of every tag step 2b covers (§5.4).
+  The minor is 1.21 (S-R16, which assumes 108 merges first; re-read `version.h` after merging `origin/main`).
+- **Per-declaration BREAKING marks (v0.7; analyze D1, `[const §X.7]`):** each affected declaration's own doc comment
+  carries the mark, not only `version.h`:
+  - `include/fix/c_api/message.h`: the group-getter row 2 paragraph (D-667-1, §6.2);
+  - `include/fix/c_api/session.h`: the validation clause (D-666-1 / D-666-2);
+  - `include/fix/c_api/dict.h`: `fixpp_dict_load_from_xml` and `fixpp_dict_load_from_xml_with_overlay` each gain a
+    `BREAKING (C-ABI 1.21, [const §X.7]; W2)` paragraph, in the form of their existing 1.8 / 1.9 / 1.16 paragraphs,
+    naming the new refusals (D-665-2's definition clash, R-W2-21's included; D-686-1's ancestor delimiter collision)
+    and the loads that used to fail (R-W2-4's deleted first-seen guard; the FR-023 narrowing).
+
+  The PR description carries the same BREAKING lines. Re-derive the declarations a W2 result reaches:
+  `grep -n -E 'BREAKING|^FIXPP_API_EXPORT' include/fix/c_api/dict.h include/fix/c_api/message.h include/fix/c_api/session.h`.
 
 ---
 
@@ -1291,7 +1518,8 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
 Each list comes from a recipe, re-run at implementation; every hit is dispositioned.
 
 - **Code and test comments that state what the code does not do** (amended in the PR):
-  `git grep -n -E 'agree by construction|first-seen wins|Stable sort by tag|pre-dedup context|ignored on a warm hit|keyed without|default (entry cap|OffsetTable::Config|Config)|kEmpty|WRITE ORDER IS LOAD-BEARING|FR-023 / C-3.4|Neither sets|validator keeps|fall to on a context miss|restored deliberately|FIRST-wins' -- src include tests tools`.
+  `git grep -n -E 'agree by construction|first-seen wins|Stable sort by tag|pre-dedup context|ignored on a warm hit|keyed without|default (entry cap|OffsetTable::Config|Config)|kEmpty|WRITE ORDER IS LOAD-BEARING|FR-023 / C-3.4|Neither sets|validator keeps|fall to on a context miss|restored deliberately|FIRST-wins|group_parent_path' -- src include tests tools`
+  (`group_parent_path` added in v0.7, analyze C6).
   Known positives (a run that misses one is not this recipe): `append_run`'s "Stable sort" comment (becomes
   true), `finalize`' "agree by construction", `build_table_view`' "pre-dedup context that survives
   finalize()", `nested_group_slices`' doc comment in `offset_table.hpp` ("ctx is ignored on a warm hit"),
@@ -1303,7 +1531,8 @@ Each list comes from a recipe, re-run at implementation; every hit is dispositio
   `build_table_view` ("… fall to on a context miss": after D-666-1 the validator reaches that bare definition through
   step 1b, §5.4), the FR-023 sweep's cyclic branch ("restored deliberately", deleted with the branch, §2.4), and
   `nested_group_slices`' "FIRST-wins" comment in `offset_table.cpp` (after D-668-1 the candidate is the first row
-  the context rule does not pass over, §7.3). Every rewritten comment states a condition, not a
+  the context rule does not pass over, §7.3), and `make_ctx_query`'s rationale comment in `table_view.hpp`, which
+  names `detail::group_parent_path` (§2.4, v0.7). Every rewritten comment states a condition, not a
   result (§12 item 10 runs the checker).
 - **brain `components/dictionary.md`:** "Group context keys" — the ⚠️ paragraph on the unstable sort and the
   cyclic relation gets "⚠️ Superseded by W2 (D-685-1, D-665-1)"; the "refuse only a measured COLLISION" decision
@@ -1324,13 +1553,15 @@ Each list comes from a recipe, re-run at implementation; every hit is dispositio
 |---|---|---|
 | Threading / concurrency | **yes** | D-736-1 (a shared object's writes removed) |
 | Wire format / parser | **yes** | offset-table semantics: D-667-1, D-668-1, D-736-1; validator change: D-666-1, D-666-2 |
-| Codegen layout (dictionary loader) | **yes** | D-665-1, D-665-2, D-685-1, D-686-1 (loader output and refusals; no generated header is expected to change, §12 item 5) |
-| ABI surface / error semantics | **yes**: C-ABI documented results, and a C++ public-header layout change | C-ABI: D-667-1 (`message.h` row 2), D-666-1 / D-666-2 (session Reject verdicts), D-665-2 and D-686-1 (new load refusals), R-W2-4 and the FR-023 narrowing (loads that used to fail), all under one minor (§8, R-W2-5); no symbol, constant or error code is added. C++: `group_record`, `table_view`, `table_view_builder` (`B-665-3`) |
+| Codegen layout (dictionary loader) | **yes** | D-665-1, D-665-2 (with R-W2-21's change to the shared `SectionWalk`, v0.7), D-685-1, D-686-1 (loader output and refusals; no generated header is expected to change, §12 item 5) |
+| ABI surface / error semantics | **yes**: C-ABI documented results, and a C++ public-header layout change | C-ABI: D-667-1 (`message.h` row 2), D-666-1 / D-666-2 (session Reject verdicts), D-665-2 and D-686-1 (new load refusals), R-W2-4 and the FR-023 narrowing (loads that used to fail), all under one minor, 1.21 (§8, R-W2-5, S-R16), each marked BREAKING in its own declaration's docs: `message.h`, `session.h`, and `dict.h`'s two load declarations (§8; v0.7, analyze D1); no symbol, constant or error code is added. C++: `group_record`, `table_view`, `table_view_builder` (`B-665-3`) |
 | a new `.specify/` document | **yes** | this note |
 
 All four Appendix A controls apply: Codex Gate A on this note; `/clarify` by hand (the rulings record holds
-R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner's
-`/plan` sign-off is the 2026-12-01 delegation.
+R-W2-1..21); `/analyze` by the spec-analyzer over the converged note (run on v0.6; its findings applied in v0.7
+under R-W2-20 and R-W2-21); the owner's `/plan` sign-off is the 2026-12-01 delegation. R-W2-21 changes a loader
+mechanism under the codegen-layout trigger, so the v0.7 delta gets one scoped Codex Gate A review before
+implementation (R-W1-6 precedent).
 
 **Layout and ABI** (R-W2-2 applied: the change is unconditional).
 - No decision adds a member to `OffsetTable`, `MessageView`, `owning_message_handle`, `nested_cache_row` or
@@ -1360,30 +1591,79 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
 
 ---
 
-## 11. Ordering with lane S3 (B106)
+## 11. Ordering with 108 (lane S3's batch B106), and the phases
 
-- B106 edits `include/fixpp/wire/validator.hpp` (`check_field_type`, `validate_field`, `check_fields`),
+v0.7 (analyze F4) calls the peer lane by one name, **108** (lane S3, batch B106), in the sections it edits.
+
+- 108 edits `include/fixpp/wire/validator.hpp` (`check_field_type`, `validate_field`, `check_fields`),
   `include/fixpp/dict/table_view.hpp` (`enum_valid`), `reject_reason_map.hpp`, `core/error.hpp`,
   `wire/errors.hpp` and `src/capi/error.cpp`, and is expected to merge first. W2 edits `validator.hpp`'s Step-3
   walk (`validate_group_level`, `consume_group`) and `table_view.hpp`'s group records, resolver and the two new
   stores. Different functions; a textual merge is expected to be clean.
-- **Plan:**
-  1. W2's first commit is the `canonical_dump` extension at the base (§2.6 item 9.1).
-  2. W2 lands D-736-1, D-667-1, D-668-1, D-685-1, D-665-1/2 and D-686-1 next; none touches B106's files except
-     `table_view.hpp`'s group records, which B106 does not edit.
-  3. D-666-1 and D-666-2 are implemented last.
-  4. When B106 merges, `git merge origin/main` into the W2 branch at once (the memory rule for a peer PR that
-     lands mid-feature), then re-run B106's cells (`validator_enum_domain_test.cpp`,
-     `validator_type_check_test.cpp`, 103's tag-7 cell) and W2's validator cells together.
-  5. If B106 has not merged when D-666-1 / D-666-2 are ready, they wait for it rather than the reverse.
-- **One shared function (R-W2-16).** Step 2b factors Step 1's envelope predicate out of `check_fields`, which B106
-  edits, into one helper both call. That is W2's only edit inside a B106 function; a textual conflict there keeps
-  B106's body and the helper call.
-- **W2 cells that can move when B106 lands:** §5.5 item 4 (the endings: their reason goes through
-  `wire_error_to_session_reject_reason`, which B106 edits); any cell pinning a reject on a group member's type or
-  enum (B106 changes those endings). §5.5 items 1–3 assert acceptance and should not move.
-- **C-ABI version (R-W2-5):** one minor for W2. Whichever of 108 and W2 merges second takes the next number,
-  re-read from `include/fix/c_api/version.h` after the merge.
+- **One shared function (R-W2-16).** Step 2b factors Step 1's envelope predicate out of `check_fields`, which 108
+  edits, into one helper both call. That is W2's only edit inside a 108 function; a textual conflict there keeps
+  108's body and the helper call.
+- **W2 cells that can move when 108 lands:** §5.5 item 4 (the endings: their reason goes through
+  `wire_error_to_session_reject_reason`, which 108 edits); any cell pinning a reject on a group member's type or
+  enum (108 changes those endings). §5.5 items 1–3 assert acceptance and should not move.
+- **C-ABI version (R-W2-5, S-R16):** one minor for W2, 1.21, which assumes 108 merges first at 1.20. Whichever of 108
+  and W2 merges second takes the next number, so `include/fix/c_api/version.h` is re-read after every
+  `git merge origin/main`.
+- **If 108 has not merged** when P9 is ready, P9–P10b wait for it rather than the reverse.
+
+### 11.1 Phases P0–P12 (v0.7: the analyzer's list, R-W2-20, adjusted for R-W2-21; replaces v0.6's plan)
+
+Each phase is at most about a day. Its RED cells come first, each run on the phase's parent commit and recorded
+before the fix (§12 item 1).
+
+- **P0, the base commit (R-W2-12; B1).** Precondition: the scoped Codex review of the v0.7 delta has converged (the
+  disposition of §2.5's open `665S_COMPREF` point is due before P6, the phase that touches the section walk).
+  - Re-run §A's census, seeds first; `ORDER_SAMEKEY` = 0 on every shipped dictionary is the dump literal's
+    precondition.
+  - Extend `canonical_dump`, re-derive the literal, and confirm it on the unchanged library (§2.6 item 9.1).
+  - Add the bench cases: `typed_read_group_bench`'s nested cases, `BM_TableView_LoadFixLatest` and
+    `_BuildFixLatest`. This commit is the bench A tree (§12 item 4).
+  - Add the test seam `offset_table_test_access::group_index_size` (§1.5). No shared fixture header (§5.5's
+    fixture rule).
+  - Book the MSVC sandbox's `.sandbox-lock` for P4's base run and P12.
+- **P1, D-736-1.** RED: §1.5 T1–T4 on TSan (per-cell entries, each asserting exactly one test ran), S1–S3, item 8.
+  Fix: the three guards and the `kEmpty` comment. Gate B evidence: item 7's mutants. W1's cell stays green.
+- **P2, D-667-1.** RED: flip the four D7i cells (§6.3). Fix: pass `cfg_`. The D7ii controls stay green. Amend
+  `message.h`'s row-2 text without a version number yet. Mutant: §6.3 item 5.
+- **P3, D-668-1** (after P1). RED: §7.4 items 1 and 2; pins 3 and 4b. Fix: the three-way rule and
+  `fixpp::wire::detail::same_group_context` (§7.3). The skip-null mutant.
+- **P4, D-685-1.** Commit §3.5 items 1–2 alone first; base runs on clang/libstdc++, gcc/libstdc++, clang/libc++ and
+  MSVC at that commit. Then `dedupe_message_fields` and the two `append_run` calls, the helper cell, and the
+  `std::ranges::sort` mutant.
+- **P5, D-665-1.** RED: §2.6 items 1–3. Fix: the registration loop from the captures, the FR-023 narrowing, removal
+  of `group_parent_path` with the `GroupParentPathEdges` and `CyclicAncestor…` dispositions and the `table_view.hpp`
+  comment (§2.4), and the disposition of every hit of §2.4's recipes. The first dump literal stays green. Mutant 9.5
+  (its registration half).
+- **P6, D-665-2 with R-W2-21.** RED: §2.6 items 4, 5, 6 and 6b; controls 7 and 6c. Fix: `group_record.required`,
+  `stable_sort`, the `{kind, …}` result, the sink's canonical comparison; the section walks' `scope` parameter
+  (§2.5, one plumbing change, analyze C3) and R-W2-21's reference-time check in `SectionWalk` (`enter`'s three-way
+  result; the per-`(def, path)` first `greq` and intrinsic-set flag). If the `665S_COMPREF` point is ruled in, its
+  fix lands here with its own cells. Cells 9.4 and 9.6; item 8's four mutation arms; §10's abidiff procedure.
+- **P7, D-686-1** (reuses P6's result type). RED: §4.5 items 1, 2, 3, 3b, and 4 (which must throw on the base). Fix:
+  the message-side ancestor checks; the sink's ancestor checks in `flush` over unclamped paths (§4.4); delete both
+  072 blocks. Item 6's mutants.
+- **P8, sync with 108.** When 108 merges: `git merge origin/main`; re-run 108's cells (`validator_enum_domain_test.cpp`,
+  `validator_type_check_test.cpp`, 103's tag-7 cell) and every W2 cell so far; re-read `version.h`; `codegraph sync`.
+- **P9, D-666-1.** RED: §5.5 items 1–3 and item 5's main sweep. Fix: the record-key bitset, the three-bit accessor,
+  the `required` span, the resolver gate and nested probes, the empty-definition early return. Item 6's pins and
+  their mutants; §12 item 11's resolver and accessor alloc cells with a 32-character `msg_type`.
+- **P10a, D-666-2's root steps.** RED: §5.5 items 4 and 9. Fix: the level-0 capture and flush run, the `table_view`
+  store and builder method, steps 3 and 4. The root-scalar alloc cell and the `alloc_guard_validate_gate` frames.
+- **P10b, D-666-2's FIXT steps.** Pins: §5.5 items 8 and 10, and item 5's enveloped arm. Fix: steps 1b and 2b, the
+  base-walk mode, the shared envelope-predicate helper (108's `check_fields`, above). Their mutants; the second dump
+  literal (§2.6 item 9.3); item 7's run-based enumerator over every validator-bearing entry.
+- **P11, contracts and docs.** C-ABI 1.21: the `version.h` entry and the MINOR define (re-read first). The BREAKING
+  marks in `message.h`, `session.h` and `dict.h` (§8). The B&L delta with fixpp#748–#750 and the `L-100-1`
+  amendment (§8); the brain pages; `.specify/2b-wire.md`. §9's recipe; `check-comment-claims.py`.
+- **P12, verification (§12).** Targeted ctest on clang-debug and gcc-release, then one full ctest. TSan with
+  `-L 736` plus W1's cell; targeted ASan and UBSan; coverage. MSVC `-k 0` with §12 item 7's list. The hand A-B-A-B
+  runs and CI's paired rows against +5 % (§12 item 4), after the last `git merge origin/main`. Fuzz smoke (§12
+  item 13), the census re-run, abidiff, pytest, buildless Tier 1. Then `/simplify` and `/speckit-verify`.
 
 ---
 
@@ -1402,8 +1682,11 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
    `dictionary_reify_shared_empty_view_concurrency_test`. Re-derive the set from the diff (`git diff --name-only origin/main..HEAD -- tests`
    mapped through `compile_commands.json` and `ctest --show-only=json-v1`, the recipe in
    `tests/dictionary/CMakeLists.txt`' 103 note). Select by label (`-L w2`, `-L 736`, plus the buckets'
-   labels), never `-R`. Then one full `ctest` on `linux-clang-debug` (owner, the delegation's test scope), and the
-   whole pytest suite and every buildless Tier-1 step before the first labelled push (memory rule).
+   labels), never `-R`; the W2 selector is `-L '^w2$'` (§2.6 header, v0.7). Then one full `ctest` on `linux-clang-debug`
+   (owner, the delegation's test scope), and the whole pytest suite and every buildless Tier-1 step before the first
+   labelled push (memory rule). **The session, conformance, interop and config entries §5.5 item 7 must run**
+   (`W5PerShape.MalformedNoHops*` in `tests/session/test_099_establishment.cpp` among them; v0.7, analyze E6) are run
+   by that full `ctest`, which is item 7's run; the targeted list above does not hold them.
 3. **Sanitizers, targeted only:** `linux-clang-tsan` with `-L 736` and W1's cell; ASan and UBSan on the touched
    buckets above. Not `-L session` or a full sanitizer run.
 4. **Benchmarks (`[const §VIII.2]`, `[const §VIII.3]`; Codex C-3, Opus N-4, N-9).** Each changed hot path has a
@@ -1436,8 +1719,8 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
      `BM_TableView_LoadFixLatest` (`fixpp::dict::load_any` of `orchestra/OrchestraFIXLatest.xml`, as the
      defined-tag case loads it) and `BM_TableView_BuildFixLatest` (its `as_table_view()`). The binary is already `no`
      in `ci-suite.txt` and already loads that file, so no binary and no manifest row is added or changed (paired
-     status is not this note's decision, `[const §VIII.2a]`). The two functions use only API the base has, so they are
-     copied into the base tree's copy of the file and measured A-B-A-B by hand with the rows below.
+     status is not this note's decision, `[const §VIII.2a]`). The two functions use only API the base has; they land in
+     commit 1, the A tree (v0.7), and are measured A-B-A-B by hand with the rows below.
    - D-665-1, D-665-2 (R-W2-2), D-666-1 and D-666-2 (`as_table_view()`'s build and every by-value copy; Codex r2 2):
      `bench/dictionary/table_view_footprint_bench`'s timed rows `BM_TableView_BuildFix50SP2`, `_BuildFix44`,
      `_BuildFix42`, `_CopyFix50SP2` and `_CopyFix44` (the binary is `no` in `ci-suite.txt`), measured A-B-A-B by hand
@@ -1445,8 +1728,23 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
      vectors, while R-W2-2's required vectors, the record-key bitset and the root-scalar store add work and bytes. The
      footprint report (`sizeof`, bytes) stays separate memory evidence, not a timing comparison.
    - D-736-1 (the branch in `set_group_context`): `bench/wire/parser_bench` (`paired`).
-   W1's R-W1-4 route applies: measure first; an over-band row is posted in the PR thread with its figures and a
-   recommendation, and the owner's ratification there is a merge condition. No band is accepted in advance.
+
+   **How every run above is made (v0.7; R-W2-20 adopts R-W1-5's B1 wording as W2's, analyze B1):**
+   - **Band:** `[const §VIII.2]`'s +5 %, judged on the minimum per tree (min-per-tree) of each row.
+   - **A tree = W2's commit 1 (P0, §11.1).** The new bench cases land in commit 1, whose library is byte-identical
+     to the merge-base, so the A tree is commit 1 and nothing is copied into a base tree. The A tree is a temporary worktree on `/mnt/wsl/fixppbuild`, at a
+     path padded to the candidate root's length (a different-length path shifts code layout), removed after the run.
+   - **Build and run:** preset `linux-clang-release` configured with `-DFIXPP_BUILD_BENCH=ON` in both trees; each
+     binary with `--benchmark_repetitions=10`, pinned to one fixed core with `taskset -c`, the same core for both
+     trees; A-B-A-B. An A-A round runs first and its spread is recorded; the A-A pair's `.text` sections are compared
+     (`objcopy --only-section=.text`, then `cmp`), as W1 §1.4 does.
+   - **CI's paired rows** (`validator_bench`, `parser_bench`, `xml_loader_bench`) are read from the job output against
+     +5 %; a green sentinel is not compliance.
+   - **When:** every hand A-B-A-B run and every CI reading is repeated after the last `git merge origin/main` (P8 moves
+     the A side when 108 lands). After a merge the A tree is commit 1 merged with the same `origin/main` (a temporary
+     merge in the A worktree, never pushed), so A and B differ only by W2's library change.
+   - **An over-band row** is posted in the PR thread with its figures and a recommendation, and the owner's
+     ratification there is a merge condition (R-W1-4's route). Nothing is accepted in advance.
 5. **Codegen:** the golden tests (v42, v44, v50sp2, vt11, vlatest) must stay green unchanged; the census finds no
    `rule`/`group_no_tag` conflict and no `component_index` conflict on a codegen'd dictionary. A golden that moves
    is a finding, not a regeneration.
@@ -1460,7 +1758,15 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
    (`tools/codegen/fixpp-codegen/CMakeLists.txt`), and the test targets `dictionary_pure_tests`,
    `dictionary_099_tests`, `dictionary_100_tests`, `wire_pure_tests`, `wire_dict_tests`, `wire_seed_hook_tests`,
    `capi_pure_tests`, `dictionary_reify_empty_view_group_concurrency_test`,
-   `dictionary_reify_shared_empty_view_concurrency_test`, and the D-685-1 sweep's MSVC base run (§3.5). Re-derive
+   `dictionary_reify_shared_empty_view_concurrency_test`, and the D-685-1 sweep's MSVC base run (§3.5). **Added in
+   v0.7 (analyze E1):** `fixpp_session` (`src/session/CMakeLists.txt`; `session.cpp` and `fixt_route_set.cpp` include
+   `validator.hpp`, the only production instantiation of the enveloped `validate_group_level` and of
+   `consume_group`'s base-walk mode); the session test targets whose cells §5.5 item 7 edits (re-derived from the
+   diff); `dictionary_group_context_lookup_alloc_gate_test` and `test_validate_gate_alloc_guard` (item 11's cells);
+   and the two edited bench binaries, `typed_read_group_bench` and `table_view_footprint_bench`, in the same `-k 0` run
+   configured with `-DFIXPP_BUILD_BENCH=ON` (it defaults to OFF; compiled, not timed). `table_view.hpp` is public and
+   widely included, so the list is built from `compile_commands.json` over the diff (every target with a translation
+   unit that includes a touched header), and the names above are its floor. Re-derive
    from the diff as in item 2; the target names above are read from the CMake files at `43b56978`
    (`git grep -n -E 'add_library\(fixpp|add_executable\(' -- src tools tests`).
 8. **Census re-run at Gate B:** §A's v3 scripts over the ten shipped dictionaries and the seeds, extracted from this
@@ -1476,7 +1782,9 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
     gate, `GroupContextLookupAllocGate.RepeatedLookupsZeroAlloc` (`tests/dictionary/group_context_lookup_alloc_gate_test.cpp`),
     exercises only `group_member_tags`. W2 adds cells to that file, each looping under its global-new counter:
     `wire_group_resolve` on a registered key, a record-only key and an unregistered key; the three-bit accessor; and
-    the root-scalar probe, all on a hand-built table (the target links `fixpp_dictionary` only). The whole-path half,
+    the root-scalar probe, all on a hand-built table (the target links `fixpp_dictionary` only). Names (v0.7; analyze
+    C8): `GroupContextLookupAllocGate.WireGroupResolveZeroAlloc` (the three keys), `.CountTagAnywhereZeroAlloc` (the
+    three-bit accessor) and `.RootScalarProbeZeroAlloc`. The whole-path half,
     `validate()` over §5.5 item 4's frames after a parse, goes into `tests/alloc_guard/test_validate_gate_alloc_guard.cpp`
     (ctest `alloc_guard_validate_gate`), which already measures parse plus `validate()` under its interceptor.
     **Known positive:** the probe cells use a message type longer than any standard library's small-string buffer (a
@@ -1498,6 +1806,9 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
     | D-665-1 / D-665-2 | `as_table_view()` build and copy time | `BM_TableView_Build*` (with `_BuildFixLatest`) / `_Copy*`, A-B-A-B (item 4) | each row calls `as_table_view()` or copies its result (read the row bodies) |
     | D-665-2 | message-key clash (`flush_group_ctx_delims`) | §2.6 items 4, 5 | §2.6 item 8's message-half deletion |
     | D-665-2 | section-key clash (`SectionGroupSink`) | §2.6 item 6 | §2.6 item 8's section-half deletion |
+    | D-665-2 (R-W2-21, v0.7) | one group definition reached twice at a section key, refused at the reference | §2.6 item 6b (both orders); census `665S_REQREF` | §2.6 item 8's reference-check deletion; `seed_orch_req.xml`, `seed_orch_req_ref.xml` |
+    | D-665-2 (R-W2-21, v0.7) | the reference check compares derived required sets, not raw `presence` | §2.6 item 6c (Orchestra and XML controls); `seed_orch_req_ref_ctl.xml` reads zero | §2.6 item 8's raw-`presence` arm turns 6c.1 RED |
+    | D-665-2 (v0.7, C3) | the section walks' required bits (`scope` plumbing) | §2.6 items 6 (required-only twin) and 6b; census `665S_REQ` | `seed_665s_req.xml`, `seed_orch_665s_req.xml` |
     | D-665-2 (R-W2-2) | required sets at three sites | §2.6 item 9.4; second dump literal (9.3) | §2.6 item 9.5's one-store mutant |
     | D-685-1 | XML and Orchestra `append_run` survivor | §3.5 items 1, 2 (each loader) | §3.5 item 1's helper cell and its `std::ranges::sort` mutant |
     | D-685-1 / D-665-2 / D-686-1 | XML load time | `xml_loader_bench` (`paired`) | the row loads shipped XML through `XmlLoader` |
@@ -1518,12 +1829,19 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
 
     D-736-1, D-667-1 and D-668-1 change one surface each, and §1.5, §6.3 and §7.4 already pair each cell with its
     mutation or flip (D-668-1's null-row scan rule: §7.4 item 4b and its skip-null mutant).
+13. **Fuzz smoke (`[const §VII.7]`; v0.7, analyze E2).** W2 touches parser-adjacent modules (the validator walk, the
+    nested slice cache, both loaders), so `/speckit-verify` runs the at-least-10-minute corpus run on the harnesses
+    that reach the touched code: `fuzz_wire_validator` (its enveloped route included), `fuzz_wire_nested_slice`,
+    `fuzz_wire_parser`, `fuzz_dict_xml_loader`, `fuzz_orchestra_loader` and `fuzz_dict_overlay` (re-derive:
+    `grep -n -o -E 'add_executable\(fuzz_[a-z_]+' tests/fuzz/CMakeLists.txt`). W2 adds corpus seeds for the new
+    refusal shapes (§2.6 items 4–6b; §4.5 items 1–3b) and for the 802-at-root and 457 endings (§5.5 item 4). No new
+    harness: no new parser surface lacks one.
 
 ---
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -1538,7 +1856,7 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
 | R-W2-9 — a private "has a record key" bitset inside `wire_group_resolve` | v0.2 §13.2 (Opus r1 N-4) | D-666-1, §5.3; §5.5 item 6 |
 | R-W2-10 — the root-scalar record keyed `(msg_type, tag)`, captured at level 0 | v0.2 §13.2 (Codex r1 C-1) | D-666-2, §5.4 (its shape: R-W2-15) |
 | R-W2-11 — the three-case rule for cached nested sub-tables (null / failed / healthy) | v0.2 §13.2 (Codex r1 C-4) | D-668-1, §7.3; §7.4 item 3 |
-| R-W2-12 — the canonical-dump extension lands as W2's first commit | v0.2 §13.2 (Opus r1 N-2) | §2.6 item 9; §11 plan step 1 |
+| R-W2-12 — the canonical-dump extension lands as W2's first commit | v0.2 §13.2 (Opus r1 N-2) | §2.6 item 9; §11.1 P0 |
 | R-W2-13 — option (a): validator step 1b walks a framing count tag the resolver does not register with the bare definition (its body superseded by R-W2-18) | v0.3 §13.2 (Opus r2 N-1) | D-666-2 step 1b (§5.4); §5.5 items 5, 8; `B-666-1` |
 | R-W2-14 — option (a): a hand-built table with no root-scalar store fails closed | v0.3 §13.2 (Opus r2 N-3) | D-666-2 (§5.4); §5.5 item 9; `B-665-3` |
 | R-W2-15 — option (a): the root-scalar store is a set of depth-0 `group_ctx_key`s probed through `make_ctx_query` | v0.3 §13.2 (Opus r2 N-4) | D-666-2 (§5.4); §10; §12 item 11 |
@@ -1546,6 +1864,8 @@ R-W2-1..19); `/analyze` by the spec-analyzer over the converged note; the owner'
 | R-W2-17 — option (i): step 2b's base walk, `consume_group` in a second mode reading the three-argument context overloads at every level of the group | v0.5 §13.3 | D-666-1, D-666-2 (§5.4 step 2b); §5.5 item 10 frame (iii) and its nested-probe mutant |
 | R-W2-18 — option (i): step 1b enters the same base-verdict step (the base gate, then the base walk) | v0.5 §13.3 | D-666-2 step 1b (§5.4); §5.5 item 8 |
 | R-W2-19 — option (i): step 2b before the root-scalar step | v0.5 §13.3 | D-666-2 (§5.4's root-scanner order); §5.5 item 10 frame (vi) and its swap mutant; `B-666-1` |
+| R-W2-20 — the note amended before implementation for D1, B1, C2–C7, E1–E3 and F1 (R-W1-5 precedent); R-W1-5's B1 bench wording adopted as W2's; the analyzer's phase list replaces §11's plan; the LOWs at implementation (v0.7 applies C8, E4–E6 and F2–F4 now, where cheap) | issue-mode `/analyze` on v0.6 | "### v0.7 delta" (every changed section listed there) |
+| R-W2-21 — analyze C1, option (b): a group definition referenced at one section key with two required scopes is detected at reference time, without walking it twice, and refused as a D-665-2 clash; the census models the visited dedup; the v0.7 delta gets one scoped Codex Gate A review (R-W1-6 precedent) | `/analyze` C1, Escalation 2 | D-665-2 row; §2.1; §2.5 (the section walks' scope plumbing and the reference-time check; XML cannot fire; the open `665S_COMPREF` point); §2.6 items 5, 6, 6b, 6c, 8; §8 `B-665-2`; §10; §11.1 P6; §12 item 12; §A |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 
@@ -1809,7 +2129,7 @@ reuse on it). Reviews: parent `research/reviews/codex_665_666_667_668_685_686_73
 
 ---
 
-## A. Census (v3 plus `ORDER_SAMEKEY`, run 2026-12-01; Python 3, `python3 -I`, over the files at `43b56978`)
+## A. Census (v3 plus `ORDER_SAMEKEY`; v0.7 models the section walk's visited dedup and adds two axes; run 2026-12-01; Python 3, `python3 -I`, over the files at `43b56978`)
 
 ### A.0 What the model mirrors, and what it does not
 
@@ -1852,6 +2172,19 @@ reuse on it). Reviews: parent `research/reviews/codex_665_666_667_668_685_686_73
   required set) and whose member sequences differ after keep-first de-duplication, the projection `add_record`'s
   `push_unique` stores (`tuple(dict.fromkeys(mem))`). A difference in repeats alone is not counted, because
   `push_unique` erases it. Message keys only: the section sink keeps the first record per key before and after W2.
+- **New in v0.7 (R-W2-21; analyze C1).** v3's section walk did not model `SectionWalk`'s visited dedup, so
+  `seed_orch_req.xml`'s `665S_REQ` was a model-only positive: the loaders walk its group once. Both scripts' `swalk`
+  now mirror it: a component or group definition is walked once per `(definition, path)` across header and trailer
+  (Orchestra: 1024 and 1025 are entered at path `()` too), a group's count tag is still emitted at the outer level
+  before the dedup test (as `SectionWalk::add` precedes `enter`), and one on the current walk is skipped. A group's
+  interior is walked with its scope seeded true and its record's required set is `greq ? intrinsic : ∅` (§2.5; the
+  same sets as v3's reset, by construction). Two axes are appended last, so every other column keeps its place:
+  `665S_REQREF` (Orchestra only; the XML column is `—` because the check cannot fire there, §2.5): a groupRef the
+  dedup skips whose `greq` differs from the walked reference's while the definition's intrinsic required set is
+  non-empty, R-W2-21's refusal; `665S_COMPREF` (both scripts): a component reference the dedup skips inside a section
+  group, required where the walked reference was not, whose definition can emit a required member (§2.5's open
+  point). Not mirrored: whether a skipped component reference's members would have changed the delimiter or member
+  set (they cannot: the walked reference emitted the same tags first).
 
 ### A.1 The scripts
 
@@ -1860,6 +2193,9 @@ key-based parent-only `686sec` is replaced) and `HOPS_CTX` (XML). Every other ax
 one axis to both scripts, `ORDER_SAMEKEY` (§A.0), appended last in `AXES` so every other column keeps its place;
 the file names stay `_v3` so the extraction recipe, §12 item 8 and §A.3 keep naming them. Re-running the v0.4 scripts
 and these over the same files gives the same count on every other axis (check: run both, compare the `==` lines).
+v0.7 changes only `swalk` in both scripts (the dedup, the intrinsic seeding, `can_req`) and appends `665S_COMPREF`
+(both) and `665S_REQREF` (Orchestra) to `AXES`; the names stay `_v3`. Run v0.6's scripts and these over the same
+inputs and compare the `==` lines: the only difference is `seed_orch_req.xml`'s `665S_REQ` (§A.3).
 
 `w2_census_v3.py` (QuickFIX XML):
 
@@ -1881,7 +2217,8 @@ from collections import defaultdict
 
 AXES = ['685', '665SAMEKEY', '665MULTI', 'MULTIPATH_ANY', 'REQ_SAMEKEY', 'REQ_MULTIPATH',
         '665S', '665S_REQ', '686any', '686anc', '686sec', '686sec_anc', '686pool', '686firstseen_old',
-        'LVL_ROOT_UNEXPECTED', 'LVL_ROOT_SCALAR', 'LVL_NESTED_SCALAR', 'HOPS_CTX', 'ORDER_SAMEKEY']
+        'LVL_ROOT_UNEXPECTED', 'LVL_ROOT_SCALAR', 'LVL_NESTED_SCALAR', 'HOPS_CTX', 'ORDER_SAMEKEY',
+        '665S_COMPREF']
 
 def run(path):
     root = ET.parse(path).getroot()
@@ -2013,8 +2350,24 @@ def run(path):
             if any(num.get(x['g']) == 627 for x in groups): res['HOPS_CTX'].append(mt)
     # section walk: header then trailer, every depth, one record per (path, no_tag);
     # 686sec / 686sec_anc compare each section occurrence's delimiter with its enclosing
-    # occurrences' (ancs: their member lists, outermost first), as D-686-1's sink will
+    # occurrences' (ancs: their member lists, outermost first), as D-686-1's sink will.
+    # v0.7 (R-W2-21): SectionWalk's visited dedup is modelled. A component or group definition
+    # is walked once per (definition, path), across header and trailer; one on the current walk
+    # is skipped (stack). A group's interior is walked with its scope seeded true (each member's
+    # intrinsic bit), and its record's required set is greq ? intrinsic : empty, the loaders'
+    # predicate. 665S_COMPREF: a component reference the dedup skips inside a group, required
+    # where the walked reference was not, whose definition can emit a required member, so the
+    # message expansion's union differs from the section record. R-W2-21's group-reference
+    # check (665S_REQREF) is Orchestra-only: an XML group's greq is its own node's (note §2.5).
     sec = defaultdict(set)
+    visited = {}
+    def can_req(node, stack):
+        for ch in node:
+            if ch.tag in ('field', 'group') and ch.get('required', 'N') == 'Y': return True
+            if ch.tag == 'component':
+                n = ch.get('name')
+                if n in comps and n not in stack and ch.get('required', 'N') == 'Y' and can_req(comps[n], stack | {n}): return True
+        return False
     def swalk(node, gpath, stack, level, scope_req, ancs=()):
         for ch in node:
             if ch.tag == 'field':
@@ -2022,14 +2375,25 @@ def run(path):
             elif ch.tag == 'component':
                 n = ch.get('name')
                 if n in stack or n not in comps: continue
-                swalk(comps[n], gpath, stack | {n}, level, scope_req and ch.get('required', 'N') == 'Y', ancs)
+                s = scope_req and ch.get('required', 'N') == 'Y'
+                k = ('c', n, tuple(gpath))
+                if k in visited:
+                    if level is not None and s and not visited[k] and can_req(comps[n], stack | {n}):
+                        res['665S_COMPREF'].append((tuple(gpath), n))
+                    continue
+                visited[k] = s
+                swalk(comps[n], gpath, stack | {n}, level, s, ancs)
             elif ch.tag == 'group':
                 g, greq = ch.get('name'), ch.get('required', 'N') == 'Y'
                 if level is not None: level.append((g, greq and scope_req))
+                k = ('g', id(ch), tuple(gpath))
+                if k in visited: continue
+                visited[k] = greq
                 mem = []
-                swalk(ch, gpath + [g], stack, mem, greq, ancs + (mem,))
+                swalk(ch, gpath + [g], stack, mem, True, ancs + (mem,))
                 if mem:
-                    sec[(tuple(gpath), g)].add((mem[0][0], frozenset(t for t, _ in mem), frozenset(t for t, r in mem if r)))
+                    rq = frozenset(t for t, r in mem if r) if greq else frozenset()
+                    sec[(tuple(gpath), g)].add((mem[0][0], frozenset(t for t, _ in mem), rq))
                     for j, am in enumerate(reversed(ancs)):
                         if am and am[0][0] == mem[0][0]:
                             res['686sec' if j == 0 else '686sec_anc'].append((tuple(gpath), g, mem[0][0])); break
@@ -2063,7 +2427,8 @@ from collections import defaultdict
 NS = '{http://fixprotocol.io/2020/orchestra/repository}'
 AXES = ['685', '665SAMEKEY', '665MULTI', 'MULTIPATH_ANY', 'REQ_SAMEKEY', 'REQ_MULTIPATH',
         '665S', '665S_REQ', '686any', '686anc', '686sec', '686sec_anc', '686pool',
-        'LVL_ROOT_UNEXPECTED', 'LVL_ROOT_SCALAR', 'LVL_NESTED_SCALAR', 'ORDER_SAMEKEY']
+        'LVL_ROOT_UNEXPECTED', 'LVL_ROOT_SCALAR', 'LVL_NESTED_SCALAR', 'ORDER_SAMEKEY',
+        '665S_REQREF', '665S_COMPREF']
 def isreq(n): return n.get('presence', '') == 'required'
 def run(path):
     root = ET.parse(path).getroot()
@@ -2148,7 +2513,20 @@ def run(path):
         if par is not None and g in ff and par in ff and ff[g] == ff[par]:
             res['686pool'].append((g, par, ff[g]))
     count_tags = set(ff)
+    # v0.7 (R-W2-21): SectionWalk's visited dedup is modelled, as in w2_census_v3.py (1024 and
+    # 1025 are entered at path () too). 665S_REQREF: a groupRef the dedup skips whose greq differs
+    # from the walked reference's while the definition's intrinsic required set is non-empty, so
+    # the two references give different required sets at one section key (the check R-W2-21
+    # adds). 665S_COMPREF as in the XML script.
     sec = defaultdict(set)
+    visited = {}
+    def can_req(node, stack):
+        for ch in node:
+            if ch.tag in (NS + 'fieldRef', NS + 'groupRef') and isreq(ch): return True
+            if ch.tag == NS + 'componentRef':
+                i = ch.get('id')
+                if i in comps and i not in stack and isreq(ch) and can_req(comps[i], stack | {i}): return True
+        return False
     def swalk(node, gpath, stack, level, scope, ancs=()):
         for ch in node:
             if ch.tag == NS + 'fieldRef':
@@ -2156,21 +2534,38 @@ def run(path):
             elif ch.tag == NS + 'componentRef':
                 i = ch.get('id')
                 if i in stack or i not in comps: continue
-                swalk(comps[i], gpath, stack | {i}, level, scope and isreq(ch), ancs)
+                s = scope and isreq(ch)
+                k = ('c', i, tuple(gpath))
+                if k in visited:
+                    if level is not None and s and not visited[k] and can_req(comps[i], stack | {i}):
+                        res['665S_COMPREF'].append((tuple(gpath), i))
+                    continue
+                visited[k] = s
+                swalk(comps[i], gpath, stack | {i}, level, s, ancs)
             elif ch.tag == NS + 'groupRef':
                 i = ch.get('id')
                 if i in stack or i not in gdefs: continue
                 g = gdefs[i]; t = int(g.find(NS + 'numInGroup').get('id')); greq = isreq(ch)
                 if level is not None: level.append((t, greq and scope))
+                k = ('g', i, tuple(gpath))
+                if k in visited:
+                    fg, fne = visited[k]
+                    if fg != greq and fne: res['665S_REQREF'].append((tuple(gpath), t))
+                    continue
+                visited[k] = (greq, False)
                 mem = []
-                swalk(g, gpath + [t], stack | {i}, mem, greq, ancs + (mem,))
+                swalk(g, gpath + [t], stack | {i}, mem, True, ancs + (mem,))
+                visited[k] = (greq, any(r for _, r in mem))
                 if mem:
-                    sec[(tuple(gpath), t)].add((mem[0][0], frozenset(x for x, _ in mem), frozenset(x for x, r in mem if r)))
+                    rq = frozenset(x for x, r in mem if r) if greq else frozenset()
+                    sec[(tuple(gpath), t)].add((mem[0][0], frozenset(x for x, _ in mem), rq))
                     for j, am in enumerate(reversed(ancs)):
                         if am and am[0][0] == mem[0][0]:
                             res['686sec' if j == 0 else '686sec_anc'].append((tuple(gpath), t, mem[0][0])); break
     for cid in ('1024', '1025'):
-        if cid in comps: swalk(comps[cid], [], frozenset({cid}), None, True)
+        if cid in comps and ('c', cid, ()) not in visited:
+            visited[('c', cid, ())] = True
+            swalk(comps[cid], [], frozenset({cid}), None, True)
     count_tags |= {t for (_, t) in sec}
     for mt, groups, r0, valid in per_msg:
         root_reg = {x['g'] for x in groups if x['path'] == ()}
@@ -2240,7 +2635,7 @@ seed for each.
 | `REQ_SAMEKEY` | `seed_req_samekey.xml`, `seed_665s_req.xml` | `seed_orch_req.xml` |
 | `REQ_MULTIPATH` | `seed_req_multipath.xml` | `seed_orch_req_multipath.xml` |
 | `665S` | `seed_665s.xml` | `seed_orch_665s.xml` |
-| `665S_REQ` | `seed_665s_req.xml` | `seed_orch_req.xml` |
+| `665S_REQ` | `seed_665s_req.xml` | `seed_orch_665s_req.xml` (v0.7: `seed_orch_req.xml` reports zero here once the dedup is modelled, the dedup model's known positive, §A.3) |
 | `686any` | `seed_686.xml`, `seed_686fs.xml` | `seed_orch_685.xml` |
 | `686anc` | `seed_686anc.xml` | `seed_orch_686.xml` |
 | `686sec` | `seed_686sec.xml` | `seed_orch_665s.xml` |
@@ -2251,6 +2646,8 @@ seed for each.
 | `LVL_ROOT_SCALAR`, `LVL_NESTED_SCALAR` | `seed_lvl.xml` | `seed_orch_lvl.xml` |
 | `HOPS_CTX` | `seed_hops.xml` | — |
 | `ORDER_SAMEKEY` | `seed_order.xml` | `seed_orch_order.xml` |
+| `665S_REQREF` (v0.7) | — (cannot fire in XML, §2.5) | `seed_orch_req.xml`, `seed_orch_req_ref.xml` (`seed_orch_req_ref_ctl.xml` reports zero: the derived sets are equal) |
+| `665S_COMPREF` (v0.7) | `seed_665s_compref.xml` | `seed_orch_665s_compref.xml` |
 
 Seeds carried from v0.1, verbatim:
 
@@ -2479,34 +2876,91 @@ Seeds new in v0.5, verbatim (`ORDER_SAMEKEY`; Codex r4 2):
 </fixr:repository>
 ```
 
+Seeds new in v0.7, verbatim (R-W2-21; the section walk's visited dedup):
+
+`seed_orch_req_ref.xml` (one group referenced from 1024 with `presence="required"` and from 1025 without, at one section key; no message references either; `610` is required in its own right, so the two references give different required sets):
+
+```xml
+<fixr:repository xmlns:fixr='http://fixprotocol.io/2020/orchestra/repository'>
+<fixr:components><fixr:component id='1024'><fixr:fieldRef id='8'/><fixr:groupRef id='5' presence='required'/></fixr:component><fixr:component id='1025'><fixr:fieldRef id='10'/><fixr:groupRef id='5'/></fixr:component></fixr:components>
+<fixr:groups><fixr:group id='5'><fixr:numInGroup id='603'/><fixr:fieldRef id='610' presence='required'/></fixr:group></fixr:groups>
+<fixr:messages><fixr:message msgType='M' name='M'><fixr:structure><fixr:fieldRef id='35'/></fixr:structure></fixr:message></fixr:messages>
+</fixr:repository>
+```
+
+`seed_orch_req_ref_ctl.xml` (the same with no member required in its own right: both references give the empty required set; `665S_REQREF` must report zero on it, where a raw-`presence` comparison would count it):
+
+```xml
+<fixr:repository xmlns:fixr='http://fixprotocol.io/2020/orchestra/repository'>
+<fixr:components><fixr:component id='1024'><fixr:fieldRef id='8'/><fixr:groupRef id='5' presence='required'/></fixr:component><fixr:component id='1025'><fixr:fieldRef id='10'/><fixr:groupRef id='5'/></fixr:component></fixr:components>
+<fixr:groups><fixr:group id='5'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/></fixr:group></fixr:groups>
+<fixr:messages><fixr:message msgType='M' name='M'><fixr:structure><fixr:fieldRef id='35'/></fixr:structure></fixr:message></fixr:messages>
+</fixr:repository>
+```
+
+`seed_orch_665s_req.xml` (two group definitions with one numInGroup and equal members, `610` required in one only, referenced from 1024 and 1025, both `presence="required"`: `665S_REQ`'s Orchestra positive once the dedup is modelled):
+
+```xml
+<fixr:repository xmlns:fixr='http://fixprotocol.io/2020/orchestra/repository'>
+<fixr:components><fixr:component id='1024'><fixr:fieldRef id='8'/><fixr:groupRef id='5' presence='required'/></fixr:component><fixr:component id='1025'><fixr:fieldRef id='10'/><fixr:groupRef id='6' presence='required'/></fixr:component></fixr:components>
+<fixr:groups><fixr:group id='5'><fixr:numInGroup id='603'/><fixr:fieldRef id='610' presence='required'/></fixr:group><fixr:group id='6'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/></fixr:group></fixr:groups>
+<fixr:messages><fixr:message msgType='M' name='M'><fixr:structure><fixr:fieldRef id='35'/></fixr:structure></fixr:message></fixr:messages>
+</fixr:repository>
+```
+
+`seed_665s_compref.xml` (a header group referencing one component twice, `required="N"` then `required="Y"`, whose field is required in its own right):
+
+```xml
+<fix major="4" minor="4"><header><field name="BeginString" required="Y"/><group name="NoT" required="Y"><field name="T0" required="N"/><component name="C" required="N"/><component name="C" required="Y"/></group></header>
+<messages><message name="M" msgtype="M" msgcat="app"><field name="F1" required="N"/></message></messages>
+<trailer><field name="CheckSum" required="Y"/></trailer><components><component name="C"><field name="T1" required="Y"/></component></components>
+<fields><field number="8" name="BeginString" type="STRING"/><field number="10" name="CheckSum" type="STRING"/><field number="600" name="NoT" type="NUMINGROUP"/><field number="609" name="T0" type="STRING"/><field number="610" name="T1" type="STRING"/><field number="612" name="F1" type="STRING"/></fields></fix>
+```
+
+`seed_orch_665s_compref.xml` (the Orchestra shape of the same: a group in 1024 referencing component 9 twice, without and then with `presence="required"`):
+
+```xml
+<fixr:repository xmlns:fixr='http://fixprotocol.io/2020/orchestra/repository'>
+<fixr:components><fixr:component id='1024'><fixr:fieldRef id='8'/><fixr:groupRef id='5' presence='required'/></fixr:component><fixr:component id='1025'><fixr:fieldRef id='10'/></fixr:component><fixr:component id='9'><fixr:fieldRef id='611' presence='required'/></fixr:component></fixr:components>
+<fixr:groups><fixr:group id='5'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/><fixr:componentRef id='9'/><fixr:componentRef id='9' presence='required'/></fixr:group></fixr:groups>
+<fixr:messages><fixr:message msgType='M' name='M'><fixr:structure><fixr:fieldRef id='35'/></fixr:structure></fixr:message></fixr:messages>
+</fixr:repository>
+```
+
 ### A.3 Results on the shipped dictionaries
 
 Run, seeds first in the same invocation, from the directory the extraction recipe wrote (`<P>` = the parent
 repository's `research/reviews/scripts_100_gate_a`); each seed reported non-zero on every axis §A.2's table names it
-for, and `seed_orch_686sec_anc.xml` reported zero on `686sec`:
+for, and `seed_orch_686sec_anc.xml` reported zero on `686sec`. **v0.7 run (2026-12-01, the v0.7 scripts and seeds
+extracted from this note by §A.2's recipe, which exited 0):** each seed again reported non-zero on every axis the
+table names it for; `seed_orch_req_ref_ctl.xml` reported zero on `665S_REQREF`; `seed_orch_req.xml` reported zero on
+`665S_REQ` where v0.6's scripts, run in the same session over the same inputs, reported non-zero (the dedup model's
+known positive), and the two script versions' `==` lines differed nowhere else:
 
 ```
 python3 -I w2_census_v3.py <P>/seed_div.xml seed_665s.xml seed_665s_req.xml seed_685.xml seed_686.xml seed_686fs.xml \
   seed_686anc.xml seed_686pool.xml seed_686sec.xml seed_lvl.xml seed_req_samekey.xml seed_req_multipath.xml seed_hops.xml \
-  seed_order.xml \
+  seed_order.xml seed_665s_compref.xml \
   <tree>/dictionaries/FIX4*.xml <tree>/dictionaries/FIX5*.xml <tree>/dictionaries/FIXT11.xml
 python3 -I w2_orch_census_v3.py seed_orch_665.xml seed_orch_665s.xml seed_orch_685.xml seed_orch_686.xml \
   seed_orch_686sec_anc.xml seed_orch_lvl.xml seed_orch_req.xml seed_orch_req_multipath.xml seed_orch_order.xml \
+  seed_orch_req_ref.xml seed_orch_req_ref_ctl.xml seed_orch_665s_req.xml seed_orch_665s_compref.xml \
   <tree>/dictionaries/orchestra/OrchestraFIXLatest.xml
 ```
 
-| Dictionary | 685 | 665SAMEKEY, 665MULTI, MULTIPATH_ANY | REQ_SAMEKEY, REQ_MULTIPATH | 665S, 665S_REQ | 686any, 686anc, 686sec, 686sec_anc, 686pool | LVL_ROOT_UNEXPECTED | LVL_ROOT_SCALAR, LVL_NESTED_SCALAR | HOPS_CTX | ORDER_SAMEKEY |
-|---|---|---|---|---|---|---|---|---|---|
-| FIX40 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| FIX41, FIX42, FIX43, FIX44 | 0 | 0 | 0 | 0 | 0 | **non-zero** (FIX 4.4 `D`'s `NoPartySubIDs` among them) | 0 | 0 | 0 |
-| FIX50 | **non-zero, `comp` axis only** (`LegOptionRatio`, `LegPrice` in `NoLegs`) | 0 | 0 | 0 | 0 | **non-zero** | 0 | 0 | 0 |
-| FIX50SP1, FIX50SP2 | 0 | 0 | 0 | 0 | 0 | **non-zero** | 0 | 0 | 0 |
-| FIXT11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| OrchestraFIXLatest | 0 | 0 | 0 | 0 (its section walk reaches section keys: `section_keys` is non-zero) | 0 | **non-zero** | 0 | — (XML axis) | 0 |
+| Dictionary | 685 | 665SAMEKEY, 665MULTI, MULTIPATH_ANY | REQ_SAMEKEY, REQ_MULTIPATH | 665S, 665S_REQ | 686any, 686anc, 686sec, 686sec_anc, 686pool | LVL_ROOT_UNEXPECTED | LVL_ROOT_SCALAR, LVL_NESTED_SCALAR | HOPS_CTX | ORDER_SAMEKEY | 665S_REQREF (v0.7) | 665S_COMPREF (v0.7) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| FIX40 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — (Orchestra axis) | 0 |
+| FIX41, FIX42, FIX43, FIX44 | 0 | 0 | 0 | 0 | 0 | **non-zero** (FIX 4.4 `D`'s `NoPartySubIDs` among them) | 0 | 0 | 0 | — | 0 |
+| FIX50 | **non-zero, `comp` axis only** (`LegOptionRatio`, `LegPrice` in `NoLegs`) | 0 | 0 | 0 | 0 | **non-zero** | 0 | 0 | 0 | — | 0 |
+| FIX50SP1, FIX50SP2 | 0 | 0 | 0 | 0 | 0 | **non-zero** | 0 | 0 | 0 | — | 0 |
+| FIXT11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | — | 0 |
+| OrchestraFIXLatest | 0 | 0 | 0 | 0 (its section walk reaches section keys: `section_keys` is non-zero) | 0 | **non-zero** | 0 | — (XML axis) | 0 | 0 | 0 |
 
 What the zeros support: D-665-1/2 move no pre-W2 store of a shipped table, and the zero `ORDER_SAMEKEY` is the
 condition under which no record's member order moves either (§2.1); the widened guard, at message and
 section width, and the deleted 072 block change no shipped load (§4.1); scalar reuse is custom-only (§5.5 items 1,
 2); step 1b's custom shape is reached by no shipped dictionary (§5.4). What the non-zero `LVL_ROOT_UNEXPECTED`
-supports: R-W2-1's verdict change reaches shipped dictionaries (`B-666-1`). Counts are not recorded here; re-run,
+supports: R-W2-1's verdict change reaches shipped dictionaries (`B-666-1`). The zero `665S_REQREF` and `665S_COMPREF`
+(v0.7) support that R-W2-21's check refuses no shipped dictionary and that §2.5's open component point is custom-only. Counts are not recorded here; re-run,
 seeds first, before believing any zero above.
