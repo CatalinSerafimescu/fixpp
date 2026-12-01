@@ -32,6 +32,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 // Gate B r1 F1 (fixpp#216 P1-1): the direct `find_incomplete_group_context()`
@@ -39,6 +40,7 @@
 // tests/capi/capi_group_delimiter_ctx_test.cpp's W-11a include.
 #include "dictionary_internal.hpp"
 #include "support/frame_view_factory.hpp"
+#include "support/table_view_test_access.hpp"
 
 namespace {
 
@@ -1594,4 +1596,458 @@ TEST(LoaderDisposition, W2SweepPerOccurrenceNestedPFirstOrchestra) {
     auto const dict = load_or_report<fixpp::dict::OrchestraLoader>(w2_sweep_orchestra(false), &mr);
     ASSERT_TRUE(dict.has_value());
     check_sweep_shape(*dict);
+}
+
+// ============================================================================
+// W2 D-665-2 with R-W2-21 (fixpp#665; .specify/665-736-group-context.md §2.5, §2.6 items 4-7
+// and 9.6): a key two occurrences reach with different canonical definitions (delimiter, member
+// set, required set; members compared as sets) is refused at load, in flush_group_ctx_delims
+// for message keys and in SectionGroupSink for section keys; at a section key, one group
+// definition the section walk's visited dedup reaches again through a reference whose required
+// scope gives a different required set is refused at that reference. Every tag a fixture uses is
+// declared, so no walk skips it.
+// ============================================================================
+namespace {
+
+// Loads `text` with `Loader` and asserts it is refused with `Loader`'s own exception type (never
+// the delimiter-collision guard) and a message holding each of `needles`.
+template <class Loader>
+void expect_refused(std::string_view text, std::vector<std::string> const& needles,
+                    std::string_view what) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    std::string message;
+    bool refused = false;
+    try {
+        auto const d = Loader{}.load_from_string(text, &mr);
+        (void)d;
+    } catch (group_delimiter_collision_error const& e) {
+        ADD_FAILURE() << what << ": the delimiter-collision guard fired instead: " << e.what();
+        return;
+    } catch (orchestra_parse_error const& e) {
+        if constexpr (std::is_same_v<Loader, fixpp::dict::XmlLoader>) {
+            ADD_FAILURE() << what << ": the XML loader threw orchestra_parse_error: " << e.what();
+            return;
+        }
+        refused = true;
+        message = e.what();
+    } catch (xml_parse_error const& e) {
+        if constexpr (std::is_same_v<Loader, fixpp::dict::OrchestraLoader>) {
+            ADD_FAILURE() << what
+                          << ": the Orchestra loader threw the base xml_parse_error: " << e.what();
+            return;
+        }
+        refused = true;
+        message = e.what();
+    }
+    if (!refused) {
+        ADD_FAILURE() << what << ": the dictionary loaded; it must be refused";
+        return;
+    }
+    for (auto const& n : needles) {
+        EXPECT_NE(message.find(n), std::string::npos)
+            << what << ": the message lacks \"" << n << "\"; got: " << message;
+    }
+}
+
+// The section record `table_view` holds at the key ([], no_tag), or null.
+[[nodiscard]] fixpp::dict::group_record const* section_record_at_root(
+    fixpp::dict::table_view const& tv, std::uint16_t no_tag) {
+    auto const& store = fixpp::dict::table_view_test_access::section_records(tv);
+    auto const it = store.find(fixpp::dict::make_group_ctx_key({}, {}, no_tag));
+    return it == store.end() ? nullptr : &it->second;
+}
+
+// ── §2.6 item 4 (N5-1): NoT(600) in M's body {T610} and in the trailer {T620}.
+constexpr std::string_view kW2BodyTrailerXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='610' name='T610' type='STRING'/>)"
+    R"(<field number='620' name='T620' type='STRING'/>)"
+    R"(<field number='612' name='F1' type='STRING'/></fields>)"
+    R"(<header><field name='BeginString' required='Y'/></header>)"
+    R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><field name='F1' required='N'/>)"
+    R"(<group name='NoT' required='N'><field name='T610' required='N'/></group>)"
+    R"(</message></messages>)"
+    R"(<trailer><group name='NoT' required='N'><field name='T620' required='N'/></group>)"
+    R"(<field name='CheckSum' required='Y'/></trailer><components/></fix>)";
+
+// An Orchestra repository with `fields` (fixr:field elements) after MsgType(35), BeginString(8)
+// and CheckSum(10), then the `components`, `groups` and `messages` element bodies.
+[[nodiscard]] std::string w2_orchestra(std::string_view fields, std::string_view components,
+                                       std::string_view groups, std::string_view messages) {
+    return std::string{kW2OrchestraHead} +
+           R"(<fixr:fields><fixr:field id='35' name='MsgType' type='String'/>)"
+           R"(<fixr:field id='8' name='BeginString' type='String'/>)"
+           R"(<fixr:field id='10' name='CheckSum' type='String'/>)" +
+           std::string{fields} + "</fixr:fields><fixr:components>" + std::string{components} +
+           "</fixr:components><fixr:groups>" + std::string{groups} +
+           "</fixr:groups><fixr:messages>" + std::string{messages} +
+           "</fixr:messages></fixr:repository>";
+}
+
+constexpr std::string_view kW2OrchFields603 =
+    R"(<fixr:field id='603' name='NoT' type='NumInGroup'/>)"
+    R"(<fixr:field id='610' name='T610' type='String'/>)"
+    R"(<fixr:field id='611' name='T611' type='String'/>)"
+    R"(<fixr:field id='620' name='T620' type='String'/>)";
+
+// A message M whose structure is `structure`.
+[[nodiscard]] std::string w2_orch_msg_m(std::string_view structure) {
+    return R"(<fixr:message id='1' name='MMsg' msgType='M'><fixr:structure>)" +
+           std::string{structure} + "</fixr:structure></fixr:message>";
+}
+
+[[nodiscard]] std::string w2_body_trailer_orchestra() {
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/>)"
+        R"(<fixr:groupRef id='6'/></fixr:component>)",
+        R"(<fixr:group id='5' name='TBody'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/></fixr:group>)"
+        R"(<fixr:group id='6' name='TTrailer'><fixr:numInGroup id='603'/><fixr:fieldRef id='620'/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:componentRef id='1024'/><fixr:fieldRef id='35'/>)"
+                      R"(<fixr:groupRef id='5'/><fixr:componentRef id='1025'/>)"));
+}
+
+// ── §2.6 item 5 (required only): equal delimiter and members, different required sets.
+constexpr std::string_view kW2RequiredOnlyXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='610' name='T1' type='STRING'/>)"
+    R"(<field number='620' name='T2' type='STRING'/></fields>)"
+    R"(<header><field name='BeginString' required='Y'/></header>)"
+    R"(<messages><message name='MMsg' msgtype='M' msgcat='app'>)"
+    R"(<group name='NoT' required='Y'><field name='T1' required='Y'/><field name='T2' required='N'/>)"
+    R"(</group></message></messages>)"
+    R"(<trailer><group name='NoT' required='Y'><field name='T1' required='Y'/>)"
+    R"(<field name='T2' required='Y'/></group><field name='CheckSum' required='Y'/></trailer>)"
+    R"(<components/></fix>)";
+
+// Group 5 referenced at M's root with presence="required" and through component 9 without;
+// 1024 and 1025 do not reference it.
+[[nodiscard]] std::string w2_required_only_orchestra() {
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/></fixr:component>)"
+        R"(<fixr:component id='9' name='C9'><fixr:groupRef id='5'/></fixr:component>)",
+        R"(<fixr:group id='5' name='TGrp'><fixr:numInGroup id='603'/>)"
+        R"(<fixr:fieldRef id='610' presence='required'/><fixr:fieldRef id='611'/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:componentRef id='1024'/><fixr:fieldRef id='35'/>)"
+                      R"(<fixr:groupRef id='5' presence='required'/><fixr:componentRef id='9'/>)"
+                      R"(<fixr:componentRef id='1025'/>)"));
+}
+
+// ── §2.6 item 6 (section key, the sink's comparison): no message expands 1024 or 1025.
+[[nodiscard]] std::string w2_section_clash_orchestra() {
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='5'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/>)"
+        R"(<fixr:groupRef id='6'/></fixr:component>)",
+        R"(<fixr:group id='5' name='THead'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/></fixr:group>)"
+        R"(<fixr:group id='6' name='TTrail'><fixr:numInGroup id='603'/><fixr:fieldRef id='620'/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+// Its required-only twin: two definitions with equal members, 610 required in group 5 only,
+// both referenced with presence="required".
+[[nodiscard]] std::string w2_section_required_only_orchestra() {
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='5' presence='required'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/>)"
+        R"(<fixr:groupRef id='6' presence='required'/></fixr:component>)",
+        R"(<fixr:group id='5' name='THead'><fixr:numInGroup id='603'/>)"
+        R"(<fixr:fieldRef id='610' presence='required'/></fixr:group>)"
+        R"(<fixr:group id='6' name='TTrail'><fixr:numInGroup id='603'/>)"
+        R"(<fixr:fieldRef id='610'/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+// The XML twin: a dictionary with no message, NoT(600) in the header {T610} and in the trailer
+// {T620}.
+constexpr std::string_view kW2SectionClashNoMessageXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='610' name='T610' type='STRING'/>)"
+    R"(<field number='620' name='T620' type='STRING'/></fields>)"
+    R"(<header><field name='BeginString' required='Y'/>)"
+    R"(<group name='NoT' required='N'><field name='T610' required='N'/></group></header>)"
+    R"(<messages/>)"
+    R"(<trailer><group name='NoT' required='N'><field name='T620' required='N'/></group>)"
+    R"(<field name='CheckSum' required='Y'/></trailer><components/></fix>)";
+
+// ── §2.6 items 6b and 6c.1: one group referenced from 1024 and 1025 with different presence;
+// no message references either. `own_required` makes 610 required in its own right (6b); without
+// it the intrinsic set is empty (6c.1). `required_in_header` picks which reference carries
+// presence="required".
+[[nodiscard]] std::string w2_section_reference_orchestra(bool own_required,
+                                                         bool required_in_header) {
+    std::string const req = R"( presence='required')";
+    std::string const head_ref = required_in_header ? req : std::string{};
+    std::string const trail_ref = required_in_header ? std::string{} : req;
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='5')" +
+            head_ref +
+            R"(/></fixr:component>)"
+            R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/>)"
+            R"(<fixr:groupRef id='5')" +
+            trail_ref + R"(/></fixr:component>)",
+        R"(<fixr:group id='5' name='TGrp'><fixr:numInGroup id='603'/><fixr:fieldRef id='610')" +
+            (own_required ? req : std::string{}) + R"(/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
+// ── §2.6 item 6c.2: one component holding NoT(600) required="Y" {T1 required="Y"}, referenced
+// from the header with required="Y" and from the trailer with required="N".
+constexpr std::string_view kW2ComponentScopeXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='610' name='T1' type='STRING'/>)"
+    R"(<field number='612' name='F1' type='STRING'/></fields>)"
+    R"(<header><field name='BeginString' required='Y'/><component name='C' required='Y'/></header>)"
+    R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><field name='F1' required='N'/>)"
+    R"(</message></messages>)"
+    R"(<trailer><component name='C' required='N'/><field name='CheckSum' required='Y'/></trailer>)"
+    R"(<components><component name='C'><group name='NoT' required='Y'>)"
+    R"(<field name='T1' required='Y'/></group></component></components></fix>)";
+
+// ── §2.6 item 7 (false-positive arm): one definition reached twice at a message key, and two
+// occurrences whose members differ only in order or repeats.
+constexpr std::string_view kW2SameDefinitionTwiceXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='610' name='T1' type='STRING'/>)"
+    R"(<field number='620' name='T2' type='STRING'/></fields>)"
+    R"(<header><field name='BeginString' required='Y'/><component name='C' required='N'/></header>)"
+    R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><component name='C' required='N'/>)"
+    R"(</message></messages>)"
+    R"(<trailer><field name='CheckSum' required='Y'/></trailer>)"
+    R"(<components><component name='C'><group name='NoT' required='N'>)"
+    R"(<field name='T1' required='Y'/><field name='T2' required='N'/></group>)"
+    R"(</component></components></fix>)";
+
+[[nodiscard]] std::string w2_same_definition_twice_orchestra() {
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:componentRef id='9'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/></fixr:component>)"
+        R"(<fixr:component id='9' name='C9'><fixr:groupRef id='5'/></fixr:component>)",
+        R"(<fixr:group id='5' name='TGrp'><fixr:numInGroup id='603'/>)"
+        R"(<fixr:fieldRef id='610' presence='required'/><fixr:fieldRef id='611'/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:componentRef id='1024'/><fixr:fieldRef id='35'/>)"
+                      R"(<fixr:componentRef id='9'/><fixr:componentRef id='1025'/>)"));
+}
+
+// NoT(600) in M's body {D1, A1, B1} and in the trailer {D1, B1, A1, B1}: one canonical definition.
+constexpr std::string_view kW2OrderAndRepeatsXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='640' name='D1' type='STRING'/>)"
+    R"(<field number='610' name='A1' type='STRING'/>)"
+    R"(<field number='620' name='B1' type='STRING'/></fields>)"
+    R"(<header><field name='BeginString' required='Y'/></header>)"
+    R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><group name='NoT' required='N'>)"
+    R"(<field name='D1' required='N'/><field name='A1' required='N'/><field name='B1' required='N'/>)"
+    R"(</group></message></messages>)"
+    R"(<trailer><group name='NoT' required='N'><field name='D1' required='N'/>)"
+    R"(<field name='B1' required='N'/><field name='A1' required='N'/><field name='B1' required='N'/>)"
+    R"(</group><field name='CheckSum' required='Y'/></trailer><components/></fix>)";
+
+// Groups 1 and 2, one numInGroup, {640, 610, 620} and {640, 620, 610, 620}, both at M's root.
+[[nodiscard]] std::string w2_order_and_repeats_orchestra() {
+    return w2_orchestra(
+        R"(<fixr:field id='601' name='NoT' type='NumInGroup'/>)"
+        R"(<fixr:field id='640' name='D1' type='String'/>)"
+        R"(<fixr:field id='610' name='A1' type='String'/>)"
+        R"(<fixr:field id='620' name='B1' type='String'/>)",
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/></fixr:component>)",
+        R"(<fixr:group id='1' name='G1'><fixr:numInGroup id='601'/><fixr:fieldRef id='640'/>)"
+        R"(<fixr:fieldRef id='610'/><fixr:fieldRef id='620'/></fixr:group>)"
+        R"(<fixr:group id='2' name='G2'><fixr:numInGroup id='601'/><fixr:fieldRef id='640'/>)"
+        R"(<fixr:fieldRef id='620'/><fixr:fieldRef id='610'/><fixr:fieldRef id='620'/></fixr:group>)",
+        w2_orch_msg_m(
+            R"(<fixr:componentRef id='1024'/><fixr:fieldRef id='35'/>)"
+            R"(<fixr:groupRef id='1'/><fixr:groupRef id='2'/><fixr:componentRef id='1025'/>)"));
+}
+
+// ── §2.6 item 9.6: a header group whose declaration-first member, Hi(650), is not its lowest tag.
+constexpr std::string_view kW2SectionDelimiterXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='650' name='Hi' type='STRING'/>)"
+    R"(<field number='640' name='Lo' type='STRING'/></fields>)"
+    R"(<header><field name='BeginString' required='Y'/><group name='NoT' required='N'>)"
+    R"(<field name='Hi' required='N'/><field name='Lo' required='N'/></group></header>)"
+    R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><field name='MsgType' required='N'/>)"
+    R"(</message></messages>)"
+    R"(<trailer><field name='CheckSum' required='Y'/></trailer><components/></fix>)";
+
+[[nodiscard]] std::string w2_section_delimiter_orchestra() {
+    return w2_orchestra(
+        R"(<fixr:field id='603' name='NoT' type='NumInGroup'/>)"
+        R"(<fixr:field id='650' name='Hi' type='String'/>)"
+        R"(<fixr:field id='640' name='Lo' type='String'/>)",
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='5'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/></fixr:component>)",
+        R"(<fixr:group id='5' name='TGrp'><fixr:numInGroup id='603'/><fixr:fieldRef id='650'/>)"
+        R"(<fixr:fieldRef id='640'/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
+// Loads `text` with `Loader` (a refusal fails the cell) and returns its table view.
+template <class Loader>
+[[nodiscard]] std::optional<fixpp::dict::table_view> load_table(std::string_view text) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const d = load_or_report<Loader>(text, &mr);
+    if (!d.has_value()) {
+        return std::nullopt;
+    }
+    return d->as_table_view();
+}
+
+}  // namespace
+
+TEST(LoaderDisposition, W2DefinitionClashBodyAndTrailer) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        kW2BodyTrailerXml, {"NumInGroup tag 600", "in message 'M'", "(definition clash)"},
+        "NoT in M's body and in the trailer");
+}
+
+TEST(LoaderDisposition, W2DefinitionClashBodyAndTrailerOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_body_trailer_orchestra(), {"NumInGroup tag 603", "in message 'M'", "(definition clash)"},
+        "NoT in M's body and in 1025");
+}
+
+TEST(LoaderDisposition, W2RequiredOnlyClashAtAMessageKey) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        kW2RequiredOnlyXml, {"NumInGroup tag 600", "in message 'M'", "(definition clash)"},
+        "NoT in M's body and in the trailer, T2 required in the trailer only");
+}
+
+TEST(LoaderDisposition, W2RequiredOnlyClashAtAMessageKeyOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_required_only_orchestra(),
+        {"NumInGroup tag 603", "in message 'M'", "(definition clash)"},
+        "group 5 at M's root, presence='required' and through component 9 without");
+}
+
+TEST(LoaderDisposition, W2SectionDefinitionClashOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_section_clash_orchestra(),
+        {"NumInGroup tag 603", "header or trailer", "(definition clash)"},
+        "1024 and 1025 reference two definitions of 603 with different first members");
+}
+
+TEST(LoaderDisposition, W2SectionRequiredOnlyClashOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_section_required_only_orchestra(),
+        {"NumInGroup tag 603", "header or trailer", "(definition clash)"},
+        "1024 and 1025 reference two definitions of 603 differing in the required set only");
+}
+
+TEST(LoaderDisposition, W2SectionDefinitionClashNoMessageXml) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        kW2SectionClashNoMessageXml,
+        {"NumInGroup tag 600", "header or trailer", "(definition clash)"},
+        "a message-free dictionary with NoT in the header and in the trailer");
+}
+
+TEST(LoaderDisposition, W2SectionReferenceScopeClashRequiredFirstOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_section_reference_orchestra(/*own_required=*/true, /*required_in_header=*/true),
+        {"NumInGroup tag 603", "header or trailer", "(definition clash)"},
+        "group 5 from 1024 with presence='required' and from 1025 without");
+}
+
+TEST(LoaderDisposition, W2SectionReferenceScopeClashOptionalFirstOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_section_reference_orchestra(/*own_required=*/true, /*required_in_header=*/false),
+        {"NumInGroup tag 603", "header or trailer", "(definition clash)"},
+        "group 5 from 1024 without presence and from 1025 with presence='required'");
+}
+
+TEST(LoaderDisposition, W2SectionReferenceScopeControlEmptyIntrinsicOrchestra) {
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(
+        w2_section_reference_orchestra(/*own_required=*/false, /*required_in_header=*/true));
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->delimiter, 610);
+}
+
+TEST(LoaderDisposition, W2SectionComponentScopeControlXml) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(kW2ComponentScopeXml);
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
+    EXPECT_EQ(rec->delimiter, 610);
+}
+
+TEST(LoaderDisposition, W2SameDefinitionTwiceLoads) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(kW2SameDefinitionTwiceXml);
+    ASSERT_TRUE(tv.has_value());
+    EXPECT_EQ(tv->group_first_field_exact("M", {}, 600), std::optional<std::uint16_t>{610});
+}
+
+TEST(LoaderDisposition, W2SameDefinitionTwiceLoadsOrchestra) {
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(w2_same_definition_twice_orchestra());
+    ASSERT_TRUE(tv.has_value());
+    EXPECT_EQ(tv->group_first_field_exact("M", {}, 603), std::optional<std::uint16_t>{610});
+}
+
+TEST(LoaderDisposition, W2OrderAndRepeatsOnlyLoads) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(kW2OrderAndRepeatsXml);
+    ASSERT_TRUE(tv.has_value());
+    EXPECT_EQ(tv->group_first_field_exact("M", {}, 600), std::optional<std::uint16_t>{640});
+}
+
+TEST(LoaderDisposition, W2OrderAndRepeatsOnlyLoadsOrchestra) {
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(w2_order_and_repeats_orchestra());
+    ASSERT_TRUE(tv.has_value());
+    EXPECT_EQ(tv->group_first_field_exact("M", {}, 601), std::optional<std::uint16_t>{640});
+}
+
+TEST(LoaderDisposition, W2SectionDelimiterIsDeclarationFirst) {
+    auto const xml = load_table<fixpp::dict::XmlLoader>(kW2SectionDelimiterXml);
+    ASSERT_TRUE(xml.has_value());
+    auto const* xrec = section_record_at_root(*xml, 600);
+    ASSERT_NE(xrec, nullptr) << "XML: no section record at ([], 600)";
+    EXPECT_EQ(xrec->delimiter, 650) << "XML: the section delimiter is the declaration-first member";
+
+    auto const orch = load_table<fixpp::dict::OrchestraLoader>(w2_section_delimiter_orchestra());
+    ASSERT_TRUE(orch.has_value());
+    auto const* orec = section_record_at_root(*orch, 603);
+    ASSERT_NE(orec, nullptr) << "Orchestra: no section record at ([], 603)";
+    EXPECT_EQ(orec->delimiter, 650)
+        << "Orchestra: the section delimiter is the declaration-first member";
 }
