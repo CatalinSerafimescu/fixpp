@@ -326,29 +326,29 @@ the binaries of the shape re-pins (T025) with their filters.
 
 ### RED cells (write first)
 
-- [ ] T019 `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108.RejectShape_ByBeginString` (contract
+- [X] T019 `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108.RejectShape_ByBeginString` (contract
   C-1.1 to C-1.3; class row 17's shape half; TEST_P over FIX.4.0, FIX.4.1, FIX.4.2, FIX.4.3, FIX.4.4, FIXT.1.1 with the
   stock dictionaries). Per BeginString it drives the Reject kinds the base can produce (a validate-gate enumeration
   failure, reason 5 with 371; `refuse_active_frame_`'s 13 or 14) and asserts C-1.3's fields: FIX.4.0 and FIX.4.1 — 45
   and 58 only, Text "<text> (<tag>)" where 371 was dropped; FIX.4.2 — 373 for 0 to 11 only, 13 and 14 in Text; FIX.4.3 —
   373 for 0 to 17; FIX.4.4 and FIXT.1.1 — every field. Phases 3 and 4a add the 99, 11, 4 and 6 instances. **RED-first**
   (base: 371, 372, 373 on every BeginString).
-- [ ] T020 `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108.FixppPair_NoRejectOfOwnReject` (SC-010;
+- [X] T020 `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108.FixppPair_NoRejectOfOwnReject` (SC-010;
   TEST_P over FIX.4.0 to FIXT.1.1, and a FIXT.1.1 case with FIX50SP2 as the session dictionary and FIXT11 as the
   transport): two validating fixpp sessions; each Reject one writes is fed to the receiving route's validator (the one
   `validate_inbound_` uses for MsgType 3) directly, and the cell asserts it passes. Its Reject-kind list grows with each
   phase that adds a kind (named in that phase); its final reading is T145. **RED-first** (base: a FIX.4.0
   Reject carries 371, 372 and 373, which FIX.4.0's table does not declare on MsgType 3).
-- [ ] T021 `tests/session/test_108_inbound_refusal_reasons.cpp`:
+- [X] T021 `tests/session/test_108_inbound_refusal_reasons.cpp`:
   `Refusal108.PublicBuildRejectWithText_ByteIdentical` (C-1.6): `build_reject` and `build_reject_with_text`'s bytes for a
   fixed input set (reason 3, 99, a negative reason, tag 0, empty MsgType, empty Text) equal the base's. **pin** (base:
   today's bytes; teeth M-26).
-- [ ] T022 [P] `tests/wire/test_108_validator_value_checks.cpp`: `ValueChecks108.ReasonMap_FormatIs6_Default99` (contract C-9 row 17; S-R36):
+- [X] T022 [P] `tests/wire/test_108_validator_value_checks.cpp`: `ValueChecks108.ReasonMap_FormatIs6_Default99` (contract C-9 row 17; S-R36):
   `wire_error_to_session_reject_reason(wire_invalid_field_format)` is 6; an error the map does not name is 99, never 3
   (FR-006); `wire_field_value_truncated` is still 6 (C-2.4's precision-loss edge: the validator cannot reach it with the
   configured decimal type, so the map is its witness; that assertion alone holds on the base too). **RED-first** (base: the default is 3; teeth M-3). The `wire_field_value_empty → 4` arm is asserted at the head only
   (the slot does not exist on the base); its other witness is T024.
-- [ ] T023 Commit the cells (`C1`). Read T019 to T022 on `$B` (`session_108_tests`,
+- [X] T023 Commit the cells (`C1`). Read T019 to T022 on `$B` (`session_108_tests`,
   `wire_dict_tests` with `--gtest_filter='*ValueChecks108.ReasonMap*'`). Record per cell its kind, its RED reason or
   its pin status, and the counts.
 
