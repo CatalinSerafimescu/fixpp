@@ -252,8 +252,8 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   of every pin contract C-9 names (each mapped from its file to its ctest entry), and every binary T012 found. Each
   phase that touches a new binary appends it to this record; T211 and T213 read the record as the last phase left it.
 - [ ] T017 The CONFORMS and OUT pins (FR-022; SC-009): read on `$B`, each in its binary with its filter, every pin
-  contract C-9 names that exists on the base, for rows 1, 1b, 2, 3, 4 (C-2.4's precision loss), 8, 9, 11, 13, 13a, 13b,
-  13c, 14, 15, 16, 20, 22, 24a, 24b, 27 and 28 and the identity wait's absorption, and C-9a's leaf pins (re-derive the 103 and 107 sets with the `git grep` recipes C-9a "Leaf pins" gives; known
+  contract C-9 names that exists on the base, for rows 1, 1b, 2, 3, 8, 9, 11, 13, 13a, 13b, 13c, 14, 15, 16, 20, 22,
+  24a, 24b, 27 and 28 and the identity wait's absorption, and C-9a's leaf pins (re-derive the 103 and 107 sets with the `git grep` recipes C-9a "Leaf pins" gives; known
   positive `HeartbeatKnobOff105.MismatchedTestReqId_EndsAndCloses`). Each must pass on the base; one that does not goes to
   the orchestrator. Record the list: T221 re-reads it at the head with assertions unmodified. The new pins (rows 2's
   and 4b's scan edges, 4's and 7's 35=5 halves, 17's public builders, the identity rows' pins) are written and read in
@@ -268,7 +268,7 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   - row 13c: `Capi537Witness.Deadline_TooHighApplicationFrames_Logout`, `GapDeadlineOutOfSequenceSite.FrameAtTheBoundDrawsTheLogoutThenTheWaitEndsAtItsBound`, `LogoutWait105.PeerLogoutAboveNextNumInAtGapDeadline_DeadlineLogoutNoWaitEofAtOnce`;
   - row 14: `CapiC7Witness.Row6_TooLowPossDupTrafficKeepsTheSessionUp`, `ValidationOff107.PossDupLogoutBelow_Ignored_StaysActive`, `ValidationOff107.PossDupLogoutAbove_EndsAndResets`;
   - row 15: `Capi537Witness.Control_SequenceNumberOverflow_EndsTheSessionAndClosesTheConnection`; row 22: `ResendAnswerStoreFailure.Guard_BeginSeqNoAbsent_RejectRequiredTagMissing_ConsumedAndPersisted`;
-  - row 4 (C-2.4, precision loss keeps 6): `Error101Completeness.SessionRejectReasonOfEveryValidatorResult`; rows 9 and 11: `PossDupValidationTest.ArmC_MissingOrigSendingTime`, `PossDupValidationTest.ArmD_OrigSendingTimeAfter52` (T106 reads them again); row 20: `InboundSequenceResetTest.NewSeqNoBelowExpectedRejects` (T071); rows 24a, 24b: `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` and the 24a cell `git grep -n DupLogon -- tests` finds with an Application registered (T035); row 28: `ApplicationBusinessReject.FromAppReject_EmitsBusinessMessageReject_NotSessionReject` (T036);
+  - rows 9 and 11: `PossDupValidationTest.ArmC_MissingOrigSendingTime`, `PossDupValidationTest.ArmD_OrigSendingTimeAfter52` (T106 reads them again); row 20: `InboundSequenceResetTest.NewSeqNoBelowExpectedRejects` (T071); rows 24a, 24b: `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` and the 24a cell `git grep -n DupLogon -- tests` finds with an Application registered (T035); row 28: `ApplicationBusinessReject.FromAppReject_EmitsBusinessMessageReject_NotSessionReject` (T036);
   - the identity wait's absorption (S-R32): `LogoutWait105.Absorbed_CompIdMismatch_ThenAppMessageAndPeerLogout` (T084a keeps it unmodified);
   - row 27: `TooLowPeerLogout107.LateParseFailure_NoReset`, `Capi107Edge.Witness_InSequenceUnparseableHeartbeat_LateParseCloses`;
   - leaf pins: `W7Application.D4_PossDupRedelivery` (10k), `ValidationCompatToggles.Seq_KnobOff_AdminVsAppFanOut` (10m), `HeartbeatKnobOff105.AbsentTestReqId_Answers` (10f's knob-off half), 105's mismatch cells and their `LogoutWait105.Absorbed_TestReqIdMismatch*` cells, the 103 `TooHighLogoutState103` set and the `ValidationOff107` R9 rows.
@@ -317,7 +317,8 @@ the binaries of the shape re-pins (T025) with their filters.
   today's bytes; teeth M-26).
 - [ ] T022 [P] `tests/wire/test_108_validator_value_checks.cpp`: `ValueChecks108.ReasonMap_FormatIs6_Default99` (contract C-9 row 17; S-R36):
   `wire_error_to_session_reject_reason(wire_invalid_field_format)` is 6; an error the map does not name is 99, never 3
-  (FR-006). **RED-first** (base: the default is 3; teeth M-3). The `wire_field_value_empty → 4` arm is asserted at the head only
+  (FR-006); `wire_field_value_truncated` is still 6 (C-2.4's precision-loss edge: the validator cannot reach it with the
+  configured decimal type, so the map is its witness; that assertion alone holds on the base too). **RED-first** (base: the default is 3; teeth M-3). The `wire_field_value_empty → 4` arm is asserted at the head only
   (the slot does not exist on the base); its other witness is T024.
 - [ ] T023 Commit the cells (`C1`). Read T019 to T022 on `$B` (`session_108_tests`,
   `wire_dict_tests` with `--gtest_filter='*ValueChecks108.ReasonMap*'`). Record per cell its kind, its RED reason or
@@ -520,7 +521,8 @@ written) and GREEN at the head; the re-pins its change moves landed in Phase 4a 
   `$B` (`session_108_tests` filtered to `*Tc14_Validating*:*Precedence_EmptyValue*Validating*:*EmptyMsgSeqNum_Validating*`,
   the instance names the implementer chose). Record kinds, reasons, counts.
 - [ ] T050a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` GREEN; T044,
-  T046a and T045 and T046's validating instances GREEN. Commit `H4b`.
+  T046a and T045 and T046's validating instances GREEN. No code changes in Phase 4b, so `H4b` is `C3b`: record its SHA.
+  A 4b cell RED at the head goes to the orchestrator (the code it needs belongs to Phase 4a).
 
 **Checkpoint**: TC 14d, 14e and 14f hold on validating sessions on FIX.4.2, FIX.4.4 and FIXT.1.1.
 
@@ -610,7 +612,8 @@ its cells are read RED on `$B` and GREEN at the head; the re-pins Phase 5a's cha
 - [ ] T056a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4b`). Read T055 on `$B`;
   record kinds, reasons, counts.
 - [ ] T060a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` GREEN; every
-  `Refusal108.Precedence_EmptyValue` instance GREEN. Commit `H5b`.
+  `Refusal108.Precedence_EmptyValue` instance GREEN. No code changes in Phase 5b, so `H5b` is `C4b`: record its SHA. A
+  5b cell RED at the head goes to the orchestrator (the code it needs belongs to Phase 5a).
 
 **Checkpoint**: US1 complete: TC 14 on both session kinds; the empty value's precedence pairs witnessed.
 
@@ -754,7 +757,9 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
 - [ ] T084 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The row 5 cells of T012's "rows 5, 6"
   sub-list (known positive `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`'s BeginString-mismatch comment),
   re-pinned to the Logout, the wait and the disconnect (a C observer reads `fixpp_session_is_established` true during
-  the wait). Each re-pin is listed with its binary and filter.
+  the wait); and every hit of that sub-list, or of the "precedence pairs' later steps" sub-list, whose frame also
+  carries a stale or unusable 52 with a wrong CompID (pairs T1, T2's shape, which T085's reorder moves to Reject 10),
+  in Active and LogonReceived. Each re-pin is listed with its binary and filter.
 
 ### Implementation
 

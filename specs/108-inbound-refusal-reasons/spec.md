@@ -122,7 +122,7 @@ Constitution VI §5's form: each entry is the coverage index's `[DocAbbrev §X.Y
 
 ## Decision basis (owner rule, 2026-11-27)
 
-FIX documents first; where they do not settle a point and there is no obvious downside, QuickFIX's behaviour (QuickFIX C++ is the drop-in target); correctness first; every deviation from QuickFIX recorded in B&L. The rulings record applies it point by point (S-R1 to S-R35); where this spec had to settle a point the rulings leave silent, it applies the same rule and records the choice under Assumptions → "Informed defaults".
+FIX documents first; where they do not settle a point and there is no obvious downside, QuickFIX's behaviour (QuickFIX C++ is the drop-in target); correctness first; every deviation from QuickFIX recorded in B&L. The rulings record applies it point by point (S-R1 to S-R37); where this spec had to settle a point the rulings leave silent, it applies the same rule and records the choice under Assumptions → "Informed defaults".
 
 ## Clarifications
 
