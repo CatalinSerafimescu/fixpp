@@ -35,18 +35,18 @@ TEST(Error020Completeness, ExactSetEquality) {
 
     // Message-table boundary: slot 131 carries the 020 message. The forward
     // "unknown" boundary is the slot after the newest block's last enumerator
-    // (106's session_write_timeout; test_101_* pins its slot).
+    // (108's wire_field_value_empty; test_101_* pins its slot).
     EXPECT_NE(fixpp::core::error_message(error::app_payload_malformed),
               std::string_view{"unknown error"})
         << "slot 131 (app_payload_malformed) must carry a real message";
     // The cast names the slot one past the last enumerator on purpose: the
     // assertion is that the slot has no message.
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-    EXPECT_EQ(fixpp::core::error_message(
-                  static_cast<error>(static_cast<std::uint8_t>(error::session_write_timeout) + 1U)),
+    EXPECT_EQ(fixpp::core::error_message(static_cast<error>(
+                  static_cast<std::uint8_t>(error::wire_field_value_empty) + 1U)),
               std::string_view{"unknown error"})
-        << "the slot after session_write_timeout must be unknown — nothing "
-           "added beyond the 106 block";
+        << "the slot after wire_field_value_empty must be unknown — nothing "
+           "added beyond the 108 block";
 }
 
 // ── Message non-empty + to_string parity ──────────────────────────────────────

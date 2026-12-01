@@ -201,10 +201,12 @@ constexpr std::array kEnumTable{
     EnumEntry{.name="wire_undefined_tag",                 .value=error::wire_undefined_tag},
     // 106-logon-guards-write-bounds (data-model E-8)
     EnumEntry{.name="session_write_timeout",              .value=error::session_write_timeout},
+    // 108-inbound-refusal-reasons (data-model E-4)
+    EnumEntry{.name="wire_field_value_empty",             .value=error::wire_field_value_empty},
 };
 // clang-format on
 
-static_assert(kEnumTable.size() == 121U, "E-3-test: enumerator table must have exactly 121 rows");
+static_assert(kEnumTable.size() == 122U, "E-3-test: enumerator table must have exactly 122 rows");
 
 // Build a name→code lookup from the CSV oracle.
 // Format: lines starting with '#' are comments; data lines are "name,FIXPP_ERR_SYMBOL".
@@ -296,7 +298,7 @@ fixpp_error_t symbol_to_code(const std::string& sym) {
 TEST(CapiError, CorrectnessOracle) {
     auto csv = load_csv();
     ASSERT_FALSE(csv.empty()) << "CSV not loaded from " FIXPP_CAPI_DATA_DIR;
-    ASSERT_EQ(csv.size(), 121U) << "CSV must have exactly 121 data rows";
+    ASSERT_EQ(csv.size(), 122U) << "CSV must have exactly 122 data rows";
 
     for (const auto& entry : kEnumTable) {
         auto it = csv.find(std::string(entry.name));

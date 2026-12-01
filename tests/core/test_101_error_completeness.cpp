@@ -8,6 +8,7 @@
 // SessionRejectReason each validator result maps to, and the slot after the block unknown.
 // Since 101 the "nothing added beyond the newest block" boundary lives here; test_017, test_019,
 // test_020 and AbiSymbolGolden.ErrorEnumUnchanged name the same boundary by the last enumerator.
+// 108-inbound-refusal-reasons (data-model E-4) appends one slot after 106's; its rows are here too.
 //
 // The literals are spelled here independently of error.hpp, of src/capi/error.cpp and of
 // reject_reason_map.hpp: a check that read its expectation from the code under test could not
@@ -51,6 +52,10 @@ TEST(Error101Completeness, ExactSetEquality) {
     // `git grep -n 'session_write_timeout) + 1U' -- tests`.
     EXPECT_EQ(static_cast<std::uint8_t>(error::session_write_timeout), 136U)
         << "slot 136 must be 106's session_write_timeout, appended after the 101 block";
+    // 108's block: one slot after 106's; re-derive the boundary gates with
+    // `git grep -n 'wire_field_value_empty) + 1U' -- tests`.
+    EXPECT_EQ(static_cast<std::uint8_t>(error::wire_field_value_empty), 137U)
+        << "slot 137 must be 108's wire_field_value_empty, appended after the 106 block";
 }
 
 // ── Messages: the strings T021 wrote, to_string parity ─────────────────────────────────────
@@ -63,6 +68,10 @@ TEST(Error101Completeness, Messages) {
               fixpp::core::error_message(error::wire_invalid_msg_type));
     EXPECT_EQ(fixpp::core::to_string(error::wire_undefined_tag),
               fixpp::core::error_message(error::wire_undefined_tag));
+    EXPECT_EQ(fixpp::core::error_message(error::wire_field_value_empty),
+              std::string_view{"wire: field value empty"});
+    EXPECT_EQ(fixpp::core::to_string(error::wire_field_value_empty),
+              fixpp::core::error_message(error::wire_field_value_empty));
 }
 
 // ── C-ABI: both are dictionary conformance results, no new C code ([const §X.1]) ───────────
@@ -70,6 +79,8 @@ TEST(Error101Completeness, TranslateTargets) {
     EXPECT_EQ(fixpp_capi::detail::translate(error::wire_invalid_msg_type),
               FIXPP_ERR_WIRE_CONFORMANCE);
     EXPECT_EQ(fixpp_capi::detail::translate(error::wire_undefined_tag), FIXPP_ERR_WIRE_CONFORMANCE);
+    EXPECT_EQ(fixpp_capi::detail::translate(error::wire_field_value_empty),
+              FIXPP_ERR_WIRE_CONFORMANCE);
 }
 
 // ── SessionRejectReason(373) of every slot the validator returns ───────────────────────────
@@ -88,4 +99,7 @@ TEST(Error101Completeness, SessionRejectReasonOfEveryValidatorResult) {
     EXPECT_EQ(wire_error_to_session_reject_reason(error::wire_header_out_of_order), 14);
     EXPECT_EQ(wire_error_to_session_reject_reason(error::wire_invalid_tag_number), 0);
     EXPECT_EQ(wire_error_to_session_reject_reason(error::wire_length_data_mismatch), 5);
+    // 108 (data-model E-4): the empty value and the format failure.
+    EXPECT_EQ(wire_error_to_session_reject_reason(error::wire_field_value_empty), 4);
+    EXPECT_EQ(wire_error_to_session_reject_reason(error::wire_invalid_field_format), 6);
 }

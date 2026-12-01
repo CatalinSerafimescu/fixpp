@@ -859,6 +859,13 @@ enum class error : std::uint8_t {
                                   //   within SessionConfig::write_timeout_ms; the
                                   //   write that was cut returns it.
                                   //   → C-ABI FIXPP_ERR_TRANSPORT_IO
+    // ── 108-inbound-refusal-reasons ───────────────────────────────────────
+    //    specs/108-inbound-refusal-reasons/data-model.md E-4. Appended after the
+    //    106 block per [const §X.4] (append-only, no numeric reuse).
+    wire_field_value_empty = 137,  // FR-001 — a field is present with an empty
+                                   //   value. RefTagID is the tag.
+                                   //   → SessionRejectReason 4;
+                                   //   → C-ABI FIXPP_ERR_WIRE_CONFORMANCE
 };
 
 // ── 035-filestore-io-offload: FR-021 store_* error-set freeze guard ──────────
@@ -1128,6 +1135,9 @@ using expected_t = std::expected<T, error>;
         // ── 106-logon-guards-write-bounds (slot 136) ──────────────────────
         case error::session_write_timeout:
             return "session: write did not complete within write_timeout_ms";
+        // ── 108-inbound-refusal-reasons (slot 137) ────────────────────────
+        case error::wire_field_value_empty:
+            return "wire: field value empty";
     }
     return "unknown error";
 }

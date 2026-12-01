@@ -44,6 +44,8 @@
 #include <string_view>
 #include <utility>
 
+#include "shaped_reject.hpp"  // 108 research D1: detail::build_shaped_reject
+
 namespace fixpp::session {
 
 namespace {
@@ -867,6 +869,69 @@ namespace {
     }
 
     // Commit: backpatch BodyLength(9=) and append CheckSum(10=).
+    auto committed = std::move(w).commit();
+    if (!committed) {
+        return std::unexpected(committed.error());
+    }
+    return out.subspan(0, *committed);
+}
+
+// 108-inbound-refusal-reasons (research D1, data-model E-14): the session-internal encoder
+// (shaped_reject.hpp). Field order and rendering are build_reject_with_text's; each optional
+// field's presence is the caller's.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters) — FIX-protocol-fixed arg order, as
+// build_reject.
+[[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> detail::build_shaped_reject(
+    std::span<std::byte> out, seqnum_t seq, std::string_view sender_comp_id,
+    std::string_view target_comp_id, seqnum_t ref_seq_num, shaped_reject_fields const& f,
+    std::string_view begin_string, std::string_view sending_time) noexcept {
+    // NOLINTEND(bugprone-easily-swappable-parameters)
+    fixpp::wire::Writer w(out);
+    auto const put_u32 = [&w](std::uint16_t tag, std::uint32_t v) -> fixpp::core::expected_t<void> {
+        char nbuf[12];
+        auto sv = render_u32(v, nbuf, sizeof(nbuf));
+        if (sv.empty()) {
+            return std::unexpected(fixpp::core::error::wire_field_value_truncated);
+        }
+        if (auto r = w.append_raw(tag, sv_to_bytes(sv)); !r) {
+            return std::unexpected(r.error());
+        }
+        return {};
+    };
+    auto const put_sv = [&w](std::uint16_t tag,
+                             std::string_view v) -> fixpp::core::expected_t<void> {
+        if (auto r = w.append_raw(tag, sv_to_bytes(v)); !r) {
+            return std::unexpected(r.error());
+        }
+        return {};
+    };
+    if (auto r = put_sv(8, begin_string); !r) return std::unexpected(r.error());
+    if (auto r = put_sv(35, "3"); !r) return std::unexpected(r.error());
+    if (auto r = put_u32(34, static_cast<std::uint32_t>(seq)); !r) {
+        return std::unexpected(r.error());
+    }
+    if (auto r = put_sv(49, sender_comp_id); !r) return std::unexpected(r.error());
+    if (auto r = put_sv(52, sending_time); !r) return std::unexpected(r.error());
+    if (auto r = put_sv(56, target_comp_id); !r) return std::unexpected(r.error());
+    if (auto r = put_u32(45, static_cast<std::uint32_t>(ref_seq_num)); !r) {
+        return std::unexpected(r.error());
+    }
+    if (f.ref_tag_id > 0) {
+        if (auto r = put_u32(371, static_cast<std::uint32_t>(f.ref_tag_id)); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    if (!f.ref_msg_type.empty()) {
+        if (auto r = put_sv(372, f.ref_msg_type); !r) return std::unexpected(r.error());
+    }
+    if (f.with_reason) {
+        if (auto r = put_u32(373, static_cast<std::uint32_t>(f.reason < 0 ? 0 : f.reason)); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    if (!f.text.empty()) {
+        if (auto r = put_sv(58, f.text); !r) return std::unexpected(r.error());
+    }
     auto committed = std::move(w).commit();
     if (!committed) {
         return std::unexpected(committed.error());

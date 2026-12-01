@@ -24,4 +24,6 @@ TEST(ValueChecks108, ReasonMap_FormatIs6_Default99) {
     // Errors the map does not name: a store fault and an application's own veto.
     EXPECT_EQ(wire_error_to_session_reject_reason(error::store_io_failure), 99);
     EXPECT_EQ(wire_error_to_session_reject_reason(error::app_do_not_send), 99);
+    // The slot tasks.md T026 adds (data-model E-4): an empty value is 4.
+    EXPECT_EQ(wire_error_to_session_reject_reason(error::wire_field_value_empty), 4);
 }

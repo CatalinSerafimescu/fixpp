@@ -2941,10 +2941,23 @@ private:
     // wire_field_value_truncated, rebuilt with 372 in the slot `hold` takes; a Reject only,
     // when that also runs out of room and the MsgType is not empty, rebuilt once more without
     // 372. An error means nothing is sent. Non-coroutines: they neither suspend nor call back.
+    //
+    // 108 (B65/B106) D1 supersedes 101's B-101-4 (371, 372 and 373 on every BeginString): every
+    // session Reject is shaped (data-model E-2, contract C-1) before it is built, here and at
+    // apply_inbound_sequence_reset's build, against reject_judging_table_().
     [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_inbound_reject_(
         std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
         int ref_tag_id, std::string_view ref_msg_type, int reason, std::string_view sending_time,
         std::string_view text) noexcept;
+    // 108 research D1: the table a receiving session's validate gate uses for MsgType 3, as this
+    // session holds it: the transport route's on FIXT, else the session dictionary's. Null while
+    // none is bound, and a Reject built then keeps today's shape.
+    [[nodiscard]] fixpp::dict::table_view const* reject_judging_table_() const noexcept {
+        if (fixt_routing_) {
+            return transport_route_.owner != nullptr ? transport_route_.owner->get() : nullptr;
+        }
+        return inbound_tv_.get();
+    }
     [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_inbound_business_reject_(
         std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
         std::string_view ref_msg_type, std::string_view sending_time) noexcept;

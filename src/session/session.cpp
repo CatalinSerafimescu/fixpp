@@ -100,6 +100,7 @@
 #include "scan_frame_header.hpp"  // 040 US1: FrameHeader + scan_frame_header (moved from anon ns)
 #include "send_header_tags.hpp"   // 098: kSendHeaderTags + is_send_header_tag (moved from here)
 #include "session_strand.hpp"     // 103: detail::session_strand_check
+#include "shaped_reject.hpp"      // 108 research D1: detail::build_shaped_reject
 // 019 T011: Application callback dispatch (inbound). Include here (session.cpp
 // only) to avoid pulling wire/parser.hpp into the awaitable-corpus headers.
 // session → wire is ALLOWED per [arch §5.3] / check_layers.py.
@@ -3432,21 +3433,35 @@ std::span<std::byte> Session::inbound_reply_slot_hold::take() noexcept {
     return std::span<std::byte>{s_->inbound_reply_slot_};
 }
 
+namespace {
+// 108 research D1 (data-model E-2): defined with session_reject_reason_text, below.
+constexpr std::size_t kShapedRejectTextBytes = 128;
+using shaped_reject_text_buffer = std::array<char, kShapedRejectTextBytes>;
+[[nodiscard]] detail::shaped_reject_fields shape_session_reject(
+    fixpp::dict::table_view const* table, int ref_tag_id, std::string_view ref_msg_type, int reason,
+    std::string_view text, shaped_reject_text_buffer& text_buf) noexcept;
+}  // namespace
+
 fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_reject_(
     std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
     int ref_tag_id, std::string_view ref_msg_type, int reason, std::string_view sending_time,
     std::string_view text) noexcept {
+    // 108 research D1: shaped before the build, so the retry below works on the shaped 372.
+    shaped_reject_text_buffer text_buf{};
+    detail::shaped_reject_fields shaped = shape_session_reject(
+        reject_judging_table_(), ref_tag_id, ref_msg_type, reason, text, text_buf);
     auto const build = [&](std::span<std::byte> out, std::string_view rmt) {
-        return fixpp::session::build_reject_with_text(
-            out, seq, cfg_.sender_comp_id, cfg_.target_comp_id, ref_seq, ref_tag_id, rmt, reason,
-            cfg_.begin_string, sending_time, text);
+        detail::shaped_reject_fields f = shaped;
+        f.ref_msg_type = rmt;
+        return detail::build_shaped_reject(out, seq, cfg_.sender_comp_id, cfg_.target_comp_id,
+                                           ref_seq, f, cfg_.begin_string, sending_time);
     };
     auto r = build_in_site_then_slot(
-        site, hold, [&](std::span<std::byte> out) { return build(out, ref_msg_type); });
+        site, hold, [&](std::span<std::byte> out) { return build(out, shaped.ref_msg_type); });
     if (r || r.error() != fixpp::core::error::wire_field_value_truncated) {
         return r;
     }
-    if (!ref_msg_type.empty()) {
+    if (!shaped.ref_msg_type.empty()) {
         // 372 is optional in a Reject: above the ceiling it is sent without it; Text(58) stays.
         r = build(hold.take(), std::string_view{});
     }
@@ -3691,10 +3706,11 @@ namespace {
 
 // 101-inbound-reject-fidelity (research D3, FR-003): Text(58) of a validation-gate Reject, a
 // function of its SessionRejectReason(373): QuickFIX C++'s SessionRejectReason_*_TEXT literal
-// (src/C++/Values.h at the commit the spec cites), empty for any other reason. The list is
-// derived, not kept: re-derive it from the reasons wire_error_to_session_reject_reason returns
-// from a named case, plus those refuse_active_frame_ and validate_inbound_'s 1128 arm set; a
-// reason found there that is missing here, other than the map's fail-closed default, is a defect.
+// (src/C++/Values.h at the commit the spec cites), empty for any other reason. 108 (contract
+// C-1.2): the list is every reason QuickFIX C++'s Session::generateReject(const Message&, int, int)
+// gives a literal, so the shaped Text below FIX.4.2 is C++'s; re-derive it from that function's
+// switch. Values.h's texts for reasons the switch does not name stay out (C++ writes no Text for
+// them).
 [[nodiscard]] std::string_view session_reject_reason_text(int reason) noexcept {
     switch (reason) {
         case 0:
@@ -3709,15 +3725,84 @@ namespace {
             return "Value is incorrect (out of range) for this tag";
         case 6:
             return "Incorrect data format for value";
+        case 9:
+            return "CompID problem";
+        case 10:
+            return "SendingTime accuracy problem";
         case 11:
             return "Invalid MsgType";
         case 13:
             return "Tag appears more than once";
         case 14:
             return "Tag specified out of required order";
+        case 16:
+            return "Incorrect NumInGroup count for repeating group";
         default:
             return {};
     }
+}
+
+// 108 research D1 (data-model E-2, contract C-1.1 and C-1.2): which of 371, 372, 373 and 58 a
+// session Reject carries, judged against `table` (Session::reject_judging_table_). A null table,
+// or one that does not define MsgType 3, keeps the caller's fields. A composed Text lives in
+// `text_buf`, the caller's, cut at its end; nothing is allocated.
+[[nodiscard]] detail::shaped_reject_fields shape_session_reject(
+    fixpp::dict::table_view const* table, int ref_tag_id, std::string_view ref_msg_type, int reason,
+    std::string_view text, shaped_reject_text_buffer& text_buf) noexcept {
+    detail::shaped_reject_fields f{.ref_tag_id = ref_tag_id,
+                                   .ref_msg_type = ref_msg_type,
+                                   .with_reason = true,
+                                   .reason = reason,
+                                   .text = text};
+    if (table == nullptr) {
+        return f;
+    }
+    fixpp::dict::valid_tag_set_view const declared = table->valid_tags_for("3");
+    if (!declared.found()) {
+        return f;
+    }
+    bool const tag_declared = declared.contains(371);
+    if (!tag_declared) {
+        f.ref_tag_id = 0;
+    }
+    if (!declared.contains(372)) {
+        f.ref_msg_type = {};
+    }
+    // The reason as the encoder renders it (a negative one as 0).
+    std::array<char, 12> rbuf{};
+    auto const rendered =
+        std::to_chars(rbuf.data(), rbuf.data() + rbuf.size(), reason < 0 ? 0 : reason);
+    f.with_reason =
+        declared.contains(373) &&
+        table->enum_valid(
+            373, std::as_bytes(
+                     std::span{rbuf.data(), static_cast<std::size_t>(rendered.ptr - rbuf.data())}));
+    // C-1.2: a Text of the step's own only where a field the site gave is dropped.
+    if (tag_declared && f.with_reason) {
+        return f;
+    }
+    std::string_view base = !text.empty() ? text : session_reject_reason_text(reason);
+    if (base.empty() && reason == 99) {
+        base = "Other";
+    }
+    if (!tag_declared && ref_tag_id > 0 && !base.empty()) {
+        // "<text> (<tag>)", as QuickFIX C++'s populateRejectReason writes it below FIX.4.2.
+        std::size_t n = 0;
+        auto const put = [&](std::string_view s) noexcept {
+            std::size_t const k = std::min(s.size(), text_buf.size() - n);
+            std::copy_n(s.data(), k, text_buf.data() + n);
+            n += k;
+        };
+        std::array<char, 12> tbuf{};
+        auto const tag = std::to_chars(tbuf.data(), tbuf.data() + tbuf.size(), ref_tag_id);
+        put(base);
+        put(" (");
+        put(std::string_view{tbuf.data(), static_cast<std::size_t>(tag.ptr - tbuf.data())});
+        put(")");
+        base = std::string_view{text_buf.data(), n};
+    }
+    f.text = base;
+    return f;
 }
 
 // One parse of an ApplVerID value, for 1128, 1137 and 1130 (data-model E-7, E-10). A profile's
@@ -10058,13 +10143,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::apply_inbound_sequence_r
                               ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                               : SendingTimeStamp{};
         const seqnum_t rj_seq = seqnum_mgr_.peek_outbound();
-        auto rj_result =
-            fixpp::session::build_reject(std::span<std::byte>{rj_buf.data(), rj_buf.size()}, rj_seq,
-                                         cfg_.sender_comp_id, cfg_.target_comp_id, ref_seq,
-                                         36,   // RefTagID = 36 (NewSeqNo)
-                                         "4",  // RefMsgType = SequenceReset
-                                         5,    // SessionRejectReason = 5 (ValueIsIncorrect)
-                                         cfg_.begin_string, st52.value);
+        // 108 research D1: shaped as every session Reject is (contract C-1).
+        shaped_reject_text_buffer text_buf{};
+        auto const shaped = shape_session_reject(reject_judging_table_(),
+                                                 36,   // RefTagID = 36 (NewSeqNo)
+                                                 "4",  // RefMsgType = SequenceReset
+                                                 5,    // SessionRejectReason = 5 (ValueIsIncorrect)
+                                                 std::string_view{}, text_buf);
+        auto rj_result = detail::build_shaped_reject(
+            std::span<std::byte>{rj_buf.data(), rj_buf.size()}, rj_seq, cfg_.sender_comp_id,
+            cfg_.target_comp_id, ref_seq, shaped, cfg_.begin_string, st52.value);
         if (rj_result) {
             auto assign_r = co_await seqnum_mgr_.assign_outbound();
             if (!assign_r) {

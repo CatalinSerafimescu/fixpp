@@ -60,7 +60,7 @@ fixpp_error_t translate(error e) noexcept {
         case error::dict_reify_oom:
             return FIXPP_ERR_DICT_OOM;
 
-        // ── wire (slots 30-42, 132-135) — [2b §6.7]: framing→INVALID_FRAME,
+        // ── wire (slots 30-42, 132-135, 137) — [2b §6.7]: framing→INVALID_FRAME,
         //    capacity→LIMIT_EXCEEDED, conformance→CONFORMANCE,
         //    truncation→DECIMAL_PRECISION_LOSS ─────────────────────────────────
         case error::wire_invalid_body_length:
@@ -85,6 +85,8 @@ fixpp_error_t translate(error e) noexcept {
         // wire_unexpected_tag is; no C code is added.
         case error::wire_invalid_msg_type:
         case error::wire_undefined_tag:
+        // 108 (data-model E-4): an empty value is a conformance result; no C code is added.
+        case error::wire_field_value_empty:
             return FIXPP_ERR_WIRE_CONFORMANCE;
         case error::wire_field_value_truncated:
             return FIXPP_ERR_DECIMAL_PRECISION_LOSS;

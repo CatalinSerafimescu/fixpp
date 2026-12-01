@@ -42,11 +42,14 @@
 //   wire_length_data_mismatch(133) →  5  (value is incorrect — a Data value
 //                                         its Length field miscounts; 092
 //                                         FR-012)
+//   wire_field_value_empty(137)    →  4  (tag specified without a value; 108
+//                                         FR-001)
+//   wire_invalid_field_format      →  6  (incorrect data format for value; 108
+//                                         FR-002)
 //
-// Default arm: returns 3 (other, invalid tag) for any slot outside the
-// validator-emitted slots listed above. Post-T009a validate() emits ONLY wire_*
-// slots, so this arm is structurally unreachable in production — fail-closed,
-// not UB.
+// Default arm: 108 (B65/B106) D2 supersedes 041's default of 3. SessionRejectReason 3 is
+// "Undefined tag", never a catch-all, so any error the map does not name returns 99 (Other):
+// a fromAdmin veto's error among them (108 FR-005, FR-006).
 //
 // Header-only, no new transitive includes (plain <cstdint>).
 // [const §XV.9]: no std::mutex or std::shared_mutex.
@@ -60,8 +63,8 @@ namespace fixpp::wire {
 /// Map a core::error wire_* slot from dictionary_driven_validator::validate()
 /// to the corresponding FIX SessionRejectReason(373) integer value.
 ///
-/// Returns the SessionRejectReason each case below names, or 3 (other/invalid
-/// tag) for any error outside the validator-emitted wire_* slots mapped here.
+/// Returns the SessionRejectReason each case below names, or 99 (Other) for any
+/// error not named here.
 ///
 /// [[nodiscard]]: callers always use the result.
 [[nodiscard]] constexpr int wire_error_to_session_reject_reason(fixpp::core::error e) noexcept {
@@ -104,14 +107,17 @@ namespace fixpp::wire {
             // Reason 5: value is incorrect — a Data value its Length field
             // miscounts (092 FR-012). RefTagID is the Length tag.
             return 5;
+        case error::wire_field_value_empty:
+            // Reason 4: tag specified without a value (108 FR-001). RefTagID is
+            // the tag.
+            return 4;
+        case error::wire_invalid_field_format:
+            // Reason 6: incorrect data format for value (108 FR-002).
+            return 6;
         default:
-            // Fail-closed catch-all: maps any non-wire_* error to reason 3 (other).
-            // Post-T009a: validate() emits ONLY the wire_* slots above on the
-            // in-contract (non-throwing) path, so this arm is dead in normal operation.
-            // It is live only if a non-wire_* error ever escaped validate() (e.g. via
-            // the trap_throw outer branch if decimal_t::parse ever throws — currently
-            // noexcept). Kept as a fail-closed safety net rather than UB.
-            return 3;
+            // Reason 99 (Other): any error not named above, a fromAdmin veto's
+            // error among them (108 FR-005, FR-006).
+            return 99;
     }
 }
 
