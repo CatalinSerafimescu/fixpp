@@ -689,7 +689,14 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
     `group_ctx_clash_kind` enumerator, and the return exists for `-Wreturn-type`;
   - `SectionWalk::replay` finding no cached projection for a visited component `(def, path)` (P6b): the projection is
     cached when the walk that entered the component at that path returns, and "visited" at that path is answered
-    only after that return, as for `group_refs_` above. The lookup's end check stays as the map's guard.
+    only after that return, as for `group_refs_` above. The lookup's end check stays as the map's guard;
+  - both loaders' component branches answered "on the current walk" (P6b's `case`; before P6b it shared the
+    `continue` with "visited"): a definition on the current walk is a component cycle, and each loader's `finalize`
+    expands every declared component and group definition with `expand_field_list`, which has no cycle guard
+    (fixpp#650), before `collect_section_groups` runs, so a load with such a cycle ends before the walk. It becomes
+    reachable from a loader once that expansion refuses or skips a cycle. Re-derive: the order of the
+    `expand_field_list` loops and the `collect_section_groups` call in each `finalize`. `SectionWalk::enter`'s own
+    cell (`RegistrationRecords100.SectionWalk_Enter_RefusesOnPathAndVisited`) reaches the answer directly.
 
 ### 2.6 Tests (RED first)
 
