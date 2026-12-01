@@ -1,7 +1,14 @@
 # fixpp#665, #666, #667, #668, #685, #686, #736 — group context after 100: one definition per key, the validator's bare fallback, nested caps and cache keys, the first-seen survivor, the delimiter guard, and the shared empty view (lane W2 = B96)
 
-> **Status: v0.3 — Gate A round 2 applied.** Issue-mode design note. Branch `wire-665-736-group-context`, cut
-> from `origin/main` at `43b56978`. Nothing is implemented. Round 2 applied 2026-12-01: Codex P1=0 P2=3 P3=0;
+> **Status: v0.4 — Gate A round 3 exhausted; owner-approved hand edit applied.** Issue-mode design note. Branch
+> `wire-665-736-group-context`, cut from `origin/main` at `43b56978`. Nothing is implemented. Round 3, 2026-12-01:
+> Codex P1=0 P2=1 P3=2; Opus post-judging P1=0 P2=1 P3=6; the owner chose a hand edit and one targeted round (Gate A
+> Step F). v0.4 specifies D-665-2's canonical definition as a comparison form only (every store keeps today's order,
+> §2.5), chooses D-668-1's null-row scan rule (§7.3), applies the round-3 P3s and records R-W2-13..15 in §13.1
+> ("## Gate A", round 3). Reviews: parent
+> `research/reviews/codex_665_666_667_668_685_686_736_3_group_context_review.md` and
+> `research/reviews/opus_665_666_667_668_685_686_736_3_group_context_triage.md`.
+> Round 2 applied 2026-12-01: Codex P1=0 P2=3 P3=0;
 > Opus post-judging P1=0 P2=4 P3=3; rewrite addresses root causes 2 (D-666-2 modelled on one table form: every
 > form and state the validator is built with is now an input, §5.4–§5.5, and the FIXT NoHops registration is kept,
 > R-W2-13) and 1 (a decision's every surface gets a witness with a known positive, §12's surface table: the
@@ -21,9 +28,8 @@
 > before everything else; every deviation from QuickFIX is recorded in the B&L. Owner rule: enumerate a defect
 > CLASS on its first finding and fix it by construction (§0). The owner delegated W2 end to end on 2026-12-01
 > (parent `decisions/speckit/pr-w2-665-736-group-context-owner-rulings.md`). The orchestrator's rulings R-W2-1..6
-> on v0.1's Q-1..Q-6, and R-W2-7..12 (round 1's proposals, recorded as accepted), are applied below as decisions;
-> §13.1 maps each to its decision. Design choices round 2 forced that those rulings do not cover are proposed in
-> §13.2 as R-W2-13 onward, each with the recommendation this note already applies, for the orchestrator to record.
+> on v0.1's Q-1..Q-6, R-W2-7..12 (round 1's proposals) and R-W2-13..15 (round 2's), each recorded as accepted, are
+> applied below as decisions; §13.1 maps each to its decision, and §13.2 keeps the options weighed for R-W2-13..15.
 >
 > *Read* means read from source at `43b56978`; *run* names a command a reader can repeat. The census
 > scripts and every seed are inlined in §A (or cited at a tracked path) so Gate A and Gate B can re-run them; their results are a Python model of the loaders'
@@ -38,13 +44,13 @@
 |---|---|---|
 | D-736-1 | #736 | No `const` member of `OffsetTable` writes a table that has no entries. The guard sits in each writer: `set_group_context`, the caching tail of `group_slices_status`, and `nested_group_slices` (after its null-slice return and its INV-G6 liveness check, before the cache scan). So both public routes to the shared `kEmpty` view (`group<>()` and `offsets().…`) are covered by one rule, and `MessageView::first_unknown_` already follows it (W1 D-688-2). No per-handle empty view. |
 | D-665-1 | #665 (L-100-1 bullets 1, 2), #685's membership effect | `Dictionary::build_table_view` registers each context-keyed group (`group_ctx_`) from the loaders' per-occurrence capture records (the occurrence's own path, delimiter, direct members and group-relative required members), never from the tag-de-duplicated message run. The FR-023 sweep stops deriving context paths from that run (§2.4; R-W2-7). |
-| D-665-2 | #665 (N5-1, the section-key bullet); R-W2-2 | One canonical group definition, `{delimiter, sorted-unique direct members, sorted-unique required members}`, produced by both capture paths (each loader's message expansion and its section walk). A key two occurrences reach with different canonical definitions is refused at load: in `flush_group_ctx_delims` for message keys and in `SectionGroupSink` for section keys, shared by both loaders. `group_record` carries the same definition (R-W2-2), so `add_occurrence_group`, `add_section_group` and `group_ctx_` hold the same definition at a key. A deviation from QuickFIX, recorded in the B&L. |
+| D-665-2 | #665 (N5-1, the section-key bullet); R-W2-2 | One canonical group definition, `{delimiter, sorted-unique direct members, sorted-unique required members}`, built by one shared helper from both capture paths (each loader's message expansion and its section walk). It is a COMPARISON form, never a storage form: a key two occurrences reach with different canonical definitions is refused at load, in `flush_group_ctx_delims` for message keys and in `SectionGroupSink` for section keys, shared by both loaders, each comparing sorted-unique copies; every store keeps today's order (§2.5). `group_record` gains the required set (R-W2-2), so `add_occurrence_group`, `add_section_group` and `group_ctx_` hold, at a key, the same delimiter and equal member and required sets. A deviation from QuickFIX, recorded in the B&L. |
 | D-685-1 | #685 | Both loaders' per-message de-duplication keeps the first occurrence in expansion order (header, body, trailer; document order): `std::ranges::stable_sort` in one shared helper. No refusal of repeated tags. |
 | D-686-1 | #686; R-W2-3, R-W2-4 | The delimiter guard checks every per-occurrence record against every ANCESTOR occurrence on its unclamped path (each message capture against the captures its `full_path` names; each section record against its enclosing section records), in a helper both loaders share. The 072 first-seen block in both `finalize`s is deleted (R-W2-4). Ancestor width rather than parent only is R-W2-8. A hand-built `table_view` stays the caller's responsibility (R-W2-3; L-063-4's FR-005a residual). |
 | D-666-1 | #666 | The validator's Step-3 walk asks the read's own resolver, `table_view::wire_group_resolve`, for registration, delimiter, members and (R-W2-2) required members, at every level and in both nested probes. `wire_group_resolve` gains a pre-filter by construction: a third private bitset, "has a record key", set by both record methods (`add_occurrence_group`, `add_section_group`); the resolver answers "not registered" at once when none of `group_bit`, `ctx_key_bit` and that bit is set (R-W2-9). A registered answer with an empty definition consumes the count field only, as the read does (§5.3). |
 | D-666-2 | #666; R-W2-1 | At the root, a tag the resolver does not register, whose any-of-three bits is set (a count tag somewhere in the dictionary), is a plain field when the message declares it as a scalar at its root, and otherwise `wire_unexpected_tag` with RefTagID = that tag. "Declared at its root" is a per-message root-scalar store captured from the expansion's level 0 (R-W2-10), never the de-duplicated run, held as a set of depth-0 `group_ctx_key`s probed allocation-free through `make_ctx_query` (R-W2-15). One exception keeps today's verdict: a FIXT framing count tag (`is_fixt_framing_tag` and `group_bit`) the resolver does not register is walked as a group with the bare definition (R-W2-13). A hand-built table that fills no root-scalar store fails closed (R-W2-14). Inside an instance a non-member ends the instance, as today (§5.4 states which ending each frame reaches). |
 | D-667-1 | #667 | A nested sub-table is built under the root's `Config`: `nested_group_slices` (always a member of the root) passes `cfg_` to `build_nested_subview`. |
-| D-668-1 | #668 | A `nested_cache_` row serves a call by what its sub-table holds: a null row serves only its exact `(slice, bundle, no_tag)` key; a non-null row whose build failed serves every `no_tag` and every context on its `(slice, bundle)`; a healthy row serves only a call whose `ctx` equals the sub-table's stored context, on both the exact-hit and the same-slice-reuse branches. No member is added (§7.3; R-W2-11). |
+| D-668-1 | #668 | A `nested_cache_` row serves a call by what its sub-table holds: a null row serves only its exact `(slice, bundle, no_tag)` key; a non-null row whose build failed serves every `no_tag` and every context on its `(slice, bundle)`; a healthy row serves only a call whose `ctx` equals the sub-table's stored context, on both the exact-hit and the same-slice-reuse branches. On the reuse branch the candidate is the first `(slice, bundle)` row the context rule does not pass over, a null row included, and a null candidate makes the call build (today's first-row rule). No member is added (§7.3; R-W2-11). |
 
 ---
 
@@ -260,7 +266,8 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   the Orchestra seed for them is one group referenced at one key with two `presence` values, the shape that makes a
   required-only difference Orchestra-specific.
 - **What that does and does not imply.** D-665-1 and D-665-2 leave every pre-W2 store of every shipped
-  `table_view` unchanged, and each record's pre-W2 projection (delimiter, members) too. The table is not
+  `table_view` unchanged, and each record's pre-W2 projection (delimiter, members) too, member order included
+  (§2.5's storage rule). The table is not
   byte-identical: R-W2-2 gives each record a required set, and D-666-1 / D-666-2 add two stores. §2.6 item 9 names
   the instrument for each half.
 
@@ -298,12 +305,17 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   A nested group's own count tag is a direct member of the outer occurrence and carries the outer scope's bit, as
   `group_required_pairs_out` gives it today.
 - `flush_group_ctx_delims` flushes the required run beside the member run (a third run parallel to
-  `group_ctx_delim_pool_` in `dict_metadata_handle`; loader-private, `src/` only). Both runs are stored
-  sorted-unique (D-665-2's canonical form).
+  `group_ctx_delim_pool_` in `dict_metadata_handle`; loader-private, `src/` only). The member run keeps emission
+  order, as today (the delimiter is the first emission at the group's level). The required run is stored sorted-unique,
+  the order the per-message `(no_tag, tag)` required pool already has (both loaders' `finalize` sort and de-duplicate
+  it before it is flushed), so `group_ctx_`'s required order does not move. Neither run is re-ordered to D-665-2's
+  canonical form, which is a comparison form only (§2.5).
 - `build_table_view`' "063 Defect-A" loop is replaced by one pass over `for_each_group_ctx_record(mt, …)`:
-  `set_group_first_ctx(mt, path, no_tag, rec.delimiter)`, `add_group_member_ctx` for each direct member,
-  `add_group_required_member_ctx` for each required one; the same pass calls `add_occurrence_group` with the same
-  canonical definition (so arm 1 and `group_ctx_` cannot disagree at a key, R-W2-6). `immediate_parent` and the
+  `set_group_first_ctx(mt, path, no_tag, rec.delimiter)`, then `add_group_member_ctx` for the record's other direct
+  members in ascending tag order (the order today's loop gives `group_ctx_`: the delimiter, then the tag-sorted run),
+  and `add_group_required_member_ctx` for each required one in the run's order; the same pass calls
+  `add_occurrence_group` with the record as captured (members in emission order). So arm 1 and `group_ctx_` hold, at
+  a key, the same delimiter and equal member and required sets (R-W2-6), each in today's order. `immediate_parent` and the
   `group_parent_path` walk leave this function, the cyclic-path branch with them (a capture's path is its
   expansion's stack, which cannot cycle).
 - **The FR-023 sweep (C10; R-W2-7).** `find_context_without_delim_record` builds `immediate_parent` from the
@@ -318,6 +330,19 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   (`maybe_drop_first_group_ctx_delim_run_for_testing`, which drops a message's whole run) should still turn its
   cells RED: a reading, which the implementation confirms first by running those cells against the narrowed sweep. `group_parent_path` then has no caller (re-derive: `git grep -n 'group_parent_path' -- src`) and is removed
   with its doc comment.
+- **The sweep's direct cells (Opus r3 N-2).** Besides the seam, unit cells call the sweep on hand-built handles.
+  Re-derive them: `git grep -n -p -E 'find_incomplete_group_context|find_context_without_delim_record' -- tests`
+  (`-p` prints each hit's enclosing `TEST(…)` line), and disposition every hit in the verify record by one condition:
+  a cell asserting a violation whose count tag owns no capture record in its message keeps its RED under the narrowed
+  check and stays; any other cell asserting a violation is rewritten or deleted with its reason; a cell asserting no
+  violation stays while it stays green. `LoaderDisposition.CyclicAncestorRelationIsAViolationNotATruncatedKey`
+  (`tests/dictionary/loader_disposition_test.cpp`) is deleted with `group_parent_path`: its count tag owns a capture
+  record, so the narrowed check reports nothing, and the hazard it guards, a truncated parent-chain key built by
+  `group_parent_path`, has no walk left to build one. Its reason moves into the narrowed sweep's doc comment as a
+  condition: the sweep builds no key from the de-duplicated run's parent relation, and a capture's path is its
+  expansion's stack, which cannot cycle. The cyclic branch's "restored deliberately" comment goes with the branch
+  (§9's recipe lists it). The run-reader cells in `tests/dictionary/test_102_run_readers.cpp` reach the sweep too and
+  are dispositioned by the same condition.
 - The bare store loop above it and the section loop below it are unchanged except that each `group_record` gains
   its required set (D-665-2).
 - `as_table_view()` stays non-throwing: nothing new can fail there.
@@ -328,22 +353,36 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   built by one helper in `dictionary_internal.hpp` that both capture paths call. Members are compared as sets,
   not sequences (Opus N-12): the read and the validator test membership, not order, and a capture keeps repeats in
   emission order (`capture_member_emission`: "A repeat is kept").
+- **A comparison form, not a storage form (Opus r3 N-1).** No store holds the canonical form; each keeps today's
+  order:
+  - the record stores (`occurrence_records_`, `section_records_`): the capture's members in emission order,
+    delimiter first, repeats dropped by `add_record`'s `push_unique`, which keeps order;
+  - `group_ctx_`: the delimiter first, then the other direct members in ascending tag order (§2.4);
+  - required members: ascending, the order the per-message required pool has today (§2.4).
+
+  The clash checks build sorted-unique copies with the shared helper and compare those. Two reasons the stores are
+  not sorted: `canonical_dump` joins each store's members in stored order, so a sorted store would move R-W2-12's
+  first literal at the commit it exists to witness (§2.6 item 9); and `SectionGroupSink::record` takes a section
+  record's delimiter from `members.front()`, so a sorted member vector there would make every section record's
+  delimiter its lowest-tag member (the defect `build_table_view`'s delimiter comment records for FIX44 453).
 - **Message keys: `flush_group_ctx_delims`.** The sort becomes `std::ranges::stable_sort` (so the kept capture is
   the first in expansion order even where it does not matter), and the adjacent check flags a clash when equal
   keys differ in `full_path` (today's clamp clash) **or** in the canonical definition (new). Its return grows from
   the offending `no_tag` to `{kind, no_tag, …}` so each loader keeps throwing its own type with a message naming
   the kind (FR-006c's rule): `xml_parse_error` / `orchestra_parse_error`, as the clamp clash does. `finalize`'
   "agree by construction" comment is rewritten to the condition.
-- **Section keys: `SectionGroupSink`.** `record` takes the canonical definition (the two section walks,
+- **Section keys: `SectionGroupSink`.** `record` takes the members as walked (emission order, so the delimiter
+  stays the first emission at the group's level, never the front of a re-ordered vector) and the required set, and
+  builds the canonical copy it compares; it keeps that copy per key beside the stored record (the two section walks,
   `LoaderState::collect_section_groups` and `OrchestraLoaderState::collect_section_groups`, compute the required
   bit by the same predicate, seeded at each section group's boundary from the reference's own `required=` /
-  `presence`). On an existing key with a different definition it records a clash, and `flush` reports it the
-  same way. Header-before-trailer first-wins stays for equal definitions.
+  `presence`). On an existing key with a different canonical definition it records a clash, and `flush` reports it
+  the same way. Header-before-trailer first-wins stays for equal definitions.
 - **The record stores.** `group_record` gains `required` (R-W2-2), filled by `add_occurrence_group` (from the
   capture) and `add_section_group` (from the sink), and `wire_group_resolution` / `wire_group_def` gain a
   `required` span returned from the same selected record as the delimiter and members. Three sites, one
-  definition: the arm-1 record, the `group_ctx_` entry and the section record at one key cannot disagree on
-  required members (Opus C-2's third site).
+  definition compared as sets: the arm-1 record, the `group_ctx_` entry and the section record at one key cannot
+  disagree on required members (Opus C-2's third site).
 - **The false-positive arm is the load-bearing one** (brain `components/dictionary.md`, "Group context keys";
   failure class 7): a group reached twice at one key with the same canonical definition (one component used in the
   header and the body; one component used twice in a body at the same level; two occurrences whose members differ
@@ -393,18 +432,27 @@ W2 appends a `w2` label to the entry, after its last LABELS setter, as 097–102
    (read: the function's body, against `tests/support/table_view_test_access.hpp`, which exposes all four), so it
    cannot see the stores W2 changes. The plan:
    1. W2's first commit, before any library change, extends `canonical_dump` with those four stores, each record
-      as its pre-W2 projection (delimiter, members), and re-derives the literal on the unchanged library. The
+      as its pre-W2 projection (delimiter, members in stored order), and re-derives the literal on the unchanged library. The
       literal's move is then the dump's, not W2's.
    2. Every later W2 commit keeps that literal green: a move is a finding, not a regeneration.
    3. The W2-only data (each record's required set, the record-key bitset, the root-scalar store) is emitted by a
       second dump function with its own literal, established once the stores exist.
-   4. A separate cell asserts, at every message key of every shipped dictionary, that `occurrence_records_[k]`
-      equals `group_ctx_[k]` in delimiter, members and required: R-W2-6's redundancy as an invariant.
+   4. A separate cell asserts, at every message key of every shipped dictionary, that `occurrence_records_[k]` and
+      `group_ctx_[k]` have the same delimiter and equal member and required SETS: R-W2-6's redundancy as an
+      invariant. A set comparison, because the two stores keep different member orders (§2.5).
    5. Known positives, run at implementation and recorded at Gate B: a mutant that drops one member in the new
       registration loop moves the first literal; a mutant that drops one required member in ONE store's fill only
       (the `add_group_required_member_ctx` loop, not `add_occurrence_group`) turns item 4's cell RED. A mutant in the
       shared capture changes both sides alike and cannot.
+   6. **Section delimiters (Opus r3 N-1).** A cell asserts, through `table_view_test_access`, that a section
+      record's delimiter is its group's declaration-first member, on a custom header group whose declaration-first
+      member is not its lowest tag, in both loaders (XML: a `<header>` group; Orchestra: a `groupRef` in component
+      1024). A custom fixture, so the shape exists whatever the shipped header groups declare. Known positive: a
+      mutant that sorts the member vector before `SectionGroupSink::record` (or takes the delimiter from a sorted
+      copy's front) turns it RED.
 10. **The validator half** of bullet 4 is §5's cells.
+11. **The FR-023 sweep's direct cells** (§2.4, Opus r3 N-2): every hit of §2.4's recipe dispositioned in the verify
+    record; `CyclicAncestorRelationIsAViolationNotATruncatedKey` deleted with `group_parent_path`.
 
 ---
 
@@ -709,6 +757,10 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   case is malformed or scalar-reuse traffic. `validate_group_bench` (`BM_ValidateGroup_NoGroup`,
   `_FirstSeenContext`, `_DivergentContext`) measures exactly this gate, and `validator_bench` is the `paired` row
   (§12 item 4).
+- **The read's resolver is the same function (Opus r3 N-3).** `dict_hooks::for_table_view`'s group-resolution
+  lambda (`include/fixpp/wire/parser.hpp`) calls `table_view::wire_group_resolve`, so the pre-filter and the
+  `required` span change the read's per-group cost too, in either direction. `typed_read_group_bench`'s
+  `BM_TypedReadGroup_Flat2`, `_ModeC2` and `_ModeC8` time it (§12 item 4).
 
 ### 5.4 D-666-2 — the wrong-level ending (R-W2-1 applied)
 
@@ -789,6 +841,7 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   | `as_table_view(fixt_framing)` / `(fixt_framing, pairs)` (the route set) | steps 1–4, and step 1b for a framing count tag | §5.5 items 5, 8 |
   | a record key without `group_bit` (builder; section-only loader tag) | step 1, empty definition: the count field only | §5.5 item 6 |
   | a hand-built table with context-only keys and no root-scalar store | step 4 at an unregistered root (fail closed) | §5.5 item 9 |
+  | `validate(…, envelope)`: every FIXT route-set entry but the session dictionary's carries that dictionary's table as its envelope (`Session::bind_fixt_routes_`; Opus r3 N-4) | Step 1 admits a tag the envelope's header declares and the route does not answer (`dict::is_route_answered_header_tag`), without `valid_tags_for(mt)`; the group walk then runs steps 1–4 on the application table alone, and step 1b on its own predicate (`is_fixt_framing_tag` and the application table's `group_bit`), whether or not the envelope admitted the tag. A non-framing header count tag of a custom session dictionary that the application table registers as a count tag only elsewhere reaches step 4 at the root: `wire_unexpected_tag` | none: a residual, recorded in `B-666-1`; reached only when the session dictionary's header declares a non-framing count tag (re-derive over each shipped session dictionary: the `<group` elements inside its `<header>`, against `grep -n NUMINGROUP src/dictionary/fixt_framing_table.hpp`) |
 
   Inside an instance every form answers as the member-loop bullet above says: the framing step and the root-scalar
   store are root-only.
@@ -967,8 +1020,13 @@ this recipe: the C-ABI control is what keeps `message.h` row 2's remaining leg p
   rebuild while a non-null row whose build failed is reused for every `no_tag`. v0.1's "a null or failed row
   matches on `(slice, bundle, no_tag)` as today" was false for the reuse branch (Codex C-4).
 - **D-668-1, three-way by what the row holds (R-W2-11):**
-  - **a null row** (`table == nullptr`: the push succeeded and the build or its placement failed) serves only its
-    exact `(slice, bundle, no_tag)` key, whatever the context, and is never taken as the reuse candidate: as today;
+  - **a null row** (`table == nullptr`: the push succeeded and the build or its placement failed) serves its exact
+    `(slice, bundle, no_tag)` key, whatever the context. **The scan rule (Codex r3 1):** on the reuse branch the
+    candidate is the first `(slice, bundle)` row the context rule below does not pass over, a null row included,
+    and a null candidate makes the call build: a null row is a barrier, as today's first-row rule makes it
+    (`nested_group_slices`' comment: "a stale null costs one rebuild"). Rejected: skipping null rows so a later
+    context-equal healthy row serves, which would change whether a sub-table is placed after a null row on a resource
+    that recovers, for no verdict;
   - **a non-null row whose build failed** (`!table->build_status()`) serves every `no_tag` and every context on
     its `(slice, bundle)`, on both branches: the failure is a property of indexing that slice, not of the tag or
     context asked about;
@@ -997,6 +1055,12 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
    Under a context-checked rule for failed rows it would rebuild, so this cell is what pins the third branch.
 4. **Controls:** the same context twice builds once (`offset_table_test_access::resolve` returns the same
    sub-table); a null row is served to its exact key and not reused for another `no_tag` (today's behaviour).
+4b. **The scan rule (Codex r3 1):** on a test resource that refuses the first `sizeof(OffsetTable)` allocation and
+   serves every later one, call A (`no_tag` a) leaves a null row (the cell's first assertion reads that row through
+   `offset_table_test_access`); call B (`no_tag` b, context X) builds a healthy row; call C (`no_tag` c, context X)
+   builds again: one more `OffsetTable` placement, and `offset_table_test_access::resolve` returns a sub-table other
+   than B's. A mutant that skips null rows when choosing the reuse candidate serves C from B's row and turns the cell
+   RED. Green on the base: a labelled pin (§12 item 1).
 5. The existing `NestedGroupSlicesCache.*` cells and 100's D10 room-stepping cells stay green unchanged.
 
 ---
@@ -1054,6 +1118,11 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
     on a custom FIX 5.x dictionary in which one message references `HopGrp` (QuickFIX parity: NoHops is a header
     field there). Residual, pre-existing: in that custom shape the read does not register 627 at the other messages'
     roots, so the validator walks a hop group the read does not split (a read-side lead, not changed by W2).
+    Residual (the FIXT envelope, §5.4's table): on a route whose session dictionary's header declares a non-framing
+    count tag that the application dictionary registers as a count tag only at another level, the tag passes Step 1
+    through the envelope and is then refused at the root with `wire_unexpected_tag`, because the group walk reads
+    the application table; the base walked it as a group with the bare definition, and QuickFIX parses header
+    groups with the session dictionary. Custom-only; a deviation from QuickFIX, recorded here.
   - `B-667-1` — **BREAKING by `[const §X.7]`:** nested reads run under the root's caps; the nested getter's
     entry-cap ending is gone.
   - `B-668-1` — the six-argument `nested_group_slices` answers each context by its own registration; a sub-table
@@ -1076,7 +1145,7 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
 Each list comes from a recipe, re-run at implementation; every hit is dispositioned.
 
 - **Code and test comments that state what the code does not do** (amended in the PR):
-  `git grep -n -E 'agree by construction|first-seen wins|Stable sort by tag|pre-dedup context|ignored on a warm hit|keyed without|default (entry cap|OffsetTable::Config|Config)|kEmpty|WRITE ORDER IS LOAD-BEARING|FR-023 / C-3.4|Neither sets|validator keeps|fall to on a context miss' -- src include tests tools`.
+  `git grep -n -E 'agree by construction|first-seen wins|Stable sort by tag|pre-dedup context|ignored on a warm hit|keyed without|default (entry cap|OffsetTable::Config|Config)|kEmpty|WRITE ORDER IS LOAD-BEARING|FR-023 / C-3.4|Neither sets|validator keeps|fall to on a context miss|restored deliberately|FIRST-wins' -- src include tests tools`.
   Known positives (a run that misses one is not this recipe): `append_run`'s "Stable sort" comment (becomes
   true), `finalize`' "agree by construction", `build_table_view`' "pre-dedup context that survives
   finalize()", `nested_group_slices`' doc comment in `offset_table.hpp` ("ctx is ignored on a warm hit"),
@@ -1085,7 +1154,9 @@ Each list comes from a recipe, re-run at implementation; every hit is dispositio
   §2.4), the record stores' "Neither sets `group_bit`" (a third bit now exists) and `wire_group_member_tags`'
   "the validator keeps `group_member_tags` above" (D-666-1), and the `route_table` block's comment in
   `build_table_view` ("… fall to on a context miss": after D-666-1 the validator reaches that bare definition through
-  step 1b, §5.4). Every rewritten comment states a condition, not a
+  step 1b, §5.4), the FR-023 sweep's cyclic branch ("restored deliberately", deleted with the branch, §2.4), and
+  `nested_group_slices`' "FIRST-wins" comment in `offset_table.cpp` (after D-668-1 the candidate is the first row
+  the context rule does not pass over, §7.3). Every rewritten comment states a condition, not a
   result (§12 item 10 runs the checker).
 - **brain `components/dictionary.md`:** "Group context keys" — the ⚠️ paragraph on the unstable sort and the
   cyclic relation gets "⚠️ Superseded by W2 (D-685-1, D-665-1)"; the "refuse only a measured COLLISION" decision
@@ -1110,8 +1181,8 @@ Each list comes from a recipe, re-run at implementation; every hit is dispositio
 | ABI surface / error semantics | **yes**: C-ABI documented results, and a C++ public-header layout change | C-ABI: D-667-1 (`message.h` row 2), D-666-1 / D-666-2 (session Reject verdicts), D-665-2 and D-686-1 (new load refusals), R-W2-4 and the FR-023 narrowing (loads that used to fail), all under one minor (§8, R-W2-5); no symbol, constant or error code is added. C++: `group_record`, `table_view`, `table_view_builder` (`B-665-3`) |
 | a new `.specify/` document | **yes** | this note |
 
-All four Appendix A controls apply: Codex Gate A on this note; `/clarify` by hand (the rulings record holds R-W2-1..12
-and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyzer over the converged note; the owner's
+All four Appendix A controls apply: Codex Gate A on this note; `/clarify` by hand (the rulings record holds
+R-W2-1..15); `/analyze` by the spec-analyzer over the converged note; the owner's
 `/plan` sign-off is the 2026-12-01 delegation.
 
 **Layout and ABI** (R-W2-2 applied: the change is unconditional).
@@ -1128,8 +1199,13 @@ and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyze
   entity, the C shared library included. Expected: the C++ layout change of `group_record` / `table_view` is
   reported, and `fixpp_capi_shared`'s exported C surface reports no change (`<fix/c_api.h>` exposes no
   `table_view` type). `abidiff` is known to fail on debug-info-less archives (`.github/workflows/abi-golden.yml`'s
-  note): where it cannot read a build, the verify record says so and falls back to compile-time `sizeof` /
-  `offsetof` checks of the changed types, stated as the fallback, not as an abidiff pass.
+  note): where it cannot read a build, the verify record says so and uses, in order: a DWARF-readable shared build of the
+  library, or `clang -Xclang -fdump-record-layouts` of `table_view`, `group_record`, `wire_group_resolution` and `wire_group_def` in
+  both trees, diffed. Failing both, the verify record says "ABI comparison unavailable" and keeps `sizeof` and the
+  footprint figures as partial evidence only, never as an abidiff substitute. `offsetof` is not a fallback (Codex r3
+  2, corrected by Opus): `table_view_test_access` is a friend and can name the private members, but `table_view`
+  holds library containers, is not guaranteed standard-layout, and `offsetof` on it is only conditionally supported
+  (`-Winvalid-offsetof`); `sizeof` alone cannot show a reorder.
 - Re-derive the size pins before and after: `git grep -n -E 'sizeof\((wire::|dict::)?(OffsetTable|MessageView|owning_message_handle|nested_cache_row|group_span|group_record|group_ctx_entry|table_view|FieldRef)' -- include src tests bench`,
   then a full `-k 0` build (the memory rule: size pins live in tests too). `bench/dictionary/table_view_footprint_bench`'s
   `sizeof(table_view)` reading moves by design and is reported, with the total record count and the added
@@ -1166,7 +1242,7 @@ and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyze
 1. **RED first, per issue:** each cell in §1.5, §2.6, §3.5, §4.5, §5.5, §6.3 and §7.4 is run on the base and its
    RED recorded (lane, binary, cell) before the fix; a cell that is green on the base is re-designed, not kept,
    except the named green-on-base pins (§2.6 item 3's green order, §3.5 item 1's fallback, §5.5 item 6's
-   empty-definition cells, §5.5 item 8's FIXT NoHops cell), which are labelled as pins in the verify record, each
+   empty-definition cells, §5.5 item 8's FIXT NoHops cell, §7.4 item 4b's scan-rule cell), which are labelled as pins in the verify record, each
    with the Gate B mutant that must turn it RED, and never counted as REDs.
 2. **Targeted ctest (Linux, clang debug, then gcc release of the touched targets):** the entries that hold the
    touched sources — `dictionary_pure_tests`, `dictionary_099_tests`, `dictionary_100_tests`,
@@ -1184,6 +1260,10 @@ and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyze
    - D-666-1 / D-666-2 (the validator's gate and resolver): `bench/wire/validator_bench` (`paired` in
      `bench/ci-suite.txt`) and `bench/wire/validate_group_bench` (listed `no`; its `BM_ValidateGroup_NoGroup`,
      `_FirstSeenContext` and `_DivergentContext` cases measure exactly the gate), the latter run by hand.
+   - D-666-1 / R-W2-2 (the read's `wire_group_resolve`, through `dict_hooks::for_table_view`; Opus r3 N-3):
+     `bench/wire/typed_read_group_bench`'s existing `BM_TypedReadGroup_Flat2`, `_ModeC2` and `_ModeC8` (the binary is
+     `no` in `ci-suite.txt`), measured A-B-A-B by hand against the base with the nested cases below; the manifest row
+     is unchanged.
    - D-668-1 (the warm branches of `nested_group_slices`): no bench reaches them today (`typed_read_group_bench`'s
      cases read top-level groups). W2 adds nested cases to `bench/wire/typed_read_group_bench`, through the public
      six-argument overload so they build on the base too: same context exact hit, same context slice reuse, and a
@@ -1251,6 +1331,9 @@ and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyze
     |---|---|---|---|
     | D-665-1 | `group_ctx_` from the captures, XML and Orchestra | §2.6 items 1–3; first dump literal (§2.6 item 9.1) | a mutant dropping one member in the registration loop moves the literal |
     | D-665-1 | the FR-023 sweep | §2.6 item 3 and the existing seam cells | the seam drops a message's run and the narrowed sweep refuses it |
+    | D-665-1 | the FR-023 sweep's direct cells | §2.6 item 11's disposition of §2.4's recipe | a recipe run on the base with no hit whose function line is `TEST(LoaderDisposition, CyclicAncestorRelationIsAViolationNotATruncatedKey)` is not this recipe |
+    | D-665-1 / D-665-2 | each store's member order (records: emission; `group_ctx_`: delimiter, then ascending tag) | first dump literal (§2.6 item 9.1) | each half its own mutant, each moving the literal: one sorts a record's members before `add_record`; one feeds `group_ctx_` the record's emission order instead of ascending tag order |
+    | D-665-2 | each section record's delimiter | §2.6 item 9.6 | its sorting mutant |
     | D-665-1 / D-665-2 | `as_table_view()` build and copy time | `BM_TableView_Build*` (with `_BuildFixLatest`) / `_Copy*`, A-B-A-B (item 4) | each row calls `as_table_view()` or copies its result (read the row bodies) |
     | D-665-2 | message-key clash (`flush_group_ctx_delims`) | §2.6 items 4, 5 | §2.6 item 8's message-half deletion |
     | D-665-2 | section-key clash (`SectionGroupSink`) | §2.6 item 6 | §2.6 item 8's section-half deletion |
@@ -1265,23 +1348,25 @@ and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyze
     | D-666-1 | the empty-definition branch | §5.5 item 6 | its early-return mutant |
     | D-666-1 | allocation on the new probes | item 11's cells | item 11's two mutants |
     | D-666-1 / D-666-2 | validation time | `validator_bench` (`paired`), `validate_group_bench` by hand | the `_NoGroup` / `_FirstSeenContext` / `_DivergentContext` cases call the gate |
+    | D-666-1 / R-W2-2 | the read's `wire_group_resolve` (through `for_table_view`) | `BM_TypedReadGroup_Flat2`, `_ModeC2`, `_ModeC8`, A-B-A-B by hand (item 4) | each row's warm-up checks the expected slice count and skips with an error otherwise, so the timed loop runs the resolver |
     | D-666-2 | the root-scalar store | §5.5 items 1, 2; second dump literal | §5.5 item 1's base RED |
     | D-666-2 (R-W2-13) | the route-table and v50 framing forms | §5.5 item 5 over every form; §5.5 item 8; census `HOPS_CTX` | item 8's step-1b mutant; `seed_hops.xml` |
     | D-666-2 (R-W2-14) | hand-built tables with context-only keys | §5.5 item 9 | its base RED |
+    | D-666-2 | `validate(…, envelope)` on a FIXT route | none: a residual, recorded in `B-666-1` (§5.4's table) | — |
 
     D-736-1, D-667-1 and D-668-1 change one surface each, and §1.5, §6.3 and §7.4 already pair each cell with its
-    mutation or flip.
+    mutation or flip (D-668-1's null-row scan rule: §7.4 item 4b and its skip-null mutant).
 
 ---
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
 | R-W2-1 — option (c): a count tag met where its context does not register it is a plain field when that level declares it as a scalar, otherwise `wire_unexpected_tag` | Q-1 | D-666-2 (§5.4); `B-666-1` |
-| R-W2-2 — `group_record` gains a required set; abidiff runs; the public-header change is recorded | Q-2 | D-665-2's canonical definition at three sites (§2.5); §10's ABI procedure; `B-665-3` |
+| R-W2-2 — `group_record` gains a required set; abidiff runs; the public-header change is recorded | Q-2 | D-665-2's definition at three sites, compared in canonical form (§2.5); §10's ABI procedure; `B-665-3` |
 | R-W2-3 — hand-built `table_view`s are not guarded; FR-005a stays in L-063-4 | Q-3 | §4.3 option C; §8's L-063-4 amendment |
 | R-W2-4 — the first-seen 072 guard is deleted, with a cell showing a dictionary it alone refused now loads | Q-4 | D-686-1 (§4.4); §4.5 item 4 |
 | R-W2-5 — one C-ABI minor for W2, BREAKING-behaviour; the second of 108 and W2 to merge takes the next number | Q-5 | §6.2, §8's C-ABI list, §11 |
@@ -1289,11 +1374,14 @@ and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyze
 | R-W2-7 — the FR-023 sweep narrowed to "each count tag has at least one capture record in its message" | v0.2 §13.2 (Opus r1 N-1) | §0 C10, §2.4, §2.6 item 3 |
 | R-W2-8 — D-686-1 at every ancestor | v0.2 §13.2 (Opus r1 N-3) | D-686-1, §4.4; §4.5 items 2, 3b, 6; `B-686-1` |
 | R-W2-9 — a private "has a record key" bitset inside `wire_group_resolve` | v0.2 §13.2 (Opus r1 N-4) | D-666-1, §5.3; §5.5 item 6 |
-| R-W2-10 — the root-scalar record keyed `(msg_type, tag)`, captured at level 0 | v0.2 §13.2 (Codex r1 C-1) | D-666-2, §5.4 (its shape: R-W2-15, proposed) |
+| R-W2-10 — the root-scalar record keyed `(msg_type, tag)`, captured at level 0 | v0.2 §13.2 (Codex r1 C-1) | D-666-2, §5.4 (its shape: R-W2-15) |
 | R-W2-11 — the three-case rule for cached nested sub-tables (null / failed / healthy) | v0.2 §13.2 (Codex r1 C-4) | D-668-1, §7.3; §7.4 item 3 |
 | R-W2-12 — the canonical-dump extension lands as W2's first commit | v0.2 §13.2 (Opus r1 N-2) | §2.6 item 9; §11 plan step 1 |
+| R-W2-13 — option (a): validator step 1b walks a framing count tag the resolver does not register with the bare definition | v0.3 §13.2 (Opus r2 N-1) | D-666-2 step 1b (§5.4); §5.5 items 5, 8; `B-666-1` |
+| R-W2-14 — option (a): a hand-built table with no root-scalar store fails closed | v0.3 §13.2 (Opus r2 N-3) | D-666-2 (§5.4); §5.5 item 9; `B-665-3` |
+| R-W2-15 — option (a): the root-scalar store is a set of depth-0 `group_ctx_key`s probed through `make_ctx_query` | v0.3 §13.2 (Opus r2 N-4) | D-666-2 (§5.4); §10; §12 item 11 |
 
-### 13.2 Rulings requested (proposals forced by round 2; this note already applies each recommendation)
+### 13.2 Options weighed for R-W2-13..15 (proposed in v0.3; recorded 2026-12-01 as recommended)
 
 - **R-W2-13 (Opus r2 N-1): the FIXT NoHops registration under D-666-2.** (a) A root-scanner step 1b: a tag the
   resolver does not register, with `is_fixt_framing_tag(t) && group_bit(t)`, is walked as a group with the bare
@@ -1346,6 +1434,33 @@ and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyze
 ## Gate A
 
 Each round's applied findings and disagreements are recorded here, newest first.
+
+### Round 3 (2026-12-01)
+
+- 2026-12-01: round 3 exhausted (Codex P1=0 P2=1 P3=2; Opus P1=0 P2=1 P3=6); owner chose hand-edit + one targeted round; v0.4 applies: N-1 (canonical definition as a comparison form; stores in today's order; item 9.4 a set comparison; section-delimiter cell 9.6), N-2 (the sweep's direct cells dispositioned; `CyclicAncestorRelationIsAViolationNotATruncatedKey` deleted with `group_parent_path`), N-3 (`BM_TypedReadGroup_Flat2` / `_ModeC2` / `_ModeC8` in the A-B-A-B), N-4 (the envelope row in §5.4; `B-666-1` residual), Codex 1 (the null-row scan rule; §7.4 item 4b), Codex 2 (the ABI fallback without `offsetof`), Codex 3 (the extraction recipe's guard and the `seed_div.xml` check), R-W2-13..15 into §13.1, status v0.4.
+
+| Finding (post-judging severity) | Root cause (Opus r3) | Where v0.4 applies it |
+|---|---|---|
+| N-1 (P2) the canonical definition specified as a storage form | 1 | D-665-2 row; §2.1; §2.4 (runs and the registration pass keep today's order); §2.5 (comparison form; the sink's delimiter source); §2.6 items 9.1, 9.4, 9.6; §12 surface table |
+| N-2 (P3) the FR-023 narrowing turns a direct cell RED | 2 | §2.4 (direct cells, the condition kept); §2.6 item 11; §9's recipe; §12 surface table |
+| N-3 (P3) the read's resolver not timed | 2 | §5.3; §12 item 4 and surface table |
+| N-4 (P3) `validate()`'s envelope not tabled | 2 | §5.4's table; `B-666-1`; §12 surface table |
+| Codex 1 (P3) the null-row scan rule unstated | — | D-668-1 row; §7.3; §7.4 item 4b; §9's recipe (`FIRST-wins`); §12 items 1 and 12 |
+| Codex 2 (P3) the `offsetof` fallback | — | §10 |
+| Codex 3 (P3) the extraction recipe's guard | — | §A.2 |
+
+Also applied in passing: R-W2-13..15 moved from proposals to §13.1, and the references to "§13.2's proposals"
+updated. The two leads the rulings record says are owed as labelled issues (the section-only root-scalar read; the
+custom-HopGrp read at other roots) are cited by number once filed (the rulings record holds them as owed).
+
+### Round 3 — disagreements
+
+- **Codex 1's severity, P2 → P3 (Opus).** The two readings differ only on a caller-supplied memory resource that
+  recovers after a failed placement; no verdict, C-ABI result or shipped behaviour depends on the choice. v0.4 still
+  chooses (the barrier, today's rule) and adds the three-call cell Codex asked for.
+- **Codex 2's premise, corrected (Opus).** The private members are nameable through `table_view_test_access`; what
+  blocks `offsetof` is that `table_view` is not guaranteed standard-layout. The conclusion (no `offsetof`
+  fallback) is applied.
 
 ### Round 2 (2026-12-01)
 
@@ -1820,19 +1935,31 @@ Every seed is below, verbatim, except `seed_div.xml`, which is tracked in the pa
 `research/reviews/scripts_100_gate_a/seed_div.xml` (body/trailer `NoT`, header `NoB` under `NoA` and `NoZ`). v0.2
 inlined only its own seeds and described v0.1's, which then lived only in a session scratchpad (Opus r2 N-2).
 
-**Extraction recipe** (run from the tree's root; writes both scripts and every seed of this note into `<dir>`):
+**Extraction recipe** (run from the tree's root; writes both scripts and every inlined seed of this note into
+`<dir>`, checks that the set it wrote is the one §A.2's table names, and checks that the tracked `seed_div.xml` is
+at `<P>`, the parent repository's `research/reviews/scripts_100_gate_a`):
 
 ```sh
-python3 -I - .specify/665-736-group-context.md <dir> <<'EOF'
+python3 -I - .specify/665-736-group-context.md <dir> <P> <<'EOF'
 import pathlib, re, sys
 t = pathlib.Path(sys.argv[1]).read_text()
 out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
+got = set()
 for name, body in re.findall(r'^`([\w.]+\.(?:py|xml))`[^\n]*:\n\n`{3}(?:python|xml)\n(.*?)`{3}', t, re.M | re.S):
-    (out / name).write_text(body); print(name)
+    (out / name).write_text(body); got.add(name); print(name)
+a2 = re.search(r'^### A\.2 .*?^### A\.3 ', t, re.M | re.S).group(0)
+table = a2[a2.index('\n| Axis |'):]
+table = table[:table.index('\n\n')]
+want = (set(re.findall(r'`(seed_\w+\.xml)`', table)) - {'seed_div.xml'}) | {'w2_census_v3.py', 'w2_orch_census_v3.py'}
+if got != want:
+    sys.exit(f'not this recipe: missing {sorted(want - got)}, unlisted {sorted(got - want)}')
+if not (pathlib.Path(sys.argv[3]) / 'seed_div.xml').is_file():
+    sys.exit('not this recipe: <P>/seed_div.xml is missing')
 EOF
 ```
 
-A run that writes fewer than the two scripts and the seeds this section lists is not this recipe.
+The recipe exits non-zero when the set it wrote differs from the table's seeds minus `seed_div.xml` plus the two
+scripts, or when `<P>/seed_div.xml` is missing (Codex r3 3). Known positive: the same run over a copy of this note with one seed block deleted exits non-zero.
 
 **Which seed is which axis's known positive.** A zero on a shipped dictionary is believed only if the seeds named for
 that axis report non-zero in the same invocation. Building this table for v0.3 found two v2 axes with no positive
