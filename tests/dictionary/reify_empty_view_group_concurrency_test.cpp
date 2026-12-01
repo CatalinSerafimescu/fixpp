@@ -8,7 +8,7 @@
 // skipped on a table with no entries.
 //
 // The T cells give each of two threads its own null handle and call one writer route in a loop on
-// the shared view. Pass: TSan reports nothing (on a lane without TSan they pass either way). The S
+// the shared view. Pass: TSan reports nothing; the race itself is reported only under TSan. The S
 // cells are single-threaded and observe the write through the OTHER null handle, so they fail on
 // every lane when a writer is restored.
 //
