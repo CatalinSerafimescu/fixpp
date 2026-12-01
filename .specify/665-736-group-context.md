@@ -874,8 +874,9 @@ A new file `tests/dictionary/test_w2_dedup_first_seen.cpp` in `dictionary_pure_t
    lane** — an unspecified order can coincide with the first — so the cell's first job is a base run per lane
    (clang/libstdc++, gcc/libstdc++, clang/libc++ on `linux-clang-libc++` (v0.7; analyze E5: tier 3 runs the
    `linux-clang-libc++*` lanes, whose `std::sort` differs), and MSVC at its `-k 0` build), recorded at Gate B with which shapes were
-   RED. The sweep's parameters are fixed by that run: the smallest set that is RED on the base on the CI's
-   libstdc++ lane. Until it runs, the RED is a reading. **If no shape is RED on the base on any Linux lane**
+   RED. R-W2-29: the sweep keeps every shape it runs, because the shapes RED on the base differ by lane and
+   trimming to one lane's set drops shapes RED only on another; each lane's RED set is in the verify record. Until it
+   runs, the RED is a reading. **If no shape is RED on the base on any Linux lane**
    (Opus N-13), the cell stays as a regression pin labelled green-on-base in the verify record, the MSVC base run
    is its second chance at a RED, and the RED moves to the helper: a direct cell on
    `detail::dedupe_message_fields` over a run long enough for introsort (many equal-tag `FieldRef`s with distinct
@@ -1413,11 +1414,9 @@ seeds may omit: the loaders refuse or skip an undeclared tag.
 ### 6.2 D-667-1 — the shape, and what it changes
 
 - `build_nested_subview` takes `Config cfg`; `nested_group_slices` passes `cfg_`.
-- **By construction afterwards:** a sub-table indexes a subset of one instance of a root that parsed, so it fits
-  the root's entry cap, and its nested instances fit the per-instance cap the root's read of the enclosing
-  instance already passed. The nested **entry-cap** leg of row 2 becomes unreachable through the getters and the
-  generated accessors; the **probe-budget** leg stays (100 research D7 witness (ii): a crafted cluster inside
-  one instance can exceed the sub-table's smaller per-build budget).
+- *(R-W2-26: the "by construction" bullet that stood here is deleted. A sub-table tokenises its instance slice
+  itself, so it need not index a subset of the root's entries: a Data value the root read whole can split into
+  more entries there.)*
 - **This is a C-ABI result change** (`[const §X.7]`: a call that returned `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` now returns
   `FIXPP_ERR_OK` with the instances). `message.h`'s row 2 and its "defensive" paragraph are amended and
   marked with W2's one C-ABI minor, 1.21 (S-R16 in the 108 rulings, which assumes 108 merges first; R-W2-5: whichever
@@ -2049,7 +2048,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -2077,6 +2076,11 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-22 — a component referenced twice inside one section group at one path: the section record takes the UNION of the references' required bits, as the message expansion does, at the revisit point, without re-walking; census `665S_COMPREF`; a RED cell | v0.7's open point (§2.5); scoped review of v0.7, Codex P1 1 | the replay's OR rule (§2.5, v0.8); §0 C16; §2.6 items 6e and 8's overwrite arm; `B-665-2`; §11.1 P6b; §12 item 12; §A `665S_COMPREF` |
 | R-W2-23 — analyze B2: each cell's base is the parent of the commit carrying its fix, with a `43b56978` reading for cross-decision cells; a ledger classing each cell RED / pin / control / new-API, applied in P0; the v0.7 bench parameters ratified | scoped review of v0.7, Codex P1 2 | §11.2 (the ledger); §11.1 P0 and its opening paragraph; §12 item 1; v0.7's "Not applied" paragraph removed; the bench half was already in §12 item 4 |
 | R-W2-24 — a visited component reference replays the component's cached direct-level projection (tags and intrinsic required bits) into the CURRENT accumulator with the current reference scope; census axis and seeds; RED cells per loader; reverse-order pin; deletion mutant | scoped review of v0.7, Codex P1 3 | D-665-2 row; §0 C16 and recipe 8; §2.1; §2.5 (the replay); §2.6 items 6d, 6e.3 and 8's two new arms; `B-665-2`; §10; §11.1 P6b; §12 item 12; §A `665S_COMPACC` and three seeds |
+| R-W2-25 — §2.6 item 9.1 as written is false against source (the framing and extra-pairs forms mark extra tags defined); the four stores join `canonical_dump`, the literals are re-derived on the unchanged library, and the two `W17Overload` whole-store cells assert the `defined_tags` set equations directly | P0 escalation | §2.6 item 9.1; P0b's test-only commit (the bench A tree stays commit 1) |
+| R-W2-26 — D-667-1 kept: a nested sub-table is built under the root's `Config`; a nested read can now answer `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` where the base answered OK, and the reverse, both recorded as BREAKING-behaviour under C-ABI 1.21; §6.2's "by construction" bullet deleted; the Data-split probe shape filed as its own issue | P2 escalation 1 | §6.2; `message.h` row 2 and the B&L at P11 |
+| R-W2-27 — the `message.h` "defensive" paragraph's removal and §7.4 item 3's adjustments (the Data-split construction; every request a multiple of the row size) accepted | P2 escalations 2 and 4 | §6.2; §7.4 item 3 |
+| R-W2-28 — the five D7-built cells that passed without testing their named condition re-targeted to a construction that still exercises it; their failure strings and the `d7_nested` helper comment corrected | P2 escalation 3 | §11.2's R-W2-28 row; the start of P4 |
+| R-W2-29 — §3.5 item 1's sweep keeps all its shapes; §13.1 gains R-W2-25..29; R-W2-26's §6.2 deletion applied; `offset_table.cpp`'s nested-build comment states the condition; `w2` appended to `capi_pure_tests` and `wire_dict_tests`; §11.2's R-W2-28 row accepted | P4 escalations | §3.5 item 1; §6.2; §13.1; `tests/capi` and `tests/wire` CMake files; the start of P5 |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 

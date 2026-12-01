@@ -485,3 +485,4 @@ set_tests_properties(wire_seed_hook_tests PROPERTIES
 # with `-L '^w2$'`. APPEND, at the end of the file, so it follows every LABELS setter for these
 # entries.
 set_property(TEST wire_pure_tests APPEND PROPERTY LABELS w2)
+set_property(TEST wire_dict_tests APPEND PROPERTY LABELS w2)

@@ -1010,8 +1010,10 @@ OffsetTable* OffsetTable::build_nested_subview(std::byte const* data, std::size_
         // bundled with the SAME dictionary's membership oracle, so this sub-
         // table can no longer resolve one from a different dictionary than
         // the other — see nested_group_slices()'s doc comment.
-        // W2 D-667-1 (fixpp#667): `cfg` is the root's, so the sub-table indexes a
-        // subset of a frame the root's caps already admitted.
+        // W2 D-667-1 (fixpp#667): the sub-table is built under the root's `cfg`. It
+        // tokenises the slice itself, so its entries need not be a subset of the
+        // root's (a Data value the root read whole can split here), and a nested
+        // read can meet a cap the root's read did not.
         // cppcheck-suppress-begin legacyUninitvar  -- placement new initialises table
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
         auto* table = ::new (mem) OffsetTable(fv, mr, cfg, hooks);

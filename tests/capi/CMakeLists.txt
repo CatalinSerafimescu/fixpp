@@ -846,3 +846,10 @@ set_property(TEST capi_public_roundtrip APPEND PROPERTY LABELS 103)
 set_property(TEST capi_099_route_set_oom_test APPEND PROPERTY LABELS 103)
 set_property(TEST capi_099_fixt_live_test APPEND PROPERTY LABELS 103)
 set_property(TEST capi_inbound_frame_dispositions APPEND PROPERTY LABELS 103)
+
+# W2 (.specify/665-736-group-context.md §2.6, the `w2` label): label w2 on each entry of this file
+# whose sources W2 edits (re-derive: `git diff --name-only origin/main..HEAD -- tests`, mapped
+# through compile_commands.json to targets and `ctest --show-only=json-v1` to entries). Select
+# with `-L '^w2$'`. APPEND, at the end of the file, so it follows every LABELS setter for these
+# entries.
+set_property(TEST capi_pure_tests APPEND PROPERTY LABELS w2)
