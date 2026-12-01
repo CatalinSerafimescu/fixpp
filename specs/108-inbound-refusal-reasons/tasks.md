@@ -487,7 +487,7 @@ RED: the branch is unpushed, and no labelled push happens between Phase 4a and P
 
 ### RED cells (write first)
 
-- [ ] T043 [P] [US1] `tests/wire/test_108_validator_value_checks.cpp` (`wire_dict_tests`; data-model E-4):
+- [X] T043 [P] [US1] `tests/wire/test_108_validator_value_checks.cpp` (`wire_dict_tests`; data-model E-4):
   - `ValueChecks108.EmptyValue_EveryType_Reason4` (an empty value of every datatype the stock dictionaries use, String,
     Boolean and the types folded into String included: 4, 371 = the tag): **RED-first** (base: 5, or accepted for the
     String-like types);
@@ -498,33 +498,33 @@ RED: the branch is unpushed, and no labelled push happens between Phase 4a and P
     format fault decides): **RED-first** (base: membership first, 2);
   - `ValueChecks108.UndefinedEmpty_Reason4` (spec D-8): **RED-first** (base: membership first, 0);
   - `ValueChecks108.DecimalOverflow_Reason5` (spec D-18): **control** (base: 5 through the "T009a" remap; teeth M-21).
-- [ ] T047 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C3a`). Read T043 on `$B`
+- [X] T047 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C3a`). Read T043 on `$B`
   (`wire_dict_tests` filtered to `*ValueChecks108.*`). Record kinds, reasons, counts.
-- [ ] T044 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc14_Validating` (TEST_P over
+- [X] T044 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc14_Validating` (TEST_P over
   FIX.4.2, FIX.4.4, FIXT.1.1; SC-002; User Story 1 scenarios 1 to 4): 14d (`55=` on a NewOrderSingle at N: 45=N, 372=D,
   371=55, 373=4, Text "Tag specified without a value", NextNumIn N + 1, no `fromApp`, Active), 14e (`54=Z`: 5, as today)
   and 14f (`7=X` on a ResendRequest: 6, 371=7; `43=X`: 6, 371=43), each asserting 45, 371, 372, 373, 58 and NextNumIn.
   **RED-first** for 14d and 14f; the 14e sub-case is a **pin** (base: 5). Add the 4 and 6 instances to T019 and
   T020.
-- [ ] T045 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`. Create `Refusal108.Precedence_EmptyValue` (contract C-9a "Pairs"), a TEST_P whose
+- [X] T045 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`. Create `Refusal108.Precedence_EmptyValue` (contract C-9a "Pairs"), a TEST_P whose
   parameter is the pair row and the session kind; this task instantiates the **validating** kind (the empty field a
   String-type or Boolean one, e.g. `58=`) for the rows at the in-sequence and admin leaves: E1 (`…/SendingTime`), E2 (`…/CompId`, an Active and a LogonReceived instance), E3 (`…/ResetSequenceReset`, a NewSeqNo above, an absent and a below instance, and `…/ResetSequenceResetGapDeadline`, with an Application that counts `fromAdmin` and a NewSeqNo below NextNumIn, the frame on which the two trees differ), KS (`…/KnobOffResetSequenceReset`), E10 (`…/GapFill`, a NewSeqNo above and a below instance), KG (`…/KnobOffGapFill`), E11 (`…/TestRequest`), E12 (`…/HeartbeatEmpty112`), E12m (`…/HeartbeatMismatchedTestReqId`), E13 (`…/ResendRequest`), E14 (`…/UnsupportedNoApplication`), E15 (`…/LogonNoApplication`), E16 (`…/LogonWithApplication`), E17 (`…/LogonReceived`). Each row sends
   its pair's frame, asserts the pair's "After" and "NextNumIn after" cells, and asserts the "Today" reading does not
   occur. **RED-first** (base: each pair's "Today" cell).
-- [ ] T046 [US1] Same file, the same TEST_P's validating instances at the sequence leaves (10a to 10p): E4 (`…/MsgSeqNumZero`), E5 (`…/TooHigh`), E5a (`…/TooHighHeartbeatPendingTestRequest`, an `answers` and an `earlier` instance), E5m (`…/TooHighHeartbeatMismatchedTestReqId`), E5b (`…/TooHighResendRequest`), E6 (`…/PossDupStage1`, an empty, an absent and an unparseable 122 instance), E6a (`…/PossDupOrigSendingTimeLater`), E7 (`…/TooLow`), E8 (`…/TooLowPossDup`, `…/TooHighPossDupResendOutstanding`, `…/KnobOffPossDup`), E8b (`…/PossDupApplication`), E9 (`…/TooHighResendOutstanding`), E9a (`…/HeartbeatEmpty112ResendOutstanding`, an `answers` and an `earlier` instance), E9b (`…/TooHighResendRequestResendOutstanding`), E9m (`…/HeartbeatMismatchedTestReqIdResendOutstanding`), E9n (`…/HeartbeatNoPendingResendOutstanding`), K1 (`…/KnobOffHeartbeatEmpty112`, an `answers` and an `earlier` instance), K1m (`…/KnobOffHeartbeatMismatchedTestReqId`), K1n (`…/KnobOffHeartbeatNoPending`), K2 (`…/KnobOffDelivery`), K2n (`…/KnobOffNoApplication`), E18 (`…/Overflow`).
+- [X] T046 [US1] Same file, the same TEST_P's validating instances at the sequence leaves (10a to 10p): E4 (`…/MsgSeqNumZero`), E5 (`…/TooHigh`), E5a (`…/TooHighHeartbeatPendingTestRequest`, an `answers` and an `earlier` instance), E5m (`…/TooHighHeartbeatMismatchedTestReqId`), E5b (`…/TooHighResendRequest`), E6 (`…/PossDupStage1`, an empty, an absent and an unparseable 122 instance), E6a (`…/PossDupOrigSendingTimeLater`), E7 (`…/TooLow`), E8 (`…/TooLowPossDup`, `…/TooHighPossDupResendOutstanding`, `…/KnobOffPossDup`), E8b (`…/PossDupApplication`), E9 (`…/TooHighResendOutstanding`), E9a (`…/HeartbeatEmpty112ResendOutstanding`, an `answers` and an `earlier` instance), E9b (`…/TooHighResendRequestResendOutstanding`), E9m (`…/HeartbeatMismatchedTestReqIdResendOutstanding`), E9n (`…/HeartbeatNoPendingResendOutstanding`), K1 (`…/KnobOffHeartbeatEmpty112`, an `answers` and an `earlier` instance), K1m (`…/KnobOffHeartbeatMismatchedTestReqId`), K1n (`…/KnobOffHeartbeatNoPending`), K2 (`…/KnobOffDelivery`), K2n (`…/KnobOffNoApplication`), E18 (`…/Overflow`).
   **RED-first** (base: each pair's "Today" cell). The BeginSeqNo(7)-absent instances of E5b, E9b and E13 are not
   validating (C-9a column 5a reads `O:4` at 10b2r, 10gr and 16cr): T055 owns them.
-- [ ] T046a [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (contract C-2.4; spec Edge Cases "An empty
+- [X] T046a [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (contract C-2.4; spec Edge Cases "An empty
   MsgSeqNum"): `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0` (a validating session, a frame with `34=`: Reject
   4, 371=34, 45=0, nothing consumed, NextNumIn and its persisted value unchanged, Active). **RED-first** (base: Reject 5,
   371=34, 45=0, nothing consumed; teeth M-54).
-- [ ] T047a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C3b`). Read T044 to T046a on
+- [X] T047a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C3b`). Read T044 to T046a on
   `$B` (`session_108_tests` filtered to `*Tc14_Validating*:*Precedence_EmptyValue*Validating*:*EmptyMsgSeqNum_Validating*`,
   the instance names the implementer chose). Record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T048 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The wire half: the cells T012's "rows 4,
+- [X] T048 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The wire half: the cells T012's "rows 4,
   4b" sub-list found on validating sessions in `tests/wire` (known positives
   `ValidatorEnumDomain.EmptyValueStringAcceptsViaBypassedEnumCheck` and
   `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm`, `tests/wire/validator_enum_domain_test.cpp`) and the
