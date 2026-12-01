@@ -18,14 +18,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fixpp/dict/dictionary.hpp>
 #include <fixpp/dict/error.hpp>
 #include <fixpp/dict/loader_policy.hpp>
 #include <fixpp/dict/orchestra_loader.hpp>
 #include <fixpp/dict/xml_loader.hpp>
+#include <fixpp/wire/parser.hpp>
 #include <memory_resource>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -36,6 +39,7 @@
 // unit test and the FR-023 rejection-witness test seam, same pattern as
 // tests/capi/capi_group_delimiter_ctx_test.cpp's W-11a include.
 #include "dictionary_internal.hpp"
+#include "support/frame_view_factory.hpp"
 
 namespace {
 
@@ -1353,4 +1357,335 @@ TEST(LoaderDisposition, GroupParentPathEdges) {
     std::unordered_map<std::uint16_t, std::uint16_t> cyclic{{100, 200}, {200, 100}};
     EXPECT_FALSE(group_parent_path(100, cyclic).has_value());
     EXPECT_FALSE(group_parent_path(100, {{100, 100}}).has_value()) << "self-parent is a cycle too.";
+}
+
+// ============================================================================
+// W2 D-665-1 (fixpp#665; .specify/665-736-group-context.md §2.4, §2.6 items 1-3):
+// `group_ctx_` is registered from the loaders' per-occurrence captures, so a count tag
+// a message reaches at two paths gets a context at each, with that occurrence's own
+// members. Each cell has an XML and an Orchestra form (the two loaders share the
+// capture state). Member sets are compared as sets (§2.5).
+// ============================================================================
+namespace {
+
+[[nodiscard]] std::set<std::uint16_t> as_set(std::span<std::uint16_t const> tags) {
+    return {tags.begin(), tags.end()};
+}
+
+// Loads `text` with `Loader`; a refusal fails the cell with the loader's message
+// (orchestra_parse_error derives from xml_parse_error).
+template <class Loader>
+[[nodiscard]] std::optional<fixpp::dict::Dictionary> load_or_report(std::string_view text,
+                                                                    std::pmr::memory_resource* mr) {
+    try {
+        return Loader{}.load_from_string(text, mr);
+    } catch (xml_parse_error const& e) {
+        ADD_FAILURE() << "the dictionary was refused: " << e.what();
+    }
+    return std::nullopt;
+}
+
+// Asserts that `(msg_type, path, no_tag)` has its own `group_ctx_` record with delimiter
+// `delimiter` and exactly `members`. `group_first_field_exact` first, because the
+// three-argument accessors fall back to the bare store on a context miss.
+void expect_ctx_record(fixpp::dict::table_view const& tv, std::string_view msg_type,
+                       std::span<std::uint16_t const> path, std::uint16_t no_tag,
+                       std::uint16_t delimiter, std::set<std::uint16_t> const& members,
+                       std::string_view what) {
+    auto const exact = tv.group_first_field_exact(msg_type, path, no_tag);
+    ASSERT_TRUE(exact.has_value()) << what << ": no group_ctx_ record at this key";
+    EXPECT_EQ(*exact, delimiter) << what << ": delimiter";
+    EXPECT_EQ(tv.group_first_field(msg_type, path, no_tag), delimiter) << what << ": delimiter";
+    EXPECT_EQ(as_set(tv.group_member_tags(msg_type, path, no_tag)), members) << what << ": members";
+}
+
+// ── §2.6 item 1 (bullet 2, shape C): NoB(800) under NoA(600) with {X(610)} and under
+// NoZ(700) with {Y(620)}, in one message.
+constexpr std::string_view kW2TwoDefinitionsXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoA' type='NUMINGROUP'/>)"
+    R"(<field number='601' name='A1' type='STRING'/>)"
+    R"(<field number='700' name='NoZ' type='NUMINGROUP'/>)"
+    R"(<field number='701' name='Z1' type='STRING'/>)"
+    R"(<field number='800' name='NoB' type='NUMINGROUP'/>)"
+    R"(<field number='610' name='X' type='STRING'/>)"
+    R"(<field number='620' name='Y' type='STRING'/>)"
+    R"(</fields><messages><message name='MMsg' msgtype='M' msgcat='app'>)"
+    R"(<field name='MsgType' required='N'/>)"
+    R"(<group name='NoA' required='N'><field name='A1' required='N'/>)"
+    R"(<group name='NoB' required='N'><field name='X' required='N'/></group></group>)"
+    R"(<group name='NoZ' required='N'><field name='Z1' required='N'/>)"
+    R"(<group name='NoB' required='N'><field name='Y' required='N'/></group></group>)"
+    R"(</message></messages></fix>)";
+
+constexpr std::string_view kW2OrchestraHead =
+    R"(<fixr:repository xmlns:fixr='http://fixprotocol.io/2020/orchestra/repository' )"
+    R"(name='FIX' version='FIX.Latest_EP303'><fixr:datatypes>)"
+    R"(<fixr:datatype name='String'/><fixr:datatype name='int'/>)"
+    R"(<fixr:datatype name='NumInGroup'/></fixr:datatypes>)";
+
+[[nodiscard]] std::string w2_two_definitions_orchestra() {
+    return std::string{kW2OrchestraHead} +
+           R"(<fixr:fields><fixr:field id='35' name='MsgType' type='String'/>)"
+           R"(<fixr:field id='600' name='NoA' type='NumInGroup'/>)"
+           R"(<fixr:field id='601' name='A1' type='String'/>)"
+           R"(<fixr:field id='700' name='NoZ' type='NumInGroup'/>)"
+           R"(<fixr:field id='701' name='Z1' type='String'/>)"
+           R"(<fixr:field id='800' name='NoB' type='NumInGroup'/>)"
+           R"(<fixr:field id='610' name='X' type='String'/>)"
+           R"(<fixr:field id='620' name='Y' type='String'/></fixr:fields><fixr:groups>)"
+           R"(<fixr:group id='6001' name='AGrp'><fixr:numInGroup id='600'/>)"
+           R"(<fixr:fieldRef id='601'/><fixr:groupRef id='6003'/></fixr:group>)"
+           R"(<fixr:group id='6002' name='ZGrp'><fixr:numInGroup id='700'/>)"
+           R"(<fixr:fieldRef id='701'/><fixr:groupRef id='6004'/></fixr:group>)"
+           R"(<fixr:group id='6003' name='BUnderA'><fixr:numInGroup id='800'/>)"
+           R"(<fixr:fieldRef id='610'/></fixr:group>)"
+           R"(<fixr:group id='6004' name='BUnderZ'><fixr:numInGroup id='800'/>)"
+           R"(<fixr:fieldRef id='620'/></fixr:group>)"
+           R"(</fixr:groups><fixr:messages><fixr:message id='1' name='MMsg' msgType='M'>)"
+           R"(<fixr:structure><fixr:fieldRef id='35'/><fixr:groupRef id='6001'/>)"
+           R"(<fixr:groupRef id='6002'/></fixr:structure></fixr:message></fixr:messages>)"
+           R"(</fixr:repository>)";
+}
+
+void check_two_definitions(fixpp::dict::Dictionary const& dict) {
+    auto const tv = dict.as_table_view();
+    std::array<std::uint16_t, 1> const under_a{600};
+    std::array<std::uint16_t, 1> const under_z{700};
+    expect_ctx_record(tv, "M", under_a, 800, 610, {610}, "NoB under NoA");
+    expect_ctx_record(tv, "M", under_z, 800, 620, {620}, "NoB under NoZ");
+}
+
+// ── §2.6 item 2 (bullet 1): NoN(900) = {Zf(901)}, one definition, under P1(600) and under
+// P2(700) in one message.
+constexpr std::string_view kW2TwoParentsXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='P1' type='NUMINGROUP'/>)"
+    R"(<field number='601' name='X1' type='STRING'/>)"
+    R"(<field number='700' name='P2' type='NUMINGROUP'/>)"
+    R"(<field number='701' name='X2' type='STRING'/>)"
+    R"(<field number='900' name='NoN' type='NUMINGROUP'/>)"
+    R"(<field number='901' name='Zf' type='STRING'/>)"
+    R"(</fields><components><component name='CN'>)"
+    R"(<group name='NoN' required='N'><field name='Zf' required='N'/></group>)"
+    R"(</component></components><messages><message name='MMsg' msgtype='M' msgcat='app'>)"
+    R"(<field name='MsgType' required='N'/>)"
+    R"(<group name='P1' required='N'><field name='X1' required='N'/>)"
+    R"(<component name='CN' required='N'/></group>)"
+    R"(<group name='P2' required='N'><field name='X2' required='N'/>)"
+    R"(<component name='CN' required='N'/></group>)"
+    R"(</message></messages></fix>)";
+
+[[nodiscard]] std::string w2_two_parents_orchestra() {
+    return std::string{kW2OrchestraHead} +
+           R"(<fixr:fields><fixr:field id='35' name='MsgType' type='String'/>)"
+           R"(<fixr:field id='600' name='P1' type='NumInGroup'/>)"
+           R"(<fixr:field id='601' name='X1' type='String'/>)"
+           R"(<fixr:field id='700' name='P2' type='NumInGroup'/>)"
+           R"(<fixr:field id='701' name='X2' type='String'/>)"
+           R"(<fixr:field id='900' name='NoN' type='NumInGroup'/>)"
+           R"(<fixr:field id='901' name='Zf' type='String'/></fixr:fields><fixr:groups>)"
+           R"(<fixr:group id='6001' name='P1Grp'><fixr:numInGroup id='600'/>)"
+           R"(<fixr:fieldRef id='601'/><fixr:groupRef id='6003'/></fixr:group>)"
+           R"(<fixr:group id='6002' name='P2Grp'><fixr:numInGroup id='700'/>)"
+           R"(<fixr:fieldRef id='701'/><fixr:groupRef id='6003'/></fixr:group>)"
+           R"(<fixr:group id='6003' name='NGrp'><fixr:numInGroup id='900'/>)"
+           R"(<fixr:fieldRef id='901'/></fixr:group>)"
+           R"(</fixr:groups><fixr:messages><fixr:message id='1' name='MMsg' msgType='M'>)"
+           R"(<fixr:structure><fixr:fieldRef id='35'/><fixr:groupRef id='6001'/>)"
+           R"(<fixr:groupRef id='6002'/></fixr:structure></fixr:message></fixr:messages>)"
+           R"(</fixr:repository>)";
+}
+
+[[nodiscard]] std::vector<std::byte> w2_raw_frame(std::string const& body) {
+    std::string const nine = "9=" + std::to_string(body.size()) + "\x01";
+    std::string const full = "8=FIX.4.4\x01" + nine + body + "10=000\x01";
+    std::vector<std::byte> out(full.size());
+    std::memcpy(out.data(), full.data(), full.size());
+    return out;
+}
+
+// Reads `parent`'s one instance from the frame, then that instance's nested NoN(900), and
+// returns the values of Zf(901) in NoN's instances.
+[[nodiscard]] std::vector<std::string> nested_non_values(fixpp::dict::table_view const& tv,
+                                                         std::vector<std::byte> const& buf,
+                                                         std::uint16_t parent) {
+    std::vector<std::string> out;
+    auto const fv = fixpp::wire::test::make_frame_view(buf);
+    if (!fv.has_value()) {
+        ADD_FAILURE() << "make_frame_view failed";
+        return out;
+    }
+    std::pmr::monotonic_buffer_resource arena;
+    fixpp::wire::MessageView<fixpp::wire::access_mode::Index> const mv{
+        *fv, &arena, fixpp::wire::dict_hooks::for_table_view(tv)};
+    auto const outer = mv.offsets().group_slices(parent);
+    if (outer.size() != 1U) {
+        ADD_FAILURE() << "group " << parent << ": " << outer.size() << " instances, want 1";
+        return out;
+    }
+    auto const ctx = fixpp::wire::group_context{.msg_type = "M"}.pushed(parent);
+    auto const nested =
+        mv.offsets().nested_group_slices(outer[0].data, outer[0].len, std::uint16_t{900}, ctx);
+    for (auto const& s : nested.slices) {
+        auto const z = fixpp::wire::get({s.data, s.len}, std::uint16_t{901}, fv->token());
+        out.emplace_back(z.has_value() ? std::string{z->as_string()} : std::string{"<no 901>"});
+    }
+    return out;
+}
+
+void check_two_parents(fixpp::dict::Dictionary const& dict) {
+    auto const tv = dict.as_table_view();
+    std::array<std::uint16_t, 0> const root{};
+    std::array<std::uint16_t, 1> const under_p1{600};
+    std::array<std::uint16_t, 1> const under_p2{700};
+    expect_ctx_record(tv, "M", root, 600, 601, {601, 900}, "P1");
+    expect_ctx_record(tv, "M", root, 700, 701, {701, 900}, "P2");
+    expect_ctx_record(tv, "M", under_p1, 900, 901, {901}, "NoN under P1");
+    expect_ctx_record(tv, "M", under_p2, 900, 901, {901}, "NoN under P2");
+
+    auto const buf = w2_raw_frame(
+        "35=M\x01"
+        "600=1\x01"
+        "601=a\x01"
+        "900=1\x01"
+        "901=b\x01"
+        "700=1\x01"
+        "701=c\x01"
+        "900=1\x01"
+        "901=d\x01");
+    // P1's read is the positive control: an empty P2 read cannot pass for a broken read.
+    EXPECT_EQ(nested_non_values(tv, buf, 600), (std::vector<std::string>{"b"}))
+        << "P1's instance, read through its nested NoN";
+    EXPECT_EQ(nested_non_values(tv, buf, 700), (std::vector<std::string>{"d"}))
+        << "P2's instance, read through its nested NoN";
+}
+
+// ── §2.6 item 3 (the FR-023 sweep, §2.4): P(500) = {X(510)} at the root, with no nested
+// group, and Q(400) = {Qd(410), P{X, N(300){Zz(310)}}}; both declaration orders.
+constexpr std::string_view kW2SweepXmlHead =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='400' name='Q' type='NUMINGROUP'/>)"
+    R"(<field number='410' name='Qd' type='STRING'/>)"
+    R"(<field number='500' name='P' type='NUMINGROUP'/>)"
+    R"(<field number='510' name='X' type='STRING'/>)"
+    R"(<field number='300' name='N' type='NUMINGROUP'/>)"
+    R"(<field number='310' name='Zz' type='STRING'/>)"
+    R"(</fields><messages><message name='MMsg' msgtype='M' msgcat='app'>)"
+    R"(<field name='MsgType' required='N'/>)";
+constexpr std::string_view kW2SweepXmlRootP =
+    R"(<group name='P' required='N'><field name='X' required='N'/></group>)";
+constexpr std::string_view kW2SweepXmlQ =
+    R"(<group name='Q' required='N'><field name='Qd' required='N'/>)"
+    R"(<group name='P' required='N'><field name='X' required='N'/>)"
+    R"(<group name='N' required='N'><field name='Zz' required='N'/></group></group></group>)";
+
+[[nodiscard]] std::string w2_sweep_xml(bool root_p_first) {
+    std::string xml{kW2SweepXmlHead};
+    xml += root_p_first ? kW2SweepXmlRootP : kW2SweepXmlQ;
+    xml += root_p_first ? kW2SweepXmlQ : kW2SweepXmlRootP;
+    xml += R"(</message></messages></fix>)";
+    return xml;
+}
+
+[[nodiscard]] std::string w2_sweep_orchestra(bool root_p_first) {
+    std::string xml =
+        std::string{kW2OrchestraHead} +
+        R"(<fixr:fields><fixr:field id='35' name='MsgType' type='String'/>)"
+        R"(<fixr:field id='400' name='Q' type='NumInGroup'/>)"
+        R"(<fixr:field id='410' name='Qd' type='String'/>)"
+        R"(<fixr:field id='500' name='P' type='NumInGroup'/>)"
+        R"(<fixr:field id='510' name='X' type='String'/>)"
+        R"(<fixr:field id='300' name='N' type='NumInGroup'/>)"
+        R"(<fixr:field id='310' name='Zz' type='String'/></fixr:fields><fixr:groups>)"
+        R"(<fixr:group id='6001' name='PRoot'><fixr:numInGroup id='500'/>)"
+        R"(<fixr:fieldRef id='510'/></fixr:group>)"
+        R"(<fixr:group id='6002' name='PNested'><fixr:numInGroup id='500'/>)"
+        R"(<fixr:fieldRef id='510'/><fixr:groupRef id='6003'/></fixr:group>)"
+        R"(<fixr:group id='6003' name='NGrp'><fixr:numInGroup id='300'/>)"
+        R"(<fixr:fieldRef id='310'/></fixr:group>)"
+        R"(<fixr:group id='6004' name='QGrp'><fixr:numInGroup id='400'/>)"
+        R"(<fixr:fieldRef id='410'/><fixr:groupRef id='6002'/></fixr:group>)"
+        R"(</fixr:groups><fixr:messages><fixr:message id='1' name='MMsg' msgType='M'>)"
+        R"(<fixr:structure><fixr:fieldRef id='35'/>)";
+    xml += root_p_first ? R"(<fixr:groupRef id='6001'/><fixr:groupRef id='6004'/>)"
+                        : R"(<fixr:groupRef id='6004'/><fixr:groupRef id='6001'/>)";
+    xml += R"(</fixr:structure></fixr:message></fixr:messages></fixr:repository>)";
+    return xml;
+}
+
+void check_sweep_shape(fixpp::dict::Dictionary const& dict) {
+    auto const tv = dict.as_table_view();
+    std::array<std::uint16_t, 2> const q_p{400, 500};
+    expect_ctx_record(tv, "M", q_p, 300, 310, {310}, "N under [Q, P]");
+}
+
+}  // namespace
+
+TEST(LoaderDisposition, W2CountTagWithTwoDefinitionsUnderTwoParents) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const dict = load_or_report<fixpp::dict::XmlLoader>(kW2TwoDefinitionsXml, &mr);
+    ASSERT_TRUE(dict.has_value());
+    check_two_definitions(*dict);
+}
+
+TEST(LoaderDisposition, W2CountTagWithTwoDefinitionsUnderTwoParentsOrchestra) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const dict =
+        load_or_report<fixpp::dict::OrchestraLoader>(w2_two_definitions_orchestra(), &mr);
+    ASSERT_TRUE(dict.has_value());
+    check_two_definitions(*dict);
+}
+
+TEST(LoaderDisposition, W2CountTagUnderTwoParentsIsAMemberOfBoth) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const dict = load_or_report<fixpp::dict::XmlLoader>(kW2TwoParentsXml, &mr);
+    ASSERT_TRUE(dict.has_value());
+    check_two_parents(*dict);
+}
+
+TEST(LoaderDisposition, W2CountTagUnderTwoParentsIsAMemberOfBothOrchestra) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const dict = load_or_report<fixpp::dict::OrchestraLoader>(w2_two_parents_orchestra(), &mr);
+    ASSERT_TRUE(dict.has_value());
+    check_two_parents(*dict);
+}
+
+TEST(LoaderDisposition, W2SweepPerOccurrenceRootPFirst) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const dict = load_or_report<fixpp::dict::XmlLoader>(w2_sweep_xml(true), &mr);
+    ASSERT_TRUE(dict.has_value());
+    check_sweep_shape(*dict);
+}
+
+TEST(LoaderDisposition, W2SweepPerOccurrenceNestedPFirst) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const dict = load_or_report<fixpp::dict::XmlLoader>(w2_sweep_xml(false), &mr);
+    ASSERT_TRUE(dict.has_value());
+    check_sweep_shape(*dict);
+}
+
+TEST(LoaderDisposition, W2SweepPerOccurrenceRootPFirstOrchestra) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const dict = load_or_report<fixpp::dict::OrchestraLoader>(w2_sweep_orchestra(true), &mr);
+    ASSERT_TRUE(dict.has_value());
+    check_sweep_shape(*dict);
+}
+
+TEST(LoaderDisposition, W2SweepPerOccurrenceNestedPFirstOrchestra) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    auto const dict = load_or_report<fixpp::dict::OrchestraLoader>(w2_sweep_orchestra(false), &mr);
+    ASSERT_TRUE(dict.has_value());
+    check_sweep_shape(*dict);
 }
