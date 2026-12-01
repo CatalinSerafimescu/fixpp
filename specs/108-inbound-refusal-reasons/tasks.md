@@ -417,58 +417,58 @@ unmapped), the reason travels with 107's mark to its claim, and an unsupported M
 
 ### RED cells (write first)
 
-- [ ] T031 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 17; User Story 1 scenario 6):
+- [X] T031 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 17; User Story 1 scenario 6):
   `Refusal108.AdminVeto_ReasonFromError` (a TestRequest at N vetoed with `wire_field_value_out_of_range`: Reject 45=N,
   372=1, 373=5, no 371, no 58, no Heartbeat, NextNumIn N + 1, Active) and `Refusal108.AdminVeto_UnmappedError_Reason99`
   (373=99 and no 58 on FIX.4.4; on FIX.4.2 and FIX.4.3 no 373 and Text "Other"). S-R48: the veto site writes no Text,
   so 58 appears only where the shaping drops 373. Add the 99 instance to T019 and the
   veto Reject to T020's kinds. **RED-first** (base: 373=3).
-- [ ] T032 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (rows 25, 26): `Refusal108.LogoutVeto_RejectCarriesReason` (a Logout vetoed with
+- [X] T032 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (rows 25, 26): `Refusal108.LogoutVeto_RejectCarriesReason` (a Logout vetoed with
   a named error: the best-effort Reject's 373 is the mapped reason) and `Refusal108.MarkVeto_OwedRejectCarriesReason` (a
   too-high Logout vetoed with a named error, its mark claimed later by another frame's ending: the owed Reject carries
   that reason, after the Logout as 107 R27/R28 route it). **RED-first** (base: 373=3).
-- [ ] T033 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (row 19; FR-015; C-3.5): `Refusal108.SequenceResetVeto_DerivedReason_NotApplied`:
+- [X] T033 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (row 19; FR-015; C-3.5): `Refusal108.SequenceResetVeto_DerivedReason_NotApplied`:
   a Reset-mode SequenceReset vetoed with a named error: the reset not applied, NextNumIn not consumed, the Reject's 373 the
   mapped reason. **RED-first** (base: 373=3).
-- [ ] T034 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (row 23; FR-007; C-5.1; User Story 1 scenario 7): `Refusal108.Unsupported_Undefined_Reason11`
+- [X] T034 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (row 23; FR-007; C-5.1; User Story 1 scenario 7): `Refusal108.Unsupported_Undefined_Reason11`
   (no Application; a MsgType the judging dictionary does not define: Reject 373=11, no 371),
   `Refusal108.Unsupported_Defined_Bmr380Is3` (defined, FIX.4.2 and above, FIXT.1.1 included: 35=j, 45, 372, 380=3) and
   `Refusal108.Unsupported_Fix41_TextReject` (below FIX.4.2: a Reject, Text "Unsupported message type", C-1's shape); each
   consumed and persisted. Add 11 and the BusinessMessageReject to T019 and T020. **RED-first** (base:
   373=3).
-- [ ] T035 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (rows 24a, 24b; C-5.2; spec D-12): `Refusal108.DupLogonNoApplication_Reason99` (373=99
+- [X] T035 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (rows 24a, 24b; C-5.2; spec D-12): `Refusal108.DupLogonNoApplication_Reason99` (373=99
   on FIX.4.4; Text "Other", no 373, on FIX.4.2 and FIX.4.3): **RED-first** (base: 373=3). Row 24a: the cell
   `git grep -n DupLogon -- tests` finds with an Application registered, or if none, new
   `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`: **pin** (base: delivered to `fromApp`). Read
   `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (`tests/session/fsm_matrix_witness_test.cpp`) as a
   **pin**: it counts one Reject and stays Active, unmodified.
-- [ ] T036 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 28 pin, unmodified: `ApplicationBusinessReject.FromAppReject_EmitsBusinessMessageReject_NotSessionReject`
+- [X] T036 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 28 pin, unmodified: `ApplicationBusinessReject.FromAppReject_EmitsBusinessMessageReject_NotSessionReject`
   (`tests/session/test_application_business_reject.cpp`; the `fromApp` veto keeps BusinessMessageReject 380=0, spec D-1).
-- [ ] T037 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C2`). Read T031 to T036 on `$B`; record kinds, reasons and counts.
+- [X] T037 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C2`). Read T031 to T036 on `$B`; record kinds, reasons and counts.
 
 ### Re-pins (before the code)
 
-- [ ] T038 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 17, 19, 23, 25, 26 (373=3)" and "row 24's no-Application leg"
+- [X] T038 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 17, 19, 23, 25, 26 (373=3)" and "row 24's no-Application leg"
   sub-lists found (known positive: `tests/session/test_admin_emit_toadmin_coverage.cpp`'s 373=3 discriminator), re-pinned
   to the mapped reason, 11, 380=3 or 99. Each re-pin is listed with its binary and filter.
 
 ### Implementation
 
-- [ ] T039 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (research D3; FR-006; SC-005): remove
+- [X] T039 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (research D3; FR-006; SC-005): remove
   the reasonless `emit_session_reject_` overload; `inbound_reject_best_effort_leaf_` takes a `reason` with no default;
   every call site T009 listed names its 373.
-- [ ] T040 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-5; research D2, D4; C-3.1): `on_inbound_active_from_admin_failed_` writes
+- [X] T040 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-5; research D2, D4; C-3.1): `on_inbound_active_from_admin_failed_` writes
   `wire_error_to_session_reject_reason(cb_r.error())` (not for `app_callback_threw`), no 371, C-1.2's Text;
   `peer_logout_mark` gains a veto reason *(proposed `veto_reason`)* set with `vetoed`; the owed record's `reject` outcome
   gains the same beside `ref`; every claim site passes it to `inbound_reject_best_effort_leaf_`. 107's routing (which
   Rejects are written, when) is unchanged. The Reset-mode veto in `on_inbound_active_sequence_reset_` passes the mapped
   reason, and its comment that says the reset is applied is corrected (FR-015). Re-read T013 for the
   `Session` layout.
-- [ ] T041 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-9; research D10): `on_inbound_active_unsupported_` per E-9's table, judged by
+- [X] T041 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-9; research D10): `on_inbound_active_unsupported_` per E-9's table, judged by
   the session dictionary or, on FIXT, the frame's route; `build_inbound_business_reject_` gains the BusinessRejectReason,
   the `fromApp` veto passing 0; 35=A in Active with no Application draws 99. The comment "reason=3 unsupported message
   type" (019) names "108 D10 supersedes 019 …".
-- [ ] T042 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T038 GREEN; T009 re-run at
+- [X] T042 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T038 GREEN; T009 re-run at
   the head shows no call site passing 3 and no implicit reason (SC-005). Comment-claim check. Commit `H3`; `codegraph
   sync`.
 
