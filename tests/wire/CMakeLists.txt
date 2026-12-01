@@ -478,3 +478,10 @@ set_tests_properties(wire_seed_hook_tests PROPERTIES
   LABELS "100;wire;capi;session"
   ENVIRONMENT "FIXPP_WIRE_CONFORMANCE_DIR=${WIRE_CONFORMANCE_DIR};TSAN_OPTIONS=halt_on_error=1 suppressions=${CMAKE_SOURCE_DIR}/tools/tsan/asio.supp"
   TIMEOUT 300)
+
+# W2 (.specify/665-736-group-context.md §2.6, the `w2` label): label w2 on each entry of this file
+# whose sources W2 edits (re-derive: `git diff --name-only origin/main..HEAD -- tests`, mapped
+# through compile_commands.json to targets and `ctest --show-only=json-v1` to entries). Select
+# with `-L '^w2$'`. APPEND, at the end of the file, so it follows every LABELS setter for these
+# entries.
+set_property(TEST wire_pure_tests APPEND PROPERTY LABELS w2)

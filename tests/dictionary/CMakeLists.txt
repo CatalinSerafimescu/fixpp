@@ -642,6 +642,42 @@ if(TARGET fixpp_codegen_generate)
   set_tests_properties(dictionary_reify_shared_empty_view_concurrency_test PROPERTIES
     LABELS "dictionary;tsan")
 
+  # W2 D-736-1 (`.specify/665-736-group-context.md` §1.5): threads, a TSan target. Defined
+  # outside FIXPP_REIFY_STANDALONE, whose foreach would add a whole-binary entry: the cells share
+  # one process-wide view, so each runs in its own process, as its own entry. A filter that
+  # matches nothing runs zero tests and exits 0, so each entry must print the one-test PASSED
+  # line; a pass expression makes ctest ignore the exit code, so the fail expression catches a
+  # failed assertion or a sanitizer report.
+  add_executable(dictionary_reify_empty_view_group_concurrency_test
+    reify_empty_view_group_concurrency_test.cpp)
+  add_dependencies(dictionary_reify_empty_view_group_concurrency_test fixpp_codegen_generate)
+  target_link_libraries(dictionary_reify_empty_view_group_concurrency_test PRIVATE
+    fixpp_dictionary
+    GTest::gtest
+    GTest::gtest_main
+  )
+  target_include_directories(dictionary_reify_empty_view_group_concurrency_test PRIVATE
+    "${_REIFY_CODEGEN_INC}"
+    "${CMAKE_SOURCE_DIR}/tests")
+  target_compile_definitions(dictionary_reify_empty_view_group_concurrency_test PRIVATE
+    "FIXPP_DICT_DATA_DIR=\"${FIXPP_DICT_DATA_DIR}\"")
+  foreach(_cell IN ITEMS
+      GroupReadOnTwoNullHandles
+      GroupSlicesStatusOnDisjointTags
+      SetGroupContextThroughOffsets
+      NestedGroupSlicesThroughOffsets
+      StoredContextNotSeenThroughTheOtherHandle
+      GroupSlicesStatusCachesNoRow
+      NestedGroupSlicesCachesNoRow)
+    add_test(NAME dictionary_reify_empty_view_group_concurrency_test_${_cell}
+      COMMAND dictionary_reify_empty_view_group_concurrency_test
+        --gtest_filter=ReifyEmptyViewGroupConcurrency.${_cell})
+    set_tests_properties(dictionary_reify_empty_view_group_concurrency_test_${_cell} PROPERTIES
+      LABELS "dictionary;tsan;736;w2"
+      PASS_REGULAR_EXPRESSION "\\[  PASSED  \\] 1 test\\."
+      FAIL_REGULAR_EXPRESSION "FAILED|ThreadSanitizer|AddressSanitizer|runtime error:")
+  endforeach()
+
   # 066-dict-backed-inbound-parse T008: label override so `ctest -L 066`
   # (and the T021/T022 coverage-index / completeness audit) picks these up.
   set_tests_properties(dictionary_reify_membership_identity_test PROPERTIES
