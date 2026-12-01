@@ -63,9 +63,19 @@ old answer is re-pinned in the commit before the code, and named in tasks.
   `git grep -nE '35=\\x01' -- tests/session tests/capi`; each hit read for an Active frame on a session without a
   validator that expected a dispatch.
 - The precedence pairs (contract C-9a's pair table): for each pair, the cells that pin its later step (C-9's pin for
-  that row, and `git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session tests/capi` for an empty 52) are read for a frame of the pair's shape (an empty field; a 35=3 with a stale 52; a PossDup Logout with an
-  unparseable 52) that asserts the later step's old answer. Known positive: an established-session cell that expects
-  Reject 10 for an empty 52 (B-009-3's witness).
+  that row, and C-9a's leaf pins) are read for a frame of the pair's shape that asserts the later step's old answer,
+  one sub-list per shape, each found by the base's answer for it (S-R45):
+  - an empty value, an empty 52 included. The base answers an Active frame with an empty 52, MsgType not 3 or 5, with
+    Guard (3)'s Reject 10, the Logout and the end on both session kinds (`Session::inbound_sending_time_ok_` reads an
+    empty 52 as absent; the validator types 52 as String and tests a required field's presence, so the gate passes it).
+    `git grep -nE '373.{0,6}10|reason.{0,20}== *10\b|SessionRejectReason.{0,12}10\b' -- tests/session tests/capi`, each
+    hit read for an Active frame with an empty 52 (known positive `SendingTimeIntegration.MissingSendingTimeInActiveRejects`,
+    an absent 52 on the same branch, kept), then `git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session tests/capi`
+    (known positive `AcceptorLogonSendingTimeTest.Cell5_Empty52_RejectReason10_NoLogout`, a Logon, not owned). Their
+    zero proves nothing on its own: a field-list builder can write `52=`, and the full ctest is the backstop;
+  - a 35=3 with a stale or empty 52 (base: persisted): the rows 7, 18 sub-list above, read for that shape;
+  - a PossDup Logout with a parseable 122 and an absent, empty or unparseable 52 (base: stage 1 falls through and the
+    Logout is processed): the row 12 sub-list above, read for that shape.
 - Row 6a (an absent 49 or 56 → Reject 1, FR-026): not a grep, since a frame builder can omit a field in many ways.
   Run the touched session binaries with step 5c in place (C-4's method) and read every cell that fails having sent a
   frame without 49 or 56. Prove the run can report: seed one cell that omits 56 on a session without a validator; the

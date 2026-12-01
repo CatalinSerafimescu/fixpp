@@ -22,6 +22,24 @@ a pending TestRequest, a registered Application or the MsgType is split by that 
 class (i) below. `own_logout_on_the_wire_()` is
 not a leaf: it is a dimension the grid reads for every pair (contract C-9a's recipe, step 5).
 
+**The helpers' branches** (S-R45). A helper that a branch awaits or calls before its own ending is read the same way,
+and each ending of the helper is a leaf of that branch, split by what selects it (the frame, the state, a knob). The
+helpers: `resend_gap_deadline_` (awaited after step 9a's outcome, and before Arm C's and RC#1's Reject; also at the
+validate gate and at the head of `on_inbound_active_out_of_sequence_`), `apply_inbound_sequence_reset` (NewSeqNo above,
+below, or absent or equal to NextNumIn), `answer_resend_request_` (BeginSeqNo(7) absent), `on_inbound_active_too_high_logout_`
+(the immediate acknowledgement, the mark, or a mark already pending) and `answer_pending_test_request_`. Re-derive the
+set from each sub-arm's body: every call to a `Session` member that can write a frame, end the session or return before
+the branch's own ending. **Known positive**: leaf 10hc, which
+`TooHighLogoutState103.SecondTooHighLogoutWhilePending_IgnoredOneBoundAckPastTheFirstS`
+(`tests/session/test_103_too_high_logout_state.cpp`) reaches on the base; the table before S-R45 listed 10ha as "103's
+mark" only, and a derivation that does not list 10hc is broken. Negative control: Arm D (10c2) awaits no deadline, so it
+has no deadline leaf. Not split, by class (i): a pending mark's claim (`claim_peer_logout_none_` at step 12, and the
+claims inside `send_ending_logout_`, the receipt sub-arm and the identity arm), whose owed Reject (class row 26) a
+vetoed mark selects. The mark and its veto are an earlier frame's `fromAdmin` result, and the owed Reject is written
+once, by whichever claims the mark first or by the bound at its deadline (`acknowledge_peer_logout_` reads the veto): a
+refusal that ends the session claims it (the identity arm, FR-013; Guard (3)'s `send_ending_logout_`), and one that
+keeps the session up leaves the mark pending for the next claimant or the bound.
+
 **One leaf per outcome** (Gate A round 4). A leaf whose Answer cell names more than one outcome is split into one leaf,
 and so one grid row, per outcome. An outcome is an ending of the frame's handling (the session ended or kept, a frame
 written or not, the frame delivered or not, NextNumIn moved or not) that the branch selects from the frame (its fields,
@@ -53,19 +71,26 @@ list 10b1m and 10m2 is broken.
 | 6 | **SendingTime** (Guard (3)), unless 35=5 | `sending_time_reject` | 35=3 checked; the clock condition removed; now ahead of steps 7 and 8 |
 | 7 | **CompID** (`check_comp_id`): a present 49 or 56 that differs (an absent one is step 5c's) | Active: `identity_refused`; LogonReceived: silent ending | moved behind step 6; was silent |
 | 8 | 105's ending-response test (a wait armed from Active, 35=5) | `ending_response` | — (the identity wait never reaches it: step 3a) |
-| 9a | Reset-mode SequenceReset, sequence validation on | `sequence_reset` (`fromAdmin` with an Application; a veto draws a Reject; else applied) | the veto's reason (E-5) |
+| 9a | Reset-mode SequenceReset, sequence validation on, NewSeqNo above NextNumIn | `sequence_reset`: `fromAdmin` with an Application (a veto draws a Reject, then 9ad's test); else `apply_inbound_sequence_reset` sets NextNumIn to NewSeqNo and ends a resend outstanding | the veto's reason (E-5) |
+| 9an | the same, NewSeqNo absent, unparseable or equal to NextNumIn | `fromAdmin` with an Application (a veto as 9a's); nothing applied, nothing written; then 9ad's test | the veto's reason (E-5) |
+| 9ar | the same, NewSeqNo below NextNumIn | `fromAdmin` with an Application (a veto as 9a's); else `apply_inbound_sequence_reset`'s Reject 5 with 371=36 (class row 20), not consumed; then 9ad's test | the veto's reason (E-5) |
+| 9ad | after 9an, 9ar or a veto's Reject: the resend gap deadline (`resend_gap_deadline_`: a resend outstanding, its bound passed, no wait armed; a 35=4 never takes the helper's return at NextNumIn) | the deadline's Logout ("ResendRequest unanswered") through `send_ending_logout_`, an R-2 ending, after the leaf's own outcome (`fromAdmin` called; row 20's or the veto's Reject written) | — (S-R45) |
 | 9b | Reset-mode SequenceReset, sequence validation off | `sequence_reset`: `fromAdmin` with an Application (a veto draws a Reject), the reset not applied, NextNumIn unchanged (028 S6) | the veto's reason (E-5) |
 | 10a | Guard (4): MsgSeqNum missing, unparseable or 0 | silent ending (row 8) | — |
 | 10b | too high, no resend outstanding, sequence validation on: `too_high`, whose branches are 10b1 to 10b4 | — | — |
 | 10b1a | Heartbeat, a TestRequest pending, 112 empty or the pending id (`answers`) | the TestRequest cleared; on to 10b4 | — |
 | 10b1e | the same, 112 an earlier TestRequest's id of this connection (`earlier`) | the TestRequest kept pending; on to 10b4 | — |
 | 10b1m | the same, any other 112 (`mismatch`) | `end_session_silently_` inside `answer_pending_test_request_`: the session ends silently (unless an ending wait armed from Active is open, `ending_in_progress_()`); no ResendRequest, AwaitingResend not entered | — |
-| 10b2 | ResendRequest | answered (`answer_resend_request_`, not in sequence: nothing consumed), then on to 10b4; a failed answer has recorded Disconnected. Not split: the failure is a fault (the recipe's class (ii)), and steps 5a to 5c refuse before the answer is attempted, so both outcomes are pre-empted alike | — |
-| 10b3a | Logout, the bound usable | `on_inbound_active_too_high_logout_`: 103's mark, then 10b4 | — |
+| 10b2 | ResendRequest, BeginSeqNo(7) present | answered (`answer_resend_request_`, not in sequence: nothing consumed), then on to 10b4; a failed answer has recorded Disconnected. Not split: the failure is a fault (the recipe's class (ii)), and steps 5a to 5c refuse before the answer is attempted, so both outcomes are pre-empted alike | — |
+| 10b2r | ResendRequest, BeginSeqNo(7) absent (`answer_resend_request_`'s presence test) | Reject 1 with 371=7 (class row 22), nothing consumed; then on to 10b4 | — (S-R45) |
+| 10b3a | Logout, the bound usable, no mark pending | `on_inbound_active_too_high_logout_`: 103's mark, then 10b4 | — |
 | 10b3b | Logout, with T = 0, no clock, a Logout in flight, or a close or stop begun | acknowledged at once (`acknowledge_peer_logout_`), 10b4 not reached | — |
+| 10b3c | Logout, the bound usable, a mark already pending (the gap filled below the mark's number, then a further too-high Logout) | `on_inbound_active_too_high_logout_` sets no mark and calls no `fromAdmin`; on to 10b4 | — (S-R45) |
 | 10b4 | every frame that reaches it | AwaitingResend entered, fixpp's ResendRequest from NextNumIn; the frame not processed | — |
 | 10c | 43=Y, not 35=4: stage 1 (`on_inbound_active_poss_dup_`, E-8), whose refusing branches on the base are 10c1 and 10c2; a frame it passes goes on to `check_inbound` (in sequence, or 10d to 10q) | — | the 52 leg refuses (a parseable 122 with an absent, empty or unparseable 52, E-8). It is not a leaf: on the base that frame falls through to the leaf its number selects, so the 52 leg is column 10c's growth in contract C-9a (pairs S1 to S5, W10); 122's states per E-8 |
-| 10c1 | Arm C: 122 absent, empty or unparseable | Reject 1 naming 122 (after 108: 4 for an empty 122, 6 for an unparseable one), consumed; the session up | per E-8 |
+| 10c1 | Arm C: 122 absent, empty or unparseable, the resend gap deadline not due | Reject 1 naming 122 (after 108: 4 for an empty 122, 6 for an unparseable one), consumed; the session up | per E-8 |
+| 10c1d | Arm C or RC#1 (122 absent, empty or unparseable), not 35=5, the resend gap deadline due (`resend_gap_deadline_`, awaited first: off NextNumIn or a 35=A, a resend outstanding past its bound, no wait armed) | the deadline's Logout through `send_ending_logout_`, an R-2 ending; nothing consumed, no Reject | — (S-R45) |
+| 10c1dr | the same, 35=5 | 107's receipt sub-arm with the deadline's Logout, without `fromAdmin` (107 R7, row D8c): the event, Disconnected, the reset under the knob | — (S-R45) |
 | 10c2 | Arm D: 122 and 52 parse, 122 later than 52 | Reject 10 naming 122, then the Logout | — |
 | — | `check_inbound` refuses → `out_of_sequence` (`on_inbound_active_out_of_sequence_`), whose branches are 10d to 10q, in its order | — | — |
 | 10d | overflow (`store_seqnum_overflow`) | silent Disconnected; the error returned | — |
@@ -76,9 +101,11 @@ list 10b1m and 10m2 is broken.
 | 10fa | a TestRequest pending, `answers` | cleared | — |
 | 10fe | a TestRequest pending, `earlier` | kept pending | — |
 | 10fm | a TestRequest pending, `mismatch` | the silent ending inside `answer_pending_test_request_` (as 10b1m) | — |
-| 10g | ResendRequest above NextNumIn, sequence validation on | answered (`answer_resend_request_`), no second ResendRequest; a failed answer as 10b2's, not split | — |
-| 10ha | Logout above NextNumIn, sequence validation on, the bound usable | 103's mark (`on_inbound_active_too_high_logout_`); no second ResendRequest | — |
+| 10g | ResendRequest above NextNumIn, sequence validation on, BeginSeqNo(7) present | answered (`answer_resend_request_`), no second ResendRequest; a failed answer as 10b2's, not split | — |
+| 10gr | the same, BeginSeqNo(7) absent | Reject 1 with 371=7 (class row 22), nothing consumed; no second ResendRequest | — (S-R45) |
+| 10ha | Logout above NextNumIn, sequence validation on, the bound usable, no mark pending | 103's mark (`on_inbound_active_too_high_logout_`); no second ResendRequest | — |
 | 10hb | the same, with T = 0, no clock, a Logout in flight, or a close or stop begun | acknowledged at once | — |
+| 10hc | as 10ha, a mark already pending | ignored: no mark, no `fromAdmin`, nothing written, no advance | — (S-R45) |
 | 10i | 43=Y, sequence validation off, a Logout above NextNumIn | 107 R10: the receipt sub-arm with the plain reply, `fromAdmin`, Disconnected, the reset under the knob | — |
 | 10j | 43=Y, an admin MsgType (`is_admin_msgtype`: 0, 1, 2, 3, 4, 5) that 10f to 10i did not take | ignored; no advance | — |
 | 10k1 | 43=Y, any other MsgType (an application one, or 35=A), `redeliver_poss_dup` on and an Application | redelivered to `fromApp` (a veto dropped; a throw or a late parse failure closes); no advance | — |
@@ -91,7 +118,8 @@ list 10b1m and 10m2 is broken.
 | 10p | below NextNumIn, no 43=Y, any other frame | the too-low Logout (Arm B) through `send_ending_logout_`, the R-2 wait | — (1409 under the option, E-10) |
 | 10q | any other refusal (the sequence mutex drained by the session's own teardown) | silent Disconnected | — |
 | — | in sequence: `note_inbound_advance_` | — | — |
-| 11a | GapFill, sequence validation on | `gap_fill` (E-7): the +1 persisted, then NewSeqNo applied | `fromAdmin` added; a veto refuses NewSeqNo |
+| 11a | GapFill, sequence validation on, NewSeqNo absent, or not below NextNumIn after the +1 | `gap_fill` (E-7): the +1 persisted, then NewSeqNo applied (equal: nothing more) | `fromAdmin` added; a veto refuses NewSeqNo |
+| 11ar | the same, NewSeqNo present and below NextNumIn after the +1 | `gap_fill`: the +1 persisted, then `apply_inbound_sequence_reset`'s Reject 5 with 371=36 (class row 20); NewSeqNo not applied | as 11a (S-R45: the leaf) |
 | 11b | GapFill, sequence validation off | `gap_fill`: `fromAdmin` with an Application, the +1 persisted, NewSeqNo not applied (028 S7) | — |
 | 12 | Logout | `logout` | — |
 | 13 | **Reject** (35=3): E-7's single parse — the record, then, in Active with an Application, `fromAdmin` | veto → `from_admin_failed` (E-5); else on to step 15 | early return replaced; record and `fromAdmin` new |
@@ -102,14 +130,15 @@ list 10b1m and 10m2 is broken.
 | 16ae | Active: Heartbeat, a TestRequest pending, `earlier` | kept pending; the persist | — |
 | 16am | Active: Heartbeat, a TestRequest pending, `mismatch` | the silent ending inside `answer_pending_test_request_`; no persist | — |
 | 16b | Active: TestRequest | `test_request` | — |
-| 16c | Active: ResendRequest | `resend_request` | — |
+| 16c | Active: ResendRequest, BeginSeqNo(7) present | `resend_request` | — |
+| 16cr | Active: ResendRequest, BeginSeqNo(7) absent | `resend_request`: the advance persisted, then Reject 1 with 371=7 (class row 22) | — (S-R45) |
 | 16d | Active, no Application, a MsgType `is_admin_msgtype` excludes (an application MsgType, or 35=A) | `unsupported` (E-9) | the answer per E-9 |
 | 16e | Active, an Application, the same MsgTypes | `fromApp` | — |
 | 17 | the persist (LogonReceived: every frame past step 15) | return | — |
 
-The resend outstanding that 10e, 10f, 10g, 10h and 10n test is entered only by 10b4 (re-derive:
+The resend outstanding that 9ad, 10c1d, 10e, 10f, 10g, 10h and 10n test is entered only by 10b4 (re-derive:
 `git grep -n 'enter_awaiting_resend(' -- src/session`), so with sequence validation off no resend is outstanding:
-10e never fires, and an off-NextNumIn frame takes 10d, 10f or 10i to 10m. A step-4 or step-7 failure while `own_logout_on_the_wire_()` holds is absorbed (W-8; S-R18), NextNumIn kept; that
+10c1d, 10c1dr and 10e never fire, and an off-NextNumIn frame takes 10d, 10f or 10i to 10m. A step-4 or step-7 failure while `own_logout_on_the_wire_()` holds is absorbed (W-8; S-R18), NextNumIn kept; that
 predicate is wider than the `ending_in_progress_()` that `end_session_silently_` tests today (E-14), so during
 `close()`'s phase-1 Logout, where only the wider one holds, the base ends the session at the frame and 108 absorbs
 (contract C-9a recipe step 5(b), window (b3)). Every Reject an IN

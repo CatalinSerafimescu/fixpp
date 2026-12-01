@@ -203,6 +203,12 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   `git grep -n 'logout_in_flight_ = true' -- src/session`). Known positives: the leaf splits 10b1a/10b1e/10b1m and
   10m1/10m2; the grid's pairs B2, W1, W3 and W10; the write inside `run_logout_phase1`. Record whether the regenerated
   grid equals the contract's; any cell that differs goes to the orchestrator before Phase 2.
+  S-R45 (docs pass, re-read before ticking): E-1 now reads the helpers' branches (known positive: leaf 10hc), giving the
+  leaves 9an, 9ar, 9ad, 10b2r, 10b3c, 10c1d, 10c1dr, 10gr, 10hc, 11ar and 16cr, and C-9a's grid was regenerated from them
+  cell by cell (the moves are new instances of pairs E3, E5b, E9b, E10, E13, R3, S2 and W14, and pair A's cells). Re-run
+  the derivation against the amended recipe; read on `$B` the helpers' leaf pins C-9a "Leaf pins" names; write the two
+  new pins it names, `Refusal108.Leaf10b3c_TooHighLogoutMarkPending_ResendRequestNoMark` and
+  `Refusal108.Leaf11ar_GapFillNewSeqNoBelow_Reject5` (**pin**: GREEN on the base).
 - [ ] T012 [P] Census C-3, the cells that pin an IN row's old answer, one sub-list per quickstart C-3 bullet,
   each with its known positive shown first:
   - rows 4, 4b (empty and format → 5; empty String accepted), with `tests/wire/conformance/w014_validate.csv`: known
@@ -224,8 +230,24 @@ assert over. Each census first shows its known positive. **Blocks every later ph
     `tests/session/conformance/tc_reject_test.cpp`;
   - an empty MsgType (`35=\\x01`): each hit read for an Active frame on a session without a validator that expected a
     dispatch;
-  - the precedence pairs' later steps (C-9a pair table, and `git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session
-    tests/capi`): known positive, an established-session cell that expects Reject 10 for an empty 52 (B-009-3's witness);
+  - the precedence pairs' later steps (C-9a pair table), one sub-list per frame shape (S-R45, re-derived from the base's
+    answer; quickstart C-3):
+    - an empty value, an empty 52 included (owners T048a for validating sessions, T057 for sessions without a
+      validator). The base answers an Active frame whose 52 is empty and whose MsgType is not 3 or 5 with Guard (3)'s
+      Reject 10, the Logout and the end, on both session kinds: `Session::inbound_sending_time_ok_` reads an empty 52 as
+      absent, and the validator types 52 as String (`field_type_from_data_type`) and tests a required field's presence
+      (`OffsetTable::find`), so the gate passes it. Recipe by that answer:
+      `git grep -nE '373.{0,6}10|reason.{0,20}== *10\b|SessionRejectReason.{0,12}10\b' -- tests/session tests/capi`, each
+      hit read for an Active frame with an empty 52; known positive `SendingTimeIntegration.MissingSendingTimeInActiveRejects`
+      (an absent 52 takes the same branch; read and kept, since an absent 52 is not an empty value). Then
+      `git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session tests/capi`; known positive
+      `AcceptorLogonSendingTimeTest.Cell5_Empty52_RejectReason10_NoLogout` (a Logon, not an E-1 frame: read, not owned).
+      A zero from both proves nothing on its own (a field-list builder can write `52=`); the full ctest is the backstop,
+      and a cell found there goes to the orchestrator;
+    - a 35=3 with a stale or empty 52 (base: persisted, 35=3 exempt from the gate and Guard (3)): the rows 7, 18
+      sub-list's hits read for that shape (owner T066);
+    - a PossDup Logout with a parseable 122 and an absent, empty or unparseable 52 (base: stage 1 falls through and the
+      Logout is processed): the row 12 sub-list's hits read for that shape (owner T109);
   - FIXT11's 1409 values (`git grep -nE 'FIXT11' -- tests/dictionary tests/wire tools`): known positive
     `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row;
   - the C ABI error map: `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
@@ -471,11 +493,12 @@ RED: the branch is unpushed, and no labelled push happens between Phase 4a and P
   T020.
 - [ ] T045 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`. Create `Refusal108.Precedence_EmptyValue` (contract C-9a "Pairs"), a TEST_P whose
   parameter is the pair row and the session kind; this task instantiates the **validating** kind (the empty field a
-  String-type or Boolean one, e.g. `58=`) for the rows at the in-sequence and admin leaves: E1 (`…/SendingTime`), E2 (`…/CompId`, an Active and a LogonReceived instance), E3 (`…/ResetSequenceReset`), KS (`…/KnobOffResetSequenceReset`), E10 (`…/GapFill`), KG (`…/KnobOffGapFill`), E11 (`…/TestRequest`), E12 (`…/HeartbeatEmpty112`), E12m (`…/HeartbeatMismatchedTestReqId`), E13 (`…/ResendRequest`), E14 (`…/UnsupportedNoApplication`), E15 (`…/LogonNoApplication`), E16 (`…/LogonWithApplication`), E17 (`…/LogonReceived`). Each row sends
+  String-type or Boolean one, e.g. `58=`) for the rows at the in-sequence and admin leaves: E1 (`…/SendingTime`), E2 (`…/CompId`, an Active and a LogonReceived instance), E3 (`…/ResetSequenceReset`, a NewSeqNo above, an absent and a below instance, and `…/ResetSequenceResetGapDeadline`, with an Application that counts `fromAdmin` and a NewSeqNo below NextNumIn, the frame on which the two trees differ), KS (`…/KnobOffResetSequenceReset`), E10 (`…/GapFill`, a NewSeqNo above and a below instance), KG (`…/KnobOffGapFill`), E11 (`…/TestRequest`), E12 (`…/HeartbeatEmpty112`), E12m (`…/HeartbeatMismatchedTestReqId`), E13 (`…/ResendRequest`), E14 (`…/UnsupportedNoApplication`), E15 (`…/LogonNoApplication`), E16 (`…/LogonWithApplication`), E17 (`…/LogonReceived`). Each row sends
   its pair's frame, asserts the pair's "After" and "NextNumIn after" cells, and asserts the "Today" reading does not
   occur. **RED-first** (base: each pair's "Today" cell).
 - [ ] T046 [US1] Same file, the same TEST_P's validating instances at the sequence leaves (10a to 10p): E4 (`…/MsgSeqNumZero`), E5 (`…/TooHigh`), E5a (`…/TooHighHeartbeatPendingTestRequest`, an `answers` and an `earlier` instance), E5m (`…/TooHighHeartbeatMismatchedTestReqId`), E5b (`…/TooHighResendRequest`), E6 (`…/PossDupStage1`, an empty, an absent and an unparseable 122 instance), E6a (`…/PossDupOrigSendingTimeLater`), E7 (`…/TooLow`), E8 (`…/TooLowPossDup`, `…/TooHighPossDupResendOutstanding`, `…/KnobOffPossDup`), E8b (`…/PossDupApplication`), E9 (`…/TooHighResendOutstanding`), E9a (`…/HeartbeatEmpty112ResendOutstanding`, an `answers` and an `earlier` instance), E9b (`…/TooHighResendRequestResendOutstanding`), E9m (`…/HeartbeatMismatchedTestReqIdResendOutstanding`), E9n (`…/HeartbeatNoPendingResendOutstanding`), K1 (`…/KnobOffHeartbeatEmpty112`, an `answers` and an `earlier` instance), K1m (`…/KnobOffHeartbeatMismatchedTestReqId`), K1n (`…/KnobOffHeartbeatNoPending`), K2 (`…/KnobOffDelivery`), K2n (`…/KnobOffNoApplication`), E18 (`…/Overflow`).
-  **RED-first** (base: each pair's "Today" cell).
+  **RED-first** (base: each pair's "Today" cell). The BeginSeqNo(7)-absent instances of E5b, E9b and E13 are not
+  validating (C-9a column 5a reads `O:4` at 10b2r, 10gr and 16cr): T055 owns them.
 - [ ] T046a [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (contract C-2.4; spec Edge Cases "An empty
   MsgSeqNum"): `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0` (a validating session, a frame with `34=`: Reject
   4, 371=34, 45=0, nothing consumed, NextNumIn and its persisted value unchanged, Active). **RED-first** (base: Reject 5,
@@ -496,8 +519,9 @@ RED: the branch is unpushed, and no labelled push happens between Phase 4a and P
   T049 because T049 moves it (the re-pins-before-the-code rule): the remaining validating-session hits of T012's "rows 4,
   4b" sub-list, the validating arm of
   `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (`7=` → 4, `7=X` → 6;
-  B-103-5), and the validating side of the "precedence pairs' later steps" sub-list (an established-session cell that
-  expects Reject 10 for an empty 52 now expects 4). Each re-pin is listed with its binary and filter. Commit T048's and
+  B-103-5), and the validating hits of T012's "an empty value" precedence sub-list (S-R45: the base answers an Active empty 52
+  with Guard (3)'s Reject 10 and the Logout on a validating session too, since the gate passes it; such a cell now
+  expects Reject 4 and the session up; T012 found none at `13917459`, and the sub-list's backstop is the full ctest). Each re-pin is listed with its binary and filter. Commit T048's and
   T048a's re-pins (`H4a`): Phase 4a's head, RED by S-R38 until T049.
 
 ---
@@ -570,7 +594,9 @@ labelled push happens between Phase 5a and Phase 5b (S-R38).
 - [ ] T056 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4a`). Read T051 to T054a on
   `$B`; record kinds, reasons, counts.
 - [ ] T055 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: instantiate `Refusal108.Precedence_EmptyValue`'s **non-validating** kind for every row of
-  T045 and T046 (E2's instance with an absent 56 and an empty field is 5b × 5c). **RED-first**
+  T045 and T046 (E2's instance with an absent 56 and an empty field is 5b × 5c), and the non-validating-only
+  BeginSeqNo(7)-absent instances (S-R45): E5b (`…/TooHighResendRequestBeginSeqNoAbsent`), E9b
+  (`…/TooHighResendRequestResendOutstandingBeginSeqNoAbsent`), E13 (`…/ResendRequestBeginSeqNoAbsent`). **RED-first**
   (base: each pair's "Today" cell).
 - [ ] T056a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4b`). Read T055 on `$B`;
   record kinds, reasons, counts.
@@ -581,7 +607,9 @@ labelled push happens between Phase 5a and Phase 5b (S-R38).
   session without a validator through the scan and the gate: the "rows 4, 4b" sub-list's non-validating hits
   (`tests/capi` included: a C session is non-validating by default); the non-validating empty arm of
   `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (`7=` → 4; `7=X` still
-  answered as 7=1, B-103-5); and the "empty MsgType" sub-list's hits. Each re-pin is listed with its binary and filter.
+  answered as 7=1, B-103-5); the non-validating hits of T012's "an empty value" precedence sub-list (S-R45: base,
+  Reject 10 and the Logout for an empty 52; after, Reject 4; T012 found none at `13917459`); and the "empty MsgType"
+  sub-list's hits. Each re-pin is listed with its binary and filter.
 - [ ] T057a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The non-validating side of the
   "precedence pairs' later steps" sub-list, committed before T059 because T059 moves it (the re-pins-before-the-code
   rule). Each re-pin is listed with its binary and filter.
@@ -658,7 +686,7 @@ record and the advance only.
   MsgType): **RED-first** (base: 35=3 exempt). `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10` (row 7's 35=5
   half, F-5): **pin** (base: processed, no Reject 10; teeth M-18).
 - [ ] T064 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108.Precedence_InboundRejectStale52` (TEST_P; contract C-9a pairs; teeth M-30),
-  one row per pair: R1 (`…/MsgSeqNumZero`), R2 (`…/TooHigh`), R3 (`…/PossDupStage1`, an instance per base reading), R4
+  one row per pair: R1 (`…/MsgSeqNumZero`), R2 (`…/TooHigh`), R3 (`…/PossDupStage1`, an instance per base reading, the resend gap deadline's at 10c1d among them, S-R45), R4
   (`…/TooLow`), R5 (`…/TooLowPossDup`), R6 (`…/TooHighResendOutstanding`), R7 (`…/LogonReceived`), R8 (`…/Overflow`), R9
   (`…/GapDeadline`), RK (`…/KnobOff`), RKn (`…/KnobOffNoApplication`). Each sends a 35=3 with a stale 52 in its pair's
   shape and asserts the pair's "After" and "NextNumIn after". **RED-first** (base: each pair's "Today" cell).
@@ -668,8 +696,8 @@ record and the advance only.
 
 - [ ] T066 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 7, 18" sub-list (known positive
   `CapiC7Witness.Row6_InboundRejectTrafficKeepsTheSessionUp`) and SC-009's recipe found, re-pinned to the inbound Reject
-  being logged, delivered and checked; the cells of the "precedence pairs' later steps" sub-list that send a 35=3 with a
-  stale 52. Each re-pin is listed with its binary and filter.
+  being logged, delivered and checked; the cells of T012's "a 35=3 with a stale or empty 52" precedence sub-list (S-R45: base, persisted; after, Reject 10
+  for a stale 52 and Reject 4 for an empty one). Each re-pin is listed with its binary and filter.
 
 ### Implementation
 
@@ -977,8 +1005,8 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
 - [ ] T106 [US4] Pins, unmodified (`tests/session/test_inbound_poss_dup_validation.cpp`): row 9's
   `PossDupValidationTest.ArmC_MissingOrigSendingTime` and row 11's `PossDupValidationTest.ArmD_OrigSendingTimeAfter52`.
 - [ ] T107 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (as T105): `Refusal108.Precedence_PossDupLogoutUnparseable52` (TEST_P; teeth M-16's
-  second arm), one row per pair: S1 (`…/TooLow`, validation on and off), S2 (`…/TooHighResendOutstanding`, a mark and a
-  T = 0 instance), S3 (`…/Overflow`), S4 (`…/GapDeadlineAbove`), S5 (`…/KnobOffAbove`); each asserts its pair's "After" and
+  second arm), one row per pair: S1 (`…/TooLow`, validation on and off), S2 (`…/TooHighResendOutstanding`, a mark, a
+  T = 0 and a mark-pending instance, S-R45), S3 (`…/Overflow`), S4 (`…/GapDeadlineAbove`), S5 (`…/KnobOffAbove`); each asserts its pair's "After" and
   "NextNumIn after". **RED-first** (base: each pair's "Today" cell).
 - [ ] T108 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C10`). Read T104 to T107 on `$B` (the pins in
   `session_inbound_poss_dup_validation` with their filter); record kinds, reasons, counts.
@@ -987,8 +1015,8 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
 
 - [ ] T109 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "row 10" (known positive
   `AdminEmitToAdminCoverageTest.Reject_021RC1_Malformed122`) and "row 12" (known positive
-  `PossDupValidationTest.AdminPossDup_OutOfRangeSendingTime_FallsThrough`) sub-lists found, and the precedence pins that
-  send a PossDup Logout with an unusable 52, each re-pinned with its binary and filter.
+  `PossDupValidationTest.AdminPossDup_OutOfRangeSendingTime_FallsThrough`) sub-lists found, and the cells of T012's "a PossDup Logout with an unusable 52" precedence sub-list (S-R45: base, stage 1 falls through
+  and the Logout is processed; after, Reject 1, 4 or 6 naming 52), each re-pinned with its binary and filter.
 
 ### Implementation
 
@@ -1074,7 +1102,7 @@ ending (D-23). The windows are Phase 12a's.
   SendingTime failure (base: 35=3 exempt) — **control** (teeth M-25).
 - [ ] T117 [US2] Same TEST_P, the Guard (3) rows: W2 (`…/StaleSendingTimeWrongCompId`, in (b3) also LogonReceived), W11
   (`…/InboundRejectStale52MsgSeqNumZero`), W12 (`…/InboundRejectStale52PossDupArmD`), W13 (`…/InboundRejectStale52TooLow`),
-  W14 (`…/InboundRejectStale52GapDeadline`). Kinds as T116 (teeth M-42).
+  W14 (`…/InboundRejectStale52GapDeadline`, a 10e1 and a 10c1d instance, S-R45). Kinds as T116 (teeth M-42).
 - [ ] T120a [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11b`). Read T113 and T117 on
   `$B`; record each sub-case and row with its window, timing, kind and base reading.
 
@@ -1595,7 +1623,8 @@ One build or ctest at a time throughout.
   re-pinned or a pin). Each first shows its known positive.
 - [ ] T221 T017's list re-read at the head (`$T`, `linux-clang-debug`), plus every pin task's cells: T021, T035, T036,
   T044 (its 14e sub-case), T052, T053, T054, T054a, T063, T071, T082, T090, T097 (its validating non-Logout instances),
-  T106, T112 (`Refusal108.RejectNumberedBeforeLogout_CloseDuringStore`), T130 and the absorption pins T084a keeps. Every
+  T106, T112 (`Refusal108.RejectNumberedBeforeLogout_CloseDuringStore`), T130, the absorption pins T084a keeps, and the
+  helpers' leaf pins C-9a "Leaf pins" names (S-R45; T011 read them on the base and wrote the two new ones). Every
   pin passes with its assertions unmodified (FR-022; SC-009); `git diff origin/main...HEAD -- <each pin's file>` shows no
   edit to a pin's assertions.
 - [ ] T222 B&L checks in the parent, each with its self-test or a seeded miss first: PARENT
