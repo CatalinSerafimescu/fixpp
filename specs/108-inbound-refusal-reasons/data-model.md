@@ -297,7 +297,7 @@ For a Logout frame: no reply Logout, no `fromAdmin`, no reset; the session stays
 | application | no | any | Reject 11, no 371 |
 | application | yes | FIX.4.2 and above | BusinessMessageReject 380=3 |
 | application | yes | below FIX.4.2 | Reject, Text "Unsupported message type" |
-| A (Logon while Active) | — | any | Reject 99 (row 24, OUT; D-12) |
+| A (Logon while Active) | — | any | Reject 99 (row 24b, IN; D-12; with an Application, row 24a, OUT, F-3) |
 
 `build_inbound_business_reject_` gains the BusinessRejectReason; the `fromApp` veto passes 0 (D-1).
 
@@ -333,8 +333,7 @@ that copies one is the peer's, answered as any inbound Reject).
   is a local, not a member.
 - `SessionConfig` (public): one `bool` (E-10). Re-derive the size pins before and after (quickstart C-5):
   `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader|ending_wait_state|peer_logout_mark)\)' -- include src tests bench`,
-  and the same for each by-value holder of a type that grows (`SessionConfig` is held by value in `Session`, in
-  `ConfigBundle` and in the C ABI's session-config wrapper in `src/capi/capi_internal.hpp`; re-derive the holders with
+  and the same for each by-value holder of a type that grows (re-derive the holders with
   `git grep -nE 'SessionConfig [a-z_]+;' -- include src`). Known positive for the grep's form: the same pattern with
   `OffsetTable::Config` finds its test-side pin in `tests/wire/offset_table_test.cpp`; a run that does not find it is
   broken, and a zero for 108's types proves nothing without it. Then a full `-k 0` build (T214's), the instrument of

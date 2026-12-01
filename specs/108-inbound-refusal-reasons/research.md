@@ -5,12 +5,14 @@ built or run: every "today" statement is **read, not run**, and the plan's RED c
 numbers: every site is named by its function, and every enumeration by the recipe that re-derives it.
 
 Inputs: [spec.md](spec.md) (its Clarifications, three sessions of 2026-12-01), the parent repository's
-`decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md` (owner answers, S-R1 to S-R37: S-R29 to S-R32 ruled at Gate A round 2, S-R31 applied after it, S-R33 at round 3, S-R34 after its scoped edit, S-R35 at round 5, S-R36 on `/tasks`'s proposals, S-R37 on `/speckit-analyze`'s findings), and the findings
+`decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md` (owner answers, S-R1 to S-R44: S-R29 to S-R32 ruled at Gate A round 2, S-R31 applied after it, S-R33 at round 3, S-R34 after its scoped edit, S-R35 at round 5, S-R36 on `/tasks`'s proposals, S-R37 on `/speckit-analyze`'s findings, S-R38 on the re-analyze's D1, S-R39 to S-R43 on the checklist audit, S-R44 on the third `/speckit-analyze`'s findings), and the findings
 `research/findings/s3-q2-q3-reject-fromadmin-empty-value-2026-11-27.md`,
 `research/findings/s3-rederive-738-734-684-727-refusal-class-2026-12-01.md` and
 `research/findings/w2-b96-scope-and-b106-overlap-2026-12-01.md` (parent repository).
 
 ## Findings that shape the decisions
+
+Outside this file these are cited as "research finding F-n"; a bare F-n is a follow-up in spec.md's "Out of scope".
 
 - **F-1. Every session Reject goes through one of two builders, both reached from `Session`.**
   `Session::build_inbound_reject_` (every inbound-fed Reject: `emit_session_reject_`'s two overloads,
@@ -102,7 +104,9 @@ needed and the spec did not quote.
 Read in `reference-engines/quickfix-cpp/src/C++/Session.cpp` at the checkout the spec cites:
 `Session::generateReject(const Message&, int err, int field)`, `Session::generateReject(const Message&, const
 std::string&)` and the two `populateRejectReason` overloads.
-- RefSeqNum(45): set whenever the rejected frame carries a non-empty MsgSeqNum, on every BeginString.
+- RefSeqNum(45): set whenever the rejected frame carries a non-empty MsgSeqNum, on every BeginString. fixpp writes
+  45=0 for an empty 34 (as the base does), because FIX44 declares RefSeqNum required on the Reject message: a
+  pre-existing departure from C++, kept and listed in spec.md's departures (S-R44).
 - **BeginString ≥ FIX.4.2** (a string comparison, so FIXT.1.1 counts as above): RefMsgType(372) when non-empty;
   SessionRejectReason(373) when the BeginString is above FIX.4.2, or is FIX.4.2 and the reason is at most 11
   (`SessionRejectReason_INVALID_MSGTYPE`). **No other value test**: on FIX.4.3 C++ writes any reason.

@@ -4,7 +4,7 @@
 
 **Input**: the feature specification `specs/108-inbound-refusal-reasons/spec.md` with its Clarifications (three
 sessions of 2026-12-01: the owner's answers, rulings S-R1 to S-R9, and the spec-phase rulings S-R10 to S-R13 with this
-spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R35, S-R29 to S-R32 being round 2's (S-R31 applied after round 2), S-R33 round 3's, S-R34 its scoped edit's and S-R35 round 5's; then S-R36 on `/tasks`'s proposals and S-R37 on `/speckit-analyze`'s findings, applied to this bundle). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
+spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R35, S-R29 to S-R32 being round 2's (S-R31 applied after round 2), S-R33 round 3's, S-R34 its scoped edit's and S-R35 round 5's; then S-R36 on `/tasks`'s proposals and S-R37 on `/speckit-analyze`'s findings, S-R38 on the re-analyze's D1, S-R39 to S-R43 on the checklist audit and S-R44 on the third `/speckit-analyze`'s findings, applied to this bundle). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
 the findings F-1–F-18 are in [research.md](research.md), the entities and their order in
 [data-model.md](data-model.md), the observable rules (C-1 to C-9, with the class table and its cells) in
 [contracts/inbound-refusal-reasons-108.md](contracts/inbound-refusal-reasons-108.md), and validation in

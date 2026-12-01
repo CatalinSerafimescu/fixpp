@@ -6,14 +6,15 @@ description: "Task list for 108-inbound-refusal-reasons"
 
 **Input**: the Gate-A-converged bundle `specs/108-inbound-refusal-reasons/` (head `0e569f6d`, "Gate A converged (loop 2
 round 3)"): spec.md (US1 to US7, FR-001 to FR-026, SC-001 to SC-010, the class table, defaults D-1 to D-23, Out of scope
-F-1 to F-9), plan.md (Summary, Constitution Check, Project Structure, "B&L and brain", "## Gate A"), research.md (F-1 to
+follow-ups F-1 to F-9), plan.md (Summary, Constitution Check, Project Structure, "B&L and brain", "## Gate A"), research.md (research findings F-1 to
 F-18, D1 to D19, Supersession, Risks R1 to R7), data-model.md (E-1 to E-16), contracts/inbound-refusal-reasons-108.md
 (C-1 to C-8, C-9's class table with its cells and kinds, C-9a's precedence grid and pair table) and quickstart.md
-(§1 censuses, §2 RED on the base, §3 cells by step, §4 mutants M-1 to M-54, §5 scope, §6 benches, §7 close-out).
+(§1 censuses, §2 RED on the base, §3 cells by step, §4 mutants M-1 to M-55, §5 scope, §6 benches, §7 close-out).
 Binding rulings: PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md`,
-S-R1 to S-R38, under the owner's end-to-end delegation of 2026-12-01 (S-R36: `/tasks`'s proposed cells; S-R37: the
+S-R1 to S-R44, under the owner's end-to-end delegation of 2026-12-01 (S-R36: `/tasks`'s proposed cells; S-R37: the
 `/speckit-analyze` remediation, which split Phases 4, 5, 8 and 12 into sub-phases and kept every task ID, adding
-suffixed IDs; S-R38: Phases 4 and 5 split cells-then-code). **Base**: `43b56978` (107 merged), where the bundle
+suffixed IDs; S-R38: Phases 4 and 5 split cells-then-code; S-R39 to S-R43: the checklist audit; S-R44: the third
+`/speckit-analyze`'s fixes). **Base**: `43b56978` (107 merged), where the bundle
 was read.
 
 **Tests are mandatory (TDD, Article VII §3, §4).** Inside every story phase the order is: RED cells (written first,
@@ -648,7 +649,9 @@ record and the advance only.
   `Refusal108.InboundReject_LateParseFailure_RecordFieldsAbsent` (TEST_P: no Application, the record with its fields
   absent and the session up; an Application in Active, the record then the late-parse close
   (`close_on_late_parse_failure_`, 093 contract C-3 I-4); the rig of
-  `TooLowPeerLogout107.LateParseFailure_NoReset`). The record is read through the session logger's test sink. **RED-first**
+  `TooLowPeerLogout107.LateParseFailure_NoReset`) and `Refusal108.InboundReject_Record_AbsentVsZeroVsNonNumeric` (S-R41; TEST_P on a
+  Reject that parses: 371 and 373 absent, the record holds an empty inline string for each; 371=0 and 373=0, the number 0
+  for each; 373=X, the inline "X"; contract C-8.4). The record is read through the session logger's test sink. **RED-first**
   (base: no record).
 - [ ] T063 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 7; User Story 2 scenario 4; C-3.3): `Refusal108.InboundReject_SendingTimeChecked`
   (an inbound Reject at N with a SendingTime outside the bound: Reject 373=10, 371=52, then the Logout, as for any other
@@ -1387,7 +1390,7 @@ nothing.
 
 ---
 
-## Phase 18: Polish part 2 — mutants M-23 to M-54 and the spurious-hit arms (quickstart §4; SC-001)
+## Phase 18: Polish part 2 — mutants M-23 to M-55 and the spurious-hit arms (quickstart §4; SC-001)
 
 - [ ] T176 `src/session/session.cpp`: M-23, the identity arm's entry test narrowed to `ending_in_progress_()`. RED:
   `Refusal108.Identity_CloseLogoutInFlight_Absorbed` (not the give-up twin or the wait cell, whose teeth are M-11).
@@ -1480,6 +1483,8 @@ nothing.
 - [ ] T202i `include/fixpp/wire/validator.hpp`: M-54 (row 4), the has-value test deleted for every type. RED:
   `ValueChecks108.EmptyValue_EveryType_Reason4`, `Refusal108.Tc14_Validating`'s 14d instances,
   `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
+- [ ] T202j `src/session/session.cpp`: M-55 (S-R41, the record's encoding), an absent 45, 371 or 373 written by
+  `from_u64(0)` (the encoding before S-R41). RED: `Refusal108.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance.
 - [ ] T203 The spurious-hit arms (quickstart §4): for every cell that waits on a frame or an ending (the identity
   Logout and its wait's bound: the `Tc2i_*`, `Tc2k_*`, `IdentityWait_*`, `*_ReplyNoWait_*` and
   `Precedence_OwnLogoutOnWire` (b1) cells), delete the mechanism under test in `$M` and assert RED; each bounded wait's
@@ -1604,7 +1609,8 @@ One build or ctest at a time throughout.
 - [ ] T225 **(orchestrator)** The PR body, written before the gate labels and before CI runs (an edited body re-queues the
   matrix). It states: C-ABI 1.20 BREAKING (behaviour only) with its `version.h` entry; `build_logout`'s symbol and
   `sizeof(SessionConfig)` and `Session`'s layout change; the bench deltas (T205); the `local build` line (T214); the Gate A
-  outcome and, after it, the Gate B outcome; the owner-review flags of S-R1 to S-R37 (D-8 flagged specifically, S-R14);
+  outcome and, after it, the Gate B outcome; the owner-review flags of every S-R in the rulings record (re-derived from the record when the body is written; D-8
+  flagged specifically, S-R14);
   #727's verdict; the closing keywords for #612, #684, #694, #734, #738, #745, and #727 (fixed, or refuted by its cell).
   `closingIssuesReferences` is read back: a keyword fires inside a negation, in the body and in commit messages, so no
   follow-up issue and no issue outside that list may be closed. Then the final sign-off order: body → labels in one API
@@ -1640,7 +1646,7 @@ One build or ctest at a time throughout.
      pending where the merge has not happened);
   2. the traceability tables below hold: every FR and SC maps to a landed cell and a landed implementation (re-read cell by
      cell against `--gtest_list_tests`); every class-table IN row and every moving C-9a pair maps to a GREEN cell that was
-     RED on the base; every mutant M-1 to M-54 (with M-16b, M-16c, M-16d and each lettered arm) and the spurious-hit arms
+     RED on the base; every mutant M-1 to M-55 (with M-16b, M-16c, M-16d and each lettered arm) and the spurious-hit arms
      map to a recorded RED or a named ruling; and, row by row, every class-table IN row (row 30 aside) and every moving
      C-9a pair has at least one mutant whose recorded RED set holds one of its witness cells (re-derived from quickstart
      §4 against contract C-9 and C-9a, not read from T204's table alone); every contract clause maps to a landed cell or its named instrument;
@@ -1678,7 +1684,7 @@ One build or ctest at a time throughout.
 | FR-020 | T138 | T140, T141 |
 | FR-021 | T018, T126 | T127 |
 | FR-022 | T017, T221, T011, T045, T046, T054a, T055, T064, T107, T099, T116, T117, T118, T119 | T220 |
-| FR-023 | — | T146, T147, T148 |
+| FR-023 | — | T145a, T146, T147, T148 |
 | FR-024 | — | T143, T224 |
 | FR-025 | T112, T112a, T113, T113a, T114, T115, T115a, T116, T117, T118, T119 | T094, T121, T122, T123, T124 |
 | FR-026 | T097, T098, T099 | T101, T102 |
@@ -1767,7 +1773,7 @@ One build or ctest at a time throughout.
 | M-47 | T202b | M-30 | T183 | M-48 | T202c |
 | M-49 | T202d | M-50 | T202e | M-51 | T202f |
 | M-52 | T202g | M-53 | T202h | M-54 | T202i |
-| — | — | — | — | spurious-hit arms | T203 |
+| M-55 | T202j | — | — | spurious-hit arms | T203 |
 
 ## Traceability: contract clauses → tasks
 
