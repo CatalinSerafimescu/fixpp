@@ -83,6 +83,13 @@ struct offset_table_test_access {
     [[nodiscard]] static std::size_t group_index_size(OffsetTable const& table) noexcept {
         return table.group_index_.size();
     }
+
+    // W2 (fixpp#668; .specify/665-736-group-context.md §7.4): the number of `nested_cache_` rows
+    // a root holds. `resolve` answers nullptr both for a row whose sub-table is null and for no
+    // row, so a cell tells them apart by this count.
+    [[nodiscard]] static std::size_t nested_cache_size(OffsetTable const& root) noexcept {
+        return root.nested_cache_.size();
+    }
 };
 // 389: `reserve_bound_access_for_testing` was DELETED here along with
 // `OffsetTable::group_slices_reserve_bound()` itself. There is no reservation
