@@ -681,9 +681,10 @@ TEST(GroupGetters100, D5_FlatInstancePastPerInstanceCap_WireLimitExceededTwice) 
     expect_code(get_group(h.ptr(), 453), FIXPP_ERR_WIRE_LIMIT_EXCEEDED, "D5 repeat read / FR-011");
 }
 
-// ── D7 (i) (FR-011): a nested sub-table over its entry cap ─────────────────────────
-// Raised root caps admit an instance larger than the sub-table's entry cap (the default
-// Config); the instance carries a nested NoPartySubIDs(802) group and the scalar 447.
+// ── D7 (i), W2 D-667-1 (fixpp#667): a nested read inherits the root's caps ─────────
+// Raised root caps admit an instance larger than the default entry cap; the instance carries a
+// nested NoPartySubIDs(802) group and the scalar 447. A nested sub-table is built under the
+// root's Config, so a nested read of that instance completes.
 fixpp::wire::OffsetTable::Config raised_caps() {
     return {.max_offset_entries = 4U * kPastInstanceCap,
             .max_group_entries_per_instance = 4U * kPastInstanceCap};
@@ -717,12 +718,41 @@ read_out d7_nested(std::uint16_t tag, bool repeat) {
     }
     return get_nested(outer.g, 0, tag);
 }
-TEST(GroupGetters100, D7i_NestedSubTableOverEntryCap_WireLimitExceeded) {
-    expect_code(d7_nested(802, false), FIXPP_ERR_WIRE_LIMIT_EXCEEDED, "D7 (i) first / FR-011");
+// Reads NoPartySubIDs(802) from instance 0 `reads` times on one view; each read must answer the
+// one nested instance with its members PartySubID(523) = "S" and PartySubIDType(803) = 1.
+void expect_d7i_nested_ok(int reads) {
+    static std::vector<std::byte> const buf = frame44(oversized_instance(kPastInstanceCap,
+                                                                         "802=1\x01"
+                                                                         "523=S\x01"
+                                                                         "803=1\x01"));
+    auto const fv = fixpp::wire::test::make_frame_view(buf);
+    ASSERT_TRUE(fv.has_value()) << "setup: frame";
+    std::pmr::monotonic_buffer_resource arena;
+    Parser<access_mode::Index> parser{fix44().tv};
+    auto const mv = parser.parse(*fv, &arena, raised_caps());
+    ASSERT_TRUE(mv.has_value()) << "setup: the raised caps admit the frame";
+    inbound_handle const h{*mv};
+    auto const outer = get_group(h.ptr(), 453);
+    ASSERT_EQ(outer.rc, FIXPP_ERR_OK) << "setup: the outer read: " << rc_name(outer.rc);
+    ASSERT_EQ(outer.count, 1U) << "setup: one NoPartyIDs instance";
+    for (int read = 0; read < reads; ++read) {
+        auto const r = get_nested(outer.g, 0, 802);
+        ASSERT_EQ(r.rc, FIXPP_ERR_OK) << "D-667-1 nested read " << read << ": " << rc_name(r.rc);
+        ASSERT_EQ(r.count, 1U) << "D-667-1 nested read " << read << ": instances";
+        ASSERT_NE(r.g, nullptr) << "D-667-1 nested read " << read << ": cursor";
+        char const* v = nullptr;
+        std::size_t len = 0;
+        ASSERT_EQ(fixpp_group_get_field_string(r.g, 0, 523, &v, &len), FIXPP_ERR_OK)
+            << "D-667-1 nested read " << read << ": PartySubID(523)";
+        EXPECT_EQ(std::string(v, len), "S") << "D-667-1 nested read " << read;
+        std::int64_t type = 0;
+        ASSERT_EQ(fixpp_group_get_field_int(r.g, 0, 803, &type), FIXPP_ERR_OK)
+            << "D-667-1 nested read " << read << ": PartySubIDType(803)";
+        EXPECT_EQ(type, 1) << "D-667-1 nested read " << read;
+    }
 }
-TEST(GroupGetters100, D7i_NestedSubTableOverEntryCap_RepeatWireLimitExceeded) {
-    expect_code(d7_nested(802, true), FIXPP_ERR_WIRE_LIMIT_EXCEEDED, "D7 (i) repeat / FR-011");
-}
+TEST(GroupGetters100, D7i_NestedReadInheritsRootCaps_Ok) { expect_d7i_nested_ok(1); }
+TEST(GroupGetters100, D7i_NestedReadInheritsRootCaps_RepeatOk) { expect_d7i_nested_ok(2); }
 // US2.5's D7 origin: a present scalar in the same instance.
 TEST(GroupGetters100, US2_5_NestedPresentScalarD7_TypeMismatch) {
     expect_code(d7_nested(447, false), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar first");

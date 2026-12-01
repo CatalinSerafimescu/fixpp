@@ -662,15 +662,44 @@ TEST(GroupReadStatus100, T039_D5_FlatInstancePastPerInstanceCap_LimitExceededTwi
     }
 }
 
-// ── D7 (i) / FR-011: a nested sub-table over its entry cap, at the wire layer ─────────
-// 802 is in the instance and registered under [453].
-TEST(GroupReadStatus100, T039_D7i_NestedSubTableOverEntryCap_LimitExceededTwice) {
-    auto const first = d7_nested(802);
-    auto const repeat = d7_nested(802, /*with_802=*/true, /*repeat=*/true);
-    expect_invariants(first, true, "D7 (i) first read");
-    expect_invariants(repeat, true, "D7 (i) repeat read");
-    expect_ending(first, group_read_status::limit_exceeded, false, "D7 (i) first read");
-    expect_ending(repeat, group_read_status::limit_exceeded, false, "D7 (i) repeat read");
+// ── D7 (i), W2 D-667-1 (fixpp#667): a nested read inherits the root's caps ─────────────
+// Raised root caps admit an instance larger than the default entry cap; 802 is in the instance and
+// registered under [453]. A nested sub-table is built under the root's Config, so both reads
+// answer the one nested instance, whose members read PartySubID(523) = "S" and
+// PartySubIDType(803) = "1".
+TEST(GroupReadStatus100, T039_D7i_NestedReadInheritsRootCaps_OkTwice) {
+    auto const buf = frame44(fixpp::test100::oversized_instance(kPastInstanceCap,
+                                                                "802=1\x01"
+                                                                "523=S\x01"
+                                                                "803=1\x01"));
+    auto const fv = fixpp::wire::test::make_frame_view(buf);
+    ASSERT_TRUE(fv.has_value());
+    std::pmr::monotonic_buffer_resource arena;
+    Parser<access_mode::Index> parser{fix44().tv};
+    auto const mv =
+        parser.parse(*fv, &arena,
+                     OffsetTable::Config{.max_offset_entries = 4U * kPastInstanceCap,
+                                         .max_group_entries_per_instance = 4U * kPastInstanceCap});
+    ASSERT_TRUE(mv.has_value()) << "setup: the raised caps admit the frame";
+    auto const outer = mv->offsets().group_slices_status(453);
+    ASSERT_EQ(outer.status, group_read_status::ok) << "setup: the outer read";
+    ASSERT_EQ(outer.slices.size(), 1U) << "setup: one outer instance";
+    auto const ctx = mv->offsets().group_context_for(453);
+    for (int read = 0; read < 2; ++read) {
+        std::string const what = "D-667-1 nested read " + std::to_string(read);
+        auto const r =
+            mv->offsets().nested_group_slices(outer.slices[0].data, outer.slices[0].len, 802, ctx);
+        EXPECT_EQ(r.status, group_read_status::ok) << what << ": status " << status_name(r.status);
+        EXPECT_TRUE(r.is_group) << what;
+        ASSERT_EQ(r.slices.size(), 1U) << what << ": one NoPartySubIDs instance";
+        auto const sub_id = fixpp::wire::get({r.slices[0].data, r.slices[0].len}, 523, fv->token());
+        ASSERT_TRUE(sub_id.has_value()) << what << ": PartySubID(523)";
+        EXPECT_EQ(sub_id->as_string(), "S") << what;
+        auto const sub_type =
+            fixpp::wire::get({r.slices[0].data, r.slices[0].len}, 803, fv->token());
+        ASSERT_TRUE(sub_type.has_value()) << what << ": PartySubIDType(803)";
+        EXPECT_EQ(sub_type->as_string(), "1") << what;
+    }
 }
 
 // ── D11 step 1: a dict-aware bundle with no registration callback, under mode (a) ─────
