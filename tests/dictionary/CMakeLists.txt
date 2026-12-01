@@ -54,6 +54,7 @@ add_executable(dictionary_pure_tests
   test_102_name_offset.cpp         # 102 T010: the name-offset oracle (name pool, src/dictionary)
   test_102_component_identity.cpp  # 102 T011: XML component identity, overlay crossing
   test_102_run_readers.cpp         # 102 T018: run readers, hand-built handle (src/dictionary)
+  test_w2_dedup_first_seen.cpp     # W2 D-685-1: the first-seen survivor (design note §3.5)
 )
 target_link_libraries(dictionary_pure_tests PRIVATE
   fixpp_dictionary
@@ -103,6 +104,9 @@ set_property(TEST dictionary_pure_tests APPEND PROPERTY LABELS 100)
 # 102-dict-width-multichar-type: label 102 (tasks.md T004). APPEND, after the last LABELS
 # setter for this entry, so the existing labels survive.
 set_property(TEST dictionary_pure_tests APPEND PROPERTY LABELS 102)
+# W2 (B96): label w2 (design note §2.6 header). APPEND, after the last LABELS setter for this
+# entry, so the existing labels survive.
+set_property(TEST dictionary_pure_tests APPEND PROPERTY LABELS w2)
 
 # ── 098-dialect-overlay: the overlay witnesses W-0..W-4 and W-9's status-mapping rows ──
 # Pure, single-threaded cells like the bucket above, so grouped (const §VII.8); buckets of
