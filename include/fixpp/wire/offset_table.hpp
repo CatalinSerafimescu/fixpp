@@ -345,9 +345,11 @@ public:
     // every entry in the slice, so no rebuild is needed); a caller supplying a
     // DIFFERENT bundle over the same slice gets its own build, because the
     // split itself can differ — strictly fewer builds than
-    // INV-G3's "at most one per key" bound. Repeat requests for the same
-    // KEY allocate zero (the returned span is served from the sub-table's
-    // own already-cached `group_slices()`). Empty span if the group is
+    // INV-G3's "at most one per key" bound while every call on a slice carries
+    // one context (D-668-1 below builds once more per further context on a
+    // healthy row). Repeat requests for the same KEY and context allocate zero
+    // (the returned span is served from the sub-table's own already-cached
+    // `group_slices()`). Empty span if the group is
     // absent, the slice is null, or the sub-build failed (degrade, never
     // throw/UB — mirrors `group_slices()`'s own degradation contract).
     // 063 T008: `ctx` is the calling entry's OWN context (its container path
@@ -355,9 +357,15 @@ public:
     // seeded VERBATIM as the new/reused sub-table's stored context (no
     // further push here: the sub-table answers `group(nested_no_tag)`, whose
     // key is `(ctx, nested_no_tag)` — `nested_no_tag` is a separate argument,
-    // not part of the stored path). Ignored on a warm cache hit (a built
-    // sub-table's context was already seeded once at cold-build time and is
-    // invariant for the rest of this parse, FR-005).
+    // not part of the stored path). W2 D-668-1 (fixpp#668): a cached row
+    // serves a call by what it holds. A null row serves its exact
+    // `(slice_data, bundle, nested_no_tag)` key in every context, and as the
+    // first row for its slice and bundle it is the reuse candidate, so the
+    // call builds. A row whose sub-table's build failed serves every
+    // `nested_no_tag` and every `ctx` on its slice and bundle. A healthy row
+    // serves a call only when `ctx` equals its sub-table's stored context
+    // (`detail::same_group_context`); otherwise the call builds a sub-table
+    // seeded with its own `ctx` and caches it in a row of its own.
     // fixpp#426: `hooks` replaces the separate (opaque_dict, group_member_fn)
     // pair this overload used to take. The prior shape let a caller pass a
     // membership oracle from one dictionary while this table's OWN

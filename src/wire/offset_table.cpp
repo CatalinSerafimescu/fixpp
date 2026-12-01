@@ -1173,10 +1173,22 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
     //    adding the bundle to the key changed which rows are candidates and
     //    falsified it silently, because nothing re-runs a comment. The
     //    CONDITION (first-wins per (slice, bundle)) is what survives an edit.
+    // W2 D-668-1 (fixpp#668): a row is passed over only when its sub-table built
+    // healthy and was seeded with a context other than `ctx`. A null row and a row
+    // whose build failed stay candidates in every context: the null row serves its
+    // exact key and, as the first candidate for its slice, makes the call build; a
+    // failed build answers from its build status and the call's own `ctx`
+    // (resolve_nested_result), never its stored context, which a table with no
+    // entries does not hold (D-736-1), so a context check there would place one
+    // more failing sub-table per context.
     OffsetTable* table = nullptr;
     bool found_slice = false;
     for (auto const& row : nested_cache_) {
         if (row.slice_data != slice_data || row.hooks_key != hooks_key) {
+            continue;
+        }
+        if (row.table != nullptr && row.table->build_status().has_value() &&
+            !detail::same_group_context(row.table->stored_group_context(), ctx)) {
             continue;
         }
         if (row.nested_no_tag == nested_no_tag) {

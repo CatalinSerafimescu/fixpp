@@ -77,6 +77,28 @@ struct group_context {
 static_assert(std::is_trivially_copyable_v<group_context>,
               "group_context must be trivially copyable (FR-004 zero-alloc-by-value context)");
 
+namespace detail {
+
+// W2 D-668-1 (fixpp#668): two contexts name the same key when their `msg_type` is equal by
+// content, their `depth` is equal and their first `depth` path elements are equal. In `detail`,
+// not `fixpp::wire`: argument-dependent lookup for `group_context` arguments searches
+// `fixpp::wire` only, so an unqualified call to a same-named helper elsewhere (a test-support
+// one, for example) is not made ambiguous by this one.
+[[nodiscard]] constexpr bool same_group_context(group_context const& a,
+                                                group_context const& b) noexcept {
+    if (a.msg_type != b.msg_type || a.depth != b.depth) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.depth && i < a.parent_path.size(); ++i) {
+        if (a.parent_path[i] != b.parent_path[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace detail
+
 // [2b §4.7] entry_context (062 T002): a by-value repeating-group entry
 // (generated `G_<no_tag>`) built from `{span}` alone structurally cannot
 // carry out its own read contract — no handle to the parent cache, no
