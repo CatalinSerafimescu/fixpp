@@ -253,14 +253,15 @@ expected one, persisted) and the Reject are the validate gate's. On a validating
 (D5), which keeps C++'s per-field order for a frame with several faults.
 
 **Cost (§VIII.2).** Two per-message paths change, so the bench set is derived, not chosen: run
-`grep -nE 'valid|scan_frame|on_inbound' bench/ci-suite.txt` and read each row's tier-2 column. At the base it names
-`bench/wire/validator_bench` as `paired` (D5's `check_fields` changes run on every validating session's message, so
-the CI paired gate times it whatever this plan says) and `scan_frame_header_bench` and `on_inbound_frame_bench` as
-`no` (the scan change; CI checks execution and schema only, so the local run is their evidence). Every row the recipe
-finds is run locally A-B-A-B, min-per-tree, on one machine before the first labelled push (quickstart §6), so an
-over-band `paired` row is seen before CI times it. `validate_group_bench` (W2's file) is re-run after W2 rebases over
-108. `ci-suite.txt` is not changed (no new bench binary; promotion to `paired` is §2a's irreversible step and needs
-§6a's evidence). Budget: +5 %; a breach needs §VIII.2's recorded approval.
+`grep -nE 'valid|scan_frame|on_inbound' bench/ci-suite.txt` and read each row's tier-2 column. Known positive:
+`bench/wire/validator_bench`, `paired` (D5's `check_fields` changes run on every validating session's message, so
+the CI paired gate times it whatever this plan says); for a `no` row CI checks execution and schema only, so the local
+run is its evidence. `bench/wire/validate_group_bench` is one of the rows found and runs in 108's paired run: it calls
+`validator.validate()`, which reaches `check_fields`, and §VIII.2's budget is measured against 108's own merge-base
+(S-R37). Every row the recipe finds is run locally A-B-A-B, min-per-tree, on one machine before the first labelled push
+(quickstart §6), so an over-band `paired` row is seen before CI times it. `ci-suite.txt` is not changed (no new bench
+binary; promotion to `paired` is §2a's irreversible step and needs §6a's evidence). Budget: +5 %; a breach needs
+§VIII.2's recorded approval.
 
 **Every caller pays it (Gate A round 2, N-6).** The new work is inside `scan_frame_header`, so every caller runs it,
 not only the Active arm: the cold arms, `on_inbound_logout_sent_`, `on_inbound_not_connected_`, the resend replay's
@@ -362,7 +363,7 @@ of Guard (2) in Active.
   numbers, 372 and Text's first 15 bytes through `ArgValue::from_inline` (F-18; spec D-20), within `k_max_args`. The
   record comes **before** `fromAdmin`, so an accepted, a vetoed and an undelivered Reject (no Application,
   LogonReceived, where the callback writes only the record) are all logged. A parse that fails writes the record with
-  the fields absent, then closes the session (092 C-6) only where `fromAdmin` was owed (data-model E-7 step 3). The
+  the fields absent, then closes the session (the late-parse close, `close_on_late_parse_failure_`, 093 contract C-3 I-4) only where `fromAdmin` was owed (data-model E-7 step 3). The
   Reject returns at its persist and never reaches `fromApp`. In Active with an Application, the same callback then
   returns `fromAdmin`'s answer (so 35=3 leaves the generic `fromAdmin` block of E-1 step 14, which is not run a second
   time); then `persist_inbound_advance_`. A veto goes to `on_inbound_active_from_admin_failed_` (D2's reason, 45 = the

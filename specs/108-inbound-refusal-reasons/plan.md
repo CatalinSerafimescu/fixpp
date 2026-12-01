@@ -4,7 +4,7 @@
 
 **Input**: the feature specification `specs/108-inbound-refusal-reasons/spec.md` with its Clarifications (three
 sessions of 2026-12-01: the owner's answers, rulings S-R1 to S-R9, and the spec-phase rulings S-R10 to S-R13 with this
-spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R35, S-R29 to S-R32 being round 2's (S-R31 applied after round 2), S-R33 round 3's, S-R34 its scoped edit's and S-R35 round 5's). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
+spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R35, S-R29 to S-R32 being round 2's (S-R31 applied after round 2), S-R33 round 3's, S-R34 its scoped edit's and S-R35 round 5's; then S-R36 on `/tasks`'s proposals and S-R37 on `/speckit-analyze`'s findings, applied to this bundle). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
 the findings F-1–F-18 are in [research.md](research.md), the entities and their order in
 [data-model.md](data-model.md), the observable rules (C-1 to C-9, with the class table and its cells) in
 [contracts/inbound-refusal-reasons-108.md](contracts/inbound-refusal-reasons-108.md), and validation in
@@ -71,9 +71,10 @@ labelled push).
 
 **Project Type**: library (fixpp session and wire layers).
 
-**Performance Goals**: no regression beyond §VIII.2's +5 % on the benches `grep -nE 'valid|scan_frame|on_inbound'
-bench/ci-suite.txt` finds: `validator_bench` (`paired`: CI times it) and `scan_frame_header_bench` and
-`on_inbound_frame_bench` (`no`: the local paired run is their evidence); all run locally A-B-A-B first (D6). The new per-message work: one comparison per field in the header scan, one branch per frame on
+**Performance Goals**: no regression beyond §VIII.2's +5 % on every bench `grep -nE 'valid|scan_frame|on_inbound'
+bench/ci-suite.txt` finds, each row read for its tier-2 column (known positive: `validator_bench`, `paired`: CI times
+it; for a `no` row the local paired run is the evidence). `validate_group_bench` is among them and is in 108's paired
+run: it calls `validator.validate()`, whose `check_fields` D5 changes (S-R37). All run locally A-B-A-B first (D6). The new per-message work: one comparison per field in the header scan, one branch per frame on
 a non-validating session, and the inbound Reject's `fromAdmin` and record.
 
 **Constraints**:
@@ -136,9 +137,9 @@ ruled as S-R34; D-23 from round 5, ruled as S-R35) or a research decision here.
 | VI §4, §5 | coverage index before rows land; Normative References | the spec's Normative References list the coverage index's canonical entries; the sections it relies on that the index lacks (FIX-SL §9.6, §11.11, §11.12 and the 1409 note; FIX44-V1's Tag=Value syntax; FIX44-V2's test cases 2i, 2k, 7, 14d–14f; the TagValue Encoding sections, which have no DocAbbrev) are listed as owed and added before the PR's rows land; NOT YET MET until those entries exist and a DocAbbrev for TagValue is ruled ("## Gate A", S-R25) |
 | VII §3, §4 | TDD; no code without a test | every IN row has a RED-first cell on `43b56978` (contract C-9); re-pinned cells edited before the code |
 | VII §5 | conformance corpus | TC 2(i), 2(k), 7, 14d–14f witnessed; the corpus runs as for any PR |
-| VII §7 | fuzzing for parser-touching code | `scan_frame_header` and the validator are parser-touching: `fuzz_session_recovery_admin_parse`'s corpus gains empty-value frames and an invariant on the new member (D6); the validator's fuzz harness (`tests/fuzz/fuzz_wire_validator.cpp`) gains empty and malformed values |
+| VII §7 | fuzzing for parser-touching code | `scan_frame_header` and the validator are parser-touching: `fuzz_session_recovery_admin_parse`'s corpus gains empty-value frames and an invariant on the new member (D6); the validator's fuzz harness (`tests/fuzz/fuzz_wire_validator.cpp`) gains empty and malformed values; each corpus runs at least 10 minutes |
 | VII §8 | grouped tests, ctest labels | the new session cells are a 105-shape bucket selected by `-L 108`; the validator file joins an existing grouped binary |
-| VIII §2, §3 | +5 %; a benchmark with a perf change | two per-message paths change (the scan, D6, for every caller of `scan_frame_header`, which its own bench bounds; `check_fields`, D5): the bench set is derived from `bench/ci-suite.txt` by research D6's recipe, which finds `validator_bench` (`paired`, timed by CI) and `scan_frame_header_bench` and `on_inbound_frame_bench` (`no`, the local run is their evidence); all run locally A-B-A-B before the first labelled push (quickstart §6); `validate_group_bench` re-runs after W2 rebases |
+| VIII §2, §3 | +5 %; a benchmark with a perf change | two per-message paths change (the scan, D6, for every caller of `scan_frame_header`, which its own bench bounds; `check_fields`, D5): the bench set is derived from `bench/ci-suite.txt` by research D6's recipe, each row read for its tier-2 column (known positive `validator_bench`, `paired`, timed by CI; a `no` row's evidence is the local run), `validate_group_bench` included (it runs `check_fields`; S-R37); all run locally A-B-A-B before the first labelled push (quickstart §6) |
 | VIII §5, XV §1 | zero allocation between parse and `fromApp`; the per-message zero | the per-message additions are allocation-free (a comparison, members, a branch); the inbound Reject's parse, `fromAdmin` and record use the parse buffer and the logger's inline arguments, witnessed by two new Release windows, with and without an Application (D16); refusal arms fall under 544 R-6/R-7 with no zero claimed |
 | IX §1 | diff coverage 95/85, no uncovered error path | each new branch has a cell (C-9); the build-failure exits of the identity Logout and the shaped Text are cells or assessed in the verify record |
 | IX §2 | ASan, UBSan, TSan | targeted runs (quickstart §5) |
@@ -441,8 +442,8 @@ B&L). Recommendation first.
 - **S-R29 (spec D-19; the inbound Reject record's source and a parse failure).** Recommend: one parse of the frame
   through `parse_and_dispatch_` over the inbound parse buffer on every path; with no Application, or in LogonReceived,
   its callback writes only the record. A parse that fails writes the record with its fields absent, and closes the
-  session (092 C-6) only where `fromAdmin` was owed; a no-Application session keeps today's persist and stays up.
-  Alternatives: five more header-scan members (a cost on every frame, not on Rejects only); or 092 C-6's close on every
+  session (the late-parse close, `close_on_late_parse_failure_`, 093 contract C-3 I-4) only where `fromAdmin` was owed; a no-Application session keeps today's persist and stays up.
+  Alternatives: five more header-scan members (a cost on every frame, not on Rejects only); or the late-parse close on every
   path (a new ending for a frame the session never delivers, with no FIX basis).
 - **S-R30 (spec D-20; the record's Text).** Recommend: Text's first 15 bytes and its length (RefMsgType likewise),
   within the record's `k_max_args`, disclosed in B-108-2. Alternative: an owned, bounded copy, which allocates per

@@ -32,7 +32,7 @@
 ## Notes
 
 - Every "today" cell of the class table is read, not run, at `43b56978`; the plan's RED cells are the measurement.
-- The owner rulings and S-R1 to S-R35 are encoded, not reopened; the remaining informed defaults under Assumptions are flagged for review at merge; D-19 to D-21 were ruled as S-R29 to S-R32 (S-R31 refining S-R26 against the proposed literal reading).
+- The owner rulings and S-R1 to S-R37 are encoded, not reopened (S-R36: `/tasks`'s proposed cells and M-15's second arm; S-R37: the `/speckit-analyze` remediation); the remaining informed defaults under Assumptions are flagged for review at merge; D-19 to D-21 were ruled as S-R29 to S-R32 (S-R31 refining S-R26 against the proposed literal reading).
 - `/speckit-clarify` applied S-R10 to S-R13 (2026-12-01); the plan followed (`plan.md`, research, data model, contract, quickstart).
 - Gate A round 1 (2026-12-01) applied S-R17 to S-R19 and added defaults D-14 to D-18, ruled as S-R20 to S-R25 (accepted as recommended).
 - Gate A round 2 (2026-12-01) applied S-R26 to S-R28, regenerated the contract's precedence grid (C-9a) by recipe, and added defaults D-19 to D-21 (ruled as S-R29 to S-R32; S-R31 applied before round 3 as a ruling application); see the plan's "## Gate A".

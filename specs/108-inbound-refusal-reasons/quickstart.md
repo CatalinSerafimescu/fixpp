@@ -52,8 +52,9 @@ old answer is re-pinned in the commit before the code, and named in tasks.
   `PossDupValidationTest.AdminPossDup_OutOfRangeSendingTime_FallsThrough`.
 - Row 21 (GapFill without `fromAdmin`): `git grep -nE 'GapFill.{0,60}fromAdmin|from_admin.{0,40}[Gg]ap' -- tests`.
   Known positive: `tests/session/unparseable_frame_disposition_test.cpp` ("GapFill fromAdmin (sequence check off)").
-- Row 24's no-Application leg (3 → 99): `git grep -nE 'DupLogon|InboundDupLogon' -- tests`. Known positive:
-  `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive`.
+- Row 24's no-Application leg (row 24b, 373=3 → 99 with no Application): `git grep -nE 'DupLogon|InboundDupLogon' -- tests`.
+  Known positive: `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (it counts the Reject and passes
+  unmodified).
 - The shape on old BeginStrings (D1; establishment rows included):
   `git grep -nE 'FIX\.4\.[0-3]' -- tests/session tests/capi tests/interop | grep -iE 'reject|373|371|372'`.
   Known positive: `tests/session/conformance/tc_reject_test.cpp` (its configuration defaults to FIX.4.2, so its 13,
@@ -61,8 +62,6 @@ old answer is re-pinned in the commit before the code, and named in tasks.
 - An empty MsgType (S-R17: 11 kept when validating; 4 with 371=35 without a validator):
   `git grep -nE '35=\\x01' -- tests/session tests/capi`; each hit read for an Active frame on a session without a
   validator that expected a dispatch.
-- Row 24b (373=3 → 99 with no Application): `git grep -n DupLogon -- tests`. Known positive:
-  `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (it counts the Reject and passes unmodified).
 - The precedence pairs (contract C-9a's pair table): for each pair, the cells that pin its later step (C-9's pin for
   that row, and `git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session tests/capi` for an empty 52) are read for a frame of the pair's shape (an empty field; a 35=3 with a stale 52; a PossDup Logout with an
   unparseable 52) that asserts the later step's old answer. Known positive: an established-session cell that expects
@@ -102,8 +101,10 @@ no row, or a row with no entry, fails the census.
    cell must fail for the reason its row names (one that passes on the base is redesigned, never kept). A **pin** must
    pass on the base. A **control** must pass on the base, and its named mutant (§4) must turn it RED; a control whose
    mutant leaves it GREEN is redesigned. Record lane, binary, cell, kind and the failing assertion.
-3. The scan's reading of a Length/Data pair (D-7): `Refusal108.Row2_PairFaultKeepsReason5` and a scan cell on
-   `95=<SOH>96=<SOH>` confirm F-5 before D-7's code relies on it.
+3. The scan's reading of a Length/Data pair (D-7): `Refusal108.Row2_PairFaultKeepsReason5` and the scan cell on
+   `95=<SOH>96=<SOH>`, `Refusal108.Scan_EmptyLengthAndEmptyData_ReadWithoutFault` (a pin: no fault on either tree),
+   confirm F-5 before D-7's code relies on it; its head half, `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4`, is
+   RED-first (base: the frame reaches dispatch).
 4. The FIXT.1.1-against-FIX.4.4 frame (F-12): the 2(i) cell's first assertion is that the garbled-frame count did not
    move.
 
@@ -116,7 +117,7 @@ no row, or a row with no entry, fails the census.
 | Session (E-1 to E-9) | `session_108_tests` (new, labels `session;108`, in the 105 bucket shape) | `ctest -L 108 --no-tests=error` |
 | Re-pinned | `session_pure_tests`, `session_inbound_poss_dup_validation`, `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`, `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`, and every binary C-3 names | by binary |
 | Allocation (D16) | `test_544_run_thread_windows` (Release): the accepting-`fromAdmin` window and the no-Application window | its ctest entries |
-| Fuzz (D6) | `fuzz_session_recovery_admin_parse` | its corpus run |
+| Fuzz (D6, D5) | `fuzz_session_recovery_admin_parse` (the scan) and `fuzz_wire_validator` (the validator) | each corpus run |
 | Python | the Python suite (behaviour only) | as the repository runs it |
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
@@ -124,8 +125,10 @@ no row, or a row with no entry, fails the census.
 Each turns at least one named cell RED; a mutant whose reconfigure or build failed proves nothing.
 - **M-1** restore 35=3's exemption at the validate gate → `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin`.
 - **M-2** reinstate an implicit 3 in `inbound_reject_best_effort_leaf_` → `Refusal108.LogoutVeto_RejectCarriesReason`.
-- **M-3** map default back to 3 → `Refusal108.AdminVeto_UnmappedError_Reason99`.
-- **M-4** drop the scan's empty test → `Refusal108.Tc14d_NonValidating`.
+- **M-3** map default back to 3 → `Refusal108.AdminVeto_UnmappedError_Reason99` and `ValueChecks108.ReasonMap_FormatIs6_Default99`.
+- **M-4** two arms: drop the scan's empty test → `Refusal108.Tc14d_NonValidating`,
+  `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108.Precedence_EmptyValue`;
+  `first_empty_tag` set at every empty field (the last one wins) → `Refusal108.Row4b_FirstEmptyInWireOrder`.
 - **M-5** has-value after membership → `ValueChecks108.OrderPerField_FirstFaultDecides` and
   `ValueChecks108.UndefinedEmpty_Reason4`.
 - **M-6** enumeration before format → `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
@@ -137,11 +140,13 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
   and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed`, through their NextNumIn and its persisted value (the frame at
   NextNumIn): with step 0 deleted, step 1 advances and persists, step 1b's re-read stops the arm, and in these windows
   `send_ending_logout_` would absorb anyway, so nothing else moves.
-- **M-12** GapFill applies NewSeqNo despite a veto → `Refusal108.GapFillVeto_NewSeqNoNotApplied`.
+- **M-12** two arms: GapFill applies NewSeqNo despite a veto → `Refusal108.GapFillVeto_NewSeqNoNotApplied`; the GapFill's
+  `fromAdmin` call removed → `Refusal108.GapFill_FromAdminOnce` (its `fromAdmin` count).
 - **M-13** the mark drops its reason (claim writes 99) → `Refusal108.MarkVeto_OwedRejectCarriesReason`.
 - **M-14** 1409 on a FIX.4.4 session → `Refusal108.SessionStatus1409_Fix44_Absent`; 1409 with the option off →
   `Refusal108.SessionStatus1409_Off_ByteIdentical`.
-- **M-15** delete the null-clock test in `open()` → `Refusal108.Open_NullClock_ClockNotSet`.
+- **M-15** two arms: delete the null-clock test in `open()` → `Refusal108.Open_NullClock_ClockNotSet`; the test reads
+  `EngineConfig::clock` only, ignoring `clock_override` → `Refusal108.Open_ClockOverrideOnly_Succeeds` (S-R36).
 - **M-16** RC#1 back to 1 → `Refusal108.PossDup_Malformed122_Reason6`; Arm D's fall-through restored →
   `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`.
 - **M-17** the inbound Reject's record removed, or moved after `fromAdmin` → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
@@ -151,7 +156,8 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
   `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10`.
 - **M-19** the scan's empty test excludes 35 again → `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35`.
 - **M-16b** Arm C reads an empty 122 as absent again → `Refusal108.PossDup_Empty122_Reason4`; **M-16c** an absent 52
-  answered 6 → `Refusal108.PossDupLogout_Absent52_Reason1`.
+  answered 6 → `Refusal108.PossDupLogout_Absent52_Reason1`; **M-16d** stage 1's empty-52 branch removed (an empty 52
+  joins the unparseable branch, 6) → `Refusal108.PossDupLogout_Empty52_Reject4`.
 - **M-21** `decimal_overflow` mapped with `decimal_invalid_input` to 6 → `ValueChecks108.DecimalOverflow_Reason5`.
 - **M-22** FR-004's 35=5 exemption dropped → `Refusal108.Row4b_LogoutExempt`.
 - **M-23** the identity arm's entry test narrowed to `ending_in_progress_()` → `Refusal108.Identity_CloseLogoutInFlight_Absorbed`
@@ -168,7 +174,8 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
   sequence leaves (E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a, E9m, E9n, E9b, K1, K1m, K1n, K2, K2n; its
 non-validating instances).
 - **M-29** the validator's has-value test skipped for String, Boolean and Data fields (today's acceptance) → the
-  validating instances of every `Refusal108.Precedence_EmptyValue` row.
+  validating instances of every `Refusal108.Precedence_EmptyValue` row, and the String-like instances of
+  `ValueChecks108.EmptyValue_EveryType_Reason4`.
 - **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108.Precedence_InboundRejectStale52` and
   `Refusal108.InboundReject_SendingTimeChecked`.
 - **M-31** E-1 step 15's return removed (a 35=3 falls through to `fromApp`) → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
@@ -183,8 +190,10 @@ non-validating instances).
   identity flag → `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed` (S-R32).
 - **M-34** stage 1 keyed on `first_empty_tag` instead of the presence bits →
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4` and `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4`.
-- **M-35** the record's Text length dropped → `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength`; the record-only
-  parse removed (no Application) → `Refusal108.InboundReject_NoApplication_Logged`.
+- **M-35** four arms: the record's Text length dropped → `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength`; the
+  record-only parse removed (no Application) → `Refusal108.InboundReject_NoApplication_Logged`; a failed parse writes no
+  record → both instances of `Refusal108.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on
+  every path (not only where `fromAdmin` was owed) → that cell's no-Application instance (the session must stay up).
 - **M-36** step 3a's correct-identity branch processes nothing (S-R26's literal reading: `resolve_ending_wait_` and
   Disconnected only) → `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and
   its reset under `reset_on_logout`).
@@ -221,6 +230,33 @@ non-validating instances).
   appears; wrong BeginString: Disconnected at the frame, since the Logout leaf writes nothing while the owner is held).
 - **M-45** stage 1's FR-025 read hoisted to `on_inbound_active_poss_dup_`'s entry → `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`
   (Arm C's Reject 1 or Arm D's Reject 10 missing, or no Disconnected at the frame).
+- **M-46** (class row 13's 1409 half) two arms: the option never reaches the too-low Logout writers (every write in
+  quickstart C-6's manifest passes no SessionStatus) → every row of `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts`;
+  the TOML scalar's mapper dropped (the key unknown again) → `Refusal108.SessionStatus1409_TomlKey` and the rows of
+  `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts` (which set the option through the key).
+- **M-47** (rows 17 and 19, the veto's reason) two arms: `on_inbound_active_from_admin_failed_` writes a fixed 3 in place of
+  the mapped reason → `Refusal108.AdminVeto_ReasonFromError` and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject`;
+  the Reset-mode veto in `on_inbound_active_sequence_reset_` passes a fixed 3 →
+  `Refusal108.SequenceResetVeto_DerivedReason_NotApplied`.
+- **M-48** (rows 23 and 24b) `on_inbound_active_unsupported_` back to today's answer, Reject 373=3 on every arm →
+  `Refusal108.Unsupported_Undefined_Reason11`, `Refusal108.Unsupported_Defined_Bmr380Is3`,
+  `Refusal108.Unsupported_Fix41_TextReject` and `Refusal108.DupLogonNoApplication_Reason99`.
+- **M-49** (FIXT11's 1409 values) `dictionaries/FIXT11.xml`'s 1409 values 9 and 10 removed and the generated code
+  regenerated (a dictionary edit, not a `src/` edit) → `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted`.
+- **M-50** (row 4, the format slot) the validator's format check reports the base's `wire_field_value_out_of_range` in
+  place of `wire_invalid_field_format` → `ValueChecks108.BadFormat_Reason6` and `Refusal108.Tc14_Validating`'s 14f
+  instances.
+- **M-51** (row 6) two arms: the identity sub-arm's step 2 (the Reject 9) deleted →
+  `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`; with both CompIDs wrong, 371 names 56 →
+  `Refusal108.Tc2k_BothWrong_371Is49`.
+- **M-52** (FR-013, the arm's claim) two arms: the claim made at step 0a is not handed to `send_ending_logout_` (the new
+  parameter ignored, no re-claim), so the identity Logout carries no owed outcome →
+  `Refusal108.IdentityLogout_ClaimsPendingMark` (both instances); the pending receipt not taken with the claim →
+  `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset`.
+- **M-53** (S-R27 on the CompID arm) the CompID arm consumes a 35=4 or a 35=A too (S-R27's exception bypassed) →
+  `Refusal108.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
+- **M-54** (row 4) the validator's has-value test deleted for every type → `ValueChecks108.EmptyValue_EveryType_Reason4`,
+  `Refusal108.Tc14_Validating`'s 14d instances and `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the
@@ -229,18 +265,16 @@ non-validating instances).
 
 ## 5. Test scope, sanitizers, MSVC and the one full run
 
-- **Targeted** (owner, as 106 and 107): `ctest -L 108` and the binaries of §3, per lane.
-- **Sanitizers, targeted only**: `linux-clang-asan` and `linux-clang-ubsan` on `session_108_tests`,
-  `wire_dict_tests`, `wire_pure_tests` and the fuzz harness's corpus run; `linux-clang-tsan` on `session_108_tests`
-  (the identity wait and the GapFill dispatch run on the strand with the liveness loop). No `windows-msvc-asan` (no
-  MSVC-specific path).
+- **Targeted** (owner, as 106 and 107): `ctest -L 108` and the binaries of §3, per lane, plus every binary the
+  censuses and the re-pins add; tasks.md's targeted-set task records the set and each phase extends it.
+- **Sanitizers, targeted only**: `linux-clang-asan` and `linux-clang-ubsan` on that recorded set and the fuzz
+  harnesses' corpus runs; `linux-clang-tsan` on the session binaries of that set (the identity wait and the GapFill
+  dispatch run on the strand with the liveness loop). No `windows-msvc-asan` (no MSVC-specific path).
 - **GCC**: `linux-gcc-release` build of the touched targets.
 - **MSVC (Tier 2), `-k 0` before the first labelled push**, in the shared sandbox under its lock: `fixpp`,
-  `fixpp_capi`, `session_108_tests`, `wire_dict_tests`, `wire_pure_tests`, `session_pure_tests`,
-  `session_inbound_poss_dup_validation`, `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`,
-  `application_business_reject_019_test`, `capi_pure_tests`, `capi_inbound_frame_dispositions_test`,
-  `error_101_completeness`, `config_044_tests`, `scan_frame_header_bench`, `on_inbound_frame_bench`, `validator_bench`, and the codegen
-  targets that regenerate from `dictionaries/FIXT11.xml` (re-derive: `git grep -lnE 'FIXT11' -- '*CMakeLists.txt' cmake`).
+  `fixpp_capi`, every binary of the recorded targeted set as the last phase extended it, every bench the §6 recipe
+  finds, and the codegen targets that regenerate from `dictionaries/FIXT11.xml` (re-derive:
+  `git grep -lnE 'FIXT11' -- '*CMakeLists.txt' cmake`).
   A `<windows.h>` macro name (`near`, `far`, `min`, `max`, `small`, `ERROR`, `IN`, `OUT`) is never used as an identifier.
 - **One full `ctest` on `linux-clang-debug`** (§XVII.7), last, after the targeted runs are green.
 - **Every buildless Tier-1 step** (source audits, `ci-script-pins`, the line-citation gate with `--range` and
@@ -251,10 +285,11 @@ non-validating instances).
 The set is derived, not listed: `grep -nE 'valid|scan_frame|on_inbound' bench/ci-suite.txt`, each row read for its tier-2
 column. Known positive: `bench/wire/validator_bench`, `paired` (CI times it on the labelled push, so its local run must
 come first). Every row found is run paired base-against-candidate on one machine, A-B-A-B, min-per-tree, both trees
-built `linux-clang-release` at equal-length paths (pad the base path), before the first labelled push. Report each
-benchmark's delta in the PR body; a slowdown over +5 % needs §VIII.2's recorded approval by someone other than the
-author. After W2 rebases over 108, W2 re-runs `validate_group_bench` (its file). `bench/ci-suite.txt` is unchanged
-(no new bench binary).
+built `linux-clang-release` at equal-length paths (pad the base path), before the first labelled push.
+`bench/wire/validate_group_bench` is among them and runs in 108's paired run: it calls `validator.validate()`, whose
+`check_fields` D5 changes, and §VIII.2's budget is measured against 108's own merge-base. Report each benchmark's delta
+in the PR body; a slowdown over +5 % needs §VIII.2's recorded approval by someone other than the author.
+`bench/ci-suite.txt` is unchanged (no new bench binary).
 
 ## 7. Close-out checks
 

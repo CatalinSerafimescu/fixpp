@@ -219,7 +219,7 @@ FR-026:
   (`classify_received_logout`): 34 missing, unparseable or 0 gets neither `fromAdmin` nor the reset, a 43=Y frame
   below NextNumIn gets the reset and no `fromAdmin`, any other gets `fromAdmin` and the reset; `resolve_ending_wait_`;
   `fromAdmin` before Disconnected; a veto writes no Reject (`own_logout_on_the_wire_()` holds) and withholds the reset;
-  a throw returns `app_callback_threw` with no reset; a late parse failure closes the session (092 C-6) with no reset;
+  a throw returns `app_callback_threw` with no reset; a late parse failure closes the session (the late-parse close, `close_on_late_parse_failure_`, 093 contract C-3 I-4) with no reset;
   then Disconnected and the reset point under `reset_on_logout`. NextNumIn is not advanced, and no SendingTime or
   OrigSendingTime(122) check is made. This is not step 8's `on_inbound_ending_response_`, whose in-sequence route
   advances NextNumIn.
@@ -242,7 +242,7 @@ Any other frame failing an identity check during the wait is absorbed (step 0). 
    operator the Text was cut (D-20). Written before `fromAdmin`, so every Reject past its checks is logged, vetoed or
    not, delivered or not.
 3. **A parse that fails** (`dispatch_outcome::parse_failed`): the site writes the record with every field absent and
-   Text's length 0. In Active with an Application, 092 C-6's close follows, as for every admin type that reaches
+   Text's length 0. In Active with an Application, the late-parse close (`close_on_late_parse_failure_`, 093 contract C-3 I-4) follows, as for every admin type that reaches
    `fromAdmin`. With no Application, or in LogonReceived, no callback was owed, so the frame keeps today's handling (the
    persist; the session stays up; D-19).
 4. `fromAdmin` (Active, Application registered). A throw: terminal close. A veto: `on_inbound_active_from_admin_failed_`
@@ -343,7 +343,7 @@ helper does not do names the variant here instead of assuming it.
 | `ending_wait_state` | records the wait's phase, kind, entry state, cut and deadline; nothing records which ending armed it | the identity flag (E-6), so step 3a ends only the identity Logout's wait (S-R26, S-R31; S-R32) |
 | `on_inbound_logout_sent_`'s 35=5 branch (inline, not a callable helper) | the receipt; `classify_received_logout`'s frame class; `fromAdmin` by class; `record_state_transition_(Disconnected)`; the reset point under `reset_on_logout`; then `end_logout_wait()`, which sets `logout_confirmed_` and wakes `close()`'s phase 1 | step 3a's correct-identity branch (E-6, S-R31) repeats the branch's steps with `resolve_ending_wait_` in place of `end_logout_wait()` (the identity wait is `ending_wait_`, not phase 1's) and `record_disconnected_unless_already_` as `on_inbound_ending_response_` records it; whether the class logic is shared or duplicated is the implementer's choice, its outcome per frame class is not |
 | `ArgValue::from_inline` | keeps the first 15 bytes of a string, silently | the record adds Text's length (E-7, D-20) |
-| `parse_and_dispatch_` | parses over the inbound buffer and runs the callback; a `parse_failed` outcome does not run it, and each late inbound caller closes on it (092 C-6) | the inbound Reject's site closes only when a callback was owed (E-7 step 3) |
+| `parse_and_dispatch_` | parses over the inbound buffer and runs the callback; a `parse_failed` outcome does not run it, and each late inbound caller closes on it (the late-parse close, `close_on_late_parse_failure_`, 093 contract C-3 I-4) | the inbound Reject's site closes only when a callback was owed (E-7 step 3) |
 
 ## E-15. S-R18's test sites (FR-025; spec D-15; S-R21, S-R28)
 
