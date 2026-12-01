@@ -6460,7 +6460,7 @@ asio::awaitable<void> Session::run_peer_logout_bound_body_(std::uint32_t gen) no
         // consumes it; it is actionable at once when that Logout already has its number.
         if (logout_in_flight_) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
-            record_owed_claim_(mark_claim{.moved = true, .vetoed = peer_logout_.vetoed});
+            record_owed_claim_(moved_mark_claim_());
             co_return;
         }
         peer_logout_.phase = peer_logout_mark::phase_t::acking;

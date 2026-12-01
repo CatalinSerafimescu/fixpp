@@ -2056,6 +2056,13 @@ private:
         bool vetoed = false;
         std::uint8_t veto_reason = 0;  // 108: the mark's, only when it moved a vetoed mark
     };
+    // 108 (data-model E-5): the claim of a mark that moved, read from the mark, so every claim site
+    // carries its veto and the veto's reason. Re-derive the claim sites:
+    // `git grep -n 'moved_mark_claim_()\|record_owed_claim_(' -- src include`.
+    [[nodiscard]] mark_claim moved_mark_claim_() const noexcept {
+        return mark_claim{
+            .moved = true, .vetoed = peer_logout_.vetoed, .veto_reason = peer_logout_.veto_reason};
+    }
     // Records the owed outcome of an acknowledging claim (data-model E-13's field row).
     void record_owed_claim_(mark_claim const c) noexcept {
         if (!c.moved) {
@@ -2173,9 +2180,7 @@ private:
         mark_claim c;
         if (peer_logout_.phase == peer_logout_mark::phase_t::pending) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
-            c = mark_claim{.moved = true,
-                           .vetoed = peer_logout_.vetoed,
-                           .veto_reason = peer_logout_.veto_reason};
+            c = moved_mark_claim_();
         }
         wake_peer_logout_bound_();
         return c;
