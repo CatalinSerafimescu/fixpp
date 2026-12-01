@@ -549,7 +549,7 @@ table_view Dictionary::build_table_view(
         //
         // 100 (research D2 arm 1, "Arm-1 records"): the same pass fills the per-occurrence
         // store with the record as captured (members in emission order), so the two stores
-        // hold, at each key, the same delimiter and equal member and required sets (R-W2-6).
+        // hold, at each key, the same delimiter and equal member sets (R-W2-6).
         handle_->for_each_group_ctx_record(
             mt, [&](auto const& rec, std::span<std::uint16_t const> members,
                     std::span<std::uint16_t const> required) {
