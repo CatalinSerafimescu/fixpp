@@ -5,7 +5,7 @@ built or run: every "today" statement is **read, not run**, and the plan's RED c
 numbers: every site is named by its function, and every enumeration by the recipe that re-derives it.
 
 Inputs: [spec.md](spec.md) (its Clarifications, three sessions of 2026-12-01), the parent repository's
-`decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md` (owner answers, S-R1 to S-R13), and the findings
+`decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md` (owner answers, S-R1 to S-R28), and the findings
 `research/findings/s3-q2-q3-reject-fromadmin-empty-value-2026-11-27.md`,
 `research/findings/s3-rederive-738-734-684-727-refusal-class-2026-12-01.md` and
 `research/findings/w2-b96-scope-and-b106-overlap-2026-12-01.md` (parent repository).
@@ -76,6 +76,15 @@ Inputs: [spec.md](spec.md) (its Clarifications, three sessions of 2026-12-01), t
   the framer tests no 35 value, so `35=<SOH>` as the third field passes the garble test: a validating session answers
   it through the validator (11), a session without one dispatches it by an empty MsgType. Spec D-13, as amended by
   S-R17, settles it: not garbled; 11 when validating (kept), 4 with 371=35 without a validator (FR-004).
+- **F-16. The scan cannot tell an absent 52 or 122 from an empty one.** `FrameHeader` holds `sending_time` and
+  `orig_sending_time` as bare views with no presence member, which is why Arm C reads an empty 122 as absent today;
+  `begin_seqno_present` (103) and `next_expected_present` (027) are the scan's existing answer to the same question.
+  Re-derive: read `FrameHeader` in `src/session/scan_frame_header.hpp` for a `_present` member per view.
+- **F-17. Nothing records which ending armed a wait.** `ending_wait_state` (`session.hpp`) keeps the phase, kind,
+  entry state, cut and deadline; `own_logout_on_the_wire_()` and step 8's response test read only the phase and the
+  entry state. S-R26's end test needs a flag of its own (data-model E-6).
+- **F-18. The logger keeps 15 bytes of an inline string, silently, and at most `k_max_args` arguments**
+  (`ArgValue::from_inline` and `Record` in `include/fixpp/log/record.hpp`). A peer's Text is commonly longer.
 
 ## The documents (what each changed row answers to)
 
@@ -194,7 +203,8 @@ members), recorded in B&L as 107 recorded its own.
 **Decision.**
 - `check_fields` (both instantiations, and the envelope branch) tests each field in the order: has-value, format
   (`check_field_type`), enumeration (`enum_valid`), membership (101 D2's step 1a, moved last; D-8). The walk is still
-  wire order; the first field with any fault decides.
+  wire order; the first field with any fault decides. So a tag the dictionary does not define gets 4 when its value is
+  empty (has-value first, as C++'s `iterate`) and 0 otherwise (`ValueChecks108.UndefinedEmpty_Reason4`, M-5).
 - **Has-value**: an empty value of any type returns a new `core::error` slot **`wire_field_value_empty`** → 373=4,
   RefTagID = the tag. The framing tags 8, 9 and 10 cannot be empty here (the framer refuses the frame); 35 empty is
   the MsgType check's (`wire_invalid_msg_type`, 11), as today, which runs before the walk (S-R17). `validate_field` (the single-field virtual) takes the
@@ -227,7 +237,9 @@ order): rejected by D-8 (C++'s order; owner rule).
 
 ## D6 — FR-004's detection point: the header scan (S-R6)
 
-**Decision.** `scan_frame_header` records, in `FrameHeader`, the tag of the **first field in wire order whose value
+**Decision.** `scan_frame_header` records, in `FrameHeader`, whether it read a 52 and whether it read a 122
+(`sending_time_present`, `orig_sending_time_present`, set in the branch that already stores each view; F-16; D11), and
+the tag of the **first field in wire order whose value
 is empty**, excluding 8, 9, 10 and 34 (FR-004: 34 is row 8's; 8, 9 and 10 stay the framer's). An empty 35 is recorded like any
 field (S-R17, F-15): on a session without a validator it draws 4 with 371=35; on a validating session the scan's
 member is not read, and the MsgType check answers 11. It costs one comparison per field in a loop that already slices every value, and one `std::uint16_t` member.
@@ -248,9 +260,17 @@ over-band `paired` row is seen before CI times it. `validate_group_bench` (W2's 
 108. `ci-suite.txt` is not changed (no new bench binary; promotion to `paired` is §2a's irreversible step and needs
 §6a's evidence). Budget: +5 %; a breach needs §VIII.2's recorded approval.
 
+**Every caller pays it (Gate A round 2, N-6).** The new work is inside `scan_frame_header`, so every caller runs it,
+not only the Active arm: the cold arms, `on_inbound_logout_sent_`, `on_inbound_not_connected_`, the resend replay's
+stored-frame classification and `store_then_emit`'s Logon test (re-derive: `git grep -n 'scan_frame_header(' -- src`).
+Each pays the function's own delta once per call, so `scan_frame_header_bench`, which times the function, bounds every
+caller's per-call delta; only E-1 step 5b and stage 1 read the new members. No `bench/ci-suite.txt` row times the
+replay path itself (the recipe above finds none), so its evidence is the scan bench's delta times its per-frame calls.
+
 **Fuzz (§VII.7).** `scan_frame_header` is reached by `tests/fuzz/fuzz_session_recovery_admin_parse.cpp` (re-derive:
 `git grep -l scan_frame_header -- tests/fuzz`); its corpus gains frames with empty values in and out of the excluded
-tags, and the harness asserts the new member names an empty field whenever it is set.
+tags, and the harness asserts the new member names an empty field whenever it is set, and that each presence bit is set exactly when
+the frame carries that tag before any fault.
 
 **Appendix A.** Wire format / parser: triggered (the scan and the validator).
 
@@ -265,7 +285,7 @@ and it is W2's file. (c) The framer: rejected — session-agnostic, shared with 
 
 **Decision.** `on_inbound_active_`'s order becomes: the garble test (unchanged: an empty third-field MsgType is not
 garbled, S-R17), the fault disposition (rows 1–2), the liveness
-refresh, **BeginString** (FR-010), **the empty value and the validate gate** (FR-001/FR-004; 35=3 now validated,
+refresh, the identity wait's end (S-R26; D8 step 6), **BeginString** (FR-010), **the empty value and the validate gate** (FR-001/FR-004; 35=3 now validated,
 35=5 still exempt), **SendingTime** (Guard (3): 35=3 checked; no clock condition, FR-020), **CompID** (FR-011),
 105's ending-response test, the Reset-mode bypass, the sequence checks. Guard (2) is split in two: BeginString moves
 ahead of the validate gate (C++ raises UnsupportedVersion before validation), CompID moves behind Guard (3) (C++'s
@@ -278,11 +298,13 @@ relative to Guard (3) is unobservable.
 **Decision.** A new private sub-arm, proposed name `on_inbound_active_identity_refused_`, with the failure kind
 (BeginString, SenderCompID, TargetCompID) and the received value; it replaces the two `end_session_silently_` calls
 of Guard (2) in Active.
-1. **Stand-down test (S-R18).** At entry, and again after every suspension before its Reject and before its Logout,
-   the arm reads `own_logout_on_the_wire_()` (an ending wait armed from Active, LogoutSent, or the Logout owner held:
-   `close()`'s phase-1 Logout takes the owner without entering an ending write, so the narrower `ending_in_progress_()`
-   that `end_session_silently_` and `send_ending_logout_`'s entry test does not see it; re-derive the owner's writers
-   with `git grep -n 'logout_in_flight_ = true' -- src/session`).
+1. **Stand-down test (S-R18, S-R28).** At entry, after the arm's own persist, and as the last statement before its
+   Reject leaf's call and before `send_ending_logout_`, the arm reads `own_logout_on_the_wire_()` (an ending wait armed
+   from Active, LogoutSent, or the Logout owner held: `close()`'s phase-1 Logout takes the owner without entering an
+   ending write, so the narrower `ending_in_progress_()` that `end_session_silently_` and `send_ending_logout_`'s entry
+   test does not see it; re-derive the owner's writers with `git grep -n 'logout_in_flight_ = true' -- src/session`).
+   No read follows a leaf's `assign_outbound`: nothing between the last read and that call yields the strand, so a
+   Reject is numbered before any Logout begun later, and its store and write precede that Logout's (data-model E-15).
    Holding at entry: the frame is absorbed, NextNumIn kept, nothing written, the wait (if any) goes on (FR-013).
    Holding later: the arm writes nothing further; what it already consumed stays consumed.
    **The claim (spec D-14).** Then, synchronously, before the first suspension, the arm claims a pending too-high mark
@@ -300,7 +322,7 @@ of Guard (2) in Active.
    dropped); then
    `send_ending_logout_` with Text "Incorrect BeginString: received <received>, expected <session's>" (QuickFIX/J's
    form, which names both; C++'s literal names neither). No Reject.
-3. **CompID**: `consume_rejected_seqnum_` (the expected number only); the Reject with 373=9, 371 = 49 or 56 (49 when
+3. **CompID**: `consume_rejected_seqnum_` (the expected number only, and never for 35=4 or 35=A: S-R27); the Reject with 373=9, 371 = 49 or 56 (49 when
    both mismatch, D-3), 372, Text "CompID problem" (QuickFIX's literal); then `send_ending_logout_` with Text
    "Incorrect <SenderCompID|TargetCompID>: received <value>".
 4. `send_ending_logout_` is 107's ending entry. It gains a parameter carrying the arm's claim (proposed: the
@@ -308,21 +330,33 @@ of Guard (2) in Active.
    receipt and owed-outcome logic run on the arm's claim; the owed outcome recorded at step 1 is acted on once the Logout has its MsgSeqNum (its reset, its owed Reject with D4's
    reason, after the Logout as 107 R27/R28 route it; spec D-16). It picks the Logout's kind from the frame: for a 35=5
    frame the reply kind, which arms no wait, and the disconnect follows (S-R19; B-105-2's exception); otherwise R-2,
-   which arms the ending wait (B-105-2's bound); if the Logout cannot be
+   which arms the ending wait (B-105-2's bound) with the wait's identity flag set (F-17; the parameter carries it); if the Logout cannot be
    built (a Text over the site's buffer: the framer bounds a BeginString's length, nothing bounds a peer's CompID) or written, the session still ends
    Disconnected (its existing contract).
 5. **LogonReceived** keeps the silent ending: FR-010 and FR-011 are Active rows, and `inbound_logout_leaf_` writes
    nothing outside Active.
+6. **The identity wait's end (S-R26; spec D-21).** A new step of `on_inbound_active_`, after the fault disposition
+   and the liveness refresh and ahead of the BeginString check (data-model E-1 step 3a): while the wait is armed with
+   the identity flag, a 35=5 frame ends it (`resolve_ending_wait_`, then Disconnected) with no `fromAdmin`, no reset,
+   nothing written and NextNumIn kept, whatever its identity or MsgSeqNum. It must precede steps 4 and 7, which would
+   otherwise absorb a wrong-identity reply (S-R18) and let the wait run to its bound; and it is keyed on the flag so
+   107's other waits keep step 8 and W-8 (S-R32 asks whether to widen it). The shape is `on_inbound_ending_response_`'s
+   34-missing branch (107 R9).
 
 ## D9 — The inbound Reject and the GapFill reach `fromAdmin` (FR-008, FR-009, FR-014; S-R3, S-R4; D-9)
 
 **Decision.**
-- **Reject (35=3)**: the early return in `on_inbound_active_` is removed. The frame, past every check, first gets
-  one log record (D-9) through the session's logger with `FIXPP_SLOG`, its format string registered in
-  `src/log/format_registry.cpp`, carrying 45, 371, 372 and 373 as numbers and 58 through `ArgValue::from_inline`
-  (bounded); the record comes **before** `fromAdmin`, so an accepted, a vetoed and an undelivered Reject (no
-  Application, LogonReceived) are all logged. Then the Active `fromAdmin` block (`detail::is_admin_msgtype` includes
-  3), then `persist_inbound_advance_`. A veto goes to `on_inbound_active_from_admin_failed_` (D2's reason, 45 = the
+- **Reject (35=3)**: the early return in `on_inbound_active_` is removed. The frame, past every check, is parsed once
+  through `parse_and_dispatch_` over the inbound parse buffer on every path (spec D-19; the scan carries none of the
+  record's fields, F-4), and the parse's callback first writes one log record (D-9) through the session's logger with
+  `FIXPP_SLOG`, its format string registered in `src/log/format_registry.cpp`: 45, 371, 373 and Text's length as
+  numbers, 372 and Text's first 15 bytes through `ArgValue::from_inline` (F-18; spec D-20), within `k_max_args`. The
+  record comes **before** `fromAdmin`, so an accepted, a vetoed and an undelivered Reject (no Application,
+  LogonReceived, where the callback writes only the record) are all logged. A parse that fails writes the record with
+  the fields absent, then closes the session (092 C-6) only where `fromAdmin` was owed (data-model E-7 step 3). The
+  Reject returns at its persist and never reaches `fromApp`. In Active with an Application, the same callback then
+  returns `fromAdmin`'s answer (so 35=3 leaves the generic `fromAdmin` block of E-1 step 14, which is not run a second
+  time); then `persist_inbound_advance_`. A veto goes to `on_inbound_active_from_admin_failed_` (D2's reason, 45 = the
   Reject's MsgSeqNum, 372=3).
 - **GapFill (validation on)**: in `on_inbound_active_gap_fill_`, after the +1 persist and before
   `apply_inbound_sequence_reset`, `fromAdmin` through `parse_and_dispatch_`; a late parse failure or a throw ends as
@@ -350,7 +384,8 @@ commit) settles it: in stage 1, empty → 4, absent → 1, present but unparseab
 (Arm D's skipped branch).
 
 **Decision.** In `on_inbound_active_poss_dup_`: RC#1 answers 6 (371=122); Arm C answers 4 for an empty 122 (it reads
-empty as absent today); the branch where 122 parses and 52 does not answers 1, 4 or 6 with 371=52 through the same
+empty as absent today; absent and empty are now read from `orig_sending_time_present` and the view, F-16, never from
+`first_empty_tag`, which an earlier empty field on a PossDup Logout would hide); the branch where 122 parses and 52 does not answers 1, 4 or 6 with 371=52 through the same
 consume-then-Reject steps as RC#1; the frame is not processed and the session stays Active; for a Logout, no reply
 Logout, no `fromAdmin`, no reset. The comment "only 35=3/5 reach here since Guard-3 kills malformed-52" is corrected.
 
@@ -366,7 +401,13 @@ Logout, no `fromAdmin`, no reset. The comment "only 35=3/5 reach here since Guar
 - **Sites**: every too-low Logout fixpp writes — Arm B's (`on_inbound_active_out_of_sequence_` through
   `send_ending_logout_`), the gap-deadline and AwaitingResend routes that write it, 107's receipt sub-arm's reply
   (`on_inbound_active_too_low_logout_`), and the too-low Logon Logout of B-104-6 (the NotConnected and LogonSent arms).
-  Re-derive: `git grep -nE 'MsgSeqNum too low' -- src/session`, each hit followed to its Logout write.
+  A too-low Logout is defined by its Text: one that `write_too_low_text` builds. Re-derive the sites as a caller
+  census (quickstart C-6): `git grep -n 'write_too_low_text(' -- src/session`, then for each hit's enclosing function
+  its callers (`git grep -n '<function>(' -- src/session`), and each Logout write the text reaches
+  (`refuse_logon_with_logout_`, `send_ending_logout_`, `on_inbound_active_too_low_logout_`'s step 2). Known positive:
+  107's reply, which receives the text as `on_inbound_active_too_low_logout_`'s parameter from
+  `on_inbound_active_out_of_sequence_`, so a census that greps the phrase alone misses it. The resend gap deadline's
+  Logout ("ResendRequest unanswered") is not a too-low Logout and carries no 1409.
 - **Builder**: `build_logout` gains a trailing defaulted SessionStatus parameter (0 = absent), so the public
   C++ function stays source-compatible; its mangled symbol changes, and `SessionConfig` grows by one member, so a
   pre-release C++ consumer rebuilds (disclosed in B&L; §X.7's compatibility rules cover the C ABI only); `inbound_logout_leaf_` and the other too-low writers pass it.
@@ -426,9 +467,11 @@ updated, which here means re-running the Python suite (behaviour only).
 ## D16 — Allocation and the per-message path (§VIII.5, XV §1)
 
 - The inbound Reject's and GapFill's `fromAdmin` run per message, driven by the peer, so 544's
-  once-per-connection exemption (R-6) does not cover them. They use `parse_and_dispatch_` over the parse buffer
-  (F-13), the path 544's Heartbeat window already witnesses. Witness: a new Release mallocnesia window on the 544
-  run-thread rig for an in-sequence inbound Reject in Active with an accepting `fromAdmin` (record included), beside
+  once-per-connection exemption (R-6) does not cover them; so does the inbound Reject's record-only parse on a session
+  with no Application (spec D-19). They use `parse_and_dispatch_` over the parse buffer (F-13), the path 544's Heartbeat
+  window already witnesses. Witness: two new Release mallocnesia windows on the 544 run-thread rig, one for an
+  in-sequence inbound Reject in Active with an accepting `fromAdmin` (record included), one for the same frame on a
+  session with no Application (the record-only parse), beside
   `alloc_guard_544_wa_active_heartbeat_mallocnesia` (`tests/alloc_guard/test_544_run_thread_windows.cpp`), with a
   known positive at the window's tail.
 - The scan's new member and comparison allocate nothing; the existing windows cover the per-message path.
@@ -494,8 +537,17 @@ checkouts the spec cites. Re-read the source before relying on a line here.
 - **D-7 (Length/Data).** `length_data_carry::read_value` (`include/fixpp/wire/length_data_carry.hpp`, the carry the header scan uses): read for
   where it faults (F-5); TV §4.3.2 (p. 9): "All fields present in an encoded message must have a value." Read, not
   run; the first cell pins the scan's reading (quickstart §2.3).
-- **D-9 (the record has no rate gate).** SL §4.5.4 (p. 27): "Rejected messages must be logged"; the inbound Reject is
-  sequenced and consumes NextNumIn, unlike a garbled frame (SL §4.5.2's "should log each encountered garbled message").
+- **D-9 (the record has no rate gate).** The owner's S-R3: "An inbound Reject is logged." SL §4.5.4 (p. 27), "Rejected
+  messages must be logged", governs the Rejects fixpp writes, not one it receives. The inbound Reject is sequenced and
+  consumes NextNumIn, unlike a garbled frame (SL §4.5.2's "should log each encountered garbled message").
+- **D-21 / S-R26 (the identity wait's end).** TC 2(i) (p. 9): "(Optional) Wait for Logout(35=5) message response
+  (Note: likely will have incorrect BeginString(8)) or wait LogoutAckThreshold seconds"; TC 2(k) (p. 10): "(Note: likely
+  will have incorrect SenderCompID(49) or TargetCompID(56))". LogoutSent's merged rule, unchanged:
+  `on_inbound_logout_sent_`'s 107 R13 comment, "no CompID, SendingTime or OrigSendingTime(122) check is made (104
+  DQ-14)".
+- **S-R27 (35=4 and 35=A not consumed).** C++ `Session::generateReject`: NextNumIn is incremented only when the frame
+  is at the expected number and is neither a Logon nor a SequenceReset ("The engines", above); fixpp's
+  `consume_rejected_seqnum_` opens with the same exclusion.
 - **D-10 (99 on FIX.4.3).** `dictionaries/FIX43.xml`'s field 373 enumeration (recipe in "The documents") and C++
   `Session::generateReject`'s version test (above, "The engines").
 - **D-11 (stage 1's 1 / 4 / 6).** TC 2(g) (p. 9) for an absent 122, TC 14d for an empty value, TC 14f for a malformed
@@ -537,3 +589,7 @@ checkouts the spec cites. Re-read the source before relying on a line here.
   each exchange costs a sequence number and a store slot per side. Disclosed in B&L; a cell asserts one Reject per
   frame. A chain cap would be a new owner decision (plan "## Gate A", disagreements).
 - **R6 — W2 lands first after all**: then 108 rebases over W2 instead, and takes 1.21.
+- **R7 — a GapFill with an empty field stalls recovery** (S-R27): it is Rejected and not consumed, so its gap stays
+  open and the peer's resend reproduces it; while a resend is outstanding the resend gap deadline
+  (`resend_gap_deadline_`, whose first test reads a 35=4 as not advancing) ends the session with its Logout. Disclosed in
+  B-108-1; QuickFIX C++ behaves the same.

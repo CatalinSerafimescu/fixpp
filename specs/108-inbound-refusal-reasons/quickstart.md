@@ -61,9 +61,10 @@ old answer is re-pinned in the commit before the code, and named in tasks.
   validator that expected a dispatch.
 - Row 24b (373=3 → 99 with no Application): `git grep -n DupLogon -- tests`. Known positive:
   `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (it counts the Reject and passes unmodified).
-- The precedence pairs (contract C-9a): an empty 52 on an established session
-  (`git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session tests/capi`) and an empty field on a frame below or above
-  NextNumIn; each hit read for an assertion of the later arm's old answer.
+- The precedence pairs (contract C-9a's pair table): for each pair, the cells that pin its later step (C-9's pin for
+  that row, and `git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session tests/capi` for an empty 52) are read for a frame of the pair's shape (an empty field; a 35=3 with a stale 52; a PossDup Logout with an
+  unparseable 52) that asserts the later step's old answer. Known positive: an established-session cell that expects
+  Reject 10 for an empty 52 (B-009-3's witness).
 - FIXT11's 1409 values (research D12): `git grep -nE 'FIXT11' -- tests/dictionary tests/wire tools`, each hit read for a
   per-file count or an enumeration pin. Known positive: `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row.
 - The C ABI error map: `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
@@ -76,8 +77,15 @@ now runs, a fresh SendingTime. Repeat until clean.
 
 **C-5, size pins.** `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader)\)' -- include src tests bench`.
 
-**C-6, too-low Logout sites (FR-018).** `git grep -nE 'MsgSeqNum too low' -- src/session`, each followed to its
-Logout write.
+**C-6, too-low Logout sites (FR-018; contract C-7.2).** A caller census, not a phrase grep (the phrase has hits only
+where the text is built). (1) `git grep -n 'write_too_low_text(' -- src/session`; (2) for each hit's enclosing
+function, its callers (`git grep -n '<function>(' -- src/session`), repeated until a caller writes a Logout with the text
+(`refuse_logon_with_logout_`, `send_ending_logout_`, `on_inbound_active_too_low_logout_`'s Logout) or passes it on as a
+parameter, which is followed the same way; (3) the list of (builder caller → Logout write) pairs is the site manifest.
+Known positive: 107's too-low peer-Logout reply, reached through `on_inbound_active_too_low_logout_`'s `text` parameter
+from `on_inbound_active_out_of_sequence_`; a census that does not reach it is broken. Each manifest entry is one row of
+`Refusal108.SessionStatus1409_OnFixt_TooLowLogouts` (a TEST_P), and the row names its entry; at the head, an entry with
+no row, or a row with no entry, fails the census.
 
 ## 2. RED on the base (`43b56978`)
 
@@ -101,7 +109,7 @@ Logout write.
 | Dictionary (FIXT11's 1409) | the `dictionary` label's binaries | `ctest -L dictionary` |
 | Session (E-1 to E-9) | `session_108_tests` (new, labels `session;108`, in the 105 bucket shape) | `ctest -L 108 --no-tests=error` |
 | Re-pinned | `session_pure_tests`, `session_inbound_poss_dup_validation`, `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`, `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`, and every binary C-3 names | by binary |
-| Allocation (D16) | `test_544_run_thread_windows` (Release) | its ctest entries |
+| Allocation (D16) | `test_544_run_thread_windows` (Release): the accepting-`fromAdmin` window and the no-Application window | its ctest entries |
 | Fuzz (D6) | `fuzz_session_recovery_admin_parse` | its corpus run |
 | Python | the Python suite (behaviour only) | as the repository runs it |
 
@@ -112,7 +120,8 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-2** reinstate an implicit 3 in `inbound_reject_best_effort_leaf_` → `Refusal108.LogoutVeto_RejectCarriesReason`.
 - **M-3** map default back to 3 → `Refusal108.AdminVeto_UnmappedError_Reason99`.
 - **M-4** drop the scan's empty test → `Refusal108.Tc14d_NonValidating`.
-- **M-5** has-value after membership → `ValueChecks108.OrderPerField_FirstFaultDecides`.
+- **M-5** has-value after membership → `ValueChecks108.OrderPerField_FirstFaultDecides` and
+  `ValueChecks108.UndefinedEmpty_Reason4`.
 - **M-6** enumeration before format → `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
 - **M-7** shape: always write 373 → `Refusal108.RejectShape_ByBeginString` and `Refusal108.FixppPair_NoRejectOfOwnReject`.
 - **M-8** BeginString back behind the validate gate → `Refusal108.Order_BeginStringBeforeValidation`.
@@ -145,8 +154,24 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-27** a 35=5 identity failure answered with the R-2 kind (a wait) → `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed`
   and `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed`; each asserts the disconnect before the wait's bound
   (`logout_disconnect_timeout_ms`) with no peer Logout sent, its budget derived from that bound.
-- **M-28** FR-004's test moved behind the sequence checks → the C-9a cells `Refusal108.Precedence_TooLowEmptyField_Reject4_StaysActive`
-  and `Refusal108.Precedence_TooHighEmptyField_Reject4_NoResendRequest`.
+- **M-28** FR-004's test moved behind the sequence checks → the C-9a rows E4 to E9 of `Refusal108.Precedence_EmptyValue`
+  (its non-validating instances).
+- **M-29** the validator's has-value test skipped for String, Boolean and Data fields (today's acceptance) → the
+  validating instances of every `Refusal108.Precedence_EmptyValue` row.
+- **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108.Precedence_InboundRejectStale52` and
+  `Refusal108.InboundReject_SendingTimeChecked`.
+- **M-31** E-1 step 15's return removed (a 35=3 falls through to `fromApp`) → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
+  and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (their `fromApp` count).
+- **M-32** Codex round 2's counter-proposal: a re-read of `own_logout_on_the_wire_()` after the leaf's
+  `assign_outbound` that drops the frame → `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (the Reject is
+  missing, or the Logout's store fails its order check).
+- **M-33** E-1 step 3a removed → `Refusal108.IdentityWait_EndsAtAnyPeerLogout_Unprocessed` (its wrong-identity
+  instances run to the bound; its budget is derived from `logout_disconnect_timeout_ms`); step 3a not keyed on the
+  identity flag → `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`.
+- **M-34** stage 1 keyed on `first_empty_tag` instead of the presence bits →
+  `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4` and `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4`.
+- **M-35** the record's Text length dropped → `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength`; the record-only
+  parse removed (no Application) → `Refusal108.InboundReject_NoApplication_Logged`.
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the

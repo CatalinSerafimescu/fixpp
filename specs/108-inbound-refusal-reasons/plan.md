@@ -4,8 +4,8 @@
 
 **Input**: the feature specification `specs/108-inbound-refusal-reasons/spec.md` with its Clarifications (three
 sessions of 2026-12-01: the owner's answers, rulings S-R1 to S-R9, and the spec-phase rulings S-R10 to S-R13 with this
-spec's own defaults). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
-the findings F-1–F-15 are in [research.md](research.md), the entities and their order in
+spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R28). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
+the findings F-1–F-18 are in [research.md](research.md), the entities and their order in
 [data-model.md](data-model.md), the observable rules (C-1 to C-9, with the class table and its cells) in
 [contracts/inbound-refusal-reasons-108.md](contracts/inbound-refusal-reasons-108.md), and validation in
 [quickstart.md](quickstart.md). Lane S3 = B65 + B106 + #745: fixpp#612, #684, #694, #727, #734, #738, #745.
@@ -27,15 +27,19 @@ refusal class answer with the reason FIX names, by construction, and delivers th
    `wire_error_to_session_reject_reason`; no RefTagID; the reason travels with 107's mark to its claim.
 4. **Value checks (D5, D6; S-R6, S-R11; D-7, D-8).** The validator tests each field for has-value (4), format (6),
    enumeration (5), then membership; Boolean gains a syntax check. A session without a validator answers an empty
-   value with 4, detected by the header scan (`scan_frame_header` records the first empty field), the only walk that
-   runs before every guard: a parse-path change with a paired bench.
+   value with 4, detected by the header scan (`scan_frame_header` records the first empty field, and whether a 52 and
+   a 122 are present, for stage 1), the only walk that runs before every guard: a parse-path change with a paired
+   bench. An undefined tag with an empty value gets 4 (has-value first).
 5. **Order and identity (D7, D8; S-R8).** BeginString moves ahead of the validate gate; CompID behind SendingTime. A
    BeginString mismatch draws a Logout naming it, an unconditional NextNumIn + 1, the ending wait; a CompID mismatch
    Reject 9 with 371, then a Logout. Both are 107 endings; the arm claims a pending mark at entry (spec D-14). On a
-   35=5 frame the Logout is the reply kind, with no wait (S-R19). No 108 arm writes a Reject while fixpp's own Logout
-   is on the wire or about to be (`own_logout_on_the_wire_()`, S-R18; FR-025).
+   35=5 frame the Logout is the reply kind, with no wait (S-R19). The identity Logout's wait ends at the first peer
+   Logout, unprocessed, whatever its identity (S-R26; a new step ahead of the BeginString check). No 108 arm's Reject
+   is assigned an outbound number once fixpp's own Logout is on the wire or about to be (`own_logout_on_the_wire_()`,
+   S-R18, S-R28; FR-025). A SequenceReset or Logon a 108 check Rejects is not consumed (S-R27).
 6. **The inbound Reject and the GapFill reach `fromAdmin` (D9; S-R3, S-R4).** A Reject is validated and
-   SendingTime/CompID-checked, delivered once, logged; a veto draws a Reject of the Reject. A GapFill's veto leaves
+   SendingTime/CompID-checked, delivered once, logged (one parse on every path; Text as its first 15 bytes and its
+   length); a veto draws a Reject of the Reject. A GapFill's veto leaves
    NewSeqNo unapplied.
 7. **Unsupported MsgType (D10).** 11 when undefined, BusinessMessageReject 380=3 when defined (FIX.4.2 and above).
 8. **PossDup stage 1 (D11; #684).** 122 unparseable → 6; 52 unusable with a parseable 122 → 1 / 4 / 6 by its state.
@@ -71,8 +75,9 @@ bench/ci-suite.txt` finds: `validator_bench` (`paired`: CI times it) and `scan_f
 a non-validating session, and the inbound Reject's `fromAdmin` and record.
 
 **Constraints**:
-- Allocation: the inbound Reject's and GapFill's `fromAdmin` are per-message and peer-driven; they use the parse
-  buffer (F-13), witnessed by a new Release window (D16). The refusal arms are ungated Rejects and endings (544 R-6,
+- Allocation: the inbound Reject's and GapFill's `fromAdmin`, and the inbound Reject's record-only parse on a session
+  with no Application, are per-message and peer-driven; they use the parse buffer (F-13), witnessed by new Release
+  windows (D16). The refusal arms are ungated Rejects and endings (544 R-6,
   R-7; `L-497-1`), no zero claimed. The composed Reject Text is a bounded stack buffer, never a heap string.
 - No new `co_spawn`, mutex or `replay_gate` use; the identity sub-arm is awaited inline as every inbound sub-arm is;
   the identity Logout reuses `send_ending_logout_` and its wait.
@@ -88,8 +93,8 @@ a non-validating session, and the inbound Reject's `fromAdmin` and record.
 config, `dictionaries/FIXT11.xml` and generated code, the C-ABI version and docs, tests, B&L, brain.
 
 No NEEDS CLARIFICATION remains: the spec's two markers are resolved (S-R10, S-R11); every point the rulings leave
-silent is an informed default in the spec's Assumptions (D-1 to D-18; D-14 to D-18 from Gate A round 1, requested as
-S-R20 to S-R24 in "## Gate A") or a research decision here.
+silent is an informed default in the spec's Assumptions (D-1 to D-21; D-14 to D-18 from Gate A round 1, ruled as
+S-R20 to S-R24; D-19 to D-21 from round 2, requested as S-R29 to S-R31 in "## Gate A") or a research decision here.
 
 ## Constitution Check
 
@@ -130,15 +135,15 @@ S-R20 to S-R24 in "## Gate A") or a research decision here.
 | VII §5 | conformance corpus | TC 2(i), 2(k), 7, 14d–14f witnessed; the corpus runs as for any PR |
 | VII §7 | fuzzing for parser-touching code | `scan_frame_header` and the validator are parser-touching: `fuzz_session_recovery_admin_parse`'s corpus gains empty-value frames and an invariant on the new member (D6); the validator's fuzz harness (`tests/fuzz/fuzz_wire_validator.cpp`) gains empty and malformed values |
 | VII §8 | grouped tests, ctest labels | the new session cells are a 105-shape bucket selected by `-L 108`; the validator file joins an existing grouped binary |
-| VIII §2, §3 | +5 %; a benchmark with a perf change | two per-message paths change (the scan, D6; `check_fields`, D5): the bench set is derived from `bench/ci-suite.txt` by research D6's recipe, which finds `validator_bench` (`paired`, timed by CI) and `scan_frame_header_bench` and `on_inbound_frame_bench` (`no`, the local run is their evidence); all run locally A-B-A-B before the first labelled push (quickstart §6); `validate_group_bench` re-runs after W2 rebases |
-| VIII §5, XV §1 | zero allocation between parse and `fromApp`; the per-message zero | the per-message additions are allocation-free (a comparison, a member, a branch); the inbound Reject's `fromAdmin` and record use the parse buffer and the logger's bounded inline argument, witnessed by a new Release window (D16); refusal arms fall under 544 R-6/R-7 with no zero claimed |
+| VIII §2, §3 | +5 %; a benchmark with a perf change | two per-message paths change (the scan, D6, for every caller of `scan_frame_header`, which its own bench bounds; `check_fields`, D5): the bench set is derived from `bench/ci-suite.txt` by research D6's recipe, which finds `validator_bench` (`paired`, timed by CI) and `scan_frame_header_bench` and `on_inbound_frame_bench` (`no`, the local run is their evidence); all run locally A-B-A-B before the first labelled push (quickstart §6); `validate_group_bench` re-runs after W2 rebases |
+| VIII §5, XV §1 | zero allocation between parse and `fromApp`; the per-message zero | the per-message additions are allocation-free (a comparison, members, a branch); the inbound Reject's parse, `fromAdmin` and record use the parse buffer and the logger's inline arguments, witnessed by two new Release windows, with and without an Application (D16); refusal arms fall under 544 R-6/R-7 with no zero claimed |
 | IX §1 | diff coverage 95/85, no uncovered error path | each new branch has a cell (C-9); the build-failure exits of the identity Logout and the shaped Text are cells or assessed in the verify record |
 | IX §2 | ASan, UBSan, TSan | targeted runs (quickstart §5) |
 | IX §4 | clang-tidy, format, cppcheck, IWYU | as for any PR |
 | X §1, §4, §7 | versioned C contract; append-only codes; BREAKING declared | no symbol, signature or code; C-ABI 1.20 BREAKING (behaviour only): `version.h` entry, observers' clauses, freeze manifest, every in-repository consumer re-run (D15) |
 | XI §1–§5 | coroutines, cancellation, strand | the new sub-arm and dispatches are strand-confined inline awaits; no mutex; the identity wait is 105's |
 | XII | TLS | not touched |
-| XIII §2 | async logging | the inbound Reject's record is an `FIXPP_SLOG` through the async logger, format string registered, bounded inline Text (D-9) |
+| XIII §2 | async logging | the inbound Reject's record is an `FIXPP_SLOG` through the async logger, format string registered, within `k_max_args`: Text's first 15 bytes and its length (spec D-9, D-20) |
 | XIV §2 | pluggable interfaces | `Application::fromAdmin` already covers MsgType 3 and 4; no interface change |
 | XV §9, §15 | no `std::mutex` in coroutines; no application-message drop | none added; a frame refused for an empty value is Rejected (answered and consumed), not dropped |
 | XVI §6 | orchestrator does not implement | docs only |
@@ -157,7 +162,7 @@ No violation. Complexity Tracking records the structural additions.
 specs/108-inbound-refusal-reasons/
 ├── spec.md
 ├── plan.md              # this file
-├── research.md          # F-1–F-15, the C++ Reject rule, D1–D19, the authority per default, supersession, risks
+├── research.md          # F-1–F-18, the C++ Reject rule, D1–D19, the authority per default, supersession, risks
 ├── data-model.md        # E-1–E-15
 ├── quickstart.md        # censuses, RED runs, mutants, scope, benches, close-out
 ├── contracts/
@@ -169,9 +174,9 @@ specs/108-inbound-refusal-reasons/
 ### Source Code (repository root)
 
 ```text
-src/session/scan_frame_header.hpp      # FrameHeader::first_empty_tag and its setting (E-3; D6)
+src/session/scan_frame_header.hpp      # FrameHeader::first_empty_tag, sending_time_present, orig_sending_time_present and their setting (E-3; D6, D11)
 src/session/session.cpp                # E-1's order; the identity sub-arm (E-6); the Reject branch and its record (E-7); from_admin_failed_ with the reason (E-5); unsupported_ (E-9); gap_fill_ (E-7); poss_dup_ (E-8); sequence_reset_'s veto; the claim sites (E-5); build_inbound_reject_ and the shaping step (E-2); build_inbound_business_reject_; apply_inbound_sequence_reset; open() (E-11); the too-low Logout writers (E-10); on_inbound_not_connected_ (#727, conditional)
-include/fixpp/session/session.hpp      # the sub-arm's declaration; the reason parameters; the mark's and owed record's reason (E-5); the removed overload
+include/fixpp/session/session.hpp      # the sub-arm's declaration; the reason parameters; the mark's and owed record's reason (E-5); the removed overload; ending_wait_state's identity flag (E-6)
 include/fixpp/session/session_config.hpp   # the 1409 option (E-10)
 include/fixpp/session/admin_messages.hpp   # build_logout's defaulted SessionStatus parameter
 src/session/admin_messages.cpp         # build_logout writes 1409 when asked; the internal shaped-Reject encoder (research D1)
@@ -213,7 +218,7 @@ brain/components/*.md                  # below
 ```
 
 **Structure Decision**: one new private sub-arm in `Session` (the identity refusal), one shaping step for every
-session Reject, one member on the internal `FrameHeader`; every other change edits an existing arm in place. The
+session Reject, three members on the internal `FrameHeader` and one flag on the ending wait; every other change edits an existing arm in place. The
 validator stays one walk with a different per-field order.
 
 ## Merge order and the W2 overlap (research D17)
@@ -250,22 +255,26 @@ was found in the live file at `43b56978`; tasks re-grep each before editing.
 - **Amend**: `B-075-4` (closed for FR-002's types; its `54=` example conditioned on QuickFIX's
   `ValidateFieldsHaveValues`), `B-041-1` (35=5 only), `B-103-5` (an empty `7=` → 4 on every session, FR-001 or FR-004; a non-numeric `7=X` → 6 on a validating session, still answered as 7=1 without one),
   `B-028-1` (a) and `L-028-2` (identity answered), `B-105-1` (the identity Logout's wait), `B-105-2` (the identity
-  Logout's wait and W-8 absorption), `B-107-1` (the identity class: answered, still no `fromAdmin` and no reset; the
+  Logout's wait, which ends at the first peer Logout unprocessed, S-R26; W-8 absorption of other identity failures), `B-107-1` (the identity class: answered, still no `fromAdmin` and no reset; the
   departures row for a wrong-BeginString Logout), `B-104-1` (re-read; its identity exception keeps its no-reset
   text), 107's U-13 row, `B-009-3` / `L-038-1` (row 12's 6 against Guard (3)'s 10; an empty 52 on an established session now draws 4 and
   stays Active, and L-038-1's sentence mapping an empty 52 to 10 there is corrected), `B-103-10` (its validate-gate
   carve-out gains FR-004's empty-value Reject), `B-041-2` (`Session::open()` too),
   `B-104-6` (the 1409 option), `B-101-4` (the shape follows the session dictionary), `L-497-1` only if D16's window
   shows a residual (else unchanged).
-- **New, a 108 section**: B-108-1 (the class: every Active refusal's reason, the shape rule, the order); B-108-2 (the
-  inbound Reject: `fromAdmin`, the record, the veto); B-108-3 (the 1409 option and its surfaces); B-108-4 (C-ABI
+- **New, a 108 section**: B-108-1 (the class: every Active refusal's reason, the shape rule, the order and every
+  contract C-9a pair whose answer moves; the undefined tag with an empty value → 4; S-R27: a SequenceReset or Logon a
+  108 check Rejects is not consumed, so a GapFill with an empty field leaves its gap open, bounded by the resend gap
+  deadline while a resend is outstanding); B-108-2 (the inbound Reject: `fromAdmin`, the record with its parse on every
+  path and its 15-byte Text with the length, a late parse failure's close only where `fromAdmin` was owed, the veto); B-108-3 (the 1409 option and its surfaces); B-108-4 (C-ABI
   1.20); the departures table — 371 on the CompID Reject; a wrong-BeginString Logout not processed; FIXT11's 1409 values
   and the option; the 35=5 exemptions (F-5); row 12's 6 against Guard (3)'s 10; the faulting Length/Data empty value
   (092's 5); no format check without a validator; the unconditional BeginString advance; `fromApp` vetoes as BMR 380=0;
   a Logout with an empty field not Rejected; 99 on FIX.4.3 in Text (D-10); a veto Reject with no 371; the per-field
   order (D-8); a vetoed GapFill consumes its number (C++ does not); a wrong-identity Logout answered by the reply
   Logout with no wait (S-R19; C++ waits after a wrong-CompID Logout); required fields after the walk and wire order
-  (D-17); a decimal overflow → 5 (D-18). Disclosures: the Reject-of-Reject exchange is non-amplifying and unbounded
+  (D-17); a decimal overflow → 5 (D-18); the identity Logout's wait ends at any peer Logout unprocessed (S-R26; C++
+  processes the reply through `nextLogout`). Disclosures: the Reject-of-Reject exchange is non-amplifying and unbounded
   while both applications veto (as QuickFIX); `build_logout`'s symbol and `sizeof(SessionConfig)` change (pre-release
   C++ consumers rebuild).
 - **I-5** amended by data-model E-12 (005 not edited).
@@ -302,7 +311,7 @@ was found in the live file at `43b56978`; tasks re-grep each before editing.
 | Addition | Why needed | Simpler alternative rejected because |
 |---|---|---|
 | A shaping step for every session Reject, judged against the table that validates MsgType 3 | S-R10 and SC-010: a validating peer on the same BeginString must accept fixpp's Reject | a static per-BeginString table reproduces C++'s FIX.4.3 99 exposure and ignores custom dictionaries (D1) |
-| A member on the header scan | FR-004 must answer before every guard (FR-012); the scan is the only walk that runs there | a second walk doubles the per-frame cost on the default path; the parse or the framer run later or belong to every consumer (D6) |
+| Members on the header scan (the first empty field; 52's and 122's presence) | FR-004 must answer before every guard (FR-012), and stage 1 must tell absent from empty (FR-016, FR-017); the scan is the only walk that runs there | a second walk doubles the per-frame cost on the default path; the parse or the framer run later or belong to every consumer (D6) |
 | A session-internal Reject encoder with presence bits | S-R10's shape omits 373 on some BeginStrings, and `build_reject_with_text` writes 373 on every call | changing the public builder changes a public C++ function's output for every caller (research D1 (c)) |
 | A new identity sub-arm | the identity answers need Reject, advance, Logout and wait, in 107's ending sense | inlining it into `on_inbound_active_` grows the per-message frame, the trade 544 §2.2 split on purpose |
 | A reason on 107's mark and owed record | the owed Reject is written long after the veto (107 R27) | re-deriving the reason at the claim has no source: the veto's error is gone by then |
@@ -349,7 +358,7 @@ Where the Opus adversarial review disagrees with Codex, Codex's counter-proposal
 - **Codex #8 (P2 → P3, severity only).** Every page cite was verified correct; the canonical rewrite is applied as far
   as the coverage index allows, and the VI row says NOT YET MET rather than PASS (S-R25).
 
-### Rulings requested
+### Round 1 — rulings requested (ruled as S-R20 to S-R25, accepted as recommended; rulings record)
 
 Each follows the owner rule (FIX documents first; QuickFIX C++ where no downside; correctness first; departures to
 B&L). Recommendation first.
@@ -377,3 +386,63 @@ B&L). Recommendation first.
   document (for example `FIX-TV`) to the coverage index's registry with rows for §4.2.5 and §4.3.2, and add the owed
   FIX-SL (§9.6, §11.11, §11.12) and FIX44-V1 / FIX44-V2 entries the spec lists, in the PR before its catalogue rows
   land. Alternative: cite the TagValue sections as informative only, outside VI §5's list.
+
+### Round 2
+
+- Round 2 applied 2026-12-01: Codex P1=2 P2=4 P3=1; Opus post-judging P1=0 P2=6 P3=7; rewrite addresses root causes 1, 2, 3, 4, 5, 6. Reviews: research/reviews/codex_108-inbound-refusal-reasons_gate_a_2_review.md, research/reviews/opus_108-inbound-refusal-reasons_gate_a_2_adversarial_review.md (parent repository).
+  - Root causes, as the Opus review numbers them: 1 the precedence matrix enumerated by hand (contract C-9a regenerated as a grid of every check 108 adds or moves × every later E-1 leaf, by a stated recipe, with a NextNumIn rule per check, a disposition per cell and a RED-first witness per moving pair; data-model E-1 split into the leaves the grid crosses; S-R27's consume rule in FR-001, FR-004, FR-011, FR-016, the class table and C-2); 2 a new reader specified without its data (`FrameHeader`'s presence bits for 52 and 122; the inbound Reject record's parse on every path, its parse-failure rule, its 15-byte Text with the length, its no-Application allocation window; `ending_wait_state`'s identity flag for S-R26); 3 inherited rules paraphrased (FR-013 and C-4.3 narrowed to S-R26 with LogoutSent's rule quoted; the TC 2(i)/2(k) notes quoted; D-8's undefined empty tag; D-9 cites S-R3); 4 instruments without a known positive (quickstart C-6 a caller census with a known positive and a site manifest; Tc7 asserts no `fromApp`, M-31; every `OwnLogoutOnWire_NoReject` sub-case labelled by its base reading); 5 record state (S-R20 to S-R28 marked ruled; every range refreshed; the checklist); 6 Codex #2 (FR-025, FR-013, E-15, C-3.7, C-4.3 and research D8 in number-assignment terms; the ordering cell and M-32).
+  - Rulings S-R26 to S-R28 are in the parent repository's `decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md`.
+
+| Finding | Where it is applied |
+|---|---|
+| Codex #1 (Opus P2) / N-2 / root cause 1 | contract C-9a regenerated (recipe, grid, pair table E1–E18, R1–R8, S1–S3, B1, T1); data-model E-1's leaves and step 3a; spec FR-022, SC-001, the precedence edge case, B&L B-108-1; quickstart C-3, M-28 to M-30 |
+| Codex #2 (Opus P3, wording) / S-R28 | spec FR-013, FR-025, Clarifications; data-model E-6, E-15; contract C-3.7, C-4.3, cell `RejectNumberedBeforeLogout_CloseDuringStore`; research D8 step 1; quickstart M-32 |
+| Codex #3 | data-model E-3, E-8, E-13; research F-16, D6, D11; contract C-6.1, cells `PossDupLogout_EarlierEmptyField_*`; spec FR-016, the Logout empty-field edge case; plan Project Structure; quickstart M-34 |
+| Codex #4 | spec D-8, FR-003, Clarifications, B&L B-108-1; data-model E-4; research D5; contract C-2.1, cell `ValueChecks108.UndefinedEmpty_Reason4`; quickstart M-5 |
+| Codex #5 (narrowed) | spec FR-008, D-9, D-19, D-20, B&L B-108-2; data-model E-7, E-14; research F-18, D9, D16; contract C-3.2, C-8.4, cells `Tc7_InboundReject_LongText_PrefixAndLength`, `InboundReject_NoApplication_Logged`, `InboundReject_LateParseFailure_RecordFieldsAbsent`; plan Constraints, VIII §5 and XIII rows; quickstart §3, M-35 |
+| Codex #6 (Opus P3) | quickstart C-6 (caller census, known positive, manifest); spec FR-018; contract C-7.2 and the 1409 cell's TEST_P; research D12 "Sites" |
+| Codex #7 (Opus P3, extended) | spec Input, Decision basis, Normative References, D-14 to D-18; plan Input, "No NEEDS CLARIFICATION", the round 1 requests heading; research inputs; checklist |
+| N-1 / S-R26 | spec FR-013, the identity edge case, TC 2(i)/2(k) quotes, D-21, B&L (B-105-2, the departure); data-model E-1 step 3a, E-6, E-14; research F-17, D8 step 6, the authority section; contract C-4.3, cells `IdentityWait_EndsAtAnyPeerLogout_Unprocessed`, `SendingTimeWait_WrongCompIdLogout_Absorbed`, `LogoutSent_WrongCompIdConfirmingLogout_Processed`; quickstart M-33 |
+| N-2 / S-R27 | spec FR-001, FR-004, FR-011, FR-016, rows 4b, 6 and 12, edge cases, B-108-1; data-model E-6, E-7, E-8, E-14; research D8 step 3, R7, the authority section; contract C-2.1, C-2.2, C-4.2, C-9a pairs E3, E10, E15, E16, cell `Tc2k_SequenceResetAndLogon_NotConsumed` |
+| N-3 | data-model E-1 step 15, E-7 step 5; contract C-3.2, the Tc7 cells; quickstart M-31 |
+| N-4 | contract C-9's S-R18 rows (each sub-case with its base reading; stage 1's frame named) |
+| N-5 | spec D-9; research's authority entry for D-9 |
+| N-6 | research D6 "Every caller pays it"; plan VIII §2, §3 row |
+
+### Round 2 — disagreements
+
+Where the Opus adversarial review disagrees with Codex, Codex's counter-proposal is not applied as written:
+- **Codex #1 (P1 → P2, severity; one item declined).** The fix shape is applied by construction (the grid). Its item
+  "application delivery" is row 4b itself, already witnessed by `Refusal108.Tc14d_NonValidating` (the grid's 16e cell
+  reads O:4b), so no separate pair is added for it.
+- **Codex #2 (P1 → P3; the post-assignment re-check not applied).** S-R28: nothing between a site's last read and the
+  leaf's `assign_outbound` yields the strand, so a Reject is numbered before any Logout begun later, and the stores keep
+  number order on the wire. Re-checking after `assign_outbound` and dropping the frame would open an outbound gap, or
+  through `take_back_outbound` break the Logout's store order. Applied instead: the wording in number-assignment terms,
+  the ordering cell, and Codex's proposal as the mutant M-32 that must turn that cell RED.
+- **Codex #5 (narrowed).** The delivered path already has its source (the dispatch lambda's parsed view); the fix
+  names it and adds the undelivered path, the parse-failure rule and the Text length.
+- **Codex #6 (P2 → P3, severity only).** The option is off by default and C-7.2 named its sites; the census is
+  rewritten as asked.
+
+### Rulings requested
+
+Each follows the owner rule (FIX documents first; QuickFIX C++ where no downside; correctness first; departures to
+B&L). Recommendation first.
+- **S-R29 (spec D-19; the inbound Reject record's source and a parse failure).** Recommend: one parse of the frame
+  through `parse_and_dispatch_` over the inbound parse buffer on every path; with no Application, or in LogonReceived,
+  its callback writes only the record. A parse that fails writes the record with its fields absent, and closes the
+  session (092 C-6) only where `fromAdmin` was owed; a no-Application session keeps today's persist and stays up.
+  Alternatives: five more header-scan members (a cost on every frame, not on Rejects only); or 092 C-6's close on every
+  path (a new ending for a frame the session never delivers, with no FIX basis).
+- **S-R30 (spec D-20; the record's Text).** Recommend: Text's first 15 bytes and its length (RefMsgType likewise),
+  within the record's `k_max_args`, disclosed in B-108-2. Alternative: an owned, bounded copy, which allocates per
+  inbound Reject or grows the fixed-size log record for every caller.
+- **S-R31 (spec D-21; reading S-R26).** Recommend: during the identity Logout's wait, no peer Logout is processed, a
+  correctly identified one included (no `fromAdmin`, no reset), and the end test is a new step ahead of the BeginString
+  check, keyed on a flag the identity arm sets on the ending wait. Alternative: process a correctly identified reply
+  through 107's ending-response path, which needs the identity checked first, as S-R26 rules out.
+- **S-R32 (spec D-21; 107's other waits).** Recommend: not in 108. 107's waits armed from Active keep 105's W-8
+  absorption of a wrong-identity peer Logout (pinned by `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`), so no
+  merged decision (B-105-2's bound) is reopened; the widening stays the owner's to order, outside 108.
+  Alternative: key step 3a on every wait armed from Active, which ends those waits earlier and reopens 105.

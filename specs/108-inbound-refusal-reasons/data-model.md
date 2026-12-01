@@ -8,31 +8,47 @@ is observed. Names marked "proposed" are the implementer's to confirm; behaviour
 
 `Session::on_inbound_active_` (Active and LogonReceived). Ahead of the state test, unchanged: `fixt_routes_unbound_()`
 (class row 1a, invariant) and the 103 acknowledgement drain (row 1b) return with the frame disregarded. After the route
-and `scan_frame_header`:
+and `scan_frame_header`, the steps in order; a step's id names one leaf, and contract C-9a's grid crosses every check
+with every later leaf, so a step added here is a row and possibly a column there.
 
 | Step | Test | Answer (slow kind / sub-arm) | Change |
 |---|---|---|---|
 | 1 | third field not 35 | garble record, return | — (an empty 35 is not garbled, S-R17) |
 | 2 | header-scan fault | `dispose_unparseable_` | — |
 | 3 | liveness refresh | — | its no-clock comment corrected (FR-020) |
+| 3a | **the identity Logout's wait** is armed (`ending_wait_`'s identity flag, E-6) and 35=5 | the wait ends: `resolve_ending_wait_`, Disconnected; no `fromAdmin`, no reset, nothing written, NextNumIn kept | new (S-R26) |
 | 4 | **BeginString** ≠ the session's | Active: `identity_refused` (E-6); LogonReceived: silent ending | moved ahead of step 5; was silent |
-| 5a | **validating**: `refuse_active_frame_`, then `validate_inbound_` unless 35=5 | `validate_failed` | 35=3 no longer skipped; the validator's order is E-4's |
+| 5a | **validating**: `refuse_active_frame_`, then `validate_inbound_` unless 35=5 | `validate_failed` | 35=3 no longer skipped; the validator's order is E-4's (String-type and Boolean empty values, Boolean syntax) |
 | 5b | **not validating**: `hdr.first_empty_tag` ≠ 0 and 35 ≠ 5 | `validate_failed` with reason 4 and that tag (E-3; 35 included, S-R17) | new |
-| 6 | **SendingTime** (Guard (3)), unless 35=5 | `sending_time_reject` | 35=3 checked; the clock condition removed |
+| 6 | **SendingTime** (Guard (3)), unless 35=5 | `sending_time_reject` | 35=3 checked; the clock condition removed; now ahead of steps 7 and 8 |
 | 7 | **CompID** (`check_comp_id`) | Active: `identity_refused`; LogonReceived: silent ending | moved behind step 6; was silent |
-| 8 | 105's ending-response test (armed wait, 35=5) | `ending_response` | — |
-| 9 | Reset-mode SequenceReset | `sequence_reset` | — |
-| 10 | Guard (4): MsgSeqNum 0 / too high / stage 1 / `check_inbound` | as today; stage 1 per E-8 | — |
-| 11 | GapFill | `gap_fill` (E-7) | `fromAdmin` added |
+| 8 | 105's ending-response test (a wait armed from Active, 35=5) | `ending_response` | — (the identity wait never reaches it: step 3a) |
+| 9 | Reset-mode SequenceReset | `sequence_reset` (`fromAdmin`; a veto draws a Reject; else applied) | the veto's reason (E-5) |
+| 10a | Guard (4): MsgSeqNum missing, unparseable or 0 | silent ending (row 8) | — |
+| 10b | too high, no resend outstanding, sequence validation on | `too_high` | — |
+| 10c | 43=Y, not 35=4: stage 1 | `on_inbound_active_poss_dup_` per E-8; a frame it passes goes on to 10d–10g | the 52 leg refuses; 122's states per E-8 |
+| 10d | `check_inbound` refuses: too low, no 43=Y | `out_of_sequence`: Arm B (107's receipt for a Logout) | — (1409 under the option, E-10) |
+| 10e | too low, 43=Y | `out_of_sequence`: ignored, or redelivered | — |
+| 10f | too high while a resend is outstanding | `out_of_sequence`: ignored (fixpp#537) | — |
+| 10g | the sequence mutex drained, or overflow | `out_of_sequence`: silent Disconnected | — |
+| — | in sequence: `note_inbound_advance_` | — | — |
+| 11 | GapFill | `gap_fill` (E-7) | `fromAdmin` added; a veto refuses NewSeqNo |
 | 12 | Logout | `logout` | — |
-| 13 | **Reject** (35=3): the log record (E-7) | falls through to step 14 | early return removed; record new |
-| 14 | Active: `fromAdmin` for admin types (0, 1, 2, 3) | veto → `from_admin_failed` (E-5) | 3 now dispatched |
-| 15 | 35=3: the persist | return | — |
-| 16 | Heartbeat, TestRequest, ResendRequest, unsupported (E-9), `fromApp` | as today | unsupported's answer per E-9 |
+| 13 | **Reject** (35=3): E-7's single parse — the record, then, in Active with an Application, `fromAdmin` | veto → `from_admin_failed` (E-5); else on to step 15 | early return replaced; record and `fromAdmin` new |
+| 14 | Active: `fromAdmin` for admin types 0, 1 and 2 (35=3 had its call at step 13) | veto → `from_admin_failed` (E-5) | — |
+| 15 | 35=3: the persist | return (never `fromApp`) | — |
+| 16a | Active: Heartbeat | the TestReqID test, the persist | — |
+| 16b | Active: TestRequest | `test_request` | — |
+| 16c | Active: ResendRequest | `resend_request` | — |
+| 16d | Active, no Application, a MsgType `is_admin_msgtype` excludes (an application MsgType, or 35=A) | `unsupported` (E-9) | the answer per E-9 |
+| 16e | Active, an Application, the same MsgTypes | `fromApp` | — |
+| 17 | the persist (LogonReceived: every frame past step 15) | return | — |
 
 A step-4 or step-7 failure while `own_logout_on_the_wire_()` holds is absorbed (W-8; S-R18), NextNumIn kept; that
 predicate is wider than the `ending_in_progress_()` that `end_session_silently_` tests today (E-14). Every Reject an IN
-row writes from steps 5 to 16 is subject to the same predicate (E-15).
+row writes from steps 5 to 16 is subject to the same predicate (E-15). Step 3a's flag is set only by the identity
+arm's Logout (E-6), so 107's other waits armed from Active keep step 8 and the W-8 absorption of a wrong-identity
+Logout (S-R26 narrows nothing else).
 
 ## E-2. The Reject's shape (FR-005; D1)
 
@@ -52,14 +68,22 @@ that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_te
 **Where**: a private step of `Session` (proposed `shape_session_reject_`) called by `build_inbound_reject_` and by
 `apply_inbound_sequence_reset`'s build site; the composed Text lives in a bounded stack buffer of the caller's frame.
 
-## E-3. `FrameHeader::first_empty_tag` (FR-004; D6)
+## E-3. `FrameHeader`'s new members (FR-004, FR-016, FR-017; D6, D11)
 
-- **Field** (proposed name): `std::uint16_t first_empty_tag = 0` in `fixpp::session::detail::FrameHeader`
-  (`src/session/scan_frame_header.hpp`, an internal header: no public layout).
+Three members of `fixpp::session::detail::FrameHeader` (`src/session/scan_frame_header.hpp`, an internal header: no
+public layout), each named "proposed". Every value a new branch reads has its source here (Gate A round 2, root
+cause 2): step 5b reads `first_empty_tag`; stage 1 (E-8) reads the two presence bits with the views they guard.
+
+- **`std::uint16_t first_empty_tag = 0`**.
 - **Set** by `scan_frame_header` once, at the first field read without a fault whose value is empty and whose tag is
   none of 8, 9, 10, 34 (35 is recorded: S-R17). A later fault leaves it as set (the fault path runs first in E-1 anyway).
 - **Read** only by E-1 step 5b.
 - **Invariant**: when set, the frame holds a field with that tag and an empty value, before any later empty field.
+- **`bool sending_time_present = false`** and **`bool orig_sending_time_present = false`**: set by
+  `scan_frame_header` when it reads a 52, or a 122, whatever its value, in the branch that already stores the
+  `sending_time` or `orig_sending_time` view (so no comparison is added). Read only by stage 1 (E-8): absent =
+  not present; empty = present with an empty view. The precedent is `begin_seqno_present` (103) and
+  `next_expected_present` (027), which exist because a `string_view` cannot tell absent from empty.
 
 ## E-4. The validator's per-field order and its errors (FR-001 to FR-003; D5; D-8)
 
@@ -73,6 +97,9 @@ that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_te
 | 2 | Float overflow (`decimal_overflow`: valid syntax, outside fixpp's range; spec D-18) | `wire_field_value_out_of_range` | 5 |
 | 3 | enumeration (`enum_valid`) | `wire_field_value_out_of_range` | 5 |
 | 4 | membership | `wire_unexpected_tag` / `wire_undefined_tag` | 2 / 0 |
+
+An undefined tag with an empty value therefore gets 4, not 0 (has-value runs first, as C++'s `iterate` runs
+`checkHasValue` before `checkValidTagNumber`; spec D-8); with a value it keeps 0.
 
 The steps before the field walk (the failed-build fault walk, the header-order check, the MsgType check) and after it
 (required fields, groups) are unchanged. `validate_field` applies orders 1–3. `wire_error_to_session_reject_reason`:
@@ -96,34 +123,60 @@ Sub-arm (proposed `on_inbound_active_identity_refused_`), inputs: the kind (`beg
 | Step | BeginString | CompID |
 |---|---|---|
 | 0 | `own_logout_on_the_wire_()` (S-R18) → absorb, NextNumIn kept, return | same |
-| 0a | claim a pending too-high mark, synchronously (`claim_peer_logout_none_`, `record_owed_claim_`; spec D-14); an unvetoed moved claim under `reset_on_logout` takes the `pending_receipt_owner` here; any later exit before step 3 releases it and drops the owed record (`drop_owed_claim_unless_in_flight_`) | same |
-| 1 | NextNumIn + 1 at the expected number whatever 34 says (`check_inbound` of the expected number, `note_inbound_advance_`, persist); overflow → silent ending (0a's exit rule) | `consume_rejected_seqnum_` (expected number only); its overflow error → 0a's exit rule |
-| 1b | re-read `own_logout_on_the_wire_()`: holding → stop, nothing written | same |
-| 2 | — | Reject 9, 371 = 49 or 56, 372, Text "CompID problem" (E-2's shape); then re-read as 1b |
-| 3 | `send_ending_logout_` given 0a's claim and receipt (it does not re-claim), Text "Incorrect BeginString: received <x>, expected <y>" | `send_ending_logout_`, Text "Incorrect <field>: received <value>" |
-| 4 | not 35=5: the R-2 Logout arms the wait (B-105-2), then the disconnect; 35=5: the reply Logout, no wait, the disconnect (S-R19). The owed outcome of step 0a rides with this Logout (107 R27/R28; spec D-16) | same |
+| 0a | claim a pending too-high mark, synchronously (`claim_peer_logout_none_`, `record_owed_claim_`; spec D-14, S-R20); an unvetoed moved claim under `reset_on_logout` takes the `pending_receipt_owner` here; any later exit before step 3 (the exit rule) releases it, drops the owed record (`drop_owed_claim_unless_in_flight_`) and, for an overflow, records Disconnected and returns success, as Guard (2)'s silent ending does today | same |
+| 1 | NextNumIn + 1 at the expected number whatever 34 says, every MsgType (`check_inbound` of the expected number, `note_inbound_advance_`, persist); overflow → silent ending (0a's exit rule) | `consume_rejected_seqnum_` (at the expected number, never 35=4 or 35=A: S-R27); its overflow error → 0a's exit rule |
+| 1b | re-read `own_logout_on_the_wire_()` after the persist (the arm's own suspension): holding → stop, nothing written | same |
+| 2 | — | as the last statement before the Reject leaf's call, read the predicate (holding → stop); then Reject 9, 371 = 49 or 56, 372, Text "CompID problem" (E-2's shape); then re-read as 1b |
+| 3 | as the last statement before it, read the predicate (holding → stop); then `send_ending_logout_` given 0a's claim and receipt (it does not re-claim) and the identity flag, Text "Incorrect BeginString: received &lt;x&gt;, expected &lt;y&gt;" | the same, Text "Incorrect &lt;field&gt;: received &lt;value&gt;" |
+| 4 | not 35=5: the R-2 Logout arms the wait (B-105-2) with `ending_wait_`'s identity flag set (proposed member of `ending_wait_state`, cleared when the wait leaves `armed`), then the disconnect; 35=5: the reply Logout, no wait, the disconnect (S-R19). The owed outcome of step 0a rides with this Logout (107 R27/R28; spec D-16, S-R22) | same |
 
-The frame is never processed: no `fromAdmin`, no `fromApp`, no reset.
+The frame is never processed: no `fromAdmin`, no `fromApp`, no reset. "No Reject after the Logout owner is taken"
+holds by number assignment (S-R28, E-15): between the read that is the last statement before a leaf's call and that
+leaf's `assign_outbound`, nothing yields the strand, so a Reject the arm writes is numbered before any Logout begun
+later.
 
-## E-7. The inbound Reject and the GapFill (FR-008, FR-009, FR-014; D9; D-9)
+**The identity wait's end (S-R26; E-1 step 3a).** While the wait step 4 armed is open, the first peer Logout (35=5)
+ends it, whatever its BeginString or CompIDs and whatever its MsgSeqNum: `resolve_ending_wait_`, then Disconnected,
+with no `fromAdmin`, no reset, nothing written and NextNumIn kept (the shape of `on_inbound_ending_response_`'s
+34-missing branch, 107 R9). Any other frame failing an identity check during the wait is absorbed (step 0). The wait
+also ends at its bound.
 
-**Inbound Reject**, Active, past E-1 steps 4–10 (so already consumed by `check_inbound`):
-1. The record: one `FIXPP_SLOG` at `warn` (proposed text "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={}
-   SessionRejectReason={} Text={}"), numbers by `from_u64` (absent fields as 0 / empty), 372 and 58 by
-   `from_inline`; registered in `src/log/format_registry.cpp`; no rate gate (D-9). Written before `fromAdmin`, so every Reject past
-   its checks is logged, vetoed or not, delivered or not.
-2. `fromAdmin` (Active, Application registered). A late parse failure: close (092 C-6). A throw: terminal close. A
-   veto: `on_inbound_active_from_admin_failed_` → persist, then the Reject (45 = this frame's 34, 372=3, E-5's reason).
-3. `persist_inbound_advance_`; stay.
+## E-7. The inbound Reject and the GapFill (FR-008, FR-009, FR-014; D9; D-9, D-19, D-20)
+
+**Inbound Reject**, Active or LogonReceived, at E-1 step 13, past steps 4–10 (so already consumed by `check_inbound`):
+1. **One parse, every path** (Gate A round 2, root cause 2: the record's fields need a source). The frame is parsed
+   once through `parse_and_dispatch_` over the inbound parse buffer (F-13), with a callback that writes the record and
+   then, in Active with an Application registered, returns `fromAdmin`'s answer; otherwise it returns success. This is
+   the record's only source of 45, 371, 372, 373 and 58: the scan carries none of them.
+2. **The record**: one `FIXPP_SLOG` at `warn` (proposed text "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={}
+   SessionRejectReason={} Text={} TextLength={}"), registered in `src/log/format_registry.cpp`, no rate gate (D-9),
+   within the record's `k_max_args`: 45, 371, 373 and Text's length by `from_u64` (absent or not numeric: 0), 372 and
+   Text by `from_inline`, which keeps the first 15 bytes (`include/fixpp/log/record.hpp`); the length is what tells an
+   operator the Text was cut (D-20). Written before `fromAdmin`, so every Reject past its checks is logged, vetoed or
+   not, delivered or not.
+3. **A parse that fails** (`dispatch_outcome::parse_failed`): the site writes the record with every field absent and
+   Text's length 0. In Active with an Application, 092 C-6's close follows, as for every admin type that reaches
+   `fromAdmin`. With no Application, or in LogonReceived, no callback was owed, so the frame keeps today's handling (the
+   persist; the session stays up; D-19).
+4. `fromAdmin` (Active, Application registered). A throw: terminal close. A veto: `on_inbound_active_from_admin_failed_`
+   → persist, then the Reject (45 = this frame's 34, 372=3, E-5's reason).
+5. `persist_inbound_advance_`; return (E-1 step 15): a 35=3 never reaches `fromApp` (cells assert it; M-31).
 
 **GapFill**, validation on, in `on_inbound_active_gap_fill_` after the +1 persist:
 1. `fromAdmin`; parse failure / throw as above.
 2. Veto: the Reject (372=4, E-5's reason), return: NewSeqNo not applied, the resend state untouched.
 3. Accepted: `apply_inbound_sequence_reset` as today.
 
+A GapFill refused before this arm (an empty field, E-1 steps 5a/5b; contract C-9a pair E10) is not consumed (35=4,
+S-R27): the gap it answered stays open until the peer resends it, and with a resend outstanding the resend gap deadline
+(`resend_gap_deadline_`, whose first test reads a 35=4 as not advancing) ends the session with its Logout.
+
 ## E-8. PossDup stage 1 (FR-016, FR-017; D11; spec D-11)
 
-In `on_inbound_active_poss_dup_`, each refusal consumes at the expected number and writes one Reject:
+In `on_inbound_active_poss_dup_`, each refusal is consumed (at the expected number; never 35=A, and 35=4 never
+reaches stage 1) and writes one Reject. "Absent" is the field's presence bit unset; "empty" is the bit set with an
+empty view (E-3); `first_empty_tag` is not read here, because a PossDup Logout (exempt from step 5b) may carry an
+earlier, unrelated empty field:
 
 | 122 | 52 | Reject |
 |---|---|---|
@@ -173,7 +226,8 @@ when `fromAdmin` vetoes it; at most one Reject answers any inbound frame, and fi
 
 ## E-13. What changes layout
 
-- `FrameHeader` (internal header): one member (E-3).
+- `FrameHeader` (internal header): three members (E-3).
+- `Session::ending_wait_state` (public header, private member type): the identity flag (E-6).
 - `Session` (public header, private members): the mark's and the owed record's reason (E-5); the composed-Text buffer
   is a local, not a member.
 - `SessionConfig` (public): one `bool` (E-10). Re-derive the size pins before and after:
@@ -188,21 +242,41 @@ helper does not do names the variant here instead of assuming it.
 | Helper | Inputs → effect | What 108 needs instead, where it differs |
 |---|---|---|
 | `build_reject_with_text` (`src/session/admin_messages.cpp`) | 45 always; 371 when the tag > 0; 372 when non-empty; **373 always** (a negative reason rendered as 0); 58 when non-empty | 373 omitted by S-R10's shape → the internal encoder (E-2) |
-| `consume_rejected_seqnum_` | skips 35=A and 35=4; `check_inbound` at the expected number only; then `note_inbound_advance_` and the persist (a suspension); overflow → Disconnected and the error | used as is; the persist is a suspension the S-R18 re-read follows |
+| `consume_rejected_seqnum_` | skips 35=A and 35=4 (QuickFIX C++'s `generateReject` does not increment for a Logon or a SequenceReset either); `check_inbound` at the expected number only; then `note_inbound_advance_` and the persist (a suspension); overflow → Disconnected and the error | used as is, the skip kept (S-R27); the persist is a suspension the S-R18 re-read follows |
 | `note_inbound_advance_` | closes a filled resend gap; **wakes 103's bound** when NextNumIn passes a pending mark's number | the identity arm claims the mark before calling it (E-6 step 0a) |
 | `send_ending_logout_` | absorbs at entry on `ending_in_progress_()` (narrower than `own_logout_on_the_wire_()`); **35=5 → the reply kind, no wait**, else R-2 with the wait; claims a pending mark; after its Logout acts on the owed outcome (reset, or the owed Reject through `inbound_reject_best_effort_leaf_`) | the identity arm tests `own_logout_on_the_wire_()` itself first (E-6 step 0); the 35=5 kind is S-R19's answer; it takes the pending receipt owner only for a claim it moved itself, so it gains a parameter carrying the identity arm's claim and receipt (E-6 step 0a) |
 | `end_session_silently_` | absorbs on `ending_in_progress_()`; else Disconnected, the owed claim dropped | no longer called by Guard (2) in Active (E-6 replaces it) |
 | `inbound_reject_best_effort_leaf_` | writes 373=3, no 371, no 58 | takes a `reason` with no default (research D3) |
 | `own_logout_on_the_wire_()` | an ending wait armed from Active, or LogoutSent, or the Logout owner held (`logout_in_flight_`) | S-R18's predicate (E-6, E-15) |
+| `ending_wait_state` | records the wait's phase, kind, entry state, cut and deadline; nothing records which ending armed it | the identity flag (E-6), so step 3a ends only the identity Logout's wait (S-R26) |
+| `ArgValue::from_inline` | keeps the first 15 bytes of a string, silently | the record adds Text's length (E-7, D-20) |
+| `parse_and_dispatch_` | parses over the inbound buffer and runs the callback; a `parse_failed` outcome does not run it, and each late inbound caller closes on it (092 C-6) | the inbound Reject's site closes only when a callback was owed (E-7 step 3) |
 
-## E-15. S-R18's test sites (FR-025; spec D-15)
+## E-15. S-R18's test sites (FR-025; spec D-15; S-R21, S-R28)
 
-Each IN arm reads `own_logout_on_the_wire_()` at its own site, at entry and again after every suspension before its
-write, and writes no Reject (nor BusinessMessageReject) while it holds; the arm's other effects stand (the frame is not
-processed; a number it consumes at the expected number stays consumed). The sites: the validate gate's slow path
-(`on_inbound_active_validate_failed_`: FR-001 to FR-004, FR-009, and row 3's `refuse_active_frame_` refusals, which take
-the same path), Guard (3)'s (`on_inbound_active_sending_time_reject_`: Reject 10 for every MsgType it checks, row 7), the veto sites (`on_inbound_active_from_admin_failed_`, the GapFill
-veto in `on_inbound_active_gap_fill_`, the Reset-mode veto in `on_inbound_active_sequence_reset_`), the unsupported arm
+**The rule, in number-assignment terms (S-R28).** No Reject (nor BusinessMessageReject) that an IN row writes is
+assigned an outbound number once `own_logout_on_the_wire_()` holds (the Logout owner taken, an ending wait armed from
+Active, or LogoutSent). Each IN arm reads the predicate at its own site: at entry; after each of the arm's **own**
+suspensions (the persist inside `consume_rejected_seqnum_` or the identity advance); and as the last statement before
+its Reject leaf's call (107 R8's "read before the leaf" form). Holding at any of those reads, it writes no Reject; the
+arm's other effects stand (the frame is not processed; a number it consumed stays consumed).
+
+**Why no read follows the leaf's own suspensions.** Between that last read and the leaf's `assign_outbound` nothing
+yields the strand: the leaf stamps, peeks and builds synchronously, the split macros' awaits
+(`FIXPP_INBOUND_SPLIT_AWAIT`, `FIXPP_INBOUND_SPLIT_ENTRY`) are immediately ready, and `SeqnumManager` never holds its
+`async_mutex` across a suspension, so the lock is granted inline on the strand. The Reject is therefore numbered before
+any Logout begun later (`run_logout_phase1` takes the owner before its own peek), and the stores refuse `seq != next`,
+so the Reject reaches the wire first: the order FIX 4.4 Vol. 2 p. 25 asks for. A read after `assign_outbound` could only
+drop a numbered frame, which opens an outbound gap or, through `take_back_outbound`, breaks the Logout's store order
+(Gate A round 2, Codex #2, not applied). Re-derive the premise: read each `SeqnumManager` member in
+`src/session/seqnum_manager.cpp` for a `co_await` inside its locked section, and the leaves
+(`emit_session_reject_`, `inbound_reject_leaf_`, `inbound_reject_best_effort_leaf_`, `inbound_business_reject_leaf_`)
+for an await before `assign_outbound`. The cell `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` measures it.
+
+**The sites**: the validate gate's slow path (`on_inbound_active_validate_failed_`: FR-001 to FR-004, FR-009, and row
+3's `refuse_active_frame_` refusals, which take the same path), Guard (3)'s (`on_inbound_active_sending_time_reject_`:
+Reject 10 for every MsgType it checks, row 7), the veto sites (`on_inbound_active_from_admin_failed_`, the GapFill veto
+in `on_inbound_active_gap_fill_`, the Reset-mode veto in `on_inbound_active_sequence_reset_`), the unsupported arm
 (`on_inbound_active_unsupported_`, rows 23 and 24b), stage 1 (`on_inbound_active_poss_dup_`, FR-016, FR-017) and the
 identity sub-arm (E-6). Not the shared leaves: CONFORMS rows 2, 20 and 22 keep their behaviour (F-7), and 107's
-owed-claim Rejects keep 107's routing (spec D-16). Re-derive the sites with the class table's two-pass recipe.
+owed-claim Rejects keep 107's routing (spec D-16, S-R22). Re-derive the sites with the class table's two-pass recipe.
