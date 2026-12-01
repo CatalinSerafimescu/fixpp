@@ -198,7 +198,7 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   `co_return` and `slow.k =` in `on_inbound_active_` and each `Session::on_inbound_active_*` sub-arm. Known positive:
   the 103 acknowledgement drain (class row 1b), which pass (1) cannot see. Map every arm to its class-table row; an arm
   not in the table goes to the orchestrator, not into scope.
-- [ ] T011 Data-model E-1's leaves, re-derived by its recipe (one leaf per outcome), and contract C-9a's grid
+- [X] T011 Data-model E-1's leaves, re-derived by its recipe (one leaf per outcome), and contract C-9a's grid
   regenerated from them by its recipe (steps 1 to 5, dimension (b) per window from
   `git grep -n 'logout_in_flight_ = true' -- src/session`). Known positives: the leaf splits 10b1a/10b1e/10b1m and
   10m1/10m2; the grid's pairs B2, W1, W3 and W10; the write inside `run_logout_phase1`. Record whether the regenerated
@@ -209,7 +209,7 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   the derivation against the amended recipe; read on `$B` the helpers' leaf pins C-9a "Leaf pins" names; write the two
   new pins it names, `Refusal108.Leaf10b3c_TooHighLogoutMarkPending_ResendRequestNoMark` and
   `Refusal108.Leaf11ar_GapFillNewSeqNoBelow_Reject5` (**pin**: GREEN on the base).
-- [ ] T012 [P] Census C-3, the cells that pin an IN row's old answer, one sub-list per quickstart C-3 bullet,
+- [X] T012 [P] Census C-3, the cells that pin an IN row's old answer, one sub-list per quickstart C-3 bullet,
   each with its known positive shown first:
   - rows 4, 4b (empty and format → 5; empty String accepted), with `tests/wire/conformance/w014_validate.csv`: known
     positives `ValidatorEnumDomain.EmptyValueStringAcceptsViaBypassedEnumCheck` and
