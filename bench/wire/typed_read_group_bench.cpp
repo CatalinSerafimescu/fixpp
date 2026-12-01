@@ -231,35 +231,36 @@ void run_split_bench(benchmark::State& state, std::string const& body, unsigned 
 // 'N' — NestedMsg: NoOuter(100) delimited by OuterField(201), holding two nested
 //         groups, NoInner(200) {InnerField(202)} and NoOther(300) {OtherField(302)}.
 //         Its own dictionary, so the rows above keep theirs.
-constexpr std::string_view kNestedBenchXml = R"(<fix type='FIX' major='4' minor='4' servicepack='0'>)"
-                                             R"(<fields>)"
-                                             R"(<field number='8' name='BeginString' type='STRING'/>)"
-                                             R"(<field number='9' name='BodyLength' type='INT'/>)"
-                                             R"(<field number='10' name='CheckSum' type='STRING'/>)"
-                                             R"(<field number='35' name='MsgType' type='STRING'/>)"
-                                             R"(<field number='100' name='NoOuter' type='NUMINGROUP'/>)"
-                                             R"(<field number='200' name='NoInner' type='NUMINGROUP'/>)"
-                                             R"(<field number='300' name='NoOther' type='NUMINGROUP'/>)"
-                                             R"(<field number='201' name='OuterField' type='STRING'/>)"
-                                             R"(<field number='202' name='InnerField' type='STRING'/>)"
-                                             R"(<field number='302' name='OtherField' type='STRING'/>)"
-                                             R"(</fields>)"
-                                             R"(<messages>)"
-                                             R"(<message name='NestedMsg' msgtype='N' msgcat='app'>)"
-                                             R"(<field name='BeginString' required='N'/>)"
-                                             R"(<field name='BodyLength' required='N'/>)"
-                                             R"(<field name='MsgType' required='N'/>)"
-                                             R"(<field name='CheckSum' required='N'/>)"
-                                             R"(<group name='NoOuter' required='N'>)"
-                                             R"(<field name='OuterField' required='N'/>)"
-                                             R"(<group name='NoInner' required='N'>)"
-                                             R"(<field name='InnerField' required='N'/>)"
-                                             R"(</group>)"
-                                             R"(<group name='NoOther' required='N'>)"
-                                             R"(<field name='OtherField' required='N'/>)"
-                                             R"(</group>)"
-                                             R"(</group></message>)"
-                                             R"(</messages></fix>)";
+constexpr std::string_view kNestedBenchXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'>)"
+    R"(<fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='9' name='BodyLength' type='INT'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='100' name='NoOuter' type='NUMINGROUP'/>)"
+    R"(<field number='200' name='NoInner' type='NUMINGROUP'/>)"
+    R"(<field number='300' name='NoOther' type='NUMINGROUP'/>)"
+    R"(<field number='201' name='OuterField' type='STRING'/>)"
+    R"(<field number='202' name='InnerField' type='STRING'/>)"
+    R"(<field number='302' name='OtherField' type='STRING'/>)"
+    R"(</fields>)"
+    R"(<messages>)"
+    R"(<message name='NestedMsg' msgtype='N' msgcat='app'>)"
+    R"(<field name='BeginString' required='N'/>)"
+    R"(<field name='BodyLength' required='N'/>)"
+    R"(<field name='MsgType' required='N'/>)"
+    R"(<field name='CheckSum' required='N'/>)"
+    R"(<group name='NoOuter' required='N'>)"
+    R"(<field name='OuterField' required='N'/>)"
+    R"(<group name='NoInner' required='N'>)"
+    R"(<field name='InnerField' required='N'/>)"
+    R"(</group>)"
+    R"(<group name='NoOther' required='N'>)"
+    R"(<field name='OtherField' required='N'/>)"
+    R"(</group>)"
+    R"(</group></message>)"
+    R"(</messages></fix>)";
 
 // 35=N | 100=1 | 201=x | 200=1 | 202=y | 300=1 | 302=z — one outer instance whose
 // slice holds both nested groups.
@@ -303,8 +304,8 @@ private:
 struct nested_fixture {
     std::vector<std::byte> dict_buf = std::vector<std::byte>(2UZ * 1024UZ * 1024UZ);
     std::pmr::monotonic_buffer_resource dict_mr{dict_buf.data(), dict_buf.size()};
-    fixpp::dict::Dictionary dict = fixpp::dict::XmlLoader{}.load_from_string(kNestedBenchXml,
-                                                                            &dict_mr);
+    fixpp::dict::Dictionary dict =
+        fixpp::dict::XmlLoader{}.load_from_string(kNestedBenchXml, &dict_mr);
     fixpp::dict::table_view tv = dict.as_table_view();
     std::vector<std::byte> frame_bytes = build_frame(kNestedBody);
     std::array<std::byte, kCarryArena> carry_buf{};
@@ -317,8 +318,9 @@ struct nested_fixture {
 
 // Frames the fixture's frame; false when it does not frame.
 [[nodiscard]] bool frame_nested(nested_fixture& fx, fixpp::wire::frame_view& out) {
-    auto fed = fx.framer.feed(std::span<const std::byte>{fx.frame_bytes.data(), fx.frame_bytes.size()},
-                              fx.carry, std::span<fixpp::wire::frame_view>{fx.feed_out});
+    auto fed =
+        fx.framer.feed(std::span<const std::byte>{fx.frame_bytes.data(), fx.frame_bytes.size()},
+                       fx.carry, std::span<fixpp::wire::frame_view>{fx.feed_out});
     if (!fed || fed->empty()) {
         return false;
     }
@@ -346,10 +348,10 @@ template <class View>
 
 template <class View>
 [[nodiscard]] fixpp::wire::nested_slices_result nested_read(View const& mv,
-                                                           nested_fixture const& fx,
-                                                           fixpp::wire::frame_view const& frame,
-                                                           outer_instance const& o,
-                                                           std::uint16_t no_tag) {
+                                                            nested_fixture const& fx,
+                                                            fixpp::wire::frame_view const& frame,
+                                                            outer_instance const& o,
+                                                            std::uint16_t no_tag) {
     return mv.offsets().nested_group_slices(o.slice.data, o.slice.len, no_tag,
                                             fixpp::wire::dict_hooks::for_table_view(fx.tv),
                                             frame.token(), o.ctx);
