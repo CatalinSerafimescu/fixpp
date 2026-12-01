@@ -138,17 +138,22 @@ B-101-4 states), because no validating peer on that table could judge it:
 1. 371 is written only when the tag is non-zero **and** the table declares RefTagID(371) on MsgType 3;
    372 only when the MsgType is non-empty **and** the table declares 372 on MsgType 3;
    373 only when the table declares 373 on MsgType 3 **and** `enum_valid(373, reason)`.
-2. Text(58): the site's text when it has one (unchanged: the validate gate's, `dispose_unparseable_`'s,
-   `refuse_active_frame_`'s, the ResendRequest's); else the reason's QuickFIX literal
-   (`session_reject_reason_text`) when the Reject carries a reason; else, when 373 was dropped by step 1 and the
-   reason has no literal, "Other" for 99 (SL §11.11's name; spec D-10). When 371 was dropped because the table does
-   not declare it (below FIX.4.2) and the Reject has a tag, Text becomes "<text> (<tag>)", as C++'s
-   `populateRejectReason` writes.
+2. Text(58) (S-R48): composed only where step 1 drops a field the site gave, that is where the table does not
+   declare 371 on MsgType 3 (below FIX.4.2) or where step 1 drops 373 for its enumeration. There: the site's text when
+   it has one (the validate gate's, `dispose_unparseable_`'s, `refuse_active_frame_`'s, the ResendRequest's); else
+   the reason's QuickFIX literal (`session_reject_reason_text`, which gains every `SessionRejectReason_*_TEXT` of
+   C++'s `Values.h` it lacked, among them 9 "CompID problem", 10 "SendingTime accuracy problem" and 16 "Incorrect
+   NumInGroup count for repeating group", S-R49); else "Other" for 99 (SL §11.11's name; spec D-10). When 371 was
+   dropped and the Reject has a tag, Text becomes "<text> (<tag>)", as C++'s `populateRejectReason` writes. Elsewhere
+   (every field kept, or a table that does not define MsgType 3) the Text is the site's as today, and a site with no
+   text writes no 58.
 3. 45 always, as today.
 
-On the stock dictionaries this is C++'s output on FIX.4.0, FIX.4.1, FIX.4.2, FIX.4.4 and FIXT.1.1 for every reason
-fixpp writes, and departs only for 99 on FIX.4.3 (C++ writes 373=99; fixpp writes Text "Other"), which is the case
-SC-010 requires. Two narrow residual differences, both kept and recorded: C++ writes no 371 when the reason has no
+On the stock dictionaries this is C++'s choice of 371, 372 and 373 on FIX.4.0, FIX.4.1, FIX.4.2, FIX.4.4 and
+FIXT.1.1 for every reason fixpp writes, and departs only for 99 on FIX.4.3 (C++ writes 373=99; fixpp writes Text
+"Other"), which is the case SC-010 requires. The Text departs where nothing is dropped (S-R48): C++ writes the
+reason's literal on every Reject whose reason has one, fixpp keeps the site's Text there, so a site with no text
+writes no 58; recorded, follow-up F-10. Two narrow residual differences, both kept and recorded: C++ writes no 371 when the reason has no
 literal (fixpp keeps 371 where the table declares it), and C++ writes 371 for reason 0 with field 0 (fixpp never
 writes 371=0).
 
@@ -610,7 +615,7 @@ checkouts the spec cites. Re-read the source before relying on a line here.
 
 - **R1 — the scan's cost on the default path** (D6): mitigated by the paired run; a breach over +5 % needs §VIII.2's
   recorded approval, or a cheaper detection (e.g. testing only the slice length already computed).
-- **R2 — Reject shape on old BeginStrings reaches establishment rows** (D1): disclosed; re-pinned by recipe.
+- **R2 — Reject shape on old BeginStrings reaches establishment rows** (D1): disclosed; re-pinned by recipe, keyed on the judging table rather than the BeginString (S-R47).
 - **R3 — #745's blast radius** is measured, not listed: the suite run with the refusal in place is the census
   (SC-007).
 - **R4 — the identity Logout's Text with very long CompIDs** may not fit; the session still ends (FR-013); disclosed.

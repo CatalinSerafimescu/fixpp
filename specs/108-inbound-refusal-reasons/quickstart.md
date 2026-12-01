@@ -55,10 +55,11 @@ old answer is re-pinned in the commit before the code, and named in tasks.
 - Row 24's no-Application leg (row 24b, 373=3 → 99 with no Application): `git grep -nE 'DupLogon|InboundDupLogon' -- tests`.
   Known positive: `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (it counts the Reject and passes
   unmodified).
-- The shape on old BeginStrings (D1; establishment rows included):
-  `git grep -nE 'FIX\.4\.[0-3]' -- tests/session tests/capi tests/interop | grep -iE 'reject|373|371|372'`.
-  Known positive: `tests/session/conformance/tc_reject_test.cpp` (its configuration defaults to FIX.4.2, so its 13,
-  14 and 99 Rejects lose their 373).
+- The shape on the tables that drop a field (D1; establishment rows included), keyed on the judging table, not on the
+  BeginString (S-R47; tasks T025): the tests that put FIX40 to FIX43 on a session and every inline dictionary that
+  declares a MsgType 3 message. Known positive: `tests/session/test_101_support.hpp`'s `Kind::fix42`. A session on
+  `make_minimal_dictionary()` (`tc_reject_test`'s configuration) defines no MsgType 3 and keeps today's shape. A run
+  of the targeted binaries after the code is the final check.
 - An empty MsgType (S-R17: 11 kept when validating; 4 with 371=35 without a validator):
   `git grep -nE '35=\\x01' -- tests/session tests/capi`; each hit read for an Active frame on a session without a
   validator that expected a dispatch.
@@ -328,7 +329,7 @@ recorded approval by someone other than the author.
 - `include/fix/c_api/version.h`'s 1.20 entry, the observers' 1.20 clauses in `session.h`, `tools/capi_freeze.sha256`
   regenerated, `FIXPP_C_ABI_VERSION_MINOR` = 20 (re-read `version.h` after merging `origin/main`: if W2 merged first,
   take the next minor).
-- FR-024: follow-ups F-1 to F-9 filed as labelled issues, folded into existing batches.
+- FR-024: follow-ups F-1 to F-10 filed as labelled issues, folded into existing batches.
 - Catalogue: TC-005, TC-010, the 2(i)/2(k) rows; `spec/coverage-index.md`.
 - #727 closed by the PR (fix) or by its refuted cell; #612, #684, #694, #734, #738, #745 by the PR. Check
   `closingIssuesReferences` before merging (a closing keyword fires inside a negation).

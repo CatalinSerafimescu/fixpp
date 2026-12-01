@@ -12,11 +12,18 @@ validate gate uses for MsgType 3: on FIXT the transport route's, else the sessio
 not define MsgType 3 keeps today's shape (371, 372, 373). Otherwise the Reject carries RefTagID(371) only when it
 names a tag and that table declares 371 on MsgType 3; RefMsgType(372) only when the rejected frame's MsgType is
 non-empty and the dictionary declares 372 on MsgType 3; SessionRejectReason(373) only when the dictionary declares
-373 on MsgType 3 and its enumeration defines the reason.
+373 on MsgType 3 and its enumeration defines the reason. The table decides, not the BeginString (S-R47): a session on
+any BeginString whose table does not define MsgType 3 (`make_minimal_dictionary()`'s among them) keeps today's shape,
+and an inline table that defines MsgType 3 is judged by its own declarations.
 
-C-1.2. Text(58): the site's text where the site has one; else the reason's QuickFIX literal; else, where 373 was
-dropped and the reason has no literal, "Other" (reason 99, spec D-10). Where 371 was dropped and the Reject names a
-tag, the Text is "<text> (<tag>)".
+C-1.2. Text(58) (S-R48, S-R49). The shaping step writes a Text of its own only where it drops a field the site gave:
+where the table does not declare 371 on MsgType 3 (the old-shape tables: FIX.4.0, FIX.4.1), or where 373 is dropped
+because the enumeration does not define the reason. There the Text is the site's text where the site has one; else
+the reason's QuickFIX literal (`session_reject_reason_text`, which carries every `SessionRejectReason_*_TEXT` of
+QuickFIX C++'s `Values.h`, S-R49); else "Other" for reason 99 (spec D-10); and where 371 was dropped and the Reject
+names a tag, "<text> (<tag>)" (no Text where there is no text to suffix). Everywhere else, a table that does not
+define MsgType 3 included, the Reject's Text is the site's as today, and a site with no text writes no 58: a
+departure from QuickFIX C++, which writes the reason's literal on every Reject that has one (follow-up F-10).
 
 C-1.3. On the stock dictionaries: FIX.4.0 and FIX.4.1 — 45 and 58 only; FIX.4.2 — 373 for reasons 0 to 11, none
 above (13, 14, 99 travel in Text); FIX.4.3 — 373 for 0 to 17, 99 in Text; FIX.4.4 and FIXT.1.1 — every reason fixpp

@@ -149,7 +149,7 @@ Logout (S-R26 and S-R31 narrow nothing else; S-R32).
 ## E-2. The Reject's shape (FR-005; D1)
 
 **Inputs**: the judging table — on a FIXT session the transport route's owner (`transport_route_`), else
-`inbound_tv_` (research F-14); when it does not define MsgType 3, today's shape is kept — and the site's `ref_tag_id`, `ref_msg_type`, `reason` and `text`.
+`inbound_tv_` (research F-14); when it does not define MsgType 3, today's shape is kept, whatever the BeginString (S-R47) — and the site's `ref_tag_id`, `ref_msg_type`, `reason` and `text`.
 **Output**: the fields handed to a session-internal encoder (proposed `detail::build_shaped_reject`, research D1)
 that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_text`: it writes 373 on every call (E-14).
 
@@ -159,7 +159,7 @@ that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_te
 | 371 | tag ≠ 0 and the table declares 371 on MsgType 3 | the tag |
 | 372 | MsgType non-empty and the table declares 372 on MsgType 3 | the MsgType (the over-ceiling retry without it is kept) |
 | 373 | the table declares 373 on MsgType 3 and `enum_valid(373, reason)` | the reason |
-| 58 | a site text, a reason literal, or "Other" when 373 was dropped for 99 | as C-1.2; "<text> (<tag>)" when 371 was dropped and a tag exists |
+| 58 | where the table does not declare 371, or 373 was dropped by the enumeration: a site text, else the reason's literal (`session_reject_reason_text`, `Values.h`'s texts, S-R49), else "Other" for 99; elsewhere the site's text as today, none where the site has none (S-R48; follow-up F-10) | as C-1.2; "<text> (<tag>)" when 371 was dropped and a tag exists |
 
 **Where**: a private step of `Session` (proposed `shape_session_reject_`) called by `build_inbound_reject_` and by
 `apply_inbound_sequence_reset`'s build site; the composed Text lives in a bounded stack buffer of the caller's frame.

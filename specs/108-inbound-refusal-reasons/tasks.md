@@ -6,7 +6,7 @@ description: "Task list for 108-inbound-refusal-reasons"
 
 **Input**: the Gate-A-converged bundle `specs/108-inbound-refusal-reasons/` (head `0e569f6d`, "Gate A converged (loop 2
 round 3)"): spec.md (US1 to US7, FR-001 to FR-026, SC-001 to SC-010, the class table, defaults D-1 to D-23, Out of scope
-follow-ups F-1 to F-9), plan.md (Summary, Constitution Check, Project Structure, "B&L and brain", "## Gate A"), research.md (research findings F-1 to
+follow-ups F-1 to F-10), plan.md (Summary, Constitution Check, Project Structure, "B&L and brain", "## Gate A"), research.md (research findings F-1 to
 F-18, D1 to D19, Supersession, Risks R1 to R7), data-model.md (E-1 to E-16), contracts/inbound-refusal-reasons-108.md
 (C-1 to C-8, C-9's class table with its cells and kinds, C-9a's precedence grid and pair table) and quickstart.md
 (§1 censuses, §2 RED on the base, §3 cells by step, §4 mutants M-1 to M-55, §5 scope, §6 benches, §7 close-out).
@@ -227,7 +227,8 @@ assert over. Each census first shows its known positive. **Blocks every later ph
     fromAdmin (sequence check off)");
   - row 24's no-Application leg (3 → 99): known positive `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive`;
   - the shape on old BeginStrings (D1; establishment rows included): known positive
-    `tests/session/conformance/tc_reject_test.cpp`;
+    `tests/session/conformance/tc_reject_test.cpp` (S-R47: false against source, its `make_cfg` uses
+    `make_minimal_dictionary()`, which defines no MsgType 3; T025 re-keys this sub-list on the judging table);
   - an empty MsgType (`35=\\x01`): each hit read for an Active frame on a session without a validator that expected a
     dispatch;
   - the precedence pairs' later steps (C-9a pair table), one sub-list per frame shape (S-R45, re-derived from the base's
@@ -359,10 +360,20 @@ the binaries of the shape re-pins (T025) with their filters.
   `FIXPP_ERR_WIRE_CONFORMANCE`) as each file's convention requires (Article X §4: append-only). These rows name a slot
   T026 creates, so they cannot compile before it: T024 is committed together with T026, the one re-pin that lands in
   its implementation's commit, and it has no RED reading (a compile failure is not RED); the evidence records that.
-- [ ] T025 The cells T012's "shape on old BeginStrings" sub-list found (known positive
-  `tests/session/conformance/tc_reject_test.cpp`, whose configuration defaults to FIX.4.2, so its 13, 14 and 99 Rejects
-  lose their 373), and the establishment rows' Reject cells (rows 30, 32 to 34, 38; C-1.5; research R2): re-pinned to
-  C-1.3's shape. Each re-pin is listed in the evidence with its binary and filter.
+- [ ] T025 The cells whose Reject moves under C-1.1 to C-1.3, keyed on the judging table, not on the BeginString
+  (S-R47): a session whose table (on FIXT the transport route's) defines MsgType 3 and drops one of 371, 372, 373 for
+  the reason the cell asserts, or whose Text C-1.2 composes. On the stock tables: FIX.4.0 and FIX.4.1 every Reject,
+  FIX.4.2 reasons above 11, FIX.4.3 reasons above 17 and 99; an inline table that defines MsgType 3 by its own
+  declarations. The establishment rows' Reject cells on such tables (rows 30, 32 to 34, 38; C-1.5; research R2)
+  are included. Re-pinned to C-1.3's shape, each expected value derived from the contract and the table, never from
+  the head's output. A session on `make_minimal_dictionary()` (no MsgType 3; `tc_reject_test`'s `make_cfg` among
+  them) keeps 371, 372 and 373 and its Text, and is not re-pinned. Census: the tests that put FIX40 to FIX43 on a
+  session (`git grep -nE 'FIX4[0-3]\.xml|fix4[0-3]\(|Kind::fix42|Profile::fix42' -- tests/session tests/capi
+  tests/interop`; known positive `tests/session/test_101_support.hpp`'s `Kind::fix42`) and every inline dictionary
+  that declares a MsgType 3 message (known positive `tests/config/fixtures/FIX44.xml`), each hit read for a Reject
+  assertion that moves. A run of the targeted binaries after T029 is the final check: a cell it finds that the census
+  missed is re-pinned the same way and recorded as a census miss. Each re-pin is listed in the evidence with its
+  binary and filter.
 
 ### Implementation
 
@@ -380,8 +391,10 @@ the binaries of the shape re-pins (T025) with their filters.
   `shape_session_reject_`)*, data-model E-2: the judging table is `transport_route_`'s owner on FIXT, else `inbound_tv_`; a
   table that does not define MsgType 3 keeps today's shape; 371 only for a non-zero tag the table declares on MsgType 3;
   372 only for a non-empty MsgType the table declares; 373 only where the table declares it and `enum_valid(373,
-  reason)`; Text per C-1.2 (the site's text; else `session_reject_reason_text`; else "Other" for a dropped 99; "<text>
-  (<tag>)" where 371 was dropped and a tag exists), composed in a bounded stack buffer of the caller's frame, cut at the
+  reason)`; Text per C-1.2 (S-R48: only where 371 is not declared or 373 was dropped by the enumeration, the site's
+  text; else `session_reject_reason_text`, which gains `Values.h`'s texts for every reason it lacks, S-R49; else
+  "Other" for a dropped 99; "<text> (<tag>)" where 371 was dropped and a tag exists; elsewhere the site's text as
+  today), composed in a bounded stack buffer of the caller's frame, cut at the
   buffer and never allocated. Called by `build_inbound_reject_` before the build (so the over-ceiling retry without 372
   works on the shaped fields) and at `apply_inbound_sequence_reset`'s direct build site. The superseded B-101-4 reading is
   named in the comment ("108 D1 supersedes 101 …").
@@ -405,8 +418,9 @@ unmapped), the reason travels with 107's mark to its claim, and an unsupported M
 
 - [ ] T031 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 17; User Story 1 scenario 6):
   `Refusal108.AdminVeto_ReasonFromError` (a TestRequest at N vetoed with `wire_field_value_out_of_range`: Reject 45=N,
-  372=1, 373=5, no 371, no Heartbeat, NextNumIn N + 1, Active) and `Refusal108.AdminVeto_UnmappedError_Reason99` (373=99
-  on FIX.4.4; on FIX.4.2 and FIX.4.3 no 373 and Text naming the reason). Add the 99 instance to T019 and the
+  372=1, 373=5, no 371, no 58, no Heartbeat, NextNumIn N + 1, Active) and `Refusal108.AdminVeto_UnmappedError_Reason99`
+  (373=99 and no 58 on FIX.4.4; on FIX.4.2 and FIX.4.3 no 373 and Text "Other"). S-R48: the veto site writes no Text,
+  so 58 appears only where the shaping drops 373. Add the 99 instance to T019 and the
   veto Reject to T020's kinds. **RED-first** (base: 373=3).
 - [ ] T032 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (rows 25, 26): `Refusal108.LogoutVeto_RejectCarriesReason` (a Logout vetoed with
   a named error: the best-effort Reject's 373 is the mapped reason) and `Refusal108.MarkVeto_OwedRejectCarriesReason` (a
@@ -1184,7 +1198,7 @@ are Phase 12a's.
 number; if it was refuted, no production change and the cell is #727's closing evidence.
 
 - [ ] T126 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-read `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` and its initiator twin at
-  the head (`session_106_tests`, filtered): Phase 2's shape may have moved the Reject's fields on an old BeginString (C-1.5),
+  the head (`session_106_tests`, filtered): Phase 2's shape may have moved the Reject's fields on a table that drops them (C-1.5; S-R47),
   so the cell's field assertions follow C-1.3 where they must. Record whether the verdict of T018 still holds.
 - [ ] T127 [US7] **Only if reproduced**: `src/session/session.cpp`: in `on_inbound_not_connected_`, the acceptor's
   validate-first refusal branch hydrates (`ensure_hydrated_`) before its Reject, so the Reject is numbered from the store
@@ -1289,7 +1303,7 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
 **Purpose**: the C-ABI bump (behaviour only), every record the PR carries, and the follow-up issues, before the Polish
 phases read them.
 
-- [ ] T143 **(orchestrator)** FR-024: file follow-ups F-1 to F-9 (spec "Out of scope") as fixpp issues, each with
+- [ ] T143 **(orchestrator)** FR-024: file follow-ups F-1 to F-10 (spec "Out of scope") as fixpp issues, each with
   labels chosen from `gh label list` at creation, each folded into an existing batch of PARENT
   `research/G19-fix-fpml-iso20022/phases/phase-4/issue-batches.md` (owner rule: no new batch ID), placed in that file's
   table and its batch section. F-4 is filed only if the plan's reading that the acceptor's Logon SendingTime Reject
@@ -1633,7 +1647,7 @@ One build or ctest at a time throughout.
 - [ ] T223 **(orchestrator)** `/speckit-verify 108-inbound-refusal-reasons` (Article XVII §8): targeted only, plus the ONE full
   ctest of T214. It writes `.specify/decisions/108-inbound-refusal-reasons-verify.md`. As the last actions before
   any labelled push, re-run T209, T218, T219, T217 and T222.
-- [ ] T224 **(orchestrator)** Before merge: every follow-up F-1 to F-9 that T143 filed exists, carries its
+- [ ] T224 **(orchestrator)** Before merge: every follow-up F-1 to F-10 that T143 filed exists, carries its
   labels, and is placed in PARENT `issue-batches.md` (FR-024); the S3 row of that file names the PR.
 - [ ] T225 **(orchestrator)** The PR body, written before the gate labels and before CI runs (an edited body re-queues the
   matrix). It states: C-ABI 1.20 BREAKING (behaviour only) with its `version.h` entry; `build_logout`'s symbol and
