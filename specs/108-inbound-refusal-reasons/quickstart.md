@@ -1,0 +1,162 @@
+# Quickstart: validating 108
+
+Run from the 108 tree (the main checkout, branch `108-inbound-refusal-reasons`). One build or ctest at a time.
+Sanitizer lanes are targeted (the feature's label and the touched binaries), never `-L session` or a full run.
+Every enumeration below is a recipe; run it at the head, never trust a remembered list.
+
+## 1. Censuses (before the first code change, again at the head)
+
+**C-1, the Reject call sites (SC-005, FR-006).**
+`git grep -nE 'emit_session_reject_\(|inbound_reject_leaf_\(|inbound_reject_best_effort_leaf_\(|build_reject(_with_text)?\(|build_inbound_reject_\(' -- src/session`
+Read each hit: it names its 373 (no default, no 3). Prove the census can see a positive: on the base it shows the
+two-argument `emit_session_reject_` calls and `inbound_reject_best_effort_leaf_`'s literal 3.
+
+Every C-3 recipe below names one hit it must find on the base (its known positive); a recipe that does not find it
+is broken, and its zero proves nothing.
+
+**C-2, the refusal arms (the class table; spec "re-derive").**
+`git grep -nE 'emit_session_reject_|inbound_reject_leaf_|inbound_reject_best_effort_leaf_|inbound_business_reject_leaf_|end_session_silently_|send_ending_logout_' -- src/session/session.cpp`,
+each hit read in its function and kept when reached from `on_inbound_active_`. A new arm found here is checked
+against the spec's table, not added to scope.
+
+**C-3, the cells that pin today's behaviour of an IN row and must move.** Each hit is read; a cell that asserts the
+old answer is re-pinned in the commit before the code, and named in tasks.
+- Rows 4, 4b (empty and format → 5, empty String accepted):
+  `git grep -nE 'wire_field_value_out_of_range|EmptyValue|373=5|"373", *"5"|reason.{0,12}5\b' -- tests/wire tests/session tests/capi tests/interop`
+  and the conformance vectors `tests/wire/conformance/w014_validate.csv`. Known positives:
+  `ValidatorEnumDomain.EmptyValueStringAcceptsViaBypassedEnumCheck` and
+  `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm` (`tests/wire/validator_enum_domain_test.cpp`).
+- Row 4b on ResendRequest (an empty 7 answered as 7=1 without a validator):
+  `git grep -nE '7=\\x01' -- tests/session`. Known positive:
+  `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne`
+  (`tests/session/test_538_resend_answer_store_failure.cpp`): its empty arm moves to 4 on both sessions.
+- Rows 5, 6 (silent identity ending):
+  `git grep -nE 'BeginString.{0,30}[Mm]ismatch|CompI[dD].{0,30}[Mm]ismatch|check_comp_id|end_session_silently' -- tests`.
+  Known positive: `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp` (its BeginString-mismatch comment).
+- Rows 7, 18 (35=3 exempt; no `fromAdmin` for a Reject; I-5):
+  `git grep -nE 'I-5|NoRejectLoop|InboundReject|no.{0,6}Reject.{0,6}of.{0,6}a.{0,6}Reject' -- tests`.
+  Known positive: `CapiC7Witness.Row6_InboundRejectTrafficKeepsTheSessionUp`.
+- Rows 17, 19, 23, 25, 26 (373=3):
+  `git grep -nE '373=3|"373", *"3"|reason.{0,20}== *3\b|SessionRejectReason.{0,10}\b3\b' -- tests`.
+  Known positive: `tests/session/test_admin_emit_toadmin_coverage.cpp` (its 373=3 discriminator).
+- Row 10 (122 malformed → 1): `git grep -nE 'Malformed(Orig|122)|ArmC_Malformed' -- tests`. Known positive:
+  `AdminEmitToAdminCoverageTest.Reject_021RC1_Malformed122`.
+- Row 12 (fall-through): `git grep -nE 'FallsThrough|Unparseable52|OutOfRangeSendingTime' -- tests`. Known positive:
+  `PossDupValidationTest.AdminPossDup_OutOfRangeSendingTime_FallsThrough`.
+- Row 21 (GapFill without `fromAdmin`): `git grep -nE 'GapFill.{0,60}fromAdmin|from_admin.{0,40}[Gg]ap' -- tests`.
+  Known positive: `tests/session/unparseable_frame_disposition_test.cpp` ("GapFill fromAdmin (sequence check off)").
+- Row 24's no-Application leg (3 → 99): `git grep -nE 'DupLogon|InboundDupLogon' -- tests`. Known positive:
+  `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive`.
+- The shape on old BeginStrings (D1; establishment rows included):
+  `git grep -nE 'FIX\.4\.[0-3]' -- tests/session tests/capi tests/interop | grep -iE 'reject|373|371|372'`.
+  Known positive: `tests/session/conformance/tc_reject_test.cpp` (its configuration defaults to FIX.4.2, so its 13,
+  14 and 99 Rejects lose their 373).
+- An empty MsgType (spec D-13): `git grep -nE '35=\\x01' -- tests/session tests/capi`; each hit read for an Active
+  frame that expected a Reject or a dispatch.
+- The C ABI error map: `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
+  `tests/capi/error_surface_test.cpp` (one new `core::error` slot).
+- SC-009's own recipe (spec): `git grep -nE 'I-5|NoRejectLoop|InboundReject|wire_field_value_out_of_range|FallsThrough' -- tests`.
+
+**C-4, #745's blast radius (SC-007).** Not a grep: build the touched test binaries with E-11's refusal in place and
+run them; every cell that fails on `clock_not_set` opened a clockless Session; give it a clock and, where Guard (3)
+now runs, a fresh SendingTime. Repeat until clean.
+
+**C-5, size pins.** `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader)\)' -- include src tests bench`.
+
+**C-6, too-low Logout sites (FR-018).** `git grep -nE 'MsgSeqNum too low' -- src/session`, each followed to its
+Logout write.
+
+## 2. RED on the base (`43b56978`)
+
+1. **#727 first** (S-R9): `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` and its initiator control in
+   `session_106_tests`. Reproduced → FR-021's fix is in scope. Refuted → no production change; #727 closes with the
+   cell's output as evidence.
+2. Every RED-first cell of the contract's C-9 is written against the base and run there; each must fail for the
+   reason its row names (a cell that passes on the base is redesigned, never kept). Record lane, binary, cell and the
+   failing assertion.
+3. The scan's reading of a Length/Data pair (D-7): `Refusal108.Row2_PairFaultKeepsReason5` and a scan cell on
+   `95=<SOH>96=<SOH>` confirm F-5 before D-7's code relies on it.
+4. The FIXT.1.1-against-FIX.4.4 frame (F-12): the 2(i) cell's first assertion is that the garbled-frame count did not
+   move.
+
+## 3. Cells, by step
+
+| Step | Binary | Run |
+|---|---|---|
+| Validator (E-4) | `wire_dict_tests`, `wire_pure_tests` | `ctest -L 108` plus `wire_dict_tests` and `wire_pure_tests` |
+| Session (E-1 to E-9) | `session_108_tests` (new, labels `session;108`, in the 105 bucket shape) | `ctest -L 108 --no-tests=error` |
+| Re-pinned | `session_pure_tests`, `session_inbound_poss_dup_validation`, `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`, `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`, and every binary C-3 names | by binary |
+| Allocation (D16) | `test_544_run_thread_windows` (Release) | its ctest entries |
+| Fuzz (D6) | `fuzz_session_recovery_admin_parse` | its corpus run |
+| Python | the Python suite (behaviour only) | as the repository runs it |
+
+## 4. Mutants (in a scratch copy, never in the PR's worktree)
+
+Each turns at least one named cell RED; a mutant whose reconfigure or build failed proves nothing.
+- **M-1** restore 35=3's exemption at the validate gate → `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin`.
+- **M-2** reinstate an implicit 3 in `inbound_reject_best_effort_leaf_` → `Refusal108.LogoutVeto_RejectCarriesReason`.
+- **M-3** map default back to 3 → `Refusal108.AdminVeto_UnmappedError_Reason99`.
+- **M-4** drop the scan's empty test → `Refusal108.Tc14d_NonValidating`.
+- **M-5** has-value after membership → `ValueChecks108.OrderPerField_FirstFaultDecides`.
+- **M-6** enumeration before format → `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
+- **M-7** shape: always write 373 → `Refusal108.RejectShape_ByBeginString` and `Refusal108.FixppPair_NoRejectOfOwnReject`.
+- **M-8** BeginString back behind the validate gate → `Refusal108.Order_BeginStringBeforeValidation`.
+- **M-9** CompID back ahead of SendingTime → `Refusal108.Order_SendingTimeBeforeCompId`.
+- **M-10** no unconditional advance on BeginString → `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect`.
+- **M-11** identity failure not absorbed during a wait → `Refusal108.IdentityFailureDuringWait_Absorbed`.
+- **M-12** GapFill applies NewSeqNo despite a veto → `Refusal108.GapFillVeto_NewSeqNoNotApplied`.
+- **M-13** the mark drops its reason (claim writes 99) → `Refusal108.MarkVeto_OwedRejectCarriesReason`.
+- **M-14** 1409 on a FIX.4.4 session → `Refusal108.SessionStatus1409_Fix44_Absent`; 1409 with the option off →
+  `Refusal108.SessionStatus1409_Off_ByteIdentical`.
+- **M-15** delete the null-clock test in `open()` → `Refusal108.Open_NullClock_ClockNotSet`.
+- **M-16** RC#1 back to 1 → `Refusal108.PossDup_Malformed122_Reason6`; Arm D's fall-through restored →
+  `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`.
+- **M-17** the inbound Reject's record removed, or moved after `fromAdmin` → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
+  and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (which asserts the record too).
+- **M-18** the validate gate's and Guard (3)'s 35=5 exemptions removed with 35=3's →
+  `Refusal108.Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout` and
+  `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10`.
+- **M-19** the garble test's empty-35 clause removed → `Refusal108.EmptyMsgType_Garbled_NoReject`.
+- **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
+  application session dictionary (FIX50SP2) and FIXT11 as the transport.
+- **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the
+  mechanism under test and assert RED; a bounded wait's budget is derived from the competing timeout
+  (logout_disconnect_timeout_ms), not chosen.
+
+## 5. Test scope, sanitizers, MSVC and the one full run
+
+- **Targeted** (owner, as 106 and 107): `ctest -L 108` and the binaries of §3, per lane.
+- **Sanitizers, targeted only**: `linux-clang-asan` and `linux-clang-ubsan` on `session_108_tests`,
+  `wire_dict_tests`, `wire_pure_tests` and the fuzz harness's corpus run; `linux-clang-tsan` on `session_108_tests`
+  (the identity wait and the GapFill dispatch run on the strand with the liveness loop). No `windows-msvc-asan` (no
+  MSVC-specific path).
+- **GCC**: `linux-gcc-release` build of the touched targets.
+- **MSVC (Tier 2), `-k 0` before the first labelled push**, in the shared sandbox under its lock: `fixpp`,
+  `fixpp_capi`, `session_108_tests`, `wire_dict_tests`, `wire_pure_tests`, `session_pure_tests`,
+  `session_inbound_poss_dup_validation`, `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`,
+  `application_business_reject_019_test`, `capi_pure_tests`, `capi_inbound_frame_dispositions_test`,
+  `error_101_completeness`, `config_044_tests`, `scan_frame_header_bench`, `on_inbound_frame_bench`, and the codegen
+  targets that regenerate from `dictionaries/FIXT11.xml` (re-derive: `git grep -lnE 'FIXT11' -- '*CMakeLists.txt' cmake`).
+  A `<windows.h>` macro name (`near`, `far`, `min`, `max`, `small`, `ERROR`, `IN`, `OUT`) is never used as an identifier.
+- **One full `ctest` on `linux-clang-debug`** (§XVII.7), last, after the targeted runs are green.
+- **Every buildless Tier-1 step** (source audits, `ci-script-pins`, the line-citation gate with `--range` and
+  `--shift-audit`, `check-comment-claims.py` on added comments) and the **whole pytest suite** before a labelled push.
+
+## 6. Benchmarks (§VIII.2; D6)
+
+Paired base-against-candidate on one machine, A-B-A-B, min-per-tree, both trees built `linux-clang-release` at
+equal-length paths (pad the base path): `scan_frame_header_bench` and `on_inbound_frame_bench`. Report each
+benchmark's delta in the PR body; a slowdown over +5 % needs §VIII.2's recorded approval by someone other than the
+author. `bench/ci-suite.txt` is unchanged (both rows stay `no`; no new bench binary).
+
+## 7. Close-out checks
+
+- The B&L delta (plan "B&L and brain") written in the live `spec/behaviors-and-limitations.md` only; every amended
+  id grepped in the live file.
+- `include/fix/c_api/version.h`'s 1.20 entry, the observers' 1.20 clauses in `session.h`, `tools/capi_freeze.sha256`
+  regenerated, `FIXPP_C_ABI_VERSION_MINOR` = 20 (re-read `version.h` after merging `origin/main`: if W2 merged first,
+  take the next minor).
+- FR-024: follow-ups F-1 to F-6 filed as labelled issues, folded into existing batches.
+- Catalogue: TC-005, TC-010, the 2(i)/2(k) rows; `spec/coverage-index.md`.
+- #727 closed by the PR (fix) or by its refuted cell; #612, #684, #694, #734, #738, #745 by the PR. Check
+  `closingIssuesReferences` before merging (a closing keyword fires inside a negation).
