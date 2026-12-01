@@ -71,7 +71,7 @@ constexpr int kMarkPending = 1;
 
 }  // namespace
 
-// ── tasks.md T011: the helpers' leaf pins contract C-9a "Leaf pins" owes (S-R45) ─────────────
+// ── tasks.md T011: the helpers' leaf pins contract C-9a "Leaf pins" owes ───────────────────────
 //
 // [pin] Leaf 10b3c (data-model E-1): a too-high Logout while 103's mark is already pending, no
 // resend outstanding. on_inbound_active_too_high_logout_ sets no mark and calls no fromAdmin, so
@@ -266,7 +266,7 @@ std::vector<std::byte> vframe(Version const& v, rg::Scene const& s, std::string_
     return frame.find("\x01" + std::to_string(tag) + "=") != std::string_view::npos;
 }
 
-// The two Reject kinds a validating session writes on the base, each from its frame at NextNumIn
+// Two Reject kinds a validating session writes, each from its frame at NextNumIn
 // `n`: the validate gate's enumeration failure (Side(54) outside every stock dictionary's
 // enumeration, on a NewOrderSingle: reason 5, RefTagID 54), and refuse_active_frame_'s refusal of
 // a Heartbeat whose second, different MsgType(35) lies past the header (reason 14, RefTagID 35,
@@ -381,9 +381,9 @@ TEST_P(Refusal108, FixppPair_NoRejectOfOwnReject) {
 
 INSTANTIATE_TEST_SUITE_P(Versions, Refusal108, ::testing::ValuesIn(kVersions), version_label);
 
-// [pin] tasks.md T021 (contract C-1.6): the public builders' bytes for a fixed input set equal
-// the base's. Each expected frame is the base's output, written out literally (9= and 10=
-// included), so the comparison does not read its expectation from the builder it checks.
+// [pin] tasks.md T021 (contract C-1.6): the public builders' bytes for a fixed input set do not
+// change. Each expected frame is written out literally (9= and 10= included), so the comparison
+// does not read its expectation from the builder it checks.
 TEST(Refusal108, PublicBuildRejectWithText_ByteIdentical) {
     constexpr std::string_view kTime = "20240101-00:00:00.000";
     std::array<std::byte, 512> buf{};

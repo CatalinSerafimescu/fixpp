@@ -12,7 +12,7 @@
 #include <fixpp/core/error.hpp>
 #include <fixpp/wire/reject_reason_map.hpp>
 
-// [RED-first] tasks.md T022 (contract C-9 row 17; S-R36; FR-006): the reason map names an
+// [RED-first] tasks.md T022 (contract C-9 row 17; FR-006): the reason map names an
 // incorrect format 6, and an error it does not name 99, never 3. wire_field_value_truncated is
 // still 6 (C-2.4's precision-loss edge, which the validator cannot reach with the configured
 // decimal type, so the map is its witness).
