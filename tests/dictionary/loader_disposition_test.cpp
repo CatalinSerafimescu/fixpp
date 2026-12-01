@@ -1658,6 +1658,14 @@ void expect_refused(std::string_view text, std::vector<std::string> const& needl
     return it == store.end() ? nullptr : &it->second;
 }
 
+// The occurrence record `table_view` holds at the key (msg_type, [], no_tag), or null.
+[[nodiscard]] fixpp::dict::group_record const* occurrence_record_at_root(
+    fixpp::dict::table_view const& tv, std::string_view msg_type, std::uint16_t no_tag) {
+    auto const& store = fixpp::dict::table_view_test_access::occurrence_records(tv);
+    auto const it = store.find(fixpp::dict::make_group_ctx_key(msg_type, {}, no_tag));
+    return it == store.end() ? nullptr : &it->second;
+}
+
 // ── §2.6 item 4 (N5-1): NoT(600) in M's body {T610} and in the trailer {T620}.
 constexpr std::string_view kW2BodyTrailerXml =
     R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
@@ -1922,6 +1930,49 @@ constexpr std::string_view kW2SectionDelimiterXml =
         w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
 }
 
+// ── R-W2-31 item 2, A: a header group referenced required="N" (Orchestra: without presence)
+// whose first member is required in its own right. M expands the header, so its message capture
+// holds the same occurrence.
+constexpr std::string_view kW2SectionOptionalReferenceXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='610' name='T1' type='STRING'/>)"
+    R"(<field number='620' name='T2' type='STRING'/></fields>)"
+    R"(<header><field name='BeginString' required='Y'/><group name='NoT' required='N'>)"
+    R"(<field name='T1' required='Y'/><field name='T2' required='N'/></group></header>)"
+    R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><field name='MsgType' required='N'/>)"
+    R"(</message></messages>)"
+    R"(<trailer><field name='CheckSum' required='Y'/></trailer><components/></fix>)";
+
+[[nodiscard]] std::string w2_section_optional_reference_orchestra() {
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='5'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/></fixr:component>)",
+        R"(<fixr:group id='5' name='TGrp'><fixr:numInGroup id='603'/>)"
+        R"(<fixr:fieldRef id='610' presence='required'/><fixr:fieldRef id='611'/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:componentRef id='1024'/><fixr:fieldRef id='35'/>)"
+                      R"(<fixr:componentRef id='1025'/>)"));
+}
+
+// ── R-W2-31 item 2, B: group 5 referenced from 1024 and from 1025, both presence="required",
+// 610 required in its own right; no message references either.
+[[nodiscard]] std::string w2_section_group_twice_equal_presence_orchestra() {
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='5' presence='required'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/>)"
+        R"(<fixr:groupRef id='5' presence='required'/></fixr:component>)",
+        R"(<fixr:group id='5' name='TGrp'><fixr:numInGroup id='603'/>)"
+        R"(<fixr:fieldRef id='610' presence='required'/><fixr:fieldRef id='611'/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
 // Loads `text` with `Loader` (a refusal fails the cell) and returns its table view.
 template <class Loader>
 [[nodiscard]] std::optional<fixpp::dict::table_view> load_table(std::string_view text) {
@@ -2050,4 +2101,43 @@ TEST(LoaderDisposition, W2SectionDelimiterIsDeclarationFirst) {
     ASSERT_NE(orec, nullptr) << "Orchestra: no section record at ([], 603)";
     EXPECT_EQ(orec->delimiter, 650)
         << "Orchestra: the section delimiter is the declaration-first member";
+}
+
+// R-W2-31 item 2, A: the section record of a group referenced required="N" has an empty required
+// set, as the message capture of the same header group has.
+TEST(LoaderDisposition, W2SectionRequiredSetEmptyUnderOptionalReference) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(kW2SectionOptionalReferenceXml);
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
+    EXPECT_EQ(rec->delimiter, 610);
+    EXPECT_TRUE(rec->required.empty()) << "the reference is required='N'";
+    auto const* occ = occurrence_record_at_root(*tv, "M", 600);
+    ASSERT_NE(occ, nullptr) << "M's capture recorded NoT at (M, [], 600)";
+    EXPECT_TRUE(occ->required.empty()) << "the reference is required='N'";
+}
+
+TEST(LoaderDisposition, W2SectionRequiredSetEmptyUnderOptionalReferenceOrchestra) {
+    auto const tv =
+        load_table<fixpp::dict::OrchestraLoader>(w2_section_optional_reference_orchestra());
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->delimiter, 610);
+    EXPECT_TRUE(rec->required.empty()) << "the groupRef has no presence";
+    auto const* occ = occurrence_record_at_root(*tv, "M", 603);
+    ASSERT_NE(occ, nullptr) << "M's capture recorded group 5 at (M, [], 603)";
+    EXPECT_TRUE(occ->required.empty()) << "the groupRef has no presence";
+}
+
+// R-W2-31 item 2, B: one group reached twice at a section key with equal presence gives one
+// required set, so it loads.
+TEST(LoaderDisposition, W2SectionGroupTwiceEqualPresenceLoadsOrchestra) {
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(
+        w2_section_group_twice_equal_presence_orchestra());
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->delimiter, 610);
+    EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{610}));
 }

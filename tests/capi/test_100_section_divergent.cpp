@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fixpp/dict/dictionary.hpp>
+#include <fixpp/dict/error.hpp>
 #include <fixpp/dict/orchestra_loader.hpp>
 #include <fixpp/dict/table_view.hpp>
 #include <fixpp/dict/xml_loader.hpp>
@@ -32,6 +33,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 #include <vector>
 
 #include "group_getters_100_support.hpp"
@@ -439,12 +441,10 @@ TEST(Divergent100, A_Orchestra_Control_NestedUnderTheBareParent) {
     run_div_a(div_a_orch_dict(), "Orchestra", true);
 }
 
-// (B): NoT(630) in a declared message's body {T1, T2} and in the trailer {T3, T4}; the trailer
-// NoT read with the flat getter in an undeclared type.
-custom_dict const& div_b_xml_dict() {
-    static custom_dict const d = load_xml(div_b_xml());
-    return d;
-}
+// (B): NoT(630) {T1, T2} in a body and {T3, T4} in the trailer; the trailer NoT read with the flat
+// getter in an undeclared type. W2 D-665-2 (fixpp#665; R-W2-31 item 1): the XML fixture puts both
+// definitions at one key of its declared message, so its cell pins the load refusal; the
+// Orchestra fixture keeps (B)'s read (tests/support/divergent_dicts_100.hpp).
 custom_dict const& div_b_orch_dict() {
     static custom_dict const d = load_orch(div_b_orch());
     return d;
@@ -456,7 +456,18 @@ void run_div_b(custom_dict const& d, char const* loader) {
     flat_expect(d, head("ZZ") + kText + two_instances(630, 633, 634), 630,
                 {.n = 2, .first = 633, .last = 634}, L + " (B) trailer NoT in an undeclared type");
 }
-TEST(Divergent100, B_Xml_TrailerGroupAtTheTrailerDefinition) { run_div_b(div_b_xml_dict(), "XML"); }
+TEST(Divergent100, B_Xml_BodyAndTrailerDefinitionsRefused) {
+    try {
+        (void)load_xml(div_b_xml());
+        ADD_FAILURE() << "XML (B) loaded; one message key with two definitions must be refused";
+    } catch (fixpp::dict::xml_parse_error const& e) {
+        EXPECT_EQ(typeid(e), typeid(fixpp::dict::xml_parse_error)) << e.what();
+        std::string const what = e.what();
+        for (char const* n : {"NumInGroup tag 630", "in message 'M'", "(definition clash)"}) {
+            EXPECT_NE(what.find(n), std::string::npos) << "lacks \"" << n << "\": " << what;
+        }
+    }
+}
 TEST(Divergent100, B_Orchestra_TrailerGroupAtTheTrailerDefinition) {
     run_div_b(div_b_orch_dict(), "Orchestra");
 }

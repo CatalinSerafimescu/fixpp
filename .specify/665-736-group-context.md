@@ -675,6 +675,18 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   failure class 7): a group reached twice at one key with the same canonical definition (one component used in the
   header and the body; one component used twice in a body at the same level; two occurrences whose members differ
   only in order or repeats) must still load, in both loaders.
+- **Branches no fixture reaches (R-W2-31 item 3).** Each is kept for the condition it names. No cell can reach it, so
+  none is counted as covered, and a coverage run reports each as unexecuted:
+  - the `scope` parameter's `false` value in both `collect_section_groups` walks: every recursive call passes `true`
+    (a group's interior and a component's walk both start at `scope = true`; the reference's own value is ANDed into
+    the appended range afterwards), so a bit is `own && true`. It becomes reachable only if a call passes another
+    value. Re-derive: read every `self(self, …)` call in both walks;
+  - `SectionWalk::enter_group` finding no `group_refs_` entry for a visited `(def, path)`: `record_group` writes
+    that entry when the walk that entered the definition at that path returns, and another reference at that path is
+    met only after that return (a reference inside the definition's own walk is at a longer path, or is answered "on
+    the current walk"). The lookup's end check stays as the map's guard;
+  - `describe_group_ctx_clash`'s `return {}` after its switch: the switch has a case for every
+    `group_ctx_clash_kind` enumerator, and the return exists for `-Wreturn-type`.
 
 ### 2.6 Tests (RED first)
 
@@ -1862,6 +1874,12 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | R-W2-28's five re-targeted D7 cells (`GroupGetters100.US2_5_NestedPresentScalarD7_TypeMismatch`; `GroupReadStatus100.D11_NestedAbsentD7_NotFailed`, `_NestedPresentScalarD7_NotFailed`, `T039_D11_Control_NestedAbsentD7_OkNotAGroup`, `_NestedPresentScalarD7_OkNotAGroup`) | pin (the mutant that drops `resolve_nested_result`'s not-registered-or-absent return) | none: re-targeted at the start of P4, no fix; read on the commit that re-targets them | — |
 | R-W2-30 item 1's relabelled `Divergent100.C_Xml_RootGroupAtTheRootDefinition`, `C_Orchestra_RootGroupAtTheRootDefinition` | pin (the mutant that skips depth-0 records in `build_table_view`'s registration loop) | none: relabelled at the start of P6a, no fix; read on the commit that relabels them | — |
 | R-W2-30 item 1's `Divergent100.C_HandBuilt_RootGroupAtItsOccurrenceRecord` (a hand-built table keeps (C)'s condition) | pin (the mutant that drops `wire_group_resolve`'s per-occurrence probe) | none: added at the start of P6a; read on the commit that adds it | — |
+| R-W2-31 item 1's re-targeted `Divergent100.B_Orchestra_TrailerGroupAtTheTrailerDefinition` (message `L`, with no 1025, holds the body definition; `M` reaches only the trailer's) | pin (the mutant that drops `wire_group_resolve`'s section-record probe) | none: re-targeted after P6a's fix; read on the commit that re-targets it | — |
+| R-W2-31 item 1's re-targeted `RegistrationRecords100.Sweep_DivergentB_Orchestra` (the same fixture) | pin (the same section-record-probe mutant) | none: re-targeted after P6a's fix; read on the commit that re-targets it | — |
+| R-W2-31 item 1's `Divergent100.B_Xml_BodyAndTrailerDefinitionsRefused`, `RegistrationRecords100.DivergentB_Xml_Refused` (the XML (B) fixture, which every XML message expands with the trailer, as refusal pins; were `B_Xml_TrailerGroupAtTheTrailerDefinition`, `Sweep_DivergentB_Xml`) | pin (item 8's arm that deletes D-665-2's message check) | none: relabelled after P6a's fix; read on the commit that relabels them | — |
+| R-W2-31 item 1's re-targeted `RegistrationRecords100.SectionWalkXml_SameKeyInHeaderAndTrailer_HeaderWins` (one canonical definition in two emission orders; the stored members keep the header's) | pin (the mutant that makes `SectionGroupSink::record` keep the later record at a key with an equal definition) | none: re-targeted after P6a's fix; read on the commit that re-targets it | — |
+| R-W2-31 item 2's A: `LoaderDisposition.W2SectionRequiredSetEmptyUnderOptionalReference` (+`Orchestra`): a section group referenced `required="N"` / without `presence`, a member required in its own right; the section record's required set is `∅`, equal to the message capture's | pin (the mutant that records the intrinsic set whatever `greq` is) | none: added after P6a's fix; read on the commit that adds them | — |
+| R-W2-31 item 2's B: `LoaderDisposition.W2SectionGroupTwiceEqualPresenceLoadsOrchestra`: one group referenced from 1024 and 1025 with equal presence and a member required in its own right loads, with that member in the section record's required set | pin (the mutant that drops `enter_group`'s `greq` comparison) | none: added after P6a's fix; read on the commit that adds it | — |
 | §7.4 items 1, 2 | RED | P3's fix | — |
 | §7.4 items 3, 4b | pin (3: a context-checked failed-row rule; 4b: the skip-null mutant) | P3's fix | — |
 | §7.4 items 4, 5 | control | P3's fix | — |
@@ -3240,3 +3258,4 @@ supports: R-W2-1's verdict change reaches shipped dictionaries (`B-666-1`). The 
 that R-W2-21's check refuses no shipped dictionary, and the zero `665S_COMPREF` and `665S_COMPACC` (v0.8) that the
 component replay changes no shipped section record. Counts are not recorded here; re-run,
 seeds first, before believing any zero above.
+

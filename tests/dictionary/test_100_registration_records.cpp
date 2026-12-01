@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fixpp/dict/dictionary.hpp>
+#include <fixpp/dict/error.hpp>
 #include <fixpp/dict/orchestra_loader.hpp>
 #include <fixpp/dict/table_view.hpp>
 #include <fixpp/dict/xml_loader.hpp>
@@ -39,6 +40,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -689,7 +691,20 @@ void sweep_divergent_orch(char const* shape, std::string const& text) {
           false, false);
 }
 TEST(RegistrationRecords100, Sweep_DivergentA_Xml) { sweep_divergent_xml("(A)", div_a_xml()); }
-TEST(RegistrationRecords100, Sweep_DivergentB_Xml) { sweep_divergent_xml("(B)", div_b_xml()); }
+// W2 D-665-2 (fixpp#665; R-W2-31 item 1): the XML (B) fixture puts two definitions at one key of
+// its declared message, so it is refused at load; the cell pins the refusal.
+TEST(RegistrationRecords100, DivergentB_Xml_Refused) {
+    try {
+        (void)fixpp::dict::XmlLoader{}.load_from_string(div_b_xml(), std::pmr::get_default_resource());
+        ADD_FAILURE() << "XML (B) loaded; one message key with two definitions must be refused";
+    } catch (fixpp::dict::xml_parse_error const& e) {
+        EXPECT_EQ(typeid(e), typeid(fixpp::dict::xml_parse_error)) << e.what();
+        std::string const what = e.what();
+        for (char const* n : {"NumInGroup tag 630", "in message 'M'", "(definition clash)"}) {
+            EXPECT_NE(what.find(n), std::string::npos) << "lacks \"" << n << "\": " << what;
+        }
+    }
+}
 TEST(RegistrationRecords100, Sweep_DivergentC_Xml) { sweep_divergent_xml("(C)", div_c_xml()); }
 TEST(RegistrationRecords100, Sweep_DivergentA_Orchestra) {
     sweep_divergent_orch("(A)", div_a_orch());
@@ -909,12 +924,15 @@ TEST(RegistrationRecords100, SectionWalkXml_GroupWithoutMember_StoresNoRecord) {
     EXPECT_FALSE(section_record(tv, kRoot, 606).has_value());
     expect_record(tv, kRoot, 601, 602, {602}, "XML group after the empty one");
 }
-// The same key in the header and the trailer: the header's record is kept.
+// The same key in the header and the trailer, one definition in two emission orders: the
+// header's record is kept, in the header's order. Two definitions there are refused (W2 D-665-2,
+// fixpp#665; R-W2-31 item 1).
 TEST(RegistrationRecords100, SectionWalkXml_SameKeyInHeaderAndTrailer_HeaderWins) {
-    auto const tv = load_xml_tv(xml_dict(kDivFields, xgroup("NoT", xfield("T1") + xfield("T2")),
-                                         xgroup("NoT", xfield("T3") + xfield("T4")),
-                                         xmsg("M", xfield("Text"))));
-    expect_record(tv, kRoot, 630, 631, {631, 632}, "XML header before trailer");
+    auto const tv = load_xml_tv(
+        xml_dict(kDivFields, xgroup("NoT", xfield("T1") + xfield("T2") + xfield("T3")),
+                 xgroup("NoT", xfield("T1") + xfield("T3") + xfield("T2")),
+                 xmsg("M", xfield("Text"))));
+    expect_record(tv, kRoot, 630, 631, {631, 632, 633}, "XML header before trailer");
 }
 // A component referenced twice at one path is walked once. Line coverage of the
 // visited refusal: the sink's first-wins rule gives the same store without it.
