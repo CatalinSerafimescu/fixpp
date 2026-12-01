@@ -520,7 +520,7 @@ fresh_answer fresh_nested_read(fixpp::dict::table_view const& dict,
 
 }  // namespace
 
-// §7.4 item 1 (RED on its base): the exact-hit branch. The M1 read caches a sub-table seeded
+// §7.4 item 1: the exact-hit branch. The M1 read caches a sub-table seeded
 // with M1; the same key read in M2, where 802 is not registered, answers "not a group".
 TEST(NestedGroupSlicesCache, W2D668_ExactHitInAnotherContext_AnswersThatContext) {
     auto const dict = make_ctx_dict();
@@ -554,7 +554,7 @@ TEST(NestedGroupSlicesCache, W2D668_ExactHitInAnotherContext_AnswersThatContext)
     EXPECT_TRUE(m2.slices.empty());
 }
 
-// §7.4 item 2 (RED on its base): the reuse branch. The M1 read of 802 caches a sub-table seeded
+// §7.4 item 2: the reuse branch. The M1 read of 802 caches a sub-table seeded
 // with M1; a read of 900 on the same slice in M2, where 900 is not registered, answers "not a
 // group".
 TEST(NestedGroupSlicesCache, W2D668_ReuseInAnotherContext_AnswersThatContext) {
