@@ -755,8 +755,10 @@ the alloc-gate entries as well as `dictionary_pure_tests`; a run listing one ent
       and the section record at `([], 603)` has members `{610, 611}`. On P6a it is refused.
    3. Orchestra, the empty arm (`seed_orch_665s_compacc_empty.xml`): group 6 is `{componentRef 9}` only. It is
       refused with the definition-clash kind (`orchestra_parse_error` naming it). On P6a it loads: the second record
-      is empty and `record` drops it. The XML twin cannot be isolated: every XML message expands `<header>` and
-      `<trailer>`, so the message check refuses that shape already (§4.5 item 3b's reason). Orchestra carries the arm.
+      is empty and `record` drops it. The XML twin (the scoped re-review's P3): a dictionary with `<messages/>`,
+      `<header>` `NoT = {T0, <component C>}` and `<trailer>` `NoT = {<component C>}`. The XML loader accepts a
+      message-free dictionary (item 6's XML twin), so no message capture holds the key and only the sink's comparison
+      can refuse it. Refused with the definition-clash kind (`xml_parse_error` naming it); on P6a it loads.
 6e. **RED and pin, a component referenced twice inside one section group (v0.8; R-W2-22).**
    1. XML (`seed_665s_compref.xml`, which declares its tags): a header group `NoT` (`required="Y"`) referencing
       component `C` `required="N"` first, then `required="Y"`, `C` = `{T1 required="Y"}`. The section record at
@@ -1842,6 +1844,7 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §2.6 item 6c.1, 6c.2 | control (6c.1 held by item 8's raw-`presence` arm) | P6a's fix | — |
 | §2.6 items 6d.1, 6d.2 | RED (refused on the base) | P6b's fix | loads: the sink keeps the first record |
 | §2.6 item 6d.3 | RED (loads on the base) | P6b's fix | loads |
+| §2.6 item 6d.3's XML message-free twin (the scoped re-review's P3) | RED (loads on the base) | P6b's fix | loads |
 | §2.6 items 6e.1, 6e.2 | RED | P6b's fix | new-API: a section record has no required set |
 | §2.6 item 6e.3 (each loader) | pin (item 8's overwrite arm) | P6b's fix | new-API |
 | §2.6 item 7 | control | P6a's fix | — |

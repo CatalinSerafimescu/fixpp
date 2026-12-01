@@ -2141,3 +2141,184 @@ TEST(LoaderDisposition, W2SectionGroupTwiceEqualPresenceLoadsOrchestra) {
     EXPECT_EQ(rec->delimiter, 610);
     EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{610}));
 }
+
+// ============================================================================
+// W2 D-665-2, the component replay (R-W2-24, R-W2-22; .specify/665-736-group-context.md §2.5,
+// §2.6 items 6d and 6e): a component met again at one section path is replayed into the current
+// group's member list with the bits its first walk cached, each ANDed with the reference's scope.
+// ============================================================================
+namespace {
+
+// The XML fields of the 6d / 6e fixtures: NoT(600), T0(609), T1(610), F1(612).
+constexpr std::string_view kW2ReplayXmlFields =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+    R"(<field number='609' name='T0' type='STRING'/>)"
+    R"(<field number='610' name='T1' type='STRING'/>)"
+    R"(<field number='612' name='F1' type='STRING'/></fields>)";
+
+// §2.6 item 6d.1 (seed_665s_compacc.xml): the header and the trailer each hold a NoT group
+// {T0, component C}, C = {T1}; message M.
+[[nodiscard]] std::string w2_replay_second_definition_xml() {
+    return std::string{kW2ReplayXmlFields} +
+           R"(<header><field name='BeginString' required='Y'/><group name='NoT' required='N'>)"
+           R"(<field name='T0' required='N'/><component name='C' required='N'/></group></header>)"
+           R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><field name='F1' required='N'/>)"
+           R"(</message></messages>)"
+           R"(<trailer><group name='NoT' required='N'><field name='T0' required='N'/>)"
+           R"(<component name='C' required='N'/></group><field name='CheckSum' required='Y'/></trailer>)"
+           R"(<components><component name='C'><field name='T1' required='N'/></component>)"
+           R"(</components></fix>)";
+}
+
+// §2.6 item 6d.3's XML twin: no message; the header NoT is {T0, C} and the trailer NoT is {C}.
+[[nodiscard]] std::string w2_replay_component_only_no_message_xml() {
+    return std::string{kW2ReplayXmlFields} +
+           R"(<header><field name='BeginString' required='Y'/><group name='NoT' required='N'>)"
+           R"(<field name='T0' required='N'/><component name='C' required='N'/></group></header>)"
+           R"(<messages/>)"
+           R"(<trailer><group name='NoT' required='N'><component name='C' required='N'/></group>)"
+           R"(<field name='CheckSum' required='Y'/></trailer>)"
+           R"(<components><component name='C'><field name='T1' required='N'/></component>)"
+           R"(</components></fix>)";
+}
+
+// §2.6 items 6e.1 / 6e.3 (seed_665s_compref.xml): a header NoT group (required="Y") {T0, C, C},
+// C = {T1 required="Y"}; `optional_first` puts the C reference with required="N" first.
+[[nodiscard]] std::string w2_replay_component_twice_xml(bool optional_first) {
+    std::string const opt = R"(<component name='C' required='N'/>)";
+    std::string const req = R"(<component name='C' required='Y'/>)";
+    return std::string{kW2ReplayXmlFields} +
+           R"(<header><field name='BeginString' required='Y'/><group name='NoT' required='Y'>)"
+           R"(<field name='T0' required='N'/>)" +
+           (optional_first ? opt + req : req + opt) +
+           R"(</group></header>)"
+           R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><field name='F1' required='N'/>)"
+           R"(</message></messages>)"
+           R"(<trailer><field name='CheckSum' required='Y'/></trailer>)"
+           R"(<components><component name='C'><field name='T1' required='Y'/></component>)"
+           R"(</components></fix>)";
+}
+
+// §2.6 items 6d.2 / 6d.3 (seed_orch_665s_compacc.xml, seed_orch_665s_compacc_empty.xml): 1024
+// references group 5 and 1025 group 6, both numInGroup 603; group 5 is {610, component 9}, group
+// 6 is `group6_body`; component 9 is {611}; no message references 1024, 1025 or either group.
+[[nodiscard]] std::string w2_replay_second_definition_orchestra(std::string_view group6_body) {
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='5'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/>)"
+        R"(<fixr:groupRef id='6'/></fixr:component>)"
+        R"(<fixr:component id='9' name='C9'><fixr:fieldRef id='611'/></fixr:component>)",
+        R"(<fixr:group id='5' name='THead'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/>)"
+        R"(<fixr:componentRef id='9'/></fixr:group>)"
+        R"(<fixr:group id='6' name='TTrail'><fixr:numInGroup id='603'/>)" +
+            std::string{group6_body} + R"(</fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
+// §2.6 items 6e.2 / 6e.3 (seed_orch_665s_compref.xml): 1024 references group 5
+// presence="required"; group 5 is {610, component 9, component 9}, one reference with
+// presence="required"; component 9 is {611 presence="required"}. `optional_first` puts the
+// reference without presence first.
+[[nodiscard]] std::string w2_replay_component_twice_orchestra(bool optional_first) {
+    std::string const opt = R"(<fixr:componentRef id='9'/>)";
+    std::string const req = R"(<fixr:componentRef id='9' presence='required'/>)";
+    return w2_orchestra(
+        kW2OrchFields603,
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='5' presence='required'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/></fixr:component>)"
+        R"(<fixr:component id='9' name='C9'><fixr:fieldRef id='611' presence='required'/>)"
+        R"(</fixr:component>)",
+        R"(<fixr:group id='5' name='TGrp'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/>)" +
+            (optional_first ? opt + req : req + opt) + R"(</fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
+// The XML 6e cells: the section record at ([], 600) and M's capture of the same header group.
+void expect_replayed_required_xml(bool optional_first) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_replay_component_twice_xml(optional_first));
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
+    EXPECT_EQ(rec->delimiter, 609);
+    EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{610}))
+        << "one reference to C is required='Y' and C's T1 is required='Y'";
+    auto const* occ = occurrence_record_at_root(*tv, "M", 600);
+    ASSERT_NE(occ, nullptr) << "M's capture recorded NoT at (M, [], 600)";
+    EXPECT_EQ(occ->required, (std::vector<std::uint16_t>{610}));
+}
+
+void expect_replayed_required_orchestra(bool optional_first) {
+    auto const tv =
+        load_table<fixpp::dict::OrchestraLoader>(w2_replay_component_twice_orchestra(optional_first));
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->delimiter, 610);
+    EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{611}))
+        << "one reference to component 9 is presence='required' and 611 is required in it";
+}
+
+}  // namespace
+
+// §2.6 item 6d.1: the trailer's NoT replays C, so both definitions are {T0, T1} and load.
+TEST(LoaderDisposition, W2SectionComponentReplayedIntoSecondDefinitionLoads) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_replay_second_definition_xml());
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
+    EXPECT_EQ(rec->delimiter, 609);
+    EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{609, 610}));
+}
+
+// §2.6 item 6d.2: group 6 replays component 9, so both definitions are {610, 611} and load.
+TEST(LoaderDisposition, W2SectionComponentReplayedIntoSecondDefinitionLoadsOrchestra) {
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(w2_replay_second_definition_orchestra(
+        R"(<fixr:fieldRef id='610'/><fixr:componentRef id='9'/>)"));
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->delimiter, 610);
+    EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{610, 611}));
+}
+
+// §2.6 item 6d.3: group 6 is component 9 alone, {611}, which differs from group 5's {610, 611}.
+TEST(LoaderDisposition, W2SectionComponentOnlyDefinitionClashOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_replay_second_definition_orchestra(R"(<fixr:componentRef id='9'/>)"),
+        {"NumInGroup tag 603", "header or trailer", "(definition clash)"},
+        "group 6 holds only component 9, which group 5 met first at ([603])");
+}
+
+// §2.6 item 6d.3's XML twin: the trailer's NoT is C alone, {T1}, against the header's {T0, T1}.
+TEST(LoaderDisposition, W2SectionComponentOnlyDefinitionClashNoMessageXml) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        w2_replay_component_only_no_message_xml(),
+        {"NumInGroup tag 600", "header or trailer", "(definition clash)"},
+        "a message-free dictionary whose trailer NoT holds only C, which the header NoT met first");
+}
+
+// §2.6 item 6e.1: C referenced required="N" first, then required="Y".
+TEST(LoaderDisposition, W2SectionComponentTwiceOptionalFirstRequiredSet) {
+    expect_replayed_required_xml(/*optional_first=*/true);
+}
+
+// §2.6 item 6e.2: component 9 referenced without presence first, then presence="required".
+TEST(LoaderDisposition, W2SectionComponentTwiceOptionalFirstRequiredSetOrchestra) {
+    expect_replayed_required_orchestra(/*optional_first=*/true);
+}
+
+// §2.6 item 6e.3: the reverse order, one pin per loader.
+TEST(LoaderDisposition, W2SectionComponentTwiceRequiredFirstRequiredSet) {
+    expect_replayed_required_xml(/*optional_first=*/false);
+}
+
+TEST(LoaderDisposition, W2SectionComponentTwiceRequiredFirstRequiredSetOrchestra) {
+    expect_replayed_required_orchestra(/*optional_first=*/false);
+}
