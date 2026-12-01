@@ -740,8 +740,9 @@ constexpr tag_t kDelimB = 703;
 // `group_bit` is clear, even when a record holds it; with the bit set the record answers.
 TEST(RegistrationRecords100, WireLookup_RecordWithoutGroupBit_AnswersNothing) {
     table_view_builder b;
-    b.add_occurrence_group("A", kRoot, kNo,
-                           fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}});
+    b.add_occurrence_group(
+        "A", kRoot, kNo,
+        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}, .required = {}});
     auto const tv = std::move(b).build();
     ASSERT_FALSE(table_view_test_access::group_bit(tv, kNo)) << "precondition: bit clear";
     EXPECT_EQ(tv.wire_group_first_field("A", kRoot, kNo), 0U);
@@ -755,8 +756,9 @@ TEST(RegistrationRecords100, WireLookup_RecordWithoutGroupBit_AnswersNothing) {
 TEST(RegistrationRecords100, WireLookup_RecordWithGroupBit_AnswersTheRecord) {
     table_view_builder b;
     b.set_group_first(kNo, kDelimB);
-    b.add_occurrence_group("A", kRoot, kNo,
-                           fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}});
+    b.add_occurrence_group(
+        "A", kRoot, kNo,
+        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}, .required = {}});
     auto const tv = std::move(b).build();
     EXPECT_EQ(tv.wire_group_first_field("A", kRoot, kNo), kDelimA);
     EXPECT_EQ(as_vec(tv.wire_group_member_tags("A", kRoot, kNo)), (std::vector<tag_t>{kDelimA}));
@@ -813,13 +815,16 @@ TEST(RegistrationRecords100, AddRecord_SecondRecordAtAKey_FirstWins) {
     b.set_group_first(kNo, kDelimA);
     b.add_occurrence_group(
         "A", kRoot, kNo,
-        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA, 702}});
-    b.add_occurrence_group("A", kRoot, kNo,
-                           fixpp::dict::group_record{.delimiter = kDelimB, .members = {kDelimB}});
-    b.add_section_group(kRoot, 705,
-                        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}});
-    b.add_section_group(kRoot, 705,
-                        fixpp::dict::group_record{.delimiter = kDelimB, .members = {kDelimB}});
+        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA, 702}, .required = {}});
+    b.add_occurrence_group(
+        "A", kRoot, kNo,
+        fixpp::dict::group_record{.delimiter = kDelimB, .members = {kDelimB}, .required = {}});
+    b.add_section_group(
+        kRoot, 705,
+        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}, .required = {}});
+    b.add_section_group(
+        kRoot, 705,
+        fixpp::dict::group_record{.delimiter = kDelimB, .members = {kDelimB}, .required = {}});
     b.set_group_first(705, kDelimA);
     auto const tv = std::move(b).build();
     EXPECT_EQ(tv.wire_group_first_field("A", kRoot, kNo), kDelimA);

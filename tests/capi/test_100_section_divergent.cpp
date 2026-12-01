@@ -520,8 +520,9 @@ TEST(Divergent100, C_HandBuilt_RootGroupAtItsOccurrenceRecord) {
         .add_group_member(603, 641)
         .set_group_first_ctx("M", under_noa, 603, 640)
         .add_group_member_ctx("M", under_noa, 603, 641)
-        .add_occurrence_group("M", {}, 603,
-                              fixpp::dict::group_record{.delimiter = 642, .members = {642, 643}});
+        .add_occurrence_group(
+            "M", {}, 603,
+            fixpp::dict::group_record{.delimiter = 642, .members = {642, 643}, .required = {}});
     auto const tv = std::move(b).build();
     ASSERT_FALSE(tv.group_first_field_exact("M", {}, 603).has_value())
         << "(C) precondition: M has no group_ctx_ key for NoB at the root";

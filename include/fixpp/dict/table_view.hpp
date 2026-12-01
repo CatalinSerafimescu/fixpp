@@ -229,11 +229,13 @@ struct group_ctx_entry {
 // one group occurrence's own definition. `delimiter` is the first tag emitted at the
 // group's level, components inline; `members` is every tag emitted at that level, a
 // nested group's own count tag included and the members of nested groups excluded
-// (the shape of `group_ctx_entry` without its required members). Built once with the
-// table, never on the read path.
+// (the shape of `group_ctx_entry`). W2 D-665-2 (fixpp#665, R-W2-2): `required` is the
+// occurrence's group-relative required direct members. Built once with the table, never on the
+// read path.
 struct group_record {
     std::uint16_t delimiter = 0;
     std::vector<std::uint16_t> members;
+    std::vector<std::uint16_t> required;
 };
 
 // T017/T019 (data-model.md Entity B): enum-domain table entry. OWNS copies of
@@ -1130,17 +1132,20 @@ private:
     }
 
     // Stores `record` without repeats at `key` unless `store` already holds the key;
-    // the members are copied only when the key is new. Strong guarantee: the record is
-    // built before it is inserted, so a `std::bad_alloc` leaves `store` as it was
-    // (tests/dictionary/test_100_record_store_oom.cpp).
+    // the members and required members are copied only when the key is new. Strong
+    // guarantee: the record is built before it is inserted, so a `std::bad_alloc` leaves
+    // `store` as it was (tests/dictionary/test_100_record_store_oom.cpp).
     template <class Store>
     static void add_record(Store& store, group_ctx_key key, group_record const& record) {
         if (store.contains(key)) {
             return;
         }
-        group_record stored{.delimiter = record.delimiter, .members = {}};
+        group_record stored{.delimiter = record.delimiter, .members = {}, .required = {}};
         for (auto const t : record.members) {
             push_unique(stored.members, t);
+        }
+        for (auto const t : record.required) {
+            push_unique(stored.required, t);
         }
         store.emplace(std::move(key), std::move(stored));
     }

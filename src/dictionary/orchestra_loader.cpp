@@ -326,7 +326,8 @@ private:
 
     // 100 (research D2 "Section records"): fills the handle's section-group records
     // from components 1024 and 1025. Defined beside `collect_header_tags`.
-    void collect_section_groups(detail::dict_metadata_handle& h) const;
+    [[nodiscard]] std::optional<detail::group_ctx_clash> collect_section_groups(
+        detail::dict_metadata_handle& h) const;
 
     // Expand a list of <fixr:fieldRef>/<fixr:componentRef>/<fixr:groupRef>
     // child rows into a flat FieldRef vector. componentRefs are resolved
@@ -972,17 +973,26 @@ void OrchestraLoaderState::collect_header_tags(detail::dict_metadata_handle& h) 
 // `collect_header_tags`' `walked` / `walked_groups` sets. An id the maps cannot resolve
 // adds nothing. Header before trailer, declaration order; the sink keeps the first
 // record at a key.
-void OrchestraLoaderState::collect_section_groups(detail::dict_metadata_handle& h) const {
+//
+// W2 D-665-2 (fixpp#665): the required bits as in the XML twin, from `presence="required"`;
+// a `fixr:groupRef` passes its own presence to `SectionWalk::enter_group` (R-W2-21); the
+// roots, components 1024 and 1025, use the plain `enter`. Returns the first definition clash the
+// sink saw.
+std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_groups(
+    detail::dict_metadata_handle& h) const {
     // 102 D1b: split by kind (`tag_of`, `ref_of`), as in `collect_header_tags`.
     detail::SectionWalk w;
+    auto const required = [](pugi::xml_node const& n) {
+        return std::string_view{n.attribute("presence").as_string("")} == "required";
+    };
     auto walk = [&](auto& self, pugi::xml_node const& node,
-                    std::vector<std::uint16_t>* level) -> void {
+                    std::vector<detail::section_emission>* level, bool scope) -> void {
         for (auto const& child : node.children()) {
             std::string_view const kind{child.name()};
             if (kind == "fixr:fieldRef") {
                 std::uint16_t tag = 0;
                 if (tag_of(child, tag) && fields_by_tag_.contains(tag)) {
-                    detail::SectionWalk::add(level, tag);
+                    detail::SectionWalk::add(level, tag, required(child) && scope);
                 }
             } else if (kind == "fixr:componentRef") {
                 detail::orch_ref_id id{};
@@ -995,8 +1005,10 @@ void OrchestraLoaderState::collect_section_groups(detail::dict_metadata_handle& 
                 }
                 auto const def = components_[it->second].node;
                 if (w.enter(def.internal_object())) {
-                    self(self, def, level);
+                    auto const from = level != nullptr ? level->size() : 0;
+                    self(self, def, level, true);
                     w.leave();
+                    detail::SectionWalk::and_scope(level, from, scope && required(child));
                 }
             } else if (kind == "fixr:groupRef") {
                 detail::orch_ref_id id{};
@@ -1012,16 +1024,18 @@ void OrchestraLoaderState::collect_section_groups(detail::dict_metadata_handle& 
                     !fields_by_tag_.contains(no_tag)) {
                     continue;
                 }
-                detail::SectionWalk::add(level, no_tag);
-                if (!w.enter(it->second.internal_object())) {
+                bool const greq = required(child);
+                detail::SectionWalk::add(level, no_tag, greq && scope);
+                if (w.enter_group(it->second.internal_object(), no_tag, greq) !=
+                    detail::SectionWalk::entry::entered) {
                     continue;
                 }
-                std::vector<std::uint16_t> members;
+                std::vector<detail::section_emission> members;
                 w.path.push_back(no_tag);
-                self(self, it->second, &members);
+                self(self, it->second, &members, true);
                 w.path.pop_back();
                 w.leave();
-                w.sink.record(w.path, no_tag, std::move(members));
+                w.record_group(it->second.internal_object(), no_tag, greq, members);
             }
         }
     };
@@ -1033,11 +1047,11 @@ void OrchestraLoaderState::collect_section_groups(detail::dict_metadata_handle& 
         }
         auto const def = components_[it->second].node;
         if (w.enter(def.internal_object())) {
-            walk(walk, def, nullptr);
+            walk(walk, def, nullptr, true);
             w.leave();
         }
     }
-    w.sink.flush(h);
+    return w.sink.flush(h);
 }
 
 detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
@@ -1212,16 +1226,14 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         h.per_msg_group_required_offsets_.push_back(group_req_run);
 
         // 083 T030 (Entity 2): flush this message's records — same sort, same
-        // key-dedup and same run shape as xml_loader.cpp.
+        // key-dedup, same definition-clash refusal (W2 D-665-2) and same run shape
+        // as xml_loader.cpp.
         // #264 review: same clamp-collision refusal as xml_loader.cpp — FR-005 /
         // C-1.5, a one-loader fix is a half-restructure. Only the exception type
         // differs (FR-006c), which is why the shared helper returns.
         if (auto const clash = detail::flush_group_ctx_delims(h, delim_cap); clash) {
-            throw orchestra_parse_error(
-                "dict::orchestra_parse_error: two distinct group contexts for NumInGroup tag " +
-                std::to_string(*clash) + " in message '" + std::string{md.msg_type} +
-                "' have ancestor chains longer than kMaxGroupContextDepth that collapse to the "
-                "same context key, so they cannot be stored separately");
+            throw orchestra_parse_error("dict::orchestra_parse_error: " +
+                                        detail::describe_group_ctx_clash(*clash, md.msg_type));
         }
     }
 
@@ -1459,8 +1471,12 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     }
     std::ranges::sort(h.enum_runs_, {}, &detail::EnumRun::tag);
 
-    collect_header_tags(h);     // 098 FR-022: after the message loop (see its comment)
-    collect_section_groups(h);  // 100: research D2 "Section records"
+    collect_header_tags(h);  // 098 FR-022: after the message loop (see its comment)
+    // 100: research D2 "Section records"; W2 D-665-2: a section key's definition clash.
+    if (auto const clash = collect_section_groups(h); clash) {
+        throw orchestra_parse_error("dict::orchestra_parse_error: " +
+                                    detail::describe_group_ctx_clash(*clash, {}));
+    }
 
     return handle;
 }

@@ -1225,8 +1225,8 @@ TEST(LoaderDisposition, ContextsCollidingPastTheClampAreRejectedAtLoadOrchestra)
 //
 // The benign case the dedup exists for is a group reached TWICE in one message
 // (e.g. via a component used in both the header and the body). Both captures
-// carry the same key AND the same full chain, agree by construction, and the
-// first must simply be kept.
+// carry the same key AND the same full chain; while they also hold one canonical
+// definition (W2 D-665-2), the first must simply be kept.
 //
 // Note this is a real distinction only PAST the clamp. Below it the stored key
 // IS the full chain, so "same key" already implies "same chain" and the two arms

@@ -706,3 +706,4 @@ set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS 103)
 # of the file, so it follows every LABELS setter for these entries.
 set_property(TEST dictionary_099_tests APPEND PROPERTY LABELS w2)
 set_property(TEST dictionary_100_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_100_record_store_oom_test APPEND PROPERTY LABELS w2)

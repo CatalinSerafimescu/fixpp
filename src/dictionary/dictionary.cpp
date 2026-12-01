@@ -548,8 +548,9 @@ table_view Dictionary::build_table_view(
         // the group's DECLARATION-first member (083 C-3.1), never the lowest-tag member.
         //
         // 100 (research D2 arm 1, "Arm-1 records"): the same pass fills the per-occurrence
-        // store with the record as captured (members in emission order), so the two stores
-        // hold, at each key, the same delimiter and equal member sets (R-W2-6).
+        // store with the record as captured (members in emission order) and its required
+        // members (W2 D-665-2), so the two stores hold, at each key, the same delimiter and
+        // equal member and required sets (R-W2-6).
         handle_->for_each_group_ctx_record(
             mt, [&](auto const& rec, std::span<std::uint16_t const> members,
                     std::span<std::uint16_t const> required) {
@@ -563,10 +564,12 @@ table_view Dictionary::build_table_view(
                 for (auto const req_tag : required) {  // fixpp#201
                     b.add_group_required_member_ctx(mt, path, rec.no_tag, req_tag);
                 }
-                b.add_occurrence_group(mt, path, rec.no_tag,
-                                       group_record{.delimiter = rec.delimiter,
-                                                    .members = std::vector<std::uint16_t>(
-                                                        members.begin(), members.end())});
+                b.add_occurrence_group(
+                    mt, path, rec.no_tag,
+                    group_record{
+                        .delimiter = rec.delimiter,
+                        .members = std::vector<std::uint16_t>(members.begin(), members.end()),
+                        .required = std::vector<std::uint16_t>(required.begin(), required.end())});
             });
     }
 
@@ -574,11 +577,13 @@ table_view Dictionary::build_table_view(
     // trailer groups at every depth, copied from the handle (filled at the loaders'
     // finalize). MsgType-free.
     handle_->for_each_section_group_record([&](auto const& rec,
-                                               std::span<std::uint16_t const> members) {
+                                               std::span<std::uint16_t const> members,
+                                               std::span<std::uint16_t const> required) {
         b.add_section_group(
             std::span<std::uint16_t const>{rec.parent_path.data(), rec.depth}, rec.no_tag,
             group_record{.delimiter = rec.delimiter,
-                         .members = std::vector<std::uint16_t>(members.begin(), members.end())});
+                         .members = std::vector<std::uint16_t>(members.begin(), members.end()),
+                         .required = std::vector<std::uint16_t>(required.begin(), required.end())});
     });
 
     // ── global tag→field_type map (+ T016 multi-value bit) ─────────────────

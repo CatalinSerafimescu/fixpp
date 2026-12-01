@@ -283,7 +283,8 @@ private:
 
     // 100 (research D2 "Section records"): fills the handle's section-group records
     // from `header_node_` and `trailer_node_`. Defined beside `collect_header_tags`.
-    void collect_section_groups(detail::dict_metadata_handle& h) const;
+    [[nodiscard]] std::optional<detail::group_ctx_clash> collect_section_groups(
+        detail::dict_metadata_handle& h) const;
 
     [[nodiscard]] static pugi::xml_node fix_root(pugi::xml_document const& doc);
     void parse_version(pugi::xml_node const& root);
@@ -1027,7 +1028,14 @@ void LoaderState::collect_header_tags(detail::dict_metadata_handle& h) const {
 // definition once per enclosing path and ends a cycle. A name the loader's maps cannot
 // resolve adds nothing, as in `collect_header_tags`. Header before trailer, declaration
 // order; the sink keeps the first record at a key.
-void LoaderState::collect_section_groups(detail::dict_metadata_handle& h) const {
+//
+// W2 D-665-2 (fixpp#665; .specify/665-736-group-context.md §2.5): each emission carries its
+// required bit, `required="Y" && scope`; a group's interior is walked at `scope = true`, and
+// a component is walked at `scope = true` with `scope && required="Y"` of the reference ANDed
+// into what it appended. A group reference passes its own `required=` to
+// `SectionWalk::enter_group` (R-W2-21). Returns the first definition clash the sink saw.
+std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
+    detail::dict_metadata_handle& h) const {
     detail::SectionWalk w;
     auto const tag_of = [&](pugi::xml_node const& n) -> std::optional<std::uint16_t> {
         auto const it = by_name_.find(std::string{n.attribute("name").as_string("")});
@@ -1036,13 +1044,16 @@ void LoaderState::collect_section_groups(detail::dict_metadata_handle& h) const 
         }
         return it->second.tag;
     };
+    auto const required = [](pugi::xml_node const& n) {
+        return std::string_view{n.attribute("required").as_string("N")} == "Y";
+    };
     auto walk = [&](auto& self, pugi::xml_node const& node,
-                    std::vector<std::uint16_t>* level) -> void {
+                    std::vector<detail::section_emission>* level, bool scope) -> void {
         for (auto const& child : node.children()) {
             std::string_view const kind{child.name()};
             if (kind == "field") {
                 if (auto const t = tag_of(child)) {
-                    detail::SectionWalk::add(level, *t);
+                    detail::SectionWalk::add(level, *t, required(child) && scope);
                 }
             } else if (kind == "component") {
                 auto const it = component_index_by_name_.find(
@@ -1054,33 +1065,37 @@ void LoaderState::collect_section_groups(detail::dict_metadata_handle& h) const 
                 if (!w.enter(def.internal_object())) {
                     continue;
                 }
-                self(self, def, level);
+                auto const from = level != nullptr ? level->size() : 0;
+                self(self, def, level, true);
                 w.leave();
+                detail::SectionWalk::and_scope(level, from, scope && required(child));
             } else if (kind == "group") {
                 auto const t = tag_of(child);
                 if (!t) {
                     continue;
                 }
-                detail::SectionWalk::add(level, *t);
-                if (!w.enter(child.internal_object())) {
+                bool const greq = required(child);
+                detail::SectionWalk::add(level, *t, greq && scope);
+                if (w.enter_group(child.internal_object(), *t, greq) !=
+                    detail::SectionWalk::entry::entered) {
                     continue;
                 }
-                std::vector<std::uint16_t> members;
+                std::vector<detail::section_emission> members;
                 w.path.push_back(*t);
-                self(self, child, &members);
+                self(self, child, &members, true);
                 w.leave();
                 w.path.pop_back();
-                w.sink.record(w.path, *t, std::move(members));
+                w.record_group(child.internal_object(), *t, greq, members);
             }
         }
     };
     if (header_node_ != nullptr) {
-        walk(walk, header_node_, nullptr);
+        walk(walk, header_node_, nullptr, true);
     }
     if (trailer_node_ != nullptr) {
-        walk(walk, trailer_node_, nullptr);
+        walk(walk, trailer_node_, nullptr, true);
     }
-    w.sink.flush(h);
+    return w.sink.flush(h);
 }
 
 detail::dict_metadata_handle_ptr LoaderState::finalize() {
@@ -1261,17 +1276,15 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         // records. Sorted by `group_ctx_delim_less` so the accessor can binary
         // -search; deduped by KEY (not by whole record) because one group can
         // be reached twice in a message — e.g. via a component used in both
-        // header and body — and both walks read the same declaration, so the
-        // duplicates agree by construction and the first is kept.
+        // header and body — and the first is kept. The kept capture answers for
+        // the key only while every capture there holds one canonical definition,
+        // so W2 D-665-2 (fixpp#665) refuses a key whose captures differ in it.
         // #264 review: past kMaxGroupContextDepth two distinct contexts can
         // clamp to one key, and the key-dedup inside would silently drop the
         // second. Refuse the dictionary instead of answering for both.
         if (auto const clash = detail::flush_group_ctx_delims(h, delim_cap); clash) {
-            throw xml_parse_error(
-                "dict::xml_parse_error: two distinct group contexts for NumInGroup tag " +
-                std::to_string(*clash) + " in message '" + std::string{md.msg_type} +
-                "' have ancestor chains longer than kMaxGroupContextDepth that collapse to the "
-                "same context key, so they cannot be stored separately");
+            throw xml_parse_error("dict::xml_parse_error: " +
+                                  detail::describe_group_ctx_clash(*clash, md.msg_type));
         }
     }
 
@@ -1559,8 +1572,12 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     }
     std::ranges::sort(h.enum_runs_, {}, &detail::EnumRun::tag);
 
-    collect_header_tags(h);     // 098 FR-022: after the message loop (see its comment)
-    collect_section_groups(h);  // 100: research D2 "Section records"
+    collect_header_tags(h);  // 098 FR-022: after the message loop (see its comment)
+    // 100: research D2 "Section records"; W2 D-665-2: a section key's definition clash.
+    if (auto const clash = collect_section_groups(h); clash) {
+        throw xml_parse_error("dict::xml_parse_error: " +
+                              detail::describe_group_ctx_clash(*clash, {}));
+    }
 
     return handle;
 }

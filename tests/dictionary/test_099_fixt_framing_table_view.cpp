@@ -287,6 +287,43 @@ TEST_P(W17NoArgument, CanonicalDumpHash) {
     EXPECT_EQ(hex64(fnv1a64(dump)), hex64(c.literal)) << c.file;
 }
 
+// W2 (.specify/665-736-group-context.md §2.6 item 9.4; R-W2-6): at every message key, the
+// per-occurrence record and the group_ctx_ entry hold the same delimiter and equal member and
+// required SETS. Sets, because the two stores keep different member orders (§2.5). A key held by
+// one store only fails.
+TEST_P(W17NoArgument, OccurrenceAndContextRecordsAgreeAsSets) {
+    const VendoredHash& c = GetParam();
+    std::pmr::monotonic_buffer_resource mr;
+    const dd::Dictionary d = dd::load_any(std::filesystem::path{FIXPP_DICT_DATA_DIR} / c.file, &mr);
+    const dd::table_view tv = d.as_table_view();
+    const auto& ctx = access::group_ctx(tv);
+    const auto& occ = access::occurrence_records(tv);
+    const auto as_set = [](std::vector<std::uint16_t> const& v) {
+        return std::set<std::uint16_t>{v.begin(), v.end()};
+    };
+    std::size_t keys = 0;
+    for (const auto& [key, entry] : ctx) {
+        ++keys;
+        const auto it = occ.find(key);
+        if (it == occ.end()) {
+            ADD_FAILURE() << c.file << ": group_ctx_ key " << key.msg_type << "/" << key.no_tag
+                          << " has no per-occurrence record";
+            continue;
+        }
+        EXPECT_EQ(entry.group_first, it->second.delimiter)
+            << c.file << ": " << key.msg_type << "/" << key.no_tag << " delimiter";
+        EXPECT_EQ(as_set(entry.members), as_set(it->second.members))
+            << c.file << ": " << key.msg_type << "/" << key.no_tag << " members";
+        EXPECT_EQ(as_set(entry.required_members), as_set(it->second.required))
+            << c.file << ": " << key.msg_type << "/" << key.no_tag << " required members";
+    }
+    for (const auto& [key, record] : occ) {
+        EXPECT_TRUE(ctx.contains(key)) << c.file << ": per-occurrence record " << key.msg_type
+                                       << "/" << key.no_tag << " has no group_ctx_ key";
+    }
+    EXPECT_GT(keys, 0U) << c.file << ": no message key was compared";
+}
+
 INSTANTIATE_TEST_SUITE_P(W17, W17NoArgument, testing::ValuesIn(kVendored),
                          [](const testing::TestParamInfo<VendoredHash>& i) {
                              std::string n = std::filesystem::path{i.param.file}.stem().string();
