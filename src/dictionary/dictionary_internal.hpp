@@ -1019,4 +1019,19 @@ find_incomplete_group_context(dict_metadata_handle const& h,
     return std::nullopt;
 }
 
+// W2 D-685-1 (fixpp#685): sorts one message's expanded fields by tag and keeps ONE entry per
+// tag, the first in expansion order (header, body, trailer; document order). Both loaders'
+// append_run call it, so the survivor of a repeated tag is the same on every standard library;
+// std::ranges::sort leaves the order of equal tags unspecified. std::ranges::stable_sort may
+// allocate a buffer of the run's size (load time only).
+inline void dedupe_message_fields(std::vector<FieldRef>& fields) {
+    std::ranges::stable_sort(
+        fields, [](FieldRef const& a, FieldRef const& b) noexcept { return a.tag < b.tag; });
+    auto const last =
+        std::ranges::unique(fields, [](FieldRef const& a, FieldRef const& b) noexcept {
+            return a.tag == b.tag;
+        }).begin();
+    fields.erase(last, fields.end());
+}
+
 }  // namespace fixpp::dict::detail

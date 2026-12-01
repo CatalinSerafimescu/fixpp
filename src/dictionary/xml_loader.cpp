@@ -1183,15 +1183,9 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         -> std::pair<detail::MsgFieldsRun, detail::MsgFieldsRun> {
         // Stable sort by tag for per-MsgType binary search (AC-D1 / AC-D5 D-6).
         // QuickFIX XML can have the same tag appear from both <header>/<trailer>
-        // and <messages>; dedupe by tag (first-seen wins).
-        std::ranges::sort(msg_fields, [](FieldRef const& a, FieldRef const& b) noexcept {
-            return a.tag < b.tag;
-        });
-        auto const last =
-            std::ranges::unique(msg_fields, [](FieldRef const& a, FieldRef const& b) noexcept {
-                return a.tag == b.tag;
-            }).begin();
-        msg_fields.erase(last, msg_fields.end());
+        // and <messages>; dedupe by tag (first-seen wins: detail::dedupe_message_fields,
+        // W2 D-685-1, which the Orchestra loader calls too).
+        detail::dedupe_message_fields(msg_fields);
 
         std::ranges::sort(msg_required);
         auto const rlast = std::ranges::unique(msg_required).begin();

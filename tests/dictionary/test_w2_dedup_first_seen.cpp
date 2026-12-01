@@ -16,6 +16,10 @@
 // occurrence's component. The oracle walks the XML with pugixml, independently of the loader:
 // a componentRef sets the innermost component and a group keeps it, as the loader's expansion
 // does; the component's index comes from Dictionary::component(name).
+//
+// Item 1's helper cell: detail::dedupe_message_fields over a long run of a few tags, the RED a
+// lane gets when the sweep happens to keep every first occurrence (§3.5 item 1); its mutant
+// replaces the helper's stable sort by std::ranges::sort.
 
 #include <gtest/gtest.h>
 
@@ -35,6 +39,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "dictionary_internal.hpp"
 
 namespace {
 
@@ -357,6 +363,40 @@ void sweep(loader which) {
 
 TEST(W2DedupFirstSeen, XmlSweep_FieldRefIsTheFirstOccurrence) { sweep(loader::xml); }
 TEST(W2DedupFirstSeen, OrchestraSweep_FieldRefIsTheFirstOccurrence) { sweep(loader::orchestra); }
+
+// ── Item 1's helper cell: detail::dedupe_message_fields directly ──────────────────
+
+// A run long enough for every library's introsort, over a few tags in a scrambled order. Each
+// entry carries its input position in component_index, so a survivor names which occurrence it
+// was; the expected survivor of each tag is that tag's first entry, found by a forward scan.
+TEST(W2DedupFirstSeen, Helper_KeepsTheFirstEntryOfEachTag) {
+    constexpr std::size_t kEntries = 1000;
+    constexpr std::uint32_t kTags = 7;
+    std::vector<FieldRef> fields;
+    std::uint32_t state = 12345;
+    for (std::size_t i = 0; i < kEntries; ++i) {
+        state = state * 1103515245U + 12345U;
+        FieldRef f{};
+        f.tag = static_cast<std::uint16_t>(100U + (state >> 16U) % kTags);
+        f.component_index = static_cast<std::uint32_t>(i);
+        fields.push_back(f);
+    }
+    std::map<std::uint16_t, std::uint32_t> first;
+    for (FieldRef const& f : fields) {
+        first.try_emplace(f.tag, f.component_index);
+    }
+    ASSERT_EQ(first.size(), kTags) << "setup: every tag occurs";
+
+    fixpp::dict::detail::dedupe_message_fields(fields);
+
+    ASSERT_EQ(fields.size(), first.size()) << "one entry per tag";
+    std::size_t k = 0;
+    for (auto const& [tag, pos] : first) {
+        EXPECT_EQ(fields[k].tag, tag) << "entry " << k << ": sorted by tag";
+        EXPECT_EQ(fields[k].component_index, pos) << "tag " << tag << ": the first entry survives";
+        ++k;
+    }
+}
 
 // ── Item 2: shipped FIX50.xml ──────────────────────────────────────────────────────
 

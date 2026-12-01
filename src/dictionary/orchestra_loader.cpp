@@ -1140,18 +1140,12 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     }
 
     // Build the flat fields_ vector and the per-message offset table
-    // (identical shape to xml_loader.cpp's append_run).
+    // (identical shape to xml_loader.cpp's append_run; both de-duplicate through
+    // detail::dedupe_message_fields, W2 D-685-1).
     auto append_run = [&](std::vector<FieldRef>& msg_fields,
                           std::vector<std::uint16_t>& msg_required)
         -> std::pair<detail::MsgFieldsRun, detail::MsgFieldsRun> {
-        std::ranges::sort(msg_fields, [](FieldRef const& a, FieldRef const& b) noexcept {
-            return a.tag < b.tag;
-        });
-        auto const last =
-            std::ranges::unique(msg_fields, [](FieldRef const& a, FieldRef const& b) noexcept {
-                return a.tag == b.tag;
-            }).begin();
-        msg_fields.erase(last, msg_fields.end());
+        detail::dedupe_message_fields(msg_fields);
 
         std::ranges::sort(msg_required);
         auto const rlast = std::ranges::unique(msg_required).begin();
