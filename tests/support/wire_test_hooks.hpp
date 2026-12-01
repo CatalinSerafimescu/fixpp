@@ -77,6 +77,12 @@ struct offset_table_test_access {
     // row) without restating the private structs' layout.
     static constexpr std::size_t group_span_size = sizeof(OffsetTable::group_span);
     static constexpr std::size_t nested_cache_row_size = sizeof(OffsetTable::nested_cache_row);
+
+    // W2 (fixpp#736; .specify/665-736-group-context.md §1.5): the number of `group_index_` rows
+    // a table holds, so a cell can tell whether a `const` read cached a row on a table.
+    [[nodiscard]] static std::size_t group_index_size(OffsetTable const& table) noexcept {
+        return table.group_index_.size();
+    }
 };
 // 389: `reserve_bound_access_for_testing` was DELETED here along with
 // `OffsetTable::group_slices_reserve_bound()` itself. There is no reservation
