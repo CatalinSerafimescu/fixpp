@@ -1032,8 +1032,10 @@ void LoaderState::collect_header_tags(detail::dict_metadata_handle& h) const {
 // W2 D-665-2 (fixpp#665; .specify/665-736-group-context.md §2.5): each emission carries its
 // required bit, `required="Y" && scope`; a group's interior is walked at `scope = true`, and
 // a component is walked at `scope = true` with `scope && required="Y"` of the reference ANDed
-// into what it appended. A group reference passes its own `required=` to
-// `SectionWalk::enter_group` (R-W2-21). Returns the first definition clash the sink saw.
+// into what it appended; a component already walked at this path replays its cached
+// projection (`SectionWalk::replay`; R-W2-24, R-W2-22). A group reference passes its own
+// `required=` to `SectionWalk::enter_group` (R-W2-21). Returns the first definition clash the
+// sink saw.
 std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
     detail::dict_metadata_handle& h) const {
     detail::SectionWalk w;
@@ -1062,13 +1064,22 @@ std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
                     continue;
                 }
                 auto const def = components_[it->second].node;
-                if (!w.enter(def.internal_object())) {
-                    continue;
+                bool const own = scope && required(child);
+                switch (w.enter_definition(def.internal_object())) {
+                    case detail::SectionWalk::entry::entered: {
+                        auto const from = level != nullptr ? level->size() : 0;
+                        self(self, def, level, true);
+                        w.leave();
+                        w.cache_projection(def.internal_object(), level, from);
+                        detail::SectionWalk::and_scope(level, from, own);
+                        break;
+                    }
+                    case detail::SectionWalk::entry::visited:
+                        w.replay(def.internal_object(), level, own);
+                        break;
+                    case detail::SectionWalk::entry::on_walk:
+                        break;
                 }
-                auto const from = level != nullptr ? level->size() : 0;
-                self(self, def, level, true);
-                w.leave();
-                detail::SectionWalk::and_scope(level, from, scope && required(child));
             } else if (kind == "group") {
                 auto const t = tag_of(child);
                 if (!t) {

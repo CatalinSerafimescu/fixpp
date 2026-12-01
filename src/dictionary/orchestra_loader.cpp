@@ -969,15 +969,16 @@ void OrchestraLoaderState::collect_header_tags(detail::dict_metadata_handle& h) 
 // `fixr:numInGroup` id, with its record (the first tag emitted at its level as the
 // delimiter, every tag emitted there as a member, components inline, a nested
 // group's count tag included and its members excluded). A component or group
-// definition is visited once per enclosing path (`detail::SectionWalk`), not gated by
+// definition is walked once per enclosing path (`detail::SectionWalk`), not gated by
 // `collect_header_tags`' `walked` / `walked_groups` sets. An id the maps cannot resolve
 // adds nothing. Header before trailer, declaration order; the sink keeps the first
 // record at a key.
 //
 // W2 D-665-2 (fixpp#665): the required bits as in the XML twin, from `presence="required"`;
 // a `fixr:groupRef` passes its own presence to `SectionWalk::enter_group` (R-W2-21); the
-// roots, components 1024 and 1025, use the plain `enter`. Returns the first definition clash the
-// sink saw.
+// roots, components 1024 and 1025, use the plain `enter`. A `fixr:componentRef` to a component
+// already walked at this path replays its cached projection (`SectionWalk::replay`; R-W2-24,
+// R-W2-22). Returns the first definition clash the sink saw.
 std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_groups(
     detail::dict_metadata_handle& h) const {
     // 102 D1b: split by kind (`tag_of`, `ref_of`), as in `collect_header_tags`.
@@ -1004,11 +1005,21 @@ std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_gro
                     continue;
                 }
                 auto const def = components_[it->second].node;
-                if (w.enter(def.internal_object())) {
-                    auto const from = level != nullptr ? level->size() : 0;
-                    self(self, def, level, true);
-                    w.leave();
-                    detail::SectionWalk::and_scope(level, from, scope && required(child));
+                bool const own = scope && required(child);
+                switch (w.enter_definition(def.internal_object())) {
+                    case detail::SectionWalk::entry::entered: {
+                        auto const from = level != nullptr ? level->size() : 0;
+                        self(self, def, level, true);
+                        w.leave();
+                        w.cache_projection(def.internal_object(), level, from);
+                        detail::SectionWalk::and_scope(level, from, own);
+                        break;
+                    }
+                    case detail::SectionWalk::entry::visited:
+                        w.replay(def.internal_object(), level, own);
+                        break;
+                    case detail::SectionWalk::entry::on_walk:
+                        break;
                 }
             } else if (kind == "fixr:groupRef") {
                 detail::orch_ref_id id{};

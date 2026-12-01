@@ -686,7 +686,10 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
     met only after that return (a reference inside the definition's own walk is at a longer path, or is answered "on
     the current walk"). The lookup's end check stays as the map's guard;
   - `describe_group_ctx_clash`'s `return {}` after its switch: the switch has a case for every
-    `group_ctx_clash_kind` enumerator, and the return exists for `-Wreturn-type`.
+    `group_ctx_clash_kind` enumerator, and the return exists for `-Wreturn-type`;
+  - `SectionWalk::replay` finding no cached projection for a visited component `(def, path)` (P6b): the projection is
+    cached when the walk that entered the component at that path returns, and "visited" at that path is answered
+    only after that return, as for `group_refs_` above. The lookup's end check stays as the map's guard.
 
 ### 2.6 Tests (RED first)
 

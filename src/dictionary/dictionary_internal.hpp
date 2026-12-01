@@ -1009,9 +1009,10 @@ struct section_emission {
 // 100 (research D2 "Section records"): the walk state both loaders' section walks share.
 // `path` holds the count tags of the section groups enclosing the walk, outermost first,
 // unclamped; `sink` receives each group's record. A component or group definition is
-// visited once per (definition, enclosing path), and a definition already on the
-// current walk is skipped, which ends a cycle. Each loader keeps its format's child
-// dispatch.
+// walked once per (definition, enclosing path), and a definition already on the
+// current walk is skipped, which ends a cycle. A component met again at a path is replayed
+// from its cached projection instead of walked (W2 D-665-2, R-W2-24 and R-W2-22;
+// .specify/665-736-group-context.md §2.5). Each loader keeps its format's child dispatch.
 class SectionWalk {
 public:
     SectionGroupSink sink;
@@ -1084,6 +1085,39 @@ public:
         }
     }
 
+    // After the walk of the component `def` entered at `path` appended `level`'s emissions from
+    // index `from` on, each bit relative to the component's own interior (walked at
+    // `scope = true`), caches that range as the component's projection at `path`. Called before
+    // `and_scope` applies the reference's own scope. `level` is null only at a section's own
+    // level, where the projection is empty.
+    void cache_projection(void const* def, std::vector<section_emission> const* level,
+                          std::size_t from) {
+        std::vector<section_emission> projection;
+        if (level != nullptr) {
+            projection.assign(level->begin() + static_cast<std::ptrdiff_t>(from), level->end());
+        }
+        projections_.emplace(std::pair{def, path}, std::move(projection));
+    }
+
+    // A component `def` that `enter_definition` answered "visited" at `path`: appends its cached
+    // projection to `level`, each bit ANDed with `scope` (the reference's own required= /
+    // presence within the current scope), and walks nothing. A tag's required bit at record time
+    // is then the OR over its emissions at the level. The projection is cached when the walk
+    // that entered `def` at `path` returns, and "visited" at that path is answered only after
+    // that return, so the lookup's end check is the map's guard.
+    void replay(void const* def, std::vector<section_emission>* level, bool scope) const {
+        if (level == nullptr) {
+            return;
+        }
+        auto const it = projections_.find({def, path});
+        if (it == projections_.end()) {
+            return;
+        }
+        for (auto const& e : it->second) {
+            level->push_back({.tag = e.tag, .required = e.required && scope});
+        }
+    }
+
     // ANDs `scope` into the bits of the emissions at `level` from index `from` on: a component
     // reference's own required= / presence, applied once its definition is walked.
     static void and_scope(std::vector<section_emission>* level, std::size_t from, bool scope) {
@@ -1105,6 +1139,9 @@ private:
     std::vector<void const*> on_path_;
     std::set<std::pair<void const*, std::vector<std::uint16_t>>> visited_;
     std::map<std::pair<void const*, std::vector<std::uint16_t>>, walked_group> group_refs_;
+    // Per component definition walked at a path: the emissions its walk appended to the level.
+    std::map<std::pair<void const*, std::vector<std::uint16_t>>, std::vector<section_emission>>
+        projections_;
 };
 
 // FR-023 / C-3.4 completeness sweep over every message. Returns the FIRST
