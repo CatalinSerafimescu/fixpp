@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain — two remain: FR-002 (which datatypes get a syntax check) and FR-005 (373=99 on FIX.4.2 / FIX.4.3, whose dictionaries do not define it)
+- [ ] No [NEEDS CLARIFICATION] markers remain — two remain: FR-002 (which datatypes get a syntax check) and FR-005 (what a Reject carries on a BeginString whose dictionary does not define a field or value fixpp writes: 99 on FIX.4.2/4.3, 13/14 on FIX.4.2, 371–373 on FIX.4.0/4.1; FR-009 makes it peer-visible between two validating fixpp sessions)
 - [x] Requirements are testable and unambiguous — except the two marked points
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details) — SC-005 and SC-009 give re-derivation recipes, which name code
