@@ -295,7 +295,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_get_msg_type(const fixpp_msg_t* msg,
  *       row, a nested sub-table, the cursor shell), or a group wire limit was
  *       hit (top level: the per-instance entry cap, the nesting depth; nested:
  *       the sub-table's wire_offset_table_full, its entry cap or its index probe
- *       budget). A nested group whose sub-table could not be built is included,
+ *       budget, where a nested sub-table is built under the root message's
+ *       Config, its caps included; fixpp#667, W2 D-667-1). A nested group whose
+ *       sub-table could not be built is included,
  *       a zero-count one too: FIXPP_ERR_WIRE_LIMIT_EXCEEDED, NULL / 0. A read
  *       that failed answers row 2 on the first and on every repeat read. A
  *       completed read answers row 2 on a repeat only when that call's cursor
@@ -318,10 +320,10 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_get_msg_type(const fixpp_msg_t* msg,
  * and 3 need no memory, so an exhausted arena does not change them. A nested
  * group stopped by the per-instance entry cap or the nesting depth
  * (wire_group_too_large) maps to row 2 too, and is defensive: a nested sub-table
- * is built with the default entry cap, which equals the per-instance cap, so an
- * instance that large fails the sub-table's build first; and a parent read that
- * completed bounds the nested depth when the nested read uses the bundle the
- * parent was read with, as both getters do. Row 4 has no cursor, so there is
+ * is built under the root message's Config, and indexes part of one instance of
+ * a parent read that completed under that Config's per-instance cap; and a
+ * parent read that completed bounds the nested depth when the nested read uses
+ * the bundle the parent was read with, as both getters do. Row 4 has no cursor, so there is
  * nothing to read with fixpp_group_get_*; a cursor is never released in any
  * case. No exception leaves either getter; other reads over the same arena keep
  * their own documented endings.
@@ -455,9 +457,11 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_group_get_field_decimal(const fixpp_group_t
  *                                    sub-table, a cache row, the instance slices
  *                                    or the cursor shell, or the sub-table's
  *                                    build exceeded its entry cap or its index
- *                                    probe budget (wire_offset_table_full). A
- *                                    nested wire_group_too_large maps here too
- *                                    and is defensive (the CA-010 block).
+ *                                    probe budget (wire_offset_table_full); the
+ *                                    sub-table is built under the root
+ *                                    message's Config (fixpp#667). A nested
+ *                                    wire_group_too_large maps here too and is
+ *                                    defensive (the CA-010 block).
  *    FIXPP_ERR_TYPE_MISMATCH       — nested_tag is present in instance i and not
  *                                    a group there, or instance i's sub-table
  *                                    build failed for malformed data

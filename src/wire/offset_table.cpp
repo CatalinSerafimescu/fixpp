@@ -989,8 +989,8 @@ group_slices_result OffsetTable::group_slices_status(std::uint16_t no_tag) const
 // mirroring the established `mr->allocate(size, align)` + placement-new
 // arena pattern (`async_mutex::async_lock`'s `mr->allocate` call).
 OffsetTable* OffsetTable::build_nested_subview(std::byte const* data, std::size_t len,
-                                               std::pmr::memory_resource* mr, dict_hooks hooks,
-                                               detail::generation_token gen,
+                                               std::pmr::memory_resource* mr, Config cfg,
+                                               dict_hooks hooks, detail::generation_token gen,
                                                group_context const& ctx) noexcept {
     try {
         // RC1: slice-scoped `len+1` — the terminal SOH is provably already
@@ -1010,9 +1010,11 @@ OffsetTable* OffsetTable::build_nested_subview(std::byte const* data, std::size_
         // bundled with the SAME dictionary's membership oracle, so this sub-
         // table can no longer resolve one from a different dictionary than
         // the other — see nested_group_slices()'s doc comment.
+        // W2 D-667-1 (fixpp#667): `cfg` is the root's, so the sub-table indexes a
+        // subset of a frame the root's caps already admitted.
         // cppcheck-suppress-begin legacyUninitvar  -- placement new initialises table
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        auto* table = ::new (mem) OffsetTable(fv, mr, hooks);
+        auto* table = ::new (mem) OffsetTable(fv, mr, cfg, hooks);
         // cppcheck-suppress-end legacyUninitvar
         // 063 T008: seed the new sub-table's stored context VERBATIM (no
         // further push — see nested_group_slices()'s doc comment).
@@ -1214,7 +1216,7 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
         // ITS delimiter oracle on the nested split too, closing the
         // mismatched-pairing sibling brain/components/wire.md records
         // ("the DELIMITER oracle (#384)").
-        table = build_nested_subview(slice_data, slice_len, resource(), hooks, gen, ctx);
+        table = build_nested_subview(slice_data, slice_len, resource(), cfg_, hooks, gen, ctx);
         nested_cache_[row].table = table;
     } else {
         // 100 (research D10): this call reuses an earlier row's sub-table for the

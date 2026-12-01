@@ -431,9 +431,11 @@ private:
     // nested_group_slices()'s doc comment above for what `ctx` means.
     // fixpp#426: `hooks` replaces the separate (opaque_dict, group_member_fn,
     // group_delim_fn) triple.
+    // W2 D-667-1 (fixpp#667): `cfg` is the root's own `Config`; a sub-table is
+    // built under the caps the root it indexes a slice of was built under.
     [[nodiscard]] static OffsetTable* build_nested_subview(std::byte const* data, std::size_t len,
                                                            std::pmr::memory_resource* mr,
-                                                           dict_hooks hooks,
+                                                           Config cfg, dict_hooks hooks,
                                                            detail::generation_token gen,
                                                            group_context const& ctx) noexcept;
 
