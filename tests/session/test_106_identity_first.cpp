@@ -74,15 +74,15 @@ using fixpp::session::session_role;
 using fixpp::test_support::HookedStoreFactory;
 using Kind = fixpp::session::SecurityProfile::kind;
 
-// The store's NextNumIn and next outbound number before open(). NextNumIn differs from the numbers
-// a reset writes (1 and 2) and from the acceptor's NextNumIn before it hydrates (1), so hydration
-// and a consumed or reset NextNumIn each move it. Next outbound is 1 because the acceptor numbers
-// its validate-first Reject before its arm hydrates, so the frame and the store agree only there;
-// what the base writes under another seed is re-derived by seeding kOut otherwise and reading the
-// ValidateFirst_* cells on the base.
+// The store's NextNumIn and its default next outbound number before open(). NextNumIn differs from
+// the numbers a reset writes (1 and 2) and from the acceptor's NextNumIn before it hydrates (1), so
+// hydration and a consumed or reset NextNumIn each move it. The default next outbound is 1, the
+// value an unhydrated acceptor's manager also holds, so at 1 a frame's number cannot tell which of
+// the two numbered it; a cell that must tell them apart seeds another through Spec::out (108 T018,
+// the _727 cells).
 constexpr seqnum_t kN = 5;
 constexpr seqnum_t kOut = 1;
-static_assert(kN > 2 && kOut == 1);
+static_assert(kN > 2);
 
 // The peer certificates' subjects: the CN of the first is the principal 099's rig binds to the
 // session's target CompID, the CN of the second is bound to nothing.
@@ -107,6 +107,7 @@ struct Spec {
     std::string extra{};   // when set, the frame is t99::logon_frame with these fields, not `input`
     std::string sender{};  // when set, the frame's SenderCompID(49) in place of the peer's
     std::string target{};  // when set, the frame's TargetCompID(56) in place of the session's
+    seqnum_t out = kOut;   // the store's next outbound number before open()
 };
 
 // What the session and its store hold, read between frames.
@@ -132,7 +133,7 @@ public:
         fixpp::session::memory_store_test_access::set_counter(
             *st, fixpp::session::direction_t::inbound, kN);
         fixpp::session::memory_store_test_access::set_counter(
-            *st, fixpp::session::direction_t::outbound, kOut);
+            *st, fixpp::session::direction_t::outbound, spec.out);
         store->log->inner = std::move(st);
         t99::RigOptions opts;
         opts.validate = true;
@@ -578,6 +579,44 @@ TEST(IdentityFirst106, Admitted_StayInArmReject_NextLogonActive) {
     c.feed("Logon 1137=9");
     EXPECT_EQ(c.rig->sess->state(), fsm_state::Active)
         << "after the corrected Logon: " << t99::state_name(c.rig->sess->state());
+}
+
+// ── 108 T018 (fixpp#727; 108 spec User Story 7, FR-021) ───────────────────────────────────────
+//
+// The store holds next outbound kOut727 and NextNumIn kN before open(). The peer's first Logon,
+// at the session's next inbound number, carries a tag the dictionary does not declare, which draws
+// the validate-first Reject that keeps the session in its arm. The expectation: the Reject is the
+// one frame written, numbered from the store's next outbound number, and the manager and the store
+// both read the number after it. The acceptor cell is the reading #727 asks for; the initiator,
+// which hydrates at open(), is its control.
+namespace {
+constexpr seqnum_t kOut727 = 8;
+
+void run_numbers_from_store_727(session_role role, fsm_state arm) {
+    Cell c{Spec{.role = role, .input = "Logon undeclared 5999", .out = kOut727}};
+    ASSERT_TRUE(c.open()) << "setup";
+    auto const before = c.read();
+    c.feed();
+    auto const written = c.written_since(before.writes);
+    ASSERT_EQ(written.size(), 1U) << "frames written for the Logon";
+    auto const& f = c.rig->out[before.writes];
+    EXPECT_EQ(t99::tag_value(f, 35), "3") << written.front();
+    EXPECT_EQ(t99::tag_value(f, 34), "8") << written.front();
+    EXPECT_EQ(t99::tag_value(f, 45), "5") << written.front();
+    EXPECT_EQ(t99::tag_value(f, 371), "5999") << written.front();
+    auto const after = c.read();
+    EXPECT_EQ(after.mgr.out, 9U) << "next outbound in memory";
+    ASSERT_TRUE(after.store.has_value()) << "the store was not read";
+    EXPECT_EQ(after.store->out, 9U) << "next outbound in the store";
+    EXPECT_EQ(after.state, arm) << t99::state_name(after.state);
+}
+}  // namespace
+
+TEST(IdentityFirst106, ValidateFirst_Acceptor_NumbersFromStore_727) {
+    run_numbers_from_store_727(session_role::acceptor, fsm_state::NotConnected);
+}
+TEST(IdentityFirst106, ValidateFirst_Initiator_NumbersFromStore_727) {
+    run_numbers_from_store_727(session_role::initiator, fsm_state::LogonSent);
 }
 
 // [guard: M1c] A non-mTLS acceptor with the validate gate on and no logon validator installed:
