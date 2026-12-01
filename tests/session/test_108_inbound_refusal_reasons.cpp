@@ -40,6 +40,7 @@
 #include "session/scan_frame_header.hpp"
 #include "session/test_099_fixt_support.hpp"
 #include "support/recording_store.hpp"
+#include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
 #include "support/session_test_access.hpp"
 
@@ -284,8 +285,19 @@ std::vector<std::byte> vframe(Version const& v, rg::Scene const& s, std::string_
 //   - Phase 3 (T034): with no Application and validation off, a MsgType no table defines (reason
 //     11, no RefTagID, no site Text) and a NewOrderSingle, which every table defines: a
 //     BusinessMessageReject 380=3 from FIX.4.2, below it a Reject with Text "Unsupported message
-//     type" (contract C-5.1).
-enum class KindMode : std::uint8_t { gate, refuse, veto, undefined_type, unsupported_type };
+//     type" (contract C-5.1);
+//   - Phase 4a (T044): the validate gate's empty value (Symbol(55)= on a NewOrderSingle: reason 4,
+//     RefTagID 55) and its format failure (BeginSeqNo(7)=X on a ResendRequest: reason 6, RefTagID
+//     7).
+enum class KindMode : std::uint8_t {
+    gate,
+    refuse,
+    veto,
+    undefined_type,
+    unsupported_type,
+    gate_empty,
+    gate_format
+};
 struct RejectKind {
     const char* name;
     int reason;
@@ -319,7 +331,22 @@ const RejectKind kUnsupported{"unsupported",
                               "Unsupported message type",
                               "Unsupported message type",
                               KindMode::unsupported_type};
-const RejectKind* const kKinds[] = {&kGateEnum, &kOrder, &kVeto99, &kUndefined11, &kUnsupported};
+const RejectKind kGateEmpty{"gate_empty",
+                            4,
+                            55,
+                            "D",
+                            "Tag specified without a value",
+                            "Tag specified without a value",
+                            KindMode::gate_empty};
+const RejectKind kGateFormat{"gate_format",
+                             6,
+                             7,
+                             "2",
+                             "Incorrect data format for value",
+                             "Incorrect data format for value",
+                             KindMode::gate_format};
+const RejectKind* const kKinds[] = {&kGateEnum,     &kOrder,       &kVeto99,    &kUndefined11,
+                                    &kUnsupported, &kGateEmpty,   &kGateFormat};
 
 // fromAdmin rejects frames of one MsgType with one error and accepts every other.
 class VetoApp final : public rg::GapApp {
@@ -360,6 +387,8 @@ std::unique_ptr<rg::Scene> kind_scene(
                 rg::Options{.validate = true}, /*with_app=*/false);
         case KindMode::gate:
         case KindMode::refuse:
+        case KindMode::gate_empty:
+        case KindMode::gate_format:
             break;
     }
     return version_scene(v, tweak);
@@ -378,6 +407,12 @@ std::vector<std::byte> kind_frame(RejectKind const& k, Version const& v, rg::Sce
             return vframe(v, s, "1", n, "112=TR\x01");
         case KindMode::undefined_type:
             return vframe(v, s, "ZZ", n);
+        case KindMode::gate_empty:
+            return vframe(v, s, "D", n, "55=\x01");
+        case KindMode::gate_format:
+            return vframe(v, s, "2", n,
+                          "7=X\x01"
+                          "16=0\x01");
         case KindMode::unsupported_type:
             break;
     }
@@ -844,4 +879,942 @@ TEST(Refusal108, Row24a_DupLogonWithApplication_DeliveredToFromApp) {
     EXPECT_TRUE(s.of_type("3", mark).empty()) << "the Logon drew " << s.written(mark);
     EXPECT_EQ(s.next_in(), n + 1);
     EXPECT_EQ(s.state(), fsm_state::Active);
+}
+
+// ── Phase 4a (tasks.md T044 to T046a): the validating session's value checks ───────────────────
+//
+// The rig is the Phase 2 rig above (version_scene, vframe): a validating Scene on a stock
+// dictionary. Each Reject 4 a cell expects carries the Text the gate writes for 4.
+
+namespace {
+
+constexpr std::string_view kText4 = "Tag specified without a value";
+constexpr std::string_view kText5 = "Value is incorrect (out of range) for this tag";
+constexpr std::string_view kText6 = "Incorrect data format for value";
+
+// A frame on v: 35, 34 (as given, so it may be empty or 0), 49, 52 (as given), 56 (as given),
+// then extra.
+std::vector<std::byte> pframe(Version const& v, std::string_view msg_type, std::string_view seq,
+                              std::string_view extra, std::string const& sending_time,
+                              std::string_view target = "ISLD") {
+    std::string body = "35=" + std::string{msg_type} + "\x01";
+    body += "34=" + std::string{seq} + "\x01";
+    body += "49=TW\x01";
+    body += "52=" + sending_time + "\x01";
+    body += "56=" + std::string{target} + "\x01";
+    body += std::string{extra};
+    std::string full = "8=" + std::string{v.begin_string} + "\x01" +
+                       "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    full += "10=" + std::string{csbuf.data()} + "\x01";
+    std::vector<std::byte> out(full.size());
+    std::memcpy(out.data(), full.data(), full.size());
+    return out;
+}
+
+// The one frame written since mark is a Reject with these 45, 371, 372, 373 and 58.
+::testing::AssertionResult only_reject(rg::Scene const& s, std::size_t mark,
+                                       std::string const& ref_seq, std::uint16_t ref_tag,
+                                       std::string_view ref_msg_type, int reason,
+                                       std::string_view text) {
+    if (s.sent.size() - mark != 1U || s.count("3", mark) != 1U) {
+        return ::testing::AssertionFailure() << "want one Reject; the frame drew " << s.written(mark);
+    }
+    std::string const& rj = s.sent.back();
+    std::string const want = "45=" + ref_seq + " 371=" + std::to_string(ref_tag) +
+                             " 372=" + std::string{ref_msg_type} + " 373=" +
+                             std::to_string(reason) + " 58=" + std::string{text};
+    std::string const got = "45=" + rg::field(rj, 45) + " 371=" + rg::field(rj, 371) +
+                            " 372=" + rg::field(rj, 372) + " 373=" + rg::field(rj, 373) +
+                            " 58=" + rg::field(rj, 58);
+    if (got != want) {
+        return ::testing::AssertionFailure() << "the Reject reads " << got << ", want " << want;
+    }
+    return ::testing::AssertionSuccess();
+}
+
+// A NewOrderSingle's fields every TC 14 version requires, with Symbol(55) as given.
+std::string nos_fields(std::string_view symbol, std::string_view side = "1") {
+    return "11=ORD1\x01" "21=1\x01" "55=" + std::string{symbol} + "\x01" "54=" +
+           std::string{side} + "\x01" "60=20240101-00:00:00.000\x01" "40=1\x01" "38=100\x01";
+}
+
+const Version kTc14Versions[] = {version_named("FIX42"), version_named("FIX44"),
+                                 version_named("FIXT11")};
+
+class Refusal108Tc14 : public ::testing::TestWithParam<Version> {};
+
+}  // namespace
+
+// [RED-first 14d, 14f; pin 14e] tasks.md T044 (SC-002; User Story 1 scenarios 1 to 4; TC 14d to
+// 14f): on a validating session in Active, each frame at N draws one Reject naming the field,
+// with the reason and Text TC 14 gives; the frame is consumed, not delivered, the session stays
+// Active.
+TEST_P(Refusal108Tc14, Tc14_Validating) {
+    Version const& v = GetParam();
+    struct Sub {
+        const char* name;
+        const char* msg_type;
+        std::string extra;
+        std::uint16_t ref_tag;
+        int reason;
+        std::string_view text;
+    };
+    Sub const subs[] = {
+        {"14d 55=", "D", nos_fields(""), 55, 4, kText4},
+        {"14e 54=Z", "D", nos_fields("AAPL", "Z"), 54, 5, kText5},
+        {"14f 7=X", "2", "7=X\x01" "16=0\x01", 7, 6, kText6},
+        {"14f 43=X", "0", "43=X\x01", 43, 6, kText6},
+    };
+    for (Sub const& sub : subs) {
+        SCOPED_TRACE(std::string{v.label} + " " + sub.name);
+        auto s = version_scene(v);
+        ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+        seqnum_t const n = s->next_in();
+        auto const mark = s->sent.size();
+        auto const r = s->feed(vframe(v, *s, sub.msg_type, n, sub.extra));
+        EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+        EXPECT_TRUE(only_reject(*s, mark, std::to_string(n), sub.ref_tag, sub.msg_type, sub.reason,
+                                sub.text));
+        EXPECT_TRUE(s->app->delivered.empty()) << "fromApp reached";
+        EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+        EXPECT_EQ(s->state(), fsm_state::Active);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Versions, Refusal108Tc14, ::testing::ValuesIn(kTc14Versions),
+                         version_label);
+
+// ── tasks.md T045, T046: Refusal108Precedence.Precedence_EmptyValue (contract C-9a "Pairs") ────────
+//
+// One TEST_P; its parameter is the pair row and the session kind. This file instantiates the
+// validating kind: a FIX.4.2 session on the stock dictionary, the empty field SenderSubID(50), a
+// String header field every MsgType of that dictionary admits, so the base's gate passes the
+// frame and the frame reaches the leaf the row names. A row's frame otherwise passes that
+// dictionary (each MsgType's required fields present). Each row asserts its pair's "After" and
+// "NextNumIn after" cells and that its "Today" reading does not occur.
+
+namespace {
+
+enum class SessionKind108 : std::uint8_t { validating };
+
+struct PrecRow {
+    const char* name;  // the instance name, before the kind
+    void (*run)(SessionKind108);
+};
+
+constexpr std::uint16_t kEmptyTag = 50;
+constexpr std::string_view kEmpty = "50=\x01";
+
+Version const& prec_version() { return version_named("FIX42"); }
+
+// Options for a row's Scene; app null: no Application.
+struct PrecOpts {
+    std::shared_ptr<rg::GapApp> app = std::make_shared<FromAdminCounter>();
+    bool seq_validation = true;
+    bool redeliver_poss_dup = false;
+    bool recording_store = false;
+};
+
+std::unique_ptr<rg::Scene> prec_scene(PrecOpts const& o) {
+    rg::Options opt{.validate = true,
+                    .redeliver_poss_dup = o.redeliver_poss_dup,
+                    .validate_sequence_numbers = o.seq_validation,
+                    .app = o.app,
+                    .recording_store = o.recording_store,
+                    .recording_store_persistent = o.recording_store,
+                    .test_request_threshold = std::chrono::milliseconds{rg::kHeartBtInt}};
+    return version_scene(prec_version(), {}, opt, /*with_app=*/o.app != nullptr);
+}
+
+std::unique_ptr<rg::Scene> prec_active(PrecOpts const& o) {
+    auto s = prec_scene(o);
+    if (!version_active(*s, prec_version())) {
+        ADD_FAILURE() << "setup: the session did not reach Active: " << s->written();
+        return nullptr;
+    }
+    return s;
+}
+
+std::vector<std::byte> pf(rg::Scene const& s, std::string_view msg_type, seqnum_t seq,
+                          std::string_view extra) {
+    return pframe(prec_version(), msg_type, std::to_string(seq), extra, s.sending_time());
+}
+
+FromAdminCounter const& counter(rg::Scene const& s) {
+    return static_cast<FromAdminCounter const&>(*s.app);
+}
+
+// The liveness loop's TestRequest after one quiet HeartBtInt (the Scene's threshold is one
+// HeartBtInt); with seed, its TestReqID is "TR<seed>", so "TR<seed - 2>" is an earlier id of this
+// connection. Returns the pending id, or "" after a failed gate.
+std::string pending_test_request(rg::Scene& s, std::uint32_t seed = 5) {
+    session_test_access::set_next_test_request_id(*s.session, seed);
+    auto const before = s.count("1");
+    s.pass(rg::kHeartBtInt);
+    if (s.count("1") != before + 1 || !s.test_request_pending() ||
+        s.state() != fsm_state::Active) {
+        ADD_FAILURE() << "setup: no TestRequest pending; the session wrote " << s.written();
+        return {};
+    }
+    return s.last_test_req_id();
+}
+std::string earlier_id(std::uint32_t seed = 5) { return "TR" + std::to_string(seed - 2); }
+
+// A gap above NextNumIn: a Heartbeat at N + kGapWidth draws fixpp's ResendRequest from N.
+rg::Gap prec_gap(rg::Scene& s) {
+    seqnum_t const n = s.next_in();
+    auto const before = s.sent.size();
+    (void)s.feed(pf(s, "0", n + rg::kGapWidth, ""));
+    if (s.count("2", before) != 1U || !s.resend_outstanding()) {
+        ADD_FAILURE() << "setup: no gap opened; the session wrote " << s.written(before);
+        return {};
+    }
+    return rg::Gap{.n = n, .mark = s.sent.size()};
+}
+
+// Acceptor, left in LogonReceived by the Logon call's superseded exit: the reply Logon's toAdmin
+// sets the engine-stop flag (as Engine::stop()'s step 1 does), so the arm returns without its
+// state write. NextNumIn 2.
+class StopOnReplyLogon final : public rg::GapApp {
+public:
+    fixpp::session::Session* session = nullptr;
+    void toAdmin(const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+                 const fixpp::session::SessionId& id) override {
+        GapApp::toAdmin(msg, id);
+        if (session != nullptr && msg.msg_type() == "A") {
+            session_test_access::note_engine_stop(*session);
+        }
+    }
+};
+std::unique_ptr<rg::Scene> prec_logon_received() {
+    auto app = std::make_shared<StopOnReplyLogon>();
+    rg::Options opt{.role = fixpp::session::session_role::acceptor, .validate = true, .app = app};
+    auto s = version_scene(prec_version(), {}, opt);
+    app->session = s->session.get();
+    auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
+                              s->session->open(), asio::use_future);
+    if (!s->pump_until([&] { return rg::Scene::ready(fut); }) || !fut.get().has_value()) {
+        ADD_FAILURE() << "setup: open() failed";
+        return nullptr;
+    }
+    (void)s->feed(pf(*s, "A", 1, "98=0\x01" "108=30\x01"));
+    if (s->state() != fsm_state::LogonReceived ||
+        !session_test_access::engine_stop_requested(*s->session) || s->next_in() != 2U) {
+        ADD_FAILURE() << "setup: not left in LogonReceived: " << rg::state_name(s->state());
+        return nullptr;
+    }
+    app->session = nullptr;
+    return s;
+}
+
+// The pair's common "After": one Reject 4 naming kEmptyTag (or tag), the session up.
+void expect_reject4(rg::Scene const& s, std::size_t mark, seqnum_t ref_seq,
+                    std::string_view msg_type, std::uint16_t tag = kEmptyTag,
+                    fsm_state state = fsm_state::Active) {
+    EXPECT_TRUE(only_reject(s, mark, std::to_string(ref_seq), tag, msg_type, 4, kText4));
+    EXPECT_EQ(s.state(), state);
+}
+
+// ── T045: the in-sequence and admin leaves ──────────────────────────────────────────────────────
+
+// E1: a Heartbeat at N with a stale SendingTime(52). Today: Reject 10, Logout.
+void row_e1(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pframe(prec_version(), "0", std::to_string(n), kEmpty,
+                                  s->sending_time(std::chrono::seconds{-600})));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "0");
+    EXPECT_EQ(s->count("5", mark), 0U) << "the SendingTime Logout";
+    EXPECT_EQ(s->next_in(), n + 1) << "consumed";
+}
+
+// E2: check_comp_id on, a Heartbeat at N whose TargetCompID(56) is not the session's. Today: the
+// silent ending. Active and LogonReceived.
+void row_e2(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    ASSERT_TRUE(s->cfg.check_comp_id);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(pframe(prec_version(), "0", std::to_string(n), kEmpty, s->sending_time(), "OTHER"));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "0");
+    EXPECT_EQ(s->next_in(), n + 1) << "consumed";
+}
+void row_e2_lr(SessionKind108) {
+    auto s = prec_logon_received();
+    ASSERT_TRUE(s);
+    ASSERT_TRUE(s->cfg.check_comp_id);
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pframe(prec_version(), "0", "2", kEmpty, s->sending_time(), "OTHER"));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, 2, "0", kEmptyTag, fsm_state::LogonReceived);
+    EXPECT_EQ(s->next_in(), 3U) << "consumed";
+}
+
+// E3: a Reset-mode SequenceReset at N with NewSeqNo(36) above, equal to NextNumIn (the absent
+// branch's leaf: FIX.4.2 requires 36, so a validating gate never passes it absent) and below.
+// Today: fromAdmin, then the reset applied, nothing, or Reject 5 naming 36.
+void e3(seqnum_t (*new_seq_no)(seqnum_t)) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "4", n, "36=" + std::to_string(new_seq_no(n)) + "\x01" +
+                                              std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "4");
+    EXPECT_EQ(counter(*s).from_admin_count("4"), 0) << "fromAdmin";
+    EXPECT_EQ(s->next_in(), n) << "the reset applied, or the frame consumed";
+}
+void row_e3_above(SessionKind108) { e3([](seqnum_t n) { return n + 5; }); }
+void row_e3_equal(SessionKind108) { e3([](seqnum_t n) { return n; }); }
+void row_e3_below(SessionKind108) { e3([](seqnum_t) { return seqnum_t{1}; }); }
+
+// E3 at 9ad: a resend outstanding past its bound, an Application that counts fromAdmin, NewSeqNo
+// below NextNumIn. Today: fromAdmin and Reject 5, then the deadline's Logout. After: the
+// deadline's Logout alone.
+void row_e3_gap_deadline(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    // Past the bound: the TestRequest after one quiet HeartBtInt, answered by a Heartbeat above
+    // NextNumIn, then one HeartBtInt and a second.
+    auto const e = s->mock->steady_now();
+    std::string const id = pending_test_request(*s);
+    ASSERT_FALSE(id.empty());
+    (void)s->feed(pf(*s, "0", g.n + rg::kGapWidth + 1, "112=" + id + "\x01"));
+    ASSERT_FALSE(s->test_request_pending()) << "setup: the Heartbeat did not answer";
+    s->pass(rg::kHeartBtInt + std::chrono::seconds{1});
+    ASSERT_GE(s->mock->steady_now() - e, rg::kGapBound) << "setup: not past the bound";
+    ASSERT_TRUE(s->resend_outstanding() && s->state() == fsm_state::Active)
+        << "setup: " << s->written(g.mark);
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "4", g.n, "36=1\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(rg::deadline_logout_written(*s, mark, r));
+    EXPECT_EQ(s->count("3", mark), 0U) << "a Reject: " << s->written(mark);
+    EXPECT_EQ(counter(*s).from_admin_count("4"), 0) << "fromAdmin";
+}
+
+// KS: sequence validation off; a Reset-mode SequenceReset at N with NewSeqNo above. Today:
+// fromAdmin, the reset not applied.
+void row_ks(SessionKind108) {
+    auto s = prec_active({.seq_validation = false});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "4", n, "36=" + std::to_string(n + 5) + "\x01" +
+                                              std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "4");
+    EXPECT_EQ(counter(*s).from_admin_count("4"), 0) << "fromAdmin";
+    EXPECT_EQ(s->next_in(), n);
+}
+
+// E10: a GapFill at N with NewSeqNo above N, and below N + 1. Today: applied; or the +1, then
+// Reject 5 naming 36.
+void e10(seqnum_t (*new_seq_no)(seqnum_t)) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "4", n, "123=Y\x01" "36=" + std::to_string(new_seq_no(n)) +
+                                              "\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "4");
+    EXPECT_EQ(counter(*s).from_admin_count("4"), 0) << "fromAdmin";
+    EXPECT_EQ(s->next_in(), n) << "NewSeqNo applied, or the +1 taken";
+}
+void row_e10_above(SessionKind108) { e10([](seqnum_t n) { return n + 5; }); }
+void row_e10_below(SessionKind108) { e10([](seqnum_t n) { return n; }); }
+
+// KG: sequence validation off; a GapFill at N. Today: fromAdmin, the +1.
+void row_kg(SessionKind108) {
+    auto s = prec_active({.seq_validation = false});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "4", n, "123=Y\x01" "36=" + std::to_string(n + 5) + "\x01" +
+                                              std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "4");
+    EXPECT_EQ(counter(*s).from_admin_count("4"), 0) << "fromAdmin";
+    EXPECT_EQ(s->next_in(), n) << "consumed";
+}
+
+// E11: a TestRequest at N. Today: fromAdmin, then the Heartbeat.
+void row_e11(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "1", n, "112=PEER\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "1");
+    EXPECT_EQ(counter(*s).from_admin_count("1"), 0) << "fromAdmin";
+    EXPECT_EQ(s->count("0", mark), 0U) << "the Heartbeat";
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+
+// E12: a TestRequest pending, a Heartbeat at N with an empty TestReqID(112). Today: it answers.
+void row_e12(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    ASSERT_FALSE(pending_test_request(*s).empty());
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n, "112=\x01"));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "0", 112);
+    EXPECT_TRUE(s->test_request_pending()) << "the TestRequest was answered";
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+
+// E12m: a TestRequest pending, a Heartbeat at N whose 112 is neither the pending id nor an
+// earlier one. Today: the silent ending.
+void row_e12m(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    ASSERT_FALSE(pending_test_request(*s).empty());
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n, "112=XYZ\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "0");
+    EXPECT_TRUE(s->test_request_pending());
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+
+// E13: a ResendRequest at N. Today: answered (a GapFill: the Scene has no store).
+void row_e13(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "2", n, "7=1\x01" "16=0\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "2");
+    EXPECT_EQ(s->count("4", mark), 0U) << "a resend";
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+
+// E14: no Application, a NewOrderSingle at N. Today: Reject 3.
+void row_e14(SessionKind108) {
+    auto s = prec_active({.app = nullptr});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "D", n, std::string{kEmpty} + nos_fields("AAPL")));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "D");
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+
+// E15: no Application, a Logon at N in Active. Today: Reject 3, consumed.
+void row_e15(SessionKind108) {
+    auto s = prec_active({.app = nullptr});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "A", n, "98=0\x01" "108=30\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "A");
+    EXPECT_EQ(s->next_in(), n) << "kept (35=A)";
+}
+
+// E16: an Application, a Logon at N in Active. Today: delivered to fromApp.
+void row_e16(SessionKind108) {
+    auto s = prec_active({.app = std::make_shared<rg::GapApp>()});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "A", n, "98=0\x01" "108=30\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "A");
+    EXPECT_TRUE(s->app->delivered.empty()) << "fromApp reached";
+    EXPECT_EQ(s->next_in(), n) << "kept (35=A)";
+}
+
+// E17: LogonReceived, a Heartbeat at 2. Today: persisted, nothing written.
+void row_e17(SessionKind108) {
+    auto s = prec_logon_received();
+    ASSERT_TRUE(s);
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", 2, kEmpty));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, 2, "0", kEmptyTag, fsm_state::LogonReceived);
+    EXPECT_EQ(s->next_in(), 3U) << "consumed";
+}
+
+// ── T046: the sequence leaves (10a to 10p) ──────────────────────────────────────────────────────
+
+// E4: MsgSeqNum(34)=0. Today: the silent ending.
+void row_e4(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", 0, kEmpty));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, 0, "0");
+    EXPECT_EQ(s->next_in(), n) << "kept";
+}
+
+// E5: a TestRequest above NextNumIn, no resend outstanding. Today: fixpp's ResendRequest.
+void row_e5(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "1", n + 5, "112=PEER\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "1");
+    EXPECT_FALSE(s->resend_outstanding()) << "AwaitingResend entered";
+    EXPECT_EQ(s->next_in(), n);
+}
+
+// E5a: a TestRequest pending, a Heartbeat above NextNumIn whose 112 is the pending id, or an
+// earlier id, with the empty field. Today: answered (or kept), then AwaitingResend and fixpp's
+// ResendRequest.
+void e5a(bool answers) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    std::string const id = pending_test_request(*s);
+    ASSERT_FALSE(id.empty());
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n + 5,
+                              "112=" + (answers ? id : earlier_id()) + "\x01" +
+                                  std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "0");
+    EXPECT_TRUE(s->test_request_pending()) << "the TestRequest was answered";
+    EXPECT_FALSE(s->resend_outstanding()) << "AwaitingResend entered";
+    EXPECT_EQ(s->next_in(), n);
+}
+void row_e5a_answers(SessionKind108) { e5a(true); }
+void row_e5a_earlier(SessionKind108) { e5a(false); }
+
+// E5m: the same with a 112 that is neither. Today: the silent ending.
+void row_e5m(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    ASSERT_FALSE(pending_test_request(*s).empty());
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n + 5, "112=XYZ\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "0");
+    EXPECT_TRUE(s->test_request_pending());
+    EXPECT_FALSE(s->resend_outstanding());
+    EXPECT_EQ(s->next_in(), n);
+}
+
+// E5b: a ResendRequest above NextNumIn, no resend outstanding. Today: answered, then fixpp's
+// ResendRequest.
+void row_e5b(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "2", n + 5, "7=1\x01" "16=0\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "2");
+    EXPECT_FALSE(s->resend_outstanding());
+    EXPECT_EQ(s->next_in(), n);
+}
+
+// E6: 43=Y on a Heartbeat at N, OrigSendingTime(122) empty, absent (with the empty field) or not
+// a time (with the empty field). Today: Reject 1 naming 122.
+void e6(std::string const& orig, std::uint16_t tag) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n, "43=Y\x01" + orig));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "0", tag);
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+void row_e6_empty(SessionKind108) { e6("122=\x01", 122); }
+void row_e6_absent(SessionKind108) { e6(std::string{kEmpty}, kEmptyTag); }
+void row_e6_unparseable(SessionKind108) {
+    e6("122=NOT-A-TIME\x01" + std::string{kEmpty}, kEmptyTag);
+}
+
+// E6a: 43=Y at N, 122 later than 52. Today: Reject 10 naming 122, the Logout.
+void row_e6a(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n,
+                              "43=Y\x01" "122=" + s->sending_time(std::chrono::seconds{10}) +
+                                  "\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "0");
+    EXPECT_EQ(s->count("5", mark), 0U);
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+
+// E7: a Heartbeat below NextNumIn. Today: the too-low Logout.
+void row_e7(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    (void)s->feed(pf(*s, "0", n, ""));
+    ASSERT_EQ(s->next_in(), n + 1) << "setup";
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n, kEmpty));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "0");
+    EXPECT_EQ(s->count("5", mark), 0U) << "the too-low Logout";
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+
+// 43=Y with a valid 122 (equal to 52).
+std::string poss_dup(rg::Scene const& s) {
+    return "43=Y\x01" "122=" + s.sending_time() + "\x01";
+}
+
+// E8: a PossDup TestRequest below NextNumIn; above it with a resend outstanding; off it with
+// sequence validation off. Today: ignored.
+void row_e8_too_low(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    (void)s->feed(pf(*s, "0", n, ""));
+    ASSERT_EQ(s->next_in(), n + 1) << "setup";
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "1", n, poss_dup(*s) + "112=PEER\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "1");
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+void row_e8_too_high_resend(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    seqnum_t const at = g.n + rg::kGapWidth + 1;
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "1", at, poss_dup(*s) + "112=PEER\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, at, "1");
+    EXPECT_EQ(s->next_in(), g.n);
+}
+void row_e8_knob_off(SessionKind108) {
+    auto s = prec_active({.seq_validation = false});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(pf(*s, "1", n + 5, poss_dup(*s) + "112=PEER\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "1");
+    EXPECT_EQ(s->next_in(), n);
+}
+
+// E8b: a PossDup NewOrderSingle below NextNumIn: an Application with redeliver_poss_dup on, one
+// with it off, and none. Today: redelivered to fromApp, or dropped.
+void e8b(PrecOpts o) {
+    auto s = prec_active(o);
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    (void)s->feed(pf(*s, "0", n, ""));
+    ASSERT_EQ(s->next_in(), n + 1) << "setup";
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(pf(*s, "D", n, poss_dup(*s) + std::string{kEmpty} + nos_fields("AAPL")));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "D");
+    if (o.app) {
+        EXPECT_TRUE(s->app->delivered.empty()) << "fromApp reached";
+    }
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+void row_e8b_redeliver(SessionKind108) {
+    e8b({.app = std::make_shared<rg::GapApp>(), .redeliver_poss_dup = true});
+}
+void row_e8b_no_redeliver(SessionKind108) { e8b({.app = std::make_shared<rg::GapApp>()}); }
+void row_e8b_no_application(SessionKind108) { e8b({.app = nullptr}); }
+
+// E9: a TestRequest above NextNumIn with a resend outstanding. Today: ignored.
+void row_e9(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    seqnum_t const at = g.n + rg::kGapWidth + 1;
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "1", at, "112=PEER\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, at, "1");
+    EXPECT_TRUE(s->resend_outstanding());
+    EXPECT_EQ(s->next_in(), g.n);
+}
+
+// E9a: a resend outstanding, a TestRequest pending, a Heartbeat above NextNumIn: 112 empty
+// (answers), or an earlier id with the empty field. Today: cleared, or kept, no advance.
+void e9a(bool answers) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    ASSERT_FALSE(pending_test_request(*s).empty());
+    seqnum_t const at = g.n + rg::kGapWidth + 1;
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", at,
+                              answers ? std::string{"112=\x01"}
+                                      : "112=" + earlier_id() + "\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, at, "0", answers ? std::uint16_t{112} : kEmptyTag);
+    EXPECT_TRUE(s->test_request_pending()) << "the TestRequest was answered";
+    EXPECT_EQ(s->next_in(), g.n);
+}
+void row_e9a_answers(SessionKind108) { e9a(true); }
+void row_e9a_earlier(SessionKind108) { e9a(false); }
+
+// E9b: a ResendRequest above NextNumIn with a resend outstanding. Today: answered.
+void row_e9b(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    seqnum_t const at = g.n + rg::kGapWidth + 1;
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "2", at, "7=1\x01" "16=0\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, at, "2");
+    EXPECT_EQ(s->next_in(), g.n);
+}
+
+// E9m: a resend outstanding, a TestRequest pending, a Heartbeat above with a mismatched 112.
+// Today: the silent ending.
+void row_e9m(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    ASSERT_FALSE(pending_test_request(*s).empty());
+    seqnum_t const at = g.n + rg::kGapWidth + 1;
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", at, "112=XYZ\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, at, "0");
+    EXPECT_TRUE(s->test_request_pending());
+    EXPECT_EQ(s->next_in(), g.n);
+}
+
+// E9n: a resend outstanding, no TestRequest pending, a Heartbeat above. Today: ignored.
+void row_e9n(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    ASSERT_FALSE(s->test_request_pending());
+    seqnum_t const at = g.n + rg::kGapWidth + 1;
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", at, kEmpty));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, at, "0");
+    EXPECT_EQ(s->next_in(), g.n);
+}
+
+// K1: sequence validation off, a TestRequest pending, a Heartbeat off NextNumIn: 112 empty
+// (answers), or an earlier id with the empty field. Today: cleared, or kept.
+void k1(bool answers) {
+    auto s = prec_active({.seq_validation = false});
+    ASSERT_TRUE(s);
+    ASSERT_FALSE(pending_test_request(*s).empty());
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n + 5,
+                              answers ? std::string{"112=\x01"}
+                                      : "112=" + earlier_id() + "\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "0", answers ? std::uint16_t{112} : kEmptyTag);
+    EXPECT_TRUE(s->test_request_pending()) << "the TestRequest was answered";
+    EXPECT_EQ(s->next_in(), n);
+}
+void row_k1_answers(SessionKind108) { k1(true); }
+void row_k1_earlier(SessionKind108) { k1(false); }
+
+// K1m: the same with a mismatched 112. Today: the silent ending.
+void row_k1m(SessionKind108) {
+    auto s = prec_active({.seq_validation = false});
+    ASSERT_TRUE(s);
+    ASSERT_FALSE(pending_test_request(*s).empty());
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n + 5, "112=XYZ\x01" + std::string{kEmpty}));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "0");
+    EXPECT_TRUE(s->test_request_pending());
+    EXPECT_EQ(s->next_in(), n);
+}
+
+// K1n: sequence validation off, no TestRequest pending, a Heartbeat off NextNumIn. Today: ignored.
+void row_k1n(SessionKind108) {
+    auto s = prec_active({.seq_validation = false});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n + 5, kEmpty));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "0");
+    EXPECT_EQ(s->next_in(), n);
+}
+
+// K2: sequence validation off, an Application, a NewOrderSingle off NextNumIn. Today: delivered
+// to fromApp without advance. K2n: no Application. Today: nothing.
+void k2(PrecOpts o) {
+    o.seq_validation = false;
+    auto s = prec_active(o);
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "D", n + 5, std::string{kEmpty} + nos_fields("AAPL")));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "D");
+    if (o.app) {
+        EXPECT_TRUE(s->app->delivered.empty()) << "fromApp reached";
+    }
+    EXPECT_EQ(s->next_in(), n);
+}
+void row_k2(SessionKind108) { k2({.app = std::make_shared<rg::GapApp>()}); }
+void row_k2n(SessionKind108) { k2({.app = nullptr}); }
+
+// E18: a Heartbeat at the expected number when NextNumIn cannot advance. Today: the silent
+// Disconnected and success. After: Disconnected, nothing written, store_seqnum_overflow.
+void row_e18(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    auto& mgr = session_test_access::seqnum_mgr(*s->session);
+    fixpp::session::seqnum_manager_test_access::set_counters(mgr, fixpp::session::seqnum_max,
+                                                             mgr.next_outbound_unsafe());
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", fixpp::session::seqnum_max, kEmpty));
+    ASSERT_FALSE(r.has_value()) << "on_inbound_frame returned success";
+    EXPECT_EQ(r.error(), fixpp::core::error::store_seqnum_overflow);
+    EXPECT_EQ(s->sent.size(), mark) << "the frame drew " << s->written(mark);
+    EXPECT_EQ(s->state(), fsm_state::Disconnected);
+}
+
+PrecRow const kPrecRows[] = {
+    {"SendingTime", row_e1},
+    {"CompId", row_e2},
+    {"CompIdLogonReceived", row_e2_lr},
+    {"ResetSequenceResetAbove", row_e3_above},
+    {"ResetSequenceResetEqual", row_e3_equal},
+    {"ResetSequenceResetBelow", row_e3_below},
+    {"ResetSequenceResetGapDeadline", row_e3_gap_deadline},
+    {"KnobOffResetSequenceReset", row_ks},
+    {"GapFillAbove", row_e10_above},
+    {"GapFillBelow", row_e10_below},
+    {"KnobOffGapFill", row_kg},
+    {"TestRequest", row_e11},
+    {"HeartbeatEmpty112", row_e12},
+    {"HeartbeatMismatchedTestReqId", row_e12m},
+    {"ResendRequest", row_e13},
+    {"UnsupportedNoApplication", row_e14},
+    {"LogonNoApplication", row_e15},
+    {"LogonWithApplication", row_e16},
+    {"LogonReceived", row_e17},
+    {"MsgSeqNumZero", row_e4},
+    {"TooHigh", row_e5},
+    {"TooHighHeartbeatPendingTestRequestAnswers", row_e5a_answers},
+    {"TooHighHeartbeatPendingTestRequestEarlier", row_e5a_earlier},
+    {"TooHighHeartbeatMismatchedTestReqId", row_e5m},
+    {"TooHighResendRequest", row_e5b},
+    {"PossDupStage1Empty122", row_e6_empty},
+    {"PossDupStage1Absent122", row_e6_absent},
+    {"PossDupStage1Unparseable122", row_e6_unparseable},
+    {"PossDupOrigSendingTimeLater", row_e6a},
+    {"TooLow", row_e7},
+    {"TooLowPossDup", row_e8_too_low},
+    {"TooHighPossDupResendOutstanding", row_e8_too_high_resend},
+    {"KnobOffPossDup", row_e8_knob_off},
+    {"PossDupApplicationRedeliver", row_e8b_redeliver},
+    {"PossDupApplicationNoRedeliver", row_e8b_no_redeliver},
+    {"PossDupApplicationNoApplication", row_e8b_no_application},
+    {"TooHighResendOutstanding", row_e9},
+    {"HeartbeatEmpty112ResendOutstandingAnswers", row_e9a_answers},
+    {"HeartbeatEmpty112ResendOutstandingEarlier", row_e9a_earlier},
+    {"TooHighResendRequestResendOutstanding", row_e9b},
+    {"HeartbeatMismatchedTestReqIdResendOutstanding", row_e9m},
+    {"HeartbeatNoPendingResendOutstanding", row_e9n},
+    {"KnobOffHeartbeatEmpty112Answers", row_k1_answers},
+    {"KnobOffHeartbeatEmpty112Earlier", row_k1_earlier},
+    {"KnobOffHeartbeatMismatchedTestReqId", row_k1m},
+    {"KnobOffHeartbeatNoPending", row_k1n},
+    {"KnobOffDelivery", row_k2},
+    {"KnobOffNoApplication", row_k2n},
+    {"Overflow", row_e18},
+};
+
+struct PrecCell {
+    PrecRow row;
+    SessionKind108 kind;
+};
+void PrintTo(PrecCell const& c, std::ostream* os) { *os << c.row.name; }
+
+std::vector<PrecCell> validating_cells() {
+    std::vector<PrecCell> out;
+    for (PrecRow const& r : kPrecRows) out.push_back({r, SessionKind108::validating});
+    return out;
+}
+
+std::string prec_cell_name(::testing::TestParamInfo<PrecCell> const& i) {
+    return std::string{i.param.row.name} + "_Validating";
+}
+
+class Refusal108Precedence : public ::testing::TestWithParam<PrecCell> {};
+
+}  // namespace
+
+// [RED-first] tasks.md T045 and T046 (contract C-9a "Pairs", column 5a's E and K pairs): each
+// instance is one pair row on one session kind; its base reading is the pair's "Today" cell.
+TEST_P(Refusal108Precedence, Precedence_EmptyValue) {
+    GetParam().row.run(GetParam().kind);
+}
+
+INSTANTIATE_TEST_SUITE_P(Rows, Refusal108Precedence, ::testing::ValuesIn(validating_cells()),
+                         prec_cell_name);
+
+// [RED-first] tasks.md T046a (contract C-2.4; spec Edge Cases "An empty MsgSeqNum"): a validating
+// session, a Heartbeat with 34=: Reject 4 naming 34 with 45=0; nothing consumed, NextNumIn and
+// its persisted value unchanged; Active. The store reports itself persistent, so an advance would
+// reach it as next_seqnum(inbound, increment).
+TEST(Refusal108, EmptyMsgSeqNum_Validating_Reason4_45Is0) {
+    auto s = prec_active({.recording_store = true});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    s->log->arm();
+    auto const at = s->log->mark();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pframe(prec_version(), "0", "", "", s->sending_time()));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(only_reject(*s, mark, "0", 34, "0", 4, kText4));
+    EXPECT_EQ(s->next_in(), n) << "NextNumIn";
+    using fixpp::test_support::store_op;
+    using fixpp::test_support::StoreCall;
+    EXPECT_EQ(s->log->first_after(at,
+                                  [](StoreCall const& c) {
+                                      return c.op == store_op::next_seqnum &&
+                                             c.dir == fixpp::session::direction_t::inbound &&
+                                             c.increment;
+                                  }),
+              nullptr)
+        << "an inbound advance was persisted";
+    EXPECT_EQ(s->state(), fsm_state::Active);
 }
