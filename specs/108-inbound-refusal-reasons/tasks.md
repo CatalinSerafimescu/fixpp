@@ -11,17 +11,17 @@ F-18, D1 to D19, Supersession, Risks R1 to R7), data-model.md (E-1 to E-16), con
 (C-1 to C-8, C-9's class table with its cells and kinds, C-9a's precedence grid and pair table) and quickstart.md
 (§1 censuses, §2 RED on the base, §3 cells by step, §4 mutants M-1 to M-54, §5 scope, §6 benches, §7 close-out).
 Binding rulings: PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md`,
-S-R1 to S-R37, under the owner's end-to-end delegation of 2026-12-01 (S-R36: `/tasks`'s proposed cells; S-R37: the
+S-R1 to S-R38, under the owner's end-to-end delegation of 2026-12-01 (S-R36: `/tasks`'s proposed cells; S-R37: the
 `/speckit-analyze` remediation, which split Phases 4, 5, 8 and 12 into sub-phases and kept every task ID, adding
-suffixed IDs). **Base**: `43b56978` (107 merged), where the bundle
+suffixed IDs; S-R38: Phases 4 and 5 split cells-then-code). **Base**: `43b56978` (107 merged), where the bundle
 was read.
 
 **Tests are mandatory (TDD, Article VII §3, §4).** Inside every story phase the order is: RED cells (written first,
 read on the base), then the re-pins of existing cells that assert an IN row's old answer (committed before the code that
 moves them), then the implementation, then the GREEN reading. Every class-table IN row and every C-9a pair whose answer
-moves gets its RED-first cell task before its implementation task, in the same phase; a sub-phase with no
-implementation task (4b, 5b) reads its cells RED on the base and GREEN at the head, and the re-pins its change moves
-land with that change. Mutants run in Phase 17 and
+moves gets its RED-first cell task before its implementation task, in the same phase. Phases 4 and 5 are split
+cells-then-code (S-R38): Phases 4a and 5a hold the RED-first cells, the re-pins and their RED readings, committed RED;
+Phases 4b and 5b hold the code and the GREEN readings. Mutants run in Phase 17 and
 Phase 18, one task per mutant, against the head where every story is GREEN.
 
 ## Format: `[ID] [P?] [Story] Description`
@@ -250,7 +250,7 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`,
   `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`), the binaries
   of every pin contract C-9 names (each mapped from its file to its ctest entry), and every binary T012 found. Each
-  phase that touches a new binary appends it to this record; T211 and T213 read the record as the last phase left it.
+  phase that touches a new binary appends it to this record; T211 and T213 diff it against a re-derivation at the head.
 - [ ] T017 The CONFORMS and OUT pins (FR-022; SC-009): read on `$B`, each in its binary with its filter, every pin
   contract C-9 names that exists on the base, for rows 1, 1b, 2, 3, 8, 9, 11, 13, 13a, 13b, 13c, 14, 15, 16, 20, 22,
   24a, 24b, 27 and 28 and the identity wait's absorption, and C-9a's leaf pins (re-derive the 103 and 107 sets with the `git grep` recipes C-9a "Leaf pins" gives; known
@@ -303,7 +303,7 @@ the binaries of the shape re-pins (T025) with their filters.
   stock dictionaries). Per BeginString it drives the Reject kinds the base can produce (a validate-gate enumeration
   failure, reason 5 with 371; `refuse_active_frame_`'s 13 or 14) and asserts C-1.3's fields: FIX.4.0 and FIX.4.1 — 45
   and 58 only, Text "<text> (<tag>)" where 371 was dropped; FIX.4.2 — 373 for 0 to 11 only, 13 and 14 in Text; FIX.4.3 —
-  373 for 0 to 17; FIX.4.4 and FIXT.1.1 — every field. Phases 3 and 4b add the 99, 11, 4 and 6 instances. **RED-first**
+  373 for 0 to 17; FIX.4.4 and FIXT.1.1 — every field. Phases 3 and 4a add the 99, 11, 4 and 6 instances. **RED-first**
   (base: 371, 372, 373 on every BeginString).
 - [ ] T020 `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108.FixppPair_NoRejectOfOwnReject` (SC-010;
   TEST_P over FIX.4.0 to FIXT.1.1, and a FIXT.1.1 case with FIX50SP2 as the session dictionary and FIXT11 as the
@@ -433,14 +433,14 @@ unmapped), the reason travels with 107's mark to its claim, and an unsupported M
 
 ---
 
-## Phase 4a: User Story 1 — the validator answers 4, 6, 5 in QuickFIX C++'s per-field order (Priority: P1) (B106; FR-001, FR-002, FR-003; SC-002 validating half; research D5; spec D-7, D-8, D-17, D-18; data-model E-4; contract C-2.1, C-2.4; class row 4; C-9a column 5a's E and K pairs)
+## Phase 4a: User Story 1 — the validator's and the validating session's cells and re-pins, committed RED (Priority: P1) (B106; FR-001, FR-002, FR-003, FR-012, FR-022; SC-002 validating half; S-R38; research D5; spec D-7, D-8, D-17, D-18; data-model E-4; contract C-2.1, C-2.4; class row 4; C-9a column 5a's E and K pairs)
 
-**Goal**: a validating session tests each field, in wire order, for has-value (4), format (6), enumeration (5), then
-membership (2 or 0); Boolean gains its Y/N syntax; a decimal overflow is 5; the first faulty field decides. Phase 4a
-lands the validator with its wire cells and every re-pin it moves; Phase 4b adds the session cells (S-R37's split).
+**Purpose**: every cell Phase 4b's code moves, written and read before that code (S-R38, cells-then-code): the wire
+cells, the validating session's cells (TC 14d to 14f, the empty value's precedence pairs, the empty 34) and the re-pins,
+wire and session halves. Phase 4a has no implementation task. It ends at `H4a` with its RED-first cells and re-pins
+RED: the branch is unpushed, and no labelled push happens between Phase 4a and Phase 4b (S-R38).
 
-**Independent test**: `ctest -L 108`, `wire_dict_tests`, `wire_pure_tests`, plus the binaries of T048 and T048a with
-their filters.
+**Independent test**: T047's and T047a's readings on `$B`.
 
 ### RED cells (write first)
 
@@ -457,49 +457,6 @@ their filters.
   - `ValueChecks108.DecimalOverflow_Reason5` (spec D-18): **control** (base: 5 through the "T009a" remap; teeth M-21).
 - [ ] T047 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C3a`). Read T043 on `$B`
   (`wire_dict_tests` filtered to `*ValueChecks108.*`). Record kinds, reasons, counts.
-
-### Re-pins (before the code)
-
-- [ ] T048 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The wire half: the cells T012's "rows 4,
-  4b" sub-list found on validating sessions in `tests/wire` (known positives
-  `ValidatorEnumDomain.EmptyValueStringAcceptsViaBypassedEnumCheck` and
-  `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm`, `tests/wire/validator_enum_domain_test.cpp`) and the
-  vectors of `tests/wire/conformance/w014_validate.csv` whose expected reason moves. Each re-pin is listed with its
-  binary and filter.
-- [ ] T048a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The session half, committed before
-  T049 because T049 moves it (the re-pins-before-the-code rule; S-R37 placed it in Phase 4b, which would put it after
-  the code): the remaining validating-session hits of T012's "rows 4, 4b" sub-list, the validating arm of
-  `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (`7=` → 4, `7=X` → 6;
-  B-103-5), and the validating side of the "precedence pairs' later steps" sub-list (an established-session cell that
-  expects Reject 10 for an empty 52 now expects 4). Each re-pin is listed with its binary and filter.
-
-### Implementation
-
-- [ ] T049 [US1] `include/fixpp/wire/validator.hpp` (and `include/fixpp/dict/table_view.hpp`'s `enum_valid` only if D5's
-  read requires; `include/fixpp/wire/errors.hpp` if the helpers are used): `check_fields` (and the envelope branch) per
-  field in wire order: has-value (`wire_field_value_empty`), format through `check_field_type` (`wire_invalid_field_format`;
-  Boolean Y or N), Float precision loss `wire_field_value_truncated` (6), `decimal_overflow` to
-  `wire_field_value_out_of_range` (5), `decimal_invalid_input` to 6, enumeration (5), then membership (2 or 0); an
-  undefined tag with an empty value draws 4. `validate_field` applies orders 1 to 3. The steps before the walk and after it
-  (required fields, groups) are unchanged (spec D-17). Keep the hunks inside `check_fields`, `check_field_type` and
-  `validate_field` (W2 edits `consume_group` and `validate_group_level`; plan "Merge order"). Comments: "108 D5 supersedes
-  101 D2's membership-first walk" and "… supersedes 075's type arm and enum arm both → 5".
-- [ ] T050 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`,
-  `wire_dict_tests`, `wire_pure_tests` and every binary of T048 and T048a GREEN. Comment-claim check. Commit `H4a`;
-  `codegraph sync`.
-
----
-
-## Phase 4b: User Story 1 — a validating session answers TC 14d to 14f and the empty value's precedence pairs (Priority: P1) (FR-001, FR-012, FR-022; SC-002 validating half; contract C-2.1, C-2.4, C-9a column 5a's E and K pairs)
-
-**Purpose**: the session cells of Phase 4a's change. Phase 4b has no implementation task: its cells are written after
-`H4a`, read RED on `$B` (Execution rules, "RED on the base": the reading is the base's, whenever the cell is
-written) and GREEN at the head; the re-pins its change moves landed in Phase 4a before T049.
-
-**Independent test**: `ctest -L 108`.
-
-### RED cells (write first; read on the base)
-
 - [ ] T044 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc14_Validating` (TEST_P over
   FIX.4.2, FIX.4.4, FIXT.1.1; SC-002; User Story 1 scenarios 1 to 4): 14d (`55=` on a NewOrderSingle at N: 45=N, 372=D,
   371=55, 373=4, Text "Tag specified without a value", NextNumIn N + 1, no `fromApp`, Active), 14e (`54=Z`: 5, as today)
@@ -520,22 +477,64 @@ written) and GREEN at the head; the re-pins its change moves landed in Phase 4a 
 - [ ] T047a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C3b`). Read T044 to T046a on
   `$B` (`session_108_tests` filtered to `*Tc14_Validating*:*Precedence_EmptyValue*Validating*:*EmptyMsgSeqNum_Validating*`,
   the instance names the implementer chose). Record kinds, reasons, counts.
-- [ ] T050a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` GREEN; T044,
-  T046a and T045 and T046's validating instances GREEN. No code changes in Phase 4b, so `H4b` is `C3b`: record its SHA.
-  A 4b cell RED at the head goes to the orchestrator (the code it needs belongs to Phase 4a).
+
+### Re-pins (before the code)
+
+- [ ] T048 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The wire half: the cells T012's "rows 4,
+  4b" sub-list found on validating sessions in `tests/wire` (known positives
+  `ValidatorEnumDomain.EmptyValueStringAcceptsViaBypassedEnumCheck` and
+  `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm`, `tests/wire/validator_enum_domain_test.cpp`) and the
+  vectors of `tests/wire/conformance/w014_validate.csv` whose expected reason moves. Each re-pin is listed with its
+  binary and filter.
+- [ ] T048a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The session half, committed before
+  T049 because T049 moves it (the re-pins-before-the-code rule): the remaining validating-session hits of T012's "rows 4,
+  4b" sub-list, the validating arm of
+  `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (`7=` → 4, `7=X` → 6;
+  B-103-5), and the validating side of the "precedence pairs' later steps" sub-list (an established-session cell that
+  expects Reject 10 for an empty 52 now expects 4). Each re-pin is listed with its binary and filter. Commit T048's and
+  T048a's re-pins (`H4a`): Phase 4a's head, RED by S-R38 until T049.
+
+---
+
+## Phase 4b: User Story 1 — the validator answers 4, 6, 5 in QuickFIX C++'s per-field order (Priority: P1) (B106; FR-001, FR-002, FR-003; SC-002 validating half; S-R38; research D5; spec D-7, D-8, D-17, D-18; data-model E-4; contract C-2.1, C-2.4; class row 4)
+
+**Goal**: a validating session tests each field, in wire order, for has-value (4), format (6), enumeration (5), then
+membership (2 or 0); Boolean gains its Y/N syntax; a decimal overflow is 5; the first faulty field decides. Phase 4b
+lands the validator; Phase 4a's cells and re-pins turn GREEN.
+
+**Independent test**: `ctest -L 108`, `wire_dict_tests`, `wire_pure_tests`, plus the binaries of T048 and T048a with
+their filters.
+
+### Implementation
+
+- [ ] T049 [US1] `include/fixpp/wire/validator.hpp` (and `include/fixpp/dict/table_view.hpp`'s `enum_valid` only if D5's
+  read requires; `include/fixpp/wire/errors.hpp` if the helpers are used): `check_fields` (and the envelope branch) per
+  field in wire order: has-value (`wire_field_value_empty`), format through `check_field_type` (`wire_invalid_field_format`;
+  Boolean Y or N), Float precision loss `wire_field_value_truncated` (6), `decimal_overflow` to
+  `wire_field_value_out_of_range` (5), `decimal_invalid_input` to 6, enumeration (5), then membership (2 or 0); an
+  undefined tag with an empty value draws 4. `validate_field` applies orders 1 to 3. The steps before the walk and after it
+  (required fields, groups) are unchanged (spec D-17). Keep the hunks inside `check_fields`, `check_field_type` and
+  `validate_field` (W2 edits `consume_group` and `validate_group_level`; plan "Merge order"). Comments: "108 D5 supersedes
+  101 D2's membership-first walk" and "… supersedes 075's type arm and enum arm both → 5".
+- [ ] T050 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`,
+  `wire_dict_tests`, `wire_pure_tests` and every binary of T048 and T048a GREEN. Comment-claim check. Commit `H4b`;
+  `codegraph sync`.
+- [ ] T050a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At `H4b`: T044, T046a and T045 and
+  T046's validating instances GREEN, each by T047a's filter. A Phase 4a cell RED at `H4b` goes to the orchestrator.
 
 **Checkpoint**: TC 14d, 14e and 14f hold on validating sessions on FIX.4.2, FIX.4.4 and FIXT.1.1.
 
 ---
 
-## Phase 5a: User Story 1 — a session without a validator answers an empty value with 4 (Priority: P1) (B106; FR-004; SC-002 non-validating half; S-R6, S-R15, S-R17; research D6; spec D-7; data-model E-1 step 5b, E-3; contract C-2.2, C-2.4; class rows 2, 4b, 4's 35=5 half)
+## Phase 5a: User Story 1 — the cells and re-pins of an empty value on a session without a validator, committed RED (Priority: P1) (B106; FR-004, FR-012, FR-022; SC-002 non-validating half; S-R6, S-R15, S-R17, S-R38; research D6; spec D-7; data-model E-1 step 5b, E-3; contract C-2.2, C-2.4; class rows 2, 4b, 4's 35=5 half; C-9a column 5b's E and K pairs)
 
-**Goal**: `scan_frame_header` records the first empty-valued field (8, 9, 10 and 34 excepted; 35 recorded) and the
-presence of 52, 122, 49 and 56; a session without a validator answers the first empty field with Reject 4, consumed per
-rule C, the frame not processed; a Logout is exempt. Phase 5a lands the scan and the gate with every re-pin they move;
-Phase 5b adds the precedence instances (S-R37's split).
+**Purpose**: every cell Phase 5b's code moves, written and read before that code (S-R38, cells-then-code): the
+non-validating TC 14d, the scan's edges, the empty MsgType, the non-validating instances of
+`Refusal108.Precedence_EmptyValue` and the re-pins. Phase 5a's one code task, T058, adds the scan's members, which no
+cell reads before T059. Phase 5a ends at `H5a` with its RED-first cells and re-pins RED: the branch is unpushed, and no
+labelled push happens between Phase 5a and Phase 5b (S-R38).
 
-**Independent test**: `ctest -L 108`, plus the binaries of T057 and T057a with their filters.
+**Independent test**: T056's and T056a's readings on `$B`.
 
 ### RED cells (write first)
 
@@ -564,6 +563,11 @@ Phase 5b adds the precedence instances (S-R37's split).
   answer, no Reject 4 written): **pin** (base: garbled, nothing written).
 - [ ] T056 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4a`). Read T051 to T054a on
   `$B`; record kinds, reasons, counts.
+- [ ] T055 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: instantiate `Refusal108.Precedence_EmptyValue`'s **non-validating** kind for every row of
+  T045 and T046 (E2's instance with an absent 56 and an empty field is 5b × 5c). **RED-first**
+  (base: each pair's "Today" cell).
+- [ ] T056a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4b`). Read T055 on `$B`;
+  record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
@@ -574,10 +578,9 @@ Phase 5b adds the precedence instances (S-R37's split).
   answered as 7=1, B-103-5); and the "empty MsgType" sub-list's hits. Each re-pin is listed with its binary and filter.
 - [ ] T057a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The non-validating side of the
   "precedence pairs' later steps" sub-list, committed before T059 because T059 moves it (the re-pins-before-the-code
-  rule; S-R37 placed it in Phase 5b, which would put it after the code). Each re-pin is listed with its binary and
-  filter.
+  rule). Each re-pin is listed with its binary and filter.
 
-### Implementation
+### Implementation (the scan's members only)
 
 - [ ] T058 [US1] `src/session/scan_frame_header.hpp` (data-model E-3; research D6): `FrameHeader` members *(proposed
   names as E-3)* `first_empty_tag` (set once, at the first field read without a fault whose value is empty and whose tag
@@ -585,6 +588,20 @@ Phase 5b adds the precedence instances (S-R37's split).
   `target_comp_id_present` (each set in the branch that already stores its view, whatever the value, no comparison
   added). Only E-1 step 5b reads `first_empty_tag`; stage 1 (Phase 11) and step 5c (Phase 10) read the presence bits.
   Re-read T013 for `FrameHeader`.
+  Commit T057's and T057a's re-pins and T058 (`H5a`): Phase 5a's head, RED by S-R38 until T059.
+
+---
+
+## Phase 5b: User Story 1 — a session without a validator answers an empty value with 4 (Priority: P1) (B106; FR-004; SC-002 non-validating half; S-R38; research D6; spec D-7; data-model E-1 step 5b; contract C-2.2, C-2.4)
+
+**Goal**: `scan_frame_header` records the first empty-valued field (8, 9, 10 and 34 excepted; 35 recorded) and the
+presence of 52, 122, 49 and 56; a session without a validator answers the first empty field with Reject 4, consumed per
+rule C, the frame not processed; a Logout is exempt. Phase 5b lands the gate; Phase 5a's cells and re-pins turn GREEN.
+
+**Independent test**: `ctest -L 108`, plus the binaries of T057 and T057a with their filters.
+
+### Implementation
+
 - [ ] T059 [US1] `src/session/session.cpp` (data-model E-1 step 5b; FR-004): in `on_inbound_active_`, only when no validator
   runs (`!(cfg_.validate_inbound_messages && session_route_.validator)`), in Active and LogonReceived, not for 35=5: a set
   `first_empty_tag` builds an `InboundValidation` with `validate_outcome::reject`, reason 4 and the tag, and takes the
@@ -593,27 +610,9 @@ Phase 5b adds the precedence instances (S-R37's split).
   both. The comment of `answer_resend_request_` on an empty 7 names "108 FR-001/FR-004 supersedes 103 …" (research
   "Supersession").
 - [ ] T060 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every
-  binary of T057 and T057a GREEN. Comment-claim check. Commit `H5a`; `codegraph sync`.
-
----
-
-## Phase 5b: User Story 1 — the empty value's precedence pairs on a session without a validator (Priority: P1) (FR-004, FR-012, FR-022; contract C-9a column 5b's E and K pairs)
-
-**Purpose**: the non-validating instances of `Refusal108.Precedence_EmptyValue`. Phase 5b has no implementation task:
-its cells are read RED on `$B` and GREEN at the head; the re-pins Phase 5a's change moves landed in Phase 5a.
-
-**Independent test**: `ctest -L 108`.
-
-### RED cells (write first; read on the base)
-
-- [ ] T055 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: instantiate `Refusal108.Precedence_EmptyValue`'s **non-validating** kind for every row of
-  T045 and T046 (E2's instance with an absent 56 and an empty field is 5b × 5c). **RED-first**
-  (base: each pair's "Today" cell).
-- [ ] T056a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4b`). Read T055 on `$B`;
-  record kinds, reasons, counts.
-- [ ] T060a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` GREEN; every
-  `Refusal108.Precedence_EmptyValue` instance GREEN. No code changes in Phase 5b, so `H5b` is `C4b`: record its SHA. A
-  5b cell RED at the head goes to the orchestrator (the code it needs belongs to Phase 5a).
+  binary of T057 and T057a GREEN. Comment-claim check (T058's and T059's comments). Commit `H5b`; `codegraph sync`.
+- [ ] T060a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At `H5b`: T051 to T054a GREEN and
+  every `Refusal108.Precedence_EmptyValue` instance GREEN. A Phase 5a cell RED at `H5b` goes to the orchestrator.
 
 **Checkpoint**: US1 complete: TC 14 on both session kinds; the empty value's precedence pairs witnessed.
 
@@ -777,7 +776,8 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
   for 35=5 the reply with no wait. Step 0a's claim, the CompID kinds and step 2 are T086a's; the window reads (steps 0,
   1b and the pre-leaf reads) are Phase 9's. Re-read T013 for `Session`.
 - [ ] T087 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
-  `-L 107` and T084's binaries GREEN. Comment-claim check. Commit `H8a`; `codegraph sync`.
+  `-L 107` and T084's binaries GREEN, and the binaries of the row-6 hits of T012's "rows 5, 6" sub-list GREEN, each with
+  its filter, unmodified (T084a re-pins them in Phase 8b). Comment-claim check. Commit `H8a`; `codegraph sync`.
 
 ---
 
@@ -1531,9 +1531,10 @@ One build or ctest at a time throughout.
 - [ ] T210 clang-tidy, cppcheck (the local 2.22 first on PATH) and IWYU on the touched `src/` and `include/` files (Article
   IX §4). Each new finding against `$B` is fixed or dispositioned; a seeded control must be reported in every TU; a TU
   that cppcheck abandons is not clean.
-- [ ] T211 Targeted sanitizer lanes (quickstart §5; Article IX §2): `linux-clang-asan` and `linux-clang-ubsan` on T016's
-  recorded set as the last phase extended it (`session_106_tests`' new cells and every re-pinned binary included) and
-  the fuzz corpus runs; `linux-clang-tsan` on the session binaries of that set. On TSan, the `IdentityWait_*`,
+- [ ] T211 Targeted sanitizer lanes (quickstart §5; Article IX §2). First re-derive the binary set at the head with the
+  Test-scope recipe (Execution rules) and diff it against T016's record; a binary the record lacks is added to it and the
+  difference recorded. `linux-clang-asan` and `linux-clang-ubsan` on that set (`session_106_tests`' new cells and every
+  re-pinned binary included) and the fuzz corpus runs; `linux-clang-tsan` on the session binaries of that set. On TSan, the `IdentityWait_*`,
   `Identity_*`, `OwnLogoutOnWire_*` and `Precedence_OwnLogoutOnWire` cells are also run by binary,
   `session_108_tests --gtest_filter='<those cells>' --gtest_repeat=50` (not ctest's `--repeat`, which would repeat the
   whole grouped binary), because the identity wait and the GapFill dispatch run on the strand with the liveness loop. No
@@ -1546,7 +1547,8 @@ One build or ctest at a time throughout.
 - [ ] T213 **(orchestrator)** windows-msvc-debug in PARENT `/mnt/c/temp/fixpp`: take `.sandbox-lock` (PARENT
   `research/G19-fix-fpml-iso20022/msvc-local-build-procedure.md` Step 0; a lock held by someone else, W2 included, means
   stop and ask the owner); build with `-k 0`, before the first labelled push: `fixpp`, `fixpp_capi`, every binary of
-  T016's recorded set as the last phase extended it (each re-pin task's binaries included), every bench T015's recipe
+  T016's recorded set, re-derived at the head with the Test-scope recipe (Execution rules) and diffed against T016's
+  record as T211 does (each re-pin task's binaries included), every bench T015's recipe
   finds at the head (T205's set), and the codegen targets that regenerate from `dictionaries/FIXT11.xml` (re-derive: `git grep -lnE 'FIXT11' -- '*CMakeLists.txt' cmake`). Run the test targets
   targeted. Check new identifiers against the `<windows.h>` macro class (`near`, `far`, `min`, `max`, `small`, `ERROR`,
   `IN`, `OUT`). Release the lock.
@@ -1689,7 +1691,7 @@ One build or ctest at a time throughout.
 | 5, 6 (the identity wait) | IN | T088, T089, T090, T091, T092, T094, T095 |
 | 6a | IN | T097, T098, T099, T102 |
 | 7 | IN (35=5 half OUT) | T063, T064, T067 |
-| 9, 11 | CONFORMS | T106, T115 |
+| 9, 11 | CONFORMS | T106, T115a |
 | 10 | IN | T104, T110 |
 | 12 | IN | T105, T107, T110 |
 | 13 (1409) | IN | T129, T130, T135, T202a |
@@ -1783,9 +1785,10 @@ One build or ctest at a time throughout.
 - **Phase 0** blocks everything. **Phase 1** blocks every code phase.
 - **Phase 2** (the error slot, the map, the shaping step) blocks Phases 3 to 15: every Reject they add goes through it.
 - **Phase 3** before Phases 6, 7 and 12c (the veto reason is read by the inbound Reject's and the GapFill's vetoes).
-- **Phase 4a** → **Phase 4b** → **Phase 5a** → **Phase 5b** (4b's session cells read 4a's validator; 5b instantiates the
-  TEST_P 4b creates; S-R37's split keeps the original Phase 4 before Phase 5).
-- **Phase 5a** before Phases 6 (35=3's empty value on a non-validating session), 8a (BeginString moves ahead of step 5b),
+- **Phase 4a** → **Phase 4b** → **Phase 5a** → **Phase 5b** (S-R38, cells-then-code: 4b's code turns 4a's cells GREEN
+  and 5b's code turns 5a's; 5a's T055 instantiates the TEST_P 4a's T045 creates; S-R37's split keeps the original Phase 4
+  before Phase 5). `H4a` and `H5a` are RED; no labelled push happens between Phase 4a and 4b, or between 5a and 5b.
+- **Phase 5b** before Phases 6 (35=3's empty value on a non-validating session), 8a (BeginString moves ahead of step 5b),
   10 and 11 (the presence bits).
 - **Phase 6** before Phase 8a (Guard (3) checks 35=3 before the CompID check moves behind it).
 - **Phase 8a** → **Phase 8b** → **Phase 9** → **Phase 10** (step 3a precedes step 5c).
@@ -1811,13 +1814,15 @@ One build or ctest at a time throughout.
 
 1. **MVP**: Phases 1 to 3. Every Reject is shaped by the session dictionary and no Reject carries an implicit 3; vetoes and
    unsupported MsgTypes carry their FIX reason. Checkpoint: SC-005.
-2. **US1 complete**: Phases 4a, 4b, 5a and 5b (TC 14 on both session kinds and the empty value's precedence).
+2. **US1 complete**: Phases 4a, 4b, 5a and 5b (TC 14 on both session kinds and the empty value's precedence); 4a and 5a
+   commit the cells and re-pins RED, 4b and 5b the code that turns them GREEN (S-R38).
 3. **US2, US4 (a)**: Phases 6 and 7 (TC 7; the GapFill's `fromAdmin`).
 4. **US3**: Phases 8a, 8b, 9 and 10 (TC 2(i), 2(k), 14b; the identity wait).
 5. **US4 (b) and FR-025**: Phases 11 and 12a to 12d.
 6. **US7, US5, US6**: Phases 13 to 15.
 7. **Records, mutants, benches, verification**: Phases 16 to 20.
 
-Each phase and sub-phase ends GREEN at its head with a commit `H<n>` (sub-phases: `H4a`, `H4b`, `H5a`, `H5b`, `H8a`,
-`H8b`, `H12a` to `H12d`), so each can be handed to one `phase-implementer` invocation.
+Each phase and sub-phase ends with a commit `H<n>` (sub-phases: `H4a`, `H4b`, `H5a`, `H5b`, `H8a`, `H8b`, `H12a` to
+`H12d`), GREEN at its head except `H4a` and `H5a`, which are RED by S-R38 (cells-then-code; no labelled push before
+`H4b` and `H5b`), so each can be handed to one `phase-implementer` invocation.
 The lane merges as one PR (S3 = B65 + B106 + #745), before W2.
