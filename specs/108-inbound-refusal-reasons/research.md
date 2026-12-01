@@ -5,7 +5,7 @@ built or run: every "today" statement is **read, not run**, and the plan's RED c
 numbers: every site is named by its function, and every enumeration by the recipe that re-derives it.
 
 Inputs: [spec.md](spec.md) (its Clarifications, three sessions of 2026-12-01), the parent repository's
-`decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md` (owner answers, S-R1 to S-R28), and the findings
+`decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md` (owner answers, S-R1 to S-R33: S-R29 to S-R32 ruled at Gate A round 2, S-R31 applied after it, S-R33 at round 3), and the findings
 `research/findings/s3-q2-q3-reject-fromadmin-empty-value-2026-11-27.md`,
 `research/findings/s3-rederive-738-734-684-727-refusal-class-2026-12-01.md` and
 `research/findings/w2-b96-scope-and-b106-overlap-2026-12-01.md` (parent repository).
@@ -238,7 +238,9 @@ order): rejected by D-8 (C++'s order; owner rule).
 ## D6 — FR-004's detection point: the header scan (S-R6)
 
 **Decision.** `scan_frame_header` records, in `FrameHeader`, whether it read a 52 and whether it read a 122
-(`sending_time_present`, `orig_sending_time_present`, set in the branch that already stores each view; F-16; D11), and
+(`sending_time_present`, `orig_sending_time_present`, set in the branch that already stores each view; F-16; D11), whether
+it read a 49 and whether it read a 56 (`sender_comp_id_present`, `target_comp_id_present`, set the same way, no comparison
+added; read by E-1 step 5c, FR-026, S-R33), and
 the tag of the **first field in wire order whose value
 is empty**, excluding 8, 9, 10 and 34 (FR-004: 34 is row 8's; 8, 9 and 10 stay the framer's). An empty 35 is recorded like any
 field (S-R17, F-15): on a session without a validator it draws 4 with 371=35; on a validating session the scan's
@@ -264,7 +266,7 @@ over-band `paired` row is seen before CI times it. `validate_group_bench` (W2's 
 not only the Active arm: the cold arms, `on_inbound_logout_sent_`, `on_inbound_not_connected_`, the resend replay's
 stored-frame classification and `store_then_emit`'s Logon test (re-derive: `git grep -n 'scan_frame_header(' -- src`).
 Each pays the function's own delta once per call, so `scan_frame_header_bench`, which times the function, bounds every
-caller's per-call delta; only E-1 step 5b and stage 1 read the new members. No `bench/ci-suite.txt` row times the
+caller's per-call delta; only E-1 steps 5b and 5c and stage 1 read the new members. No `bench/ci-suite.txt` row times the
 replay path itself (the recipe above finds none), so its evidence is the scan bench's delta times its per-frame calls.
 
 **Fuzz (§VII.7).** `scan_frame_header` is reached by `tests/fuzz/fuzz_session_recovery_admin_parse.cpp` (re-derive:
@@ -286,7 +288,8 @@ and it is W2's file. (c) The framer: rejected — session-agnostic, shared with 
 **Decision.** `on_inbound_active_`'s order becomes: the garble test (unchanged: an empty third-field MsgType is not
 garbled, S-R17), the fault disposition (rows 1–2), the liveness
 refresh, the identity wait's end (S-R26, S-R31; D8 step 6), **BeginString** (FR-010), **the empty value and the validate gate** (FR-001/FR-004; 35=3 now validated,
-35=5 still exempt), **SendingTime** (Guard (3): 35=3 checked; no clock condition, FR-020), **CompID** (FR-011),
+35=5 still exempt), **an absent CompID** (FR-026, S-R33; data-model E-16: 49 or 56 not on the frame, Reject 1, every
+session and MsgType), **SendingTime** (Guard (3): 35=3 checked; no clock condition, FR-020), **CompID** (FR-011; a present value that differs),
 105's ending-response test, the Reset-mode bypass, the sequence checks. Guard (2) is split in two: BeginString moves
 ahead of the validate gate (C++ raises UnsupportedVersion before validation), CompID moves behind Guard (3) (C++'s
 `verify` checks `isGoodTime` before `isCorrectCompID`). The ending-response test stays behind both identity checks

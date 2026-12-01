@@ -11,6 +11,19 @@ is observed. Names marked "proposed" are the implementer's to confirm; behaviour
 and `scan_frame_header`, the steps in order; a step's id names one leaf, and contract C-9a's grid crosses every check
 with every later leaf, so a step added here is a row and possibly a column there.
 
+**How the leaves are derived** (Gate A round 3; re-run it whenever `on_inbound_active_` or a sub-arm changes). List the
+sub-arms the Active arm awaits on an inbound frame (`git grep -nE 'Session::on_inbound_active_[a-z_]*\(' --
+src/session/session.cpp`, with `resend_gap_deadline_`, which several of them await first). Read `on_inbound_active_`
+and each of them in source order, and keep every branch that ends the frame's handling: a `co_return`, a `slow.k =`
+assignment, or a call that writes a frame, dispatches to the Application or ends the session. Each such branch is one
+leaf, named by the test that reaches it, not by the guard that routed the frame into the sub-arm. A branch whose test
+reads a knob (`validate_sequence_numbers`, `redeliver_poss_dup`, `check_comp_id`), the state (Active or LogonReceived),
+a pending TestRequest, a registered Application or the MsgType is split by that test. `own_logout_on_the_wire_()` is
+not a leaf: it is a dimension the grid reads for every pair (contract C-9a's recipe, step 5). **Known positive**: the
+Heartbeat-with-a-pending-TestRequest branch at the head of `on_inbound_active_too_high_` (leaf 10b1) and
+`on_inbound_active_out_of_sequence_`'s deliver-without-advance branch with sequence validation off (10m). Gate A round
+2's table collapsed both, into "too_high" and "ignored"; a derivation that does not list them is broken.
+
 | Step | Test | Answer (slow kind / sub-arm) | Change |
 |---|---|---|---|
 | 1 | third field not 35 | garble record, return | — (an empty 35 is not garbled, S-R17) |
@@ -20,17 +33,34 @@ with every later leaf, so a step added here is a row and possibly a column there
 | 4 | **BeginString** ≠ the session's | Active: `identity_refused` (E-6); LogonReceived: silent ending | moved ahead of step 5; was silent |
 | 5a | **validating**: `refuse_active_frame_`, then `validate_inbound_` unless 35=5 | `validate_failed` | 35=3 no longer skipped; the validator's order is E-4's (String-type and Boolean empty values, Boolean syntax) |
 | 5b | **not validating**: `hdr.first_empty_tag` ≠ 0 and 35 ≠ 5 | `validate_failed` with reason 4 and that tag (E-3; 35 included, S-R17) | new |
+| 5c | **absent CompID**, every session, any MsgType, `check_comp_id` on or off: `hdr.sender_comp_id_present` or `hdr.target_comp_id_present` unset (E-3) | `validate_failed` with reason 1 and the absent tag, 49 first (E-16) | new (S-R33; spec D-22) |
 | 6 | **SendingTime** (Guard (3)), unless 35=5 | `sending_time_reject` | 35=3 checked; the clock condition removed; now ahead of steps 7 and 8 |
-| 7 | **CompID** (`check_comp_id`) | Active: `identity_refused`; LogonReceived: silent ending | moved behind step 6; was silent |
+| 7 | **CompID** (`check_comp_id`): a present 49 or 56 that differs (an absent one is step 5c's) | Active: `identity_refused`; LogonReceived: silent ending | moved behind step 6; was silent |
 | 8 | 105's ending-response test (a wait armed from Active, 35=5) | `ending_response` | — (the identity wait never reaches it: step 3a) |
 | 9 | Reset-mode SequenceReset | `sequence_reset` (`fromAdmin`; a veto draws a Reject; else applied) | the veto's reason (E-5) |
 | 10a | Guard (4): MsgSeqNum missing, unparseable or 0 | silent ending (row 8) | — |
-| 10b | too high, no resend outstanding, sequence validation on | `too_high` | — |
-| 10c | 43=Y, not 35=4: stage 1 | `on_inbound_active_poss_dup_` per E-8; a frame it passes goes on to 10d–10g | the 52 leg refuses; 122's states per E-8 |
-| 10d | `check_inbound` refuses: too low, no 43=Y | `out_of_sequence`: Arm B (107's receipt for a Logout) | — (1409 under the option, E-10) |
-| 10e | too low, 43=Y | `out_of_sequence`: ignored, or redelivered | — |
-| 10f | too high while a resend is outstanding | `out_of_sequence`: ignored (fixpp#537) | — |
-| 10g | the sequence mutex drained, or overflow | `out_of_sequence`: silent Disconnected | — |
+| 10b | too high, no resend outstanding, sequence validation on: `too_high`, whose branches are 10b1 to 10b4 | — | — |
+| 10b1 | Heartbeat with a TestRequest pending | `answer_pending_test_request_` by `classify_test_req_id_`: an empty or matching 112 clears it, an earlier id of this connection keeps it, any other id ends the session silently (no ResendRequest); unless ended, on to 10b4 | — |
+| 10b2 | ResendRequest | answered (`answer_resend_request_`, not in sequence: nothing consumed); a failed answer has recorded Disconnected; else on to 10b4 | — |
+| 10b3 | Logout | `on_inbound_active_too_high_logout_`: 103's mark, then 10b4; with T = 0 or no clock, acknowledged at once and 10b4 not reached | — |
+| 10b4 | every frame that reaches it | AwaitingResend entered, fixpp's ResendRequest from NextNumIn; the frame not processed | — |
+| 10c | 43=Y, not 35=4: stage 1 | `on_inbound_active_poss_dup_` per E-8; a frame it passes goes on to `check_inbound` (in sequence, or 10d to 10q) | the 52 leg refuses; 122's states per E-8 |
+| — | `check_inbound` refuses → `out_of_sequence` (`on_inbound_active_out_of_sequence_`), whose branches are 10d to 10q, in its order | — | — |
+| 10d | overflow (`store_seqnum_overflow`) | silent Disconnected; the error returned | — |
+| 10e1 | the resend gap deadline (`resend_gap_deadline_`: a resend outstanding, its bound passed, no wait armed), any frame not in 10e2 | the deadline's Logout ("ResendRequest unanswered"), an R-2 ending through `send_ending_logout_` | — |
+| 10e2 | the same deadline, a Logout of 107's receipt class (sequence validation on: below NextNumIn with or without 43=Y, or above it) | 107's receipt sub-arm with the deadline's Logout; `fromAdmin` except for a 43=Y Logout below NextNumIn | — |
+| 10f | Heartbeat above NextNumIn (a resend is outstanding), or with sequence validation off at any number off NextNumIn | a pending TestRequest answered by `answer_pending_test_request_`; no advance, no `fromAdmin` | — |
+| 10g | ResendRequest above NextNumIn, sequence validation on | answered (`answer_resend_request_`), no second ResendRequest | — |
+| 10h | Logout above NextNumIn, sequence validation on | 103's mark (`on_inbound_active_too_high_logout_`), or acknowledged at once; no second ResendRequest | — |
+| 10i | 43=Y, sequence validation off, a Logout above NextNumIn | 107 R10: the receipt sub-arm with the plain reply, `fromAdmin`, Disconnected, the reset under the knob | — |
+| 10j | 43=Y, an admin MsgType (`is_admin_msgtype`: 0, 1, 2, 3, 4, 5) that 10f to 10i did not take | ignored; no advance | — |
+| 10k | 43=Y, any other MsgType (an application one, or 35=A) | redelivered to `fromApp` with `redeliver_poss_dup` and an Application (a veto dropped; a throw or a late parse failure closes), else dropped; no advance | — |
+| 10l | sequence validation off, a Logout (no 43=Y) | 107 R9: the receipt sub-arm with the plain reply, `fromAdmin`, Disconnected, the reset under the knob | — |
+| 10m | sequence validation off, any other frame | 028 S4: with an Application, `fromAdmin` (an admin MsgType, 35=3 included) or `fromApp`, no advance (a veto dropped; a throw or a late parse failure closes); with none, nothing | — (FR-008's scope: E-7) |
+| 10n | sequence validation on, above NextNumIn with a resend outstanding, any frame 10f to 10k did not take | ignored (fixpp#537) | — |
+| 10o | below NextNumIn, no 43=Y, a Logout (`is_receipt_too_low_logout_`) | 107's receipt sub-arm with the too-low Logout (Arm B) | — (1409 under the option, E-10) |
+| 10p | below NextNumIn, no 43=Y, any other frame | the too-low Logout (Arm B) through `send_ending_logout_`, the R-2 wait | — (1409 under the option, E-10) |
+| 10q | any other refusal (the sequence mutex drained by the session's own teardown) | silent Disconnected | — |
 | — | in sequence: `note_inbound_advance_` | — | — |
 | 11 | GapFill | `gap_fill` (E-7) | `fromAdmin` added; a veto refuses NewSeqNo |
 | 12 | Logout | `logout` | — |
@@ -44,9 +74,11 @@ with every later leaf, so a step added here is a row and possibly a column there
 | 16e | Active, an Application, the same MsgTypes | `fromApp` | — |
 | 17 | the persist (LogonReceived: every frame past step 15) | return | — |
 
-A step-4 or step-7 failure while `own_logout_on_the_wire_()` holds is absorbed (W-8; S-R18), NextNumIn kept; that
+The resend outstanding that 10e, 10f, 10g, 10h and 10n test is entered only by 10b4 (re-derive:
+`git grep -n 'enter_awaiting_resend(' -- src/session`), so with sequence validation off no resend is outstanding:
+10e never fires, and an off-NextNumIn frame takes 10d, 10f or 10i to 10m. A step-4 or step-7 failure while `own_logout_on_the_wire_()` holds is absorbed (W-8; S-R18), NextNumIn kept; that
 predicate is wider than the `ending_in_progress_()` that `end_session_silently_` tests today (E-14). Every Reject an IN
-row writes from steps 5 to 16 is subject to the same predicate (E-15). Step 3a's flag is set only by the identity
+row writes from steps 5 to 16 is subject to the same predicate (E-15), step 5c's included. Step 3a's flag is set only by the identity
 arm's Logout (E-6), so 107's other waits armed from Active keep step 8 and the W-8 absorption of a wrong-identity
 Logout (S-R26 and S-R31 narrow nothing else; S-R32).
 
@@ -70,9 +102,10 @@ that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_te
 
 ## E-3. `FrameHeader`'s new members (FR-004, FR-016, FR-017; D6, D11)
 
-Three members of `fixpp::session::detail::FrameHeader` (`src/session/scan_frame_header.hpp`, an internal header: no
+Members of `fixpp::session::detail::FrameHeader` (`src/session/scan_frame_header.hpp`, an internal header: no
 public layout), each named "proposed". Every value a new branch reads has its source here (Gate A round 2, root
-cause 2): step 5b reads `first_empty_tag`; stage 1 (E-8) reads the two presence bits with the views they guard.
+cause 2): step 5b reads `first_empty_tag`; stage 1 (E-8) reads the 52 and 122 presence bits with the views they guard;
+step 5c reads the 49 and 56 presence bits (Gate A round 3, S-R33).
 
 - **`std::uint16_t first_empty_tag = 0`**.
 - **Set** by `scan_frame_header` once, at the first field read without a fault whose value is empty and whose tag is
@@ -84,6 +117,10 @@ cause 2): step 5b reads `first_empty_tag`; stage 1 (E-8) reads the two presence 
   `sending_time` or `orig_sending_time` view (so no comparison is added). Read only by stage 1 (E-8): absent =
   not present; empty = present with an empty view. The precedent is `begin_seqno_present` (103) and
   `next_expected_present` (027), which exist because a `string_view` cannot tell absent from empty.
+- **`bool sender_comp_id_present = false`** and **`bool target_comp_id_present = false`**: set by `scan_frame_header`
+  in the branches that already store the `sender_comp_id` and `target_comp_id` views (`case 49`, `case 56`), whatever
+  the value, so no comparison is added. Read only by E-1 step 5c (E-16): a 35=5 frame, exempt from the empty-value
+  checks, can reach step 5c with a present but empty 49 or 56, which is not absent and goes on to step 7.
 
 ## E-4. The validator's per-field order and its errors (FR-001 to FR-003; D5; D-8)
 
@@ -118,7 +155,7 @@ add `wire_field_value_empty → 4` and `wire_invalid_field_format → 6`; defaul
 ## E-6. The identity refusal (FR-010, FR-011, FR-013; D8)
 
 Sub-arm (proposed `on_inbound_active_identity_refused_`), inputs: the kind (`begin_string`, `sender_comp_id`,
-`target_comp_id`; 49 wins when both CompIDs are wrong), the received value, the frame header.
+`target_comp_id`; 49 wins when both CompIDs are wrong; a CompID kind is a present value, an absent one is E-16's), the received value, the frame header.
 
 | Step | BeginString | CompID |
 |---|---|---|
@@ -173,6 +210,11 @@ Any other frame failing an identity check during the wait is absorbed (step 0). 
 4. `fromAdmin` (Active, Application registered). A throw: terminal close. A veto: `on_inbound_active_from_admin_failed_`
    → persist, then the Reject (45 = this frame's 34, 372=3, E-5's reason).
 5. `persist_inbound_advance_`; return (E-1 step 15): a 35=3 never reaches `fromApp` (cells assert it; M-31).
+
+Scope (Gate A round 3, Opus N-1): the record and the veto's Reject are E-1 step 13's, reached at NextNumIn. With
+sequence validation off, an inbound Reject off NextNumIn takes E-1 10m, 028's deliver-without-advance: `fromAdmin` with
+no record, and a veto there writes no Reject, as for every admin MsgType on that branch. That path is OUT, follow-up
+F-8 (spec, Out of scope).
 
 **GapFill**, validation on, in `on_inbound_active_gap_fill_` after the +1 persist:
 1. `fromAdmin`; parse failure / throw as above.
@@ -238,7 +280,7 @@ when `fromAdmin` vetoes it; at most one Reject answers any inbound frame, and fi
 
 ## E-13. What changes layout
 
-- `FrameHeader` (internal header): three members (E-3).
+- `FrameHeader` (internal header): the members E-3 names.
 - `Session::ending_wait_state` (public header, private member type): the identity flag (E-6).
 - `Session` (public header, private members): the mark's and the owed record's reason (E-5); the composed-Text buffer
   is a local, not a member.
@@ -286,10 +328,40 @@ drop a numbered frame, which opens an outbound gap or, through `take_back_outbou
 (`emit_session_reject_`, `inbound_reject_leaf_`, `inbound_reject_best_effort_leaf_`, `inbound_business_reject_leaf_`)
 for an await before `assign_outbound`. The cell `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` measures it.
 
-**The sites**: the validate gate's slow path (`on_inbound_active_validate_failed_`: FR-001 to FR-004, FR-009, and row
-3's `refuse_active_frame_` refusals, which take the same path), Guard (3)'s (`on_inbound_active_sending_time_reject_`:
+**The sites**: the validate gate's slow path (`on_inbound_active_validate_failed_`: FR-001 to FR-004, FR-009, FR-026's
+absent CompID (E-1 step 5c), and row 3's `refuse_active_frame_` refusals, which take the same path), Guard (3)'s (`on_inbound_active_sending_time_reject_`:
 Reject 10 for every MsgType it checks, row 7), the veto sites (`on_inbound_active_from_admin_failed_`, the GapFill veto
 in `on_inbound_active_gap_fill_`, the Reset-mode veto in `on_inbound_active_sequence_reset_`), the unsupported arm
 (`on_inbound_active_unsupported_`, rows 23 and 24b), stage 1 (`on_inbound_active_poss_dup_`, FR-016, FR-017) and the
 identity sub-arm (E-6). Not the shared leaves: CONFORMS rows 2, 20 and 22 keep their behaviour (F-7), and 107's
 owed-claim Rejects keep 107's routing (spec D-16, S-R22). Re-derive the sites with the class table's two-pass recipe.
+
+## E-16. The absent CompID (FR-026; S-R33; spec D-22)
+
+**Where**: E-1 step 5c, in `on_inbound_active_` after the validate gate (5a) and the empty-value test (5b) and before
+Guard (3), on every session, in Active and LogonReceived, for any MsgType and whatever `check_comp_id`:
+`!hdr.sender_comp_id_present` names 49; else `!hdr.target_comp_id_present` names 56. It takes the `validate_failed`
+slow path as 5b does: the resend gap deadline first, then `consume_rejected_seqnum_` (not for 35=4 or 35=A), then the
+shaped Reject 373=1 with 371 = the tag and Text "Required tag missing", under E-15's predicate. The frame is not
+processed; the session stays up.
+
+**Why it answers as a validating session does (S-R33's re-derivation, read at `43b56978`).** The XML loader expands
+the dictionary's `<header>` into every message's required list ahead of the body (`LoaderState::finalize`; re-derive
+with `git grep -n 'expand_field_list(header_node_' -- src/dictionary/xml_loader.cpp`, the known positive: a reading
+that does not find this call has not answered the question). The Orchestra loader keeps 49 and 56 in that list whatever
+the header componentRef's presence (`is_header_trailer_tag` in `src/dictionary/orchestra_loader.cpp`). The stock
+dictionaries declare both `required='Y'` in `<header>` (`git grep -nE "name='(Sender|Target)CompID' required='Y'" --
+dictionaries`). So `required_fields(msg_type)` holds 49 and 56 for every message, and the validator's required-fields
+step (`dictionary_driven_validator`, "Step 2") answers an absent one with `wire_required_field_missing`, which
+`wire_error_to_session_reject_reason` maps to 1, naming the tag. That holds whatever `check_comp_id` says, in Active
+and LogonReceived, for every MsgType the gate validates (all but 35=5; 35=3 from FR-009). Step 5c gives a session
+without a validator the same answer at the same point. It also answers 35=5, which the gate never validates, so both
+session kinds answer it alike. With the stock dictionaries the gate answers first on a validating session, so there 5c
+is reached by a 35=5 frame, or under a dictionary that does not declare 49 or 56 required.
+
+**Choices beyond S-R33's text** (spec D-22, requested as S-R34 in the plan's "## Gate A"): 35=5 included, with no
+processing (C++'s `FieldNotFound` catch answers a Logout with Reject 1 too); `check_comp_id` off included and
+LogonReceived included (the gate already answers both, so "alike" needs them); the 49 and 56 presence bits (E-3), so that a
+Logout's present but empty 49 or 56 stays step 7's. Departures from C++, recorded: an application MsgType on FIX.4.2
+and above gets Reject 1, where C++ answers BusinessMessageReject 380=5; a 35=A keeps the session, where C++
+disconnects; a frame that also has a wrong BeginString gets step 4's Logout, where C++ tests presence first.

@@ -22,7 +22,9 @@ each hit read in its function and kept when reached from `on_inbound_active_`.
 `git grep -nE 'Session::on_inbound_active_[a-z_]*\(' -- src/session/session.cpp`, then read every `co_return` and every
 `slow.k =` in `on_inbound_active_` and in each of them, and keep those that leave a frame unprocessed. Known positive:
 the 103 acknowledgement drain in `on_inbound_active_` (class row 1b), which pass (1) cannot see. A new arm found here is
-checked against the spec's table, not added to scope. Then derive the precedence pairs (contract C-9a's recipe).
+checked against the spec's table, not added to scope. Then derive E-1's leaves at branch granularity (data-model E-1's
+recipe; known positives: leaves 10b1 and 10m, which a guard-level reading collapses), and from them the precedence
+pairs (contract C-9a's recipe).
 
 **C-3, the cells that pin today's behaviour of an IN row and must move.** Each hit is read; a cell that asserts the
 old answer is re-pinned in the commit before the code, and named in tasks.
@@ -65,6 +67,10 @@ old answer is re-pinned in the commit before the code, and named in tasks.
   that row, and `git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session tests/capi` for an empty 52) are read for a frame of the pair's shape (an empty field; a 35=3 with a stale 52; a PossDup Logout with an
   unparseable 52) that asserts the later step's old answer. Known positive: an established-session cell that expects
   Reject 10 for an empty 52 (B-009-3's witness).
+- Row 6a (an absent 49 or 56 → Reject 1, FR-026): not a grep, since a frame builder can omit a field in many ways.
+  Run the touched session binaries with step 5c in place (C-4's method) and read every cell that fails having sent a
+  frame without 49 or 56. Prove the run can report: seed one cell that omits 56 on a session without a validator; the
+  run must list it.
 - FIXT11's 1409 values (research D12): `git grep -nE 'FIXT11' -- tests/dictionary tests/wire tools`, each hit read for a
   per-file count or an enumeration pin. Known positive: `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row.
 - The C ABI error map: `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
@@ -154,8 +160,8 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-27** a 35=5 identity failure answered with the R-2 kind (a wait) → `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed`
   and `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed`; each asserts the disconnect before the wait's bound
   (`logout_disconnect_timeout_ms`) with no peer Logout sent, its budget derived from that bound.
-- **M-28** FR-004's test moved behind the sequence checks → the C-9a rows E4 to E9 of `Refusal108.Precedence_EmptyValue`
-  (its non-validating instances).
+- **M-28** FR-004's test moved behind the sequence checks → the C-9a rows of `Refusal108.Precedence_EmptyValue` at the
+  sequence leaves (E4, E5, E5a, E5b, E6, E7, E8, E8b, E9, E9a, E9b, K1, K2; its non-validating instances).
 - **M-29** the validator's has-value test skipped for String, Boolean and Data fields (today's acceptance) → the
   validating instances of every `Refusal108.Precedence_EmptyValue` row.
 - **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108.Precedence_InboundRejectStale52` and
@@ -180,6 +186,11 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-37** step 3a's identity test removed, so every peer Logout during the wait is processed as LogoutSent's →
   `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset under
   `reset_on_logout`).
+- **M-38** E-1 step 5c removed (an absent CompID read as a mismatch again) → `Refusal108.AbsentCompId_Reason1_StaysUp`
+  (its non-validating and 35=5 instances) and every row of `Refusal108.Precedence_AbsentCompId`.
+- **M-39** step 5c keyed on the empty view instead of the presence bits → `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9`.
+- **M-40** step 5c moved behind Guard (3) → `Refusal108.Precedence_AbsentCompId`'s row at step 6 (a stale 52 and an
+  absent 56: Reject 10 and the Logout instead of Reject 1).
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the
@@ -222,7 +233,7 @@ author. After W2 rebases over 108, W2 re-runs `validate_group_bench` (its file).
 - `include/fix/c_api/version.h`'s 1.20 entry, the observers' 1.20 clauses in `session.h`, `tools/capi_freeze.sha256`
   regenerated, `FIXPP_C_ABI_VERSION_MINOR` = 20 (re-read `version.h` after merging `origin/main`: if W2 merged first,
   take the next minor).
-- FR-024: follow-ups F-1 to F-7 filed as labelled issues, folded into existing batches.
+- FR-024: follow-ups F-1 to F-8 filed as labelled issues, folded into existing batches.
 - Catalogue: TC-005, TC-010, the 2(i)/2(k) rows; `spec/coverage-index.md`.
 - #727 closed by the PR (fix) or by its refuted cell; #612, #684, #694, #734, #738, #745 by the PR. Check
   `closingIssuesReferences` before merging (a closing keyword fires inside a negation).
