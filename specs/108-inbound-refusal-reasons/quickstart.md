@@ -134,7 +134,9 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-9** CompID back ahead of SendingTime → `Refusal108.Order_SendingTimeBeforeCompId`.
 - **M-10** no unconditional advance on BeginString → `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect`.
 - **M-11** identity failure not absorbed during a wait (E-6 step 0 deleted) → `Refusal108.IdentityFailureDuringWait_Absorbed`
-  and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed`.
+  and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed`, through their NextNumIn and its persisted value (the frame at
+  NextNumIn): with step 0 deleted, step 1 advances and persists, step 1b's re-read stops the arm, and in these windows
+  `send_ending_logout_` would absorb anyway, so nothing else moves.
 - **M-12** GapFill applies NewSeqNo despite a veto → `Refusal108.GapFillVeto_NewSeqNoNotApplied`.
 - **M-13** the mark drops its reason (claim writes 99) → `Refusal108.MarkVeto_OwedRejectCarriesReason`.
 - **M-14** 1409 on a FIX.4.4 session → `Refusal108.SessionStatus1409_Fix44_Absent`; 1409 with the option off →
@@ -198,19 +200,27 @@ non-validating instances).
   where the implementation shares one read between branches, the shared read's mutant names every branch's rows, and the PR
   says so). Each has two arms. Arm 1: the branch's FR-025 test deleted turns its timing (i) rows of
   `Refusal108.Precedence_OwnLogoutOnWire` RED (a Reject 4 or 1 appears): W1, W3 to W7 for 5a and 5b, W8 and W9 for 5c.
-  Arm 2: only its post-consume re-read deleted turns its timing (ii) rows RED. Arm 2 needs a timing (ii) row: in timing (i) the
+  Arm 2: every read after the branch's own suspension deleted (the post-consume read and the pre-leaf read, which no
+  suspension separates: the consume, a synchronous stamp, then the leaf) turns its timing (ii) rows RED; deleting only the
+  post-consume read leaves the pre-leaf read to withhold the Reject. Arm 2 needs a timing (ii) row: in timing (i) the
   window is open at the frame's entry, so the entry read withholds the Reject whatever the later reads do, and deleting
-  only the post-consume re-read leaves those rows GREEN.
+  only the later reads leaves those rows GREEN.
 - **M-42** Guard (3)'s site, three arms:
   - its FR-025 test deleted → the timing (i) rows of W2 and W11 to W14 (a Reject 10 appears);
-  - its post-consume re-read deleted → the timing (ii) rows of W2 and W12;
+  - every read after its own suspension deleted (the post-consume read and the pre-leaf read, as M-41's arm 2) → the
+    timing (ii) rows of W2 and W12;
   - its ending called while the predicate holds (spec D-23 reverted) → the (b3) rows of W2 and W11 to W14, and the (b3)
     instances of `Refusal108.OwnLogoutOnWire_NoReject`'s stale-52 sub-case (Disconnected at the frame).
 - **M-43a**, **M-43b**, **M-43c** the absent-52, empty-52 and unparseable-52 branch of stage 1's 52 leg, two arms each:
   - its FR-025 test deleted → the W10 rows with that 52 (a Reject 1, 4 or 6 appears);
-  - its post-consume re-read deleted → W10's timing (ii) row at 12 with that 52.
-- **M-44** the identity arm's post-persist re-read (data-model E-6 step 1b) deleted → `Refusal108.Identity_CloseLogoutInFlight_Absorbed`'s
-  post-persist instance (a Reject 9 or the identity Logout appears).
+  - every read after its own suspension deleted (the post-consume read and the pre-leaf read, as M-41's arm 2) → W10's
+    timing (ii) row at 12 with that 52.
+- **M-44** the identity arm's reads after its persist deleted (data-model E-6 step 1b, with step 2's pre-leaf read for a
+  CompID and step 3's read before `send_ending_logout_` for a BeginString; no suspension separates them) →
+  `Refusal108.Identity_CloseLogoutInFlight_Absorbed`'s post-persist instances (wrong 56: a Reject 9 or the identity Logout
+  appears; wrong BeginString: Disconnected at the frame, since the Logout leaf writes nothing while the owner is held).
+- **M-45** stage 1's FR-025 read hoisted to `on_inbound_active_poss_dup_`'s entry → `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`
+  (Arm C's Reject 1 or Arm D's Reject 10 missing, or no Disconnected at the frame).
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the

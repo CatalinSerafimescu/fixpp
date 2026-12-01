@@ -4,7 +4,7 @@
 
 **Input**: the feature specification `specs/108-inbound-refusal-reasons/spec.md` with its Clarifications (three
 sessions of 2026-12-01: the owner's answers, rulings S-R1 to S-R9, and the spec-phase rulings S-R10 to S-R13 with this
-spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R34, S-R29 to S-R32 being round 2's (S-R31 applied after round 2), S-R33 round 3's and S-R34 its scoped edit's). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
+spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R35, S-R29 to S-R32 being round 2's (S-R31 applied after round 2), S-R33 round 3's, S-R34 its scoped edit's and S-R35 round 5's). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
 the findings F-1–F-18 are in [research.md](research.md), the entities and their order in
 [data-model.md](data-model.md), the observable rules (C-1 to C-9, with the class table and its cells) in
 [contracts/inbound-refusal-reasons-108.md](contracts/inbound-refusal-reasons-108.md), and validation in
@@ -95,9 +95,9 @@ a non-validating session, and the inbound Reject's `fromAdmin` and record.
 config, `dictionaries/FIXT11.xml` and generated code, the C-ABI version and docs, tests, B&L, brain.
 
 No NEEDS CLARIFICATION remains: the spec's two markers are resolved (S-R10, S-R11); every point the rulings leave
-silent is an informed default in the spec's Assumptions (D-1 to D-22; D-14 to D-18 from Gate A round 1, ruled as
+silent is an informed default in the spec's Assumptions (D-1 to D-23; D-14 to D-18 from Gate A round 1, ruled as
 S-R20 to S-R24; D-19 to D-21 from round 2, ruled as S-R29 to S-R32 in "## Gate A"; D-22 from round 3's scoped edit,
-ruled as S-R34) or a research decision here.
+ruled as S-R34; D-23 from round 5, ruled as S-R35) or a research decision here.
 
 ## Constitution Check
 
@@ -522,7 +522,7 @@ None. The per-outcome split follows the existing FR-022 (every pre-emption a pai
     - only its post-consume re-read deleted, against a timing (ii) row, where `close()` is begun during the branch's own consume persist (as in `RejectNumberedBeforeLogout_CloseDuringStore`).
 
     Frames that consume nothing (34=0, or off NextNumIn) have timing (i) only.
-  - **A design point the regeneration forced: D-23, listed below as S-R35.** Without a rule, Guard (3)'s site would still call `send_ending_logout_` after withholding its Reject 10, and in `close()`'s window that records Disconnected at the frame.
+  - **A design point the regeneration forced: D-23, ruled as S-R35 (below).** Without a rule, Guard (3)'s site would still call `send_ending_logout_` after withholding its Reject 10, and in `close()`'s window that records Disconnected at the frame.
 
 | Finding | Where it is applied |
 |---|---|
@@ -536,9 +536,9 @@ Where the Opus adversarial review disagrees with Codex, Codex's counter-proposal
 
 Noted against the Opus review, from source: its list for column 10c names 10b3b. `on_inbound_active_` routes a frame above NextNumIn with no resend outstanding to the too-high branch (`slow.k = too_high`) before stage 1 runs, so 10b3b precedes step 10c, and the grid's `·` stands. W10 covers 12, 10hb and 10i; pair A (5c) does reach 10b3b, and W9 carries it.
 
-### Round 5 — rulings requested
+### Round 5 — ruling requested (ruled as S-R35, as recommended)
 
-- **S-R35 (spec D-23): Guard (3)'s site calls no ending while fixpp's own Logout is on the wire.** Once `own_logout_on_the_wire_()` holds at Guard (3)'s site, the site writes no Reject 10 (FR-025), calls no `send_ending_logout_`, and the frame is consumed (FR-001's rule). The ending of fixpp's own Logout governs. **Recommendation: accept.**
+- **S-R35 (spec D-23): Guard (3)'s site calls no ending while fixpp's own Logout is on the wire.** Once `own_logout_on_the_wire_()` holds at Guard (3)'s site, the site writes no Reject 10 (FR-025), calls no `send_ending_logout_`, and the frame is consumed (FR-001's rule). The ending of fixpp's own Logout governs. **Ruled as S-R35, accepted as recommended.**
   - S-R18 already keys absorption on fixpp's own Logout being on the wire.
   - FIX 4.4 Vol. 2 p. 25 has the logout initiator send nothing more.
   - QuickFIX C++'s `doBadTime` writes a Reject and a Logout and does not disconnect at the frame, so not ending at the frame matches its observable ending.
@@ -546,3 +546,4 @@ Noted against the Opus review, from source: its list for column 10c names 10b3b.
 
   Scope: 108's Guard (3) site only. The CONFORMS rows' R-2 endings keep `ending_in_progress_()` (FR-022, D-15). Peer-visible only during fixpp's own Logout, and disclosed in B-108-1.
 
+- 2026-12-01: Gate A CONVERGED at loop 2 round 3 (Codex P1=0 P2=0 P3=1; Opus P1=0 P2=0 P3=5); P3s applied; owner-delegated sign-off.

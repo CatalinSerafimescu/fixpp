@@ -5,7 +5,7 @@ built or run: every "today" statement is **read, not run**, and the plan's RED c
 numbers: every site is named by its function, and every enumeration by the recipe that re-derives it.
 
 Inputs: [spec.md](spec.md) (its Clarifications, three sessions of 2026-12-01), the parent repository's
-`decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md` (owner answers, S-R1 to S-R34: S-R29 to S-R32 ruled at Gate A round 2, S-R31 applied after it, S-R33 at round 3, S-R34 after its scoped edit), and the findings
+`decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md` (owner answers, S-R1 to S-R35: S-R29 to S-R32 ruled at Gate A round 2, S-R31 applied after it, S-R33 at round 3, S-R34 after its scoped edit, S-R35 at round 5), and the findings
 `research/findings/s3-q2-q3-reject-fromadmin-empty-value-2026-11-27.md`,
 `research/findings/s3-rederive-738-734-684-727-refusal-class-2026-12-01.md` and
 `research/findings/w2-b96-scope-and-b106-overlap-2026-12-01.md` (parent repository).
