@@ -20,7 +20,8 @@ tag, the Text is "<text> (<tag>)".
 
 C-1.3. On the stock dictionaries: FIX.4.0 and FIX.4.1 — 45 and 58 only; FIX.4.2 — 373 for reasons 0 to 11, none
 above (13, 14, 99 travel in Text); FIX.4.3 — 373 for 0 to 17, 99 in Text; FIX.4.4 and FIXT.1.1 — every reason fixpp
-writes.
+writes. These follow from each stock dictionary's Reject message and field 373's enumeration: re-derive them with
+research "The documents"' recipe after any dictionary refresh; `Refusal108.RejectShape_ByBeginString` asserts them.
 
 C-1.4. No Reject carries 373=3 unless a site names 3 (UndefinedTag); after this feature none does (SC-005).
 
@@ -59,7 +60,10 @@ another field is empty too (C-9a pair E4). Decimal precision loss: 6, as today.
 C-3.1. A Reject answering a `fromAdmin` veto carries `wire_error_to_session_reject_reason(error)` (99 for an error
 the map does not name), no 371, and C-1.2's Text. It applies to the veto of 0, 1, 2, 3, the Reset-mode
 SequenceReset, the GapFill, the Logout vetoes and 107's owed-claim Rejects (the reason of the veto that set the
-mark). Which Rejects are written and when stays 107's.
+mark). Which Rejects are written and when stays 107's. Each Reject a veto draws carries 372 = the vetoed frame's
+MsgType. A veto draws no Reject on a Logout that ends the identity Logout's wait (C-4.3), on a Logout while fixpp's own
+Logout is on the wire (107 R8, LogoutSent included), or on an admin MsgType, an inbound Reject included, that sequence
+validation off delivers off NextNumIn (028's deliver-without-advance; F-8).
 
 C-3.2. An in-sequence inbound Reject (35=3) in Active that passes its checks: one log record written before
 `fromAdmin` (45, 371, 372 and 373 where present; Text(58)'s first 15 bytes and its length, spec D-9, D-20), then
@@ -79,21 +83,27 @@ MsgSeqNum + 1, persisted (a departure from C++, which leaves it at the GapFill's
 unchanged; the session Active.
 
 C-3.5. A vetoed Reset-mode SequenceReset: the reset not applied, NextNumIn not consumed (as today), C-3.1's reason.
+Nothing consumed it: a Reset-mode SequenceReset is dispatched ahead of the sequence check (data-model E-1 step 9a),
+where a GapFill passes `check_inbound` before its veto (step 11a; C-3.4).
 
-C-3.6. At most one Reject answers any inbound frame; fixpp never answers its own write. Two engines whose applications
+C-3.6. At most one Reject answers any inbound frame (`Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` asserts
+exactly one Reject written for the vetoed inbound Reject); fixpp never answers its own write (a frame fixpp wrote; a
+peer frame that copies one is the peer's, answered as any inbound Reject). Two engines whose applications
 both veto every inbound Reject exchange one Reject per frame with no bound but an external one (non-amplifying;
 QuickFIX does the same); disclosed.
 
 C-3.7. **No Reject after fixpp's own Logout** (FR-025; S-R18, S-R28; data-model E-15). No Reject or
 BusinessMessageReject that an IN row of this feature writes is assigned an outbound number once fixpp's own Logout
 has its owner taken (`logout_in_flight_`), its ending wait armed from Active, or the session is in LogoutSent
-(`own_logout_on_the_wire_()`). Each site reads the predicate as the last statement before its Reject leaf's call; a
+(`own_logout_on_the_wire_()`). Each site reads the predicate at its entry, after each of the arm's own suspensions,
+and as the last statement before its Reject leaf's call; a
 Reject numbered before a Logout begun later reaches the wire before that Logout (the stores keep number order), which
 is the order FIX 4.4 Vol. 2 p. 25 asks for. The refusal's other effects stand
 (the frame is not processed; a number consumed at the expected number stays consumed). Guard (3)'s site, whose refusal also ends
 the session (the identity arm's rule is C-4.3), calls no ending while the predicate holds (spec D-23): the frame does not end the
 session, and the ending of fixpp's own Logout (its wait, its bound, or `close()`'s) governs. 107's owed-claim Rejects keep
-107's routing; row 3's two-MsgType Rejects, which share the validate gate's path, are suppressed too; the CONFORMS
+107's routing (they answer a peer Logout received first, so FIX 4.4 Vol. 2 p. 25's bar on the logout initiator does
+not reach them: spec D-16); row 3's two-MsgType Rejects, which share the validate gate's path, are suppressed too; the CONFORMS
 rows 2, 9, 11, 20, 22 and 28 are unchanged (follow-up F-7); stage 1 reads the predicate in its IN branches (the 52 leg,
 the unparseable 122, the empty 122), not at its function's entry.
 
@@ -127,12 +137,14 @@ statement before its Reject leaf's call and before `send_ending_logout_`; once i
 further (C-3.7: no Reject is numbered after the Logout owner is taken). **The identity Logout's wait** (S-R26) ends at
 the first peer Logout (35=5) that arrives, whatever its MsgSeqNum, or at its bound (B-105-2); then the disconnect. The
 end test checks the peer Logout's identity itself, ahead of C-4.1 and C-4.2, with the checks the session runs
-(BeginString always; CompIDs only with `check_comp_id` on) (S-R31):
+(BeginString always; CompIDs only with `check_comp_id` on), comparing the received views, so an absent 49 or 56 reads
+as empty: a wrong identity with `check_comp_id` on, not judged with it off (data-model E-6) (S-R31):
 - identity correct: processed exactly as LogoutSent's confirming Logout is (`on_inbound_logout_sent_`; 107 R7 and
   R13): the frame class from MsgSeqNum(34) and PossDupFlag(43) only (34 missing, unparseable or 0: no `fromAdmin`, no
   reset; 43=Y below NextNumIn: the reset, no `fromAdmin`; otherwise `fromAdmin` once and the reset), `fromAdmin`
   before Disconnected, the `reset_on_logout` reset unless `fromAdmin` vetoes it (a veto writes no Reject), NextNumIn
-  not advanced, no SendingTime or OrigSendingTime(122) check;
+  not advanced, no SendingTime or OrigSendingTime(122) check; a throw returns `app_callback_threw` and a late parse
+  failure closes the session (the late-parse close), each with no reset;
 - identity wrong: not processed: no `fromAdmin`, no reset, nothing written, NextNumIn kept. TC 2(i) and 2(k) note that
   the peer's reply "likely will have incorrect" BeginString or CompIDs.
 
@@ -140,8 +152,14 @@ end test checks the peer Logout's identity itself, ahead of C-4.1 and C-4.2, wit
 LogoutSent keep their rules (S-R32; LogoutSent: `on_inbound_logout_sent_`, no identity check, 104 DQ-14 and 107 R13). A Logout
 that cannot be built or written: the session still ends Disconnected.
 
-C-4.4. LogonReceived keeps today's silent ending for a wrong BeginString or a present wrong CompID (FR-010 and FR-011
-are Active rows); C-4.5 answers an absent CompID there too.
+C-4.4. **LogonReceived**, per check (this clause is the one statement of it; C-9a recipe step 5, dimension (a)): steps
+5a, 5b and 5c apply as in Active (C-2, C-4.5); step 6 writes Reject 10, then Disconnected with no Logout
+(`inbound_logout_leaf_` writes nothing outside Active; pairs R7, T2); steps 4 and 7 keep today's silent ending for a
+wrong BeginString or a present wrong CompID (FR-010 and FR-011 are Active rows): absorbed while
+`ending_in_progress_()` holds, else Disconnected at the frame, so in `close()`'s phase-1 window it ends the session at
+the frame; Guard (3)'s refusal there does not (spec D-23; pair W2's LogonReceived instance). Dimension (a)'s known positive is pair B2. The silent ending
+departs from SL §4.6.4, which keeps silent termination for the initiator's Logon and otherwise asks for a Logout with
+Text, and from QuickFIX C++, which answers as in Active: recorded in the departures table, follow-up F-9.
 
 C-4.5. **An absent CompID** (FR-026; S-R33; TC 14b; data-model E-16): a frame without SenderCompID(49) or without
 TargetCompID(56), in Active or LogonReceived, on every session and whatever `check_comp_id`, any MsgType (35=5
@@ -195,11 +213,18 @@ C-8.1. `Session::open()` with no effective clock returns `clock_not_set` before 
 `open()` on the same handle, once configured, may succeed.
 C-8.2. C-ABI 1.20, BREAKING, behaviour only: the observers `fixpp_session_is_established`, `fixpp_session_close`,
 `fixpp_session_send`, `fixpp_session_register_callback` and `fixpp_session_register_send_callback` each gain a 1.20
-clause; no symbol, signature, type, constant or `fixpp_error_t` is added.
+clause; no symbol, signature, type, constant or `fixpp_error_t` is added. What each observes: `fixpp_session_is_established`
+reads true during the identity Logout's wait, where the session had ended; `fixpp_session_send` is refused with
+`session_invalid_state_for_send`'s code during that wait (B-105-2), where it met an ended session; `fixpp_session_close`
+meets a session in that wait, where it met an ended one; the receive callback no longer gets a frame with an empty
+value; the send callback sees the new Rejects and identity Logouts. The freeze manifest `tools/capi_freeze.sha256`
+hashes the C headers' bytes, so the 1.20 clauses in `version.h` and `session.h` change it.
 C-8.3. #727: the acceptor's validate-first Reject is numbered from the store's next outbound number, if the RED cell
 reproduces (else no change).
 C-8.4. The inbound Reject's record goes through the session logger at every occurrence (spec D-9), its format string
-registered, its arguments within the record's `k_max_args`: 45, 371, 373 and Text's length as numbers, 372 and Text's
+registered, its arguments within the record's `k_max_args`: 45, 371 and 373 as numbers when present and numeric, as an
+empty inline string when absent and as their first 15 bytes inline when present but not numeric (so an absent field
+never reads as a received 0, a value 371 and 373 can carry); Text's length as a number; 372 and Text's
 first 15 bytes inline (`ArgValue::from_inline` keeps 15 bytes; the length tells an operator the Text was cut; spec
 D-20). Disclosed in B-108-2.
 
@@ -211,6 +236,9 @@ New cells live in `tests/session/test_108_inbound_refusal_reasons.cpp` (suite pr
 - **RED-first**: fails on the base for its row's reason; GREEN on the branch; RED again under its mutant (quickstart §4).
 - **pin**: passes on the base and must keep passing with assertions unmodified (FR-022), existing or new.
 - **control**: passes on the base; its teeth are the named mutant, not the base.
+- A compound label names a kind per part: "RED-first on its precondition; a control for X" makes the precondition's
+  assertions RED-first on the base and X's assertions a control whose teeth are the named mutant; "RED-first for some
+  instances, pins for the rest" labels each TEST_P instance as the cell's text says.
 The cells that pin today's behaviour of an IN row and must move are found by quickstart §1's recipes.
 
 | # | Disposition | Cell | Kind (base reading) |
@@ -236,7 +264,7 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | | | `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` (`95=<SOH>96=<SOH>` on a session without a validator: Reject 4, 371=95, consumed; D-7; S-R36) | RED-first (base: no fault, the frame reaches dispatch; teeth M-4) |
 | | | `Refusal108.EmptyMsgSeqNumOnly_NonValidating_Row8Ending` (C-2.4: a frame whose only empty field is 34 on a session without a validator keeps row 8's ending, F-1) | pin (base: row 8's silent ending) |
 | | | `Refusal108.EmptyFramingField_NeverReason4` (C-2.4: an empty 8, 9 or 10 is the framer's; no Reject 4 is written) | pin (base: garbled, nothing written) |
-| 5 | IN | `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect`, `Refusal108.Order_BeginStringBeforeValidation` | RED-first (base: silent Disconnected; the order cell's base: the validate gate's Reject) |
+| 5 | IN | `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect` (its first assertion: the garbled-frame count did not move, quickstart §2.4's precondition), `Refusal108.Order_BeginStringBeforeValidation` | RED-first (base: silent Disconnected; the order cell's base: the validate gate's Reject) |
 | | | `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed` (S-R19: the reply Logout, the disconnect with no wait; spurious-hit arm M-27) | RED-first (base: silent Disconnected) |
 | 6 | IN | `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`, `Refusal108.Tc2k_BothWrong_371Is49`, `Refusal108.IdentityLogout_ClaimsPendingMark` (FR-013; a CompID and a BeginString instance, since step 0a claims for both kinds) | RED-first (base: silent Disconnected) |
 | | | `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed` (S-R19; spurious-hit arm M-27) | RED-first (base: silent Disconnected) |

@@ -189,7 +189,13 @@ reasoned overload); `inbound_reject_best_effort_leaf_` gains a `reason` paramete
 claim site that calls it. A census at the head (quickstart §1, recipe C-1) reads every Reject call site for a named
 reason; a mutant that reinstates an implicit 3 must turn a cell RED (quickstart §4, M-2). The comments that call 3
 "other" or "unsupported message type" (`on_inbound_active_unsupported_`'s, `reject_reason_map.hpp`'s header and
-default arm, `emit_session_reject_`'s preamble) are corrected; each names this feature.
+default arm, `emit_session_reject_`'s preamble) are corrected; each names this feature. Re-derive the sites at the head,
+from a script file (tasks.md Execution rules): a pattern file holding
+`reason *= *3|returns 3|SessionRejectReason *= *3|373=3|SessionRejectReason 3|unsupported message type|\(other`,
+then `git grep -nEi -f <that file> -- include/fixpp/wire/reject_reason_map.hpp src/session`, each hit read. Known
+positives: `reject_reason_map.hpp`'s default-arm comment ("returns 3 (other, invalid tag)") and
+`on_inbound_active_unsupported_`'s "SessionRejectReason 3 = unsupported message type"; a run that misses either is
+broken.
 
 ## D4 — The reason travels with 107's mark (FR-005; rows 25, 26)
 
@@ -214,7 +220,9 @@ members), recorded in B&L as 107 recorded its own.
   `wire_field_value_out_of_range`; Boolean gains a syntax check (exactly `Y` or `N`). Float:
   `decimal_invalid_input` → `wire_invalid_field_format` (6); `decimal_overflow`, a syntactically valid value outside
   the range fixpp represents, → `wire_field_value_out_of_range` (5, TC 14e; spec D-18); precision loss keeps
-  `wire_field_value_truncated` (6). String, Data and the String-folded types: no syntax check (F-6).
+  `wire_field_value_truncated` (6). String, Data and the String-folded types: no syntax check (F-6). The syntax each checked type is
+  tested for is `check_field_type`'s arm for it, read at `43b56978`: 108 changes the error that arm returns, not its
+  syntax, except Boolean's new test.
 - **Enumeration**: unchanged (`wire_field_value_out_of_range` → 5), now after format, so `43=X` gets 6 (owner Q3).
 - `table_view::enum_valid` Floor 2 (the type-structural floor F-6 cites) is read for whether it duplicates a format
   decision that must now come first; any change stays inside `enum_valid` (the W2 overlap note's file).
@@ -255,7 +263,9 @@ expected one, persisted) and the Reject are the validate gate's. On a validating
 **Cost (§VIII.2).** Two per-message paths change, so the bench set is derived, not chosen: run
 `grep -nE 'valid|scan_frame|on_inbound' bench/ci-suite.txt` and read each row's tier-2 column. Known positive:
 `bench/wire/validator_bench`, `paired` (D5's `check_fields` changes run on every validating session's message, so
-the CI paired gate times it whatever this plan says); for a `no` row CI checks execution and schema only, so the local
+the CI paired gate times it whatever this plan says); S-R15's merge-condition benches, `bin/scan_frame_header_bench`
+and `bin/on_inbound_frame_bench`, are known positives too, both tier-2 `no`, so the local paired run is their only
+timing evidence; for a `no` row CI checks execution and schema only, so the local
 run is its evidence. `bench/wire/validate_group_bench` is one of the rows found and runs in 108's paired run: it calls
 `validator.validate()`, which reaches `check_fields`, and §VIII.2's budget is measured against 108's own merge-base
 (S-R37). Every row the recipe finds is run locally A-B-A-B, min-per-tree, on one machine before the first labelled push
@@ -273,7 +283,9 @@ replay path itself (the recipe above finds none), so its evidence is the scan be
 **Fuzz (§VII.7).** `scan_frame_header` is reached by `tests/fuzz/fuzz_session_recovery_admin_parse.cpp` (re-derive:
 `git grep -l scan_frame_header -- tests/fuzz`); its corpus gains frames with empty values in and out of the excluded
 tags, and the harness asserts the new member names an empty field whenever it is set, and that each presence bit is set exactly when
-the frame carries that tag before any fault.
+the frame carries that tag before any fault. The validator's harness (`tests/fuzz/fuzz_wire_validator.cpp`) gains two
+invariants: a `wire_field_value_empty` result names a field whose value is empty, and a `wire_invalid_field_format`
+result names one whose value is not. Each invariant of both harnesses has a seeded violation that must fire.
 
 **Appendix A.** Wire format / parser: triggered (the scan and the validator).
 
@@ -461,7 +473,8 @@ changes (D5's slot maps to an existing code). §X.7 counts "a call it could alre
 the one documented", and the 1.10–1.12 and 1.17–1.19 entries count the session observers
 (`fixpp_session_is_established`, `fixpp_session_close`, `fixpp_session_send` and the two callback registrations).
 This feature changes what they observe:
-- on a C session (no validator by default), a frame with an empty value is Rejected and never reaches the receive
+- on a C session (no validator by default; a C caller turns validation on with
+  `fixpp_session_config_set_validate_inbound_messages`), a frame with an empty value is Rejected and never reaches the receive
   callback, where it was delivered;
 - a BeginString or CompID mismatch arms the ending wait with a Logout, so `fixpp_session_is_established` reads true
   during the wait where the session ended at once;
@@ -479,9 +492,10 @@ updated, which here means re-running the Python suite (behaviour only).
 - The inbound Reject's and GapFill's `fromAdmin` run per message, driven by the peer, so 544's
   once-per-connection exemption (R-6) does not cover them; so does the inbound Reject's record-only parse on a session
   with no Application (spec D-19). They use `parse_and_dispatch_` over the parse buffer (F-13), the path 544's Heartbeat
-  window already witnesses. Witness: two new Release mallocnesia windows on the 544 run-thread rig, one for an
+  window already witnesses. Witness: three new Release mallocnesia windows on the 544 run-thread rig: one for an
   in-sequence inbound Reject in Active with an accepting `fromAdmin` (record included), one for the same frame on a
-  session with no Application (the record-only parse), beside
+  session with no Application (the record-only parse), and one for an in-sequence GapFill (123=Y) with sequence
+  validation on and an accepting `fromAdmin`, beside
   `alloc_guard_544_wa_active_heartbeat_mallocnesia` (`tests/alloc_guard/test_544_run_thread_windows.cpp`), with a
   known positive at the window's tail.
 - The scan's new member and comparison allocate nothing; the existing windows cover the per-message path.
@@ -598,10 +612,12 @@ checkouts the spec cites. Re-read the source before relying on a line here.
 - **R4 — the identity Logout's Text with very long CompIDs** may not fit; the session still ends (FR-013); disclosed.
 - **R5 — a Reject-of-Reject exchange between two vetoing applications**: non-amplifying (one Reject per inbound
   frame) and unbounded while both applications veto every Reject, as between two QuickFIX engines (spec edge case);
-  each exchange costs a sequence number and a store slot per side. Disclosed in B&L; a cell asserts one Reject per
-  frame. A chain cap would be a new owner decision (plan "## Gate A", disagreements).
+  each exchange costs a sequence number and a store slot per side. Disclosed in B&L; `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` asserts exactly
+  one Reject written for the one vetoed inbound Reject (contract C-3.6). A chain cap would be a new owner decision (plan "## Gate A", disagreements).
 - **R6 — W2 lands first after all**: then 108 rebases over W2 instead, and takes 1.21.
 - **R7 — a GapFill with an empty field stalls recovery** (S-R27): it is Rejected and not consumed, so its gap stays
   open and the peer's resend reproduces it; while a resend is outstanding the resend gap deadline
-  (`resend_gap_deadline_`, whose first test reads a 35=4 as not advancing) ends the session with its Logout. Disclosed in
+  (`resend_gap_deadline_`, whose first test reads a 35=4 as not advancing) ends the session with its Logout. With none
+  outstanding (sequence validation on), the peer's next frame above NextNumIn draws fixpp's ResendRequest from
+  NextNumIn (data-model E-1 10b4), which asks for the gap again; with sequence validation off, contract C-9a pair KG. Disclosed in
   B-108-1; QuickFIX C++ behaves the same.

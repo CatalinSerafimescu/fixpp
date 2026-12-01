@@ -48,7 +48,7 @@ list 10b1m and 10m2 is broken.
 | 3a | **the identity Logout's wait** is armed (`ending_wait_`'s identity flag, E-6) and 35=5 | the wait ends (`resolve_ending_wait_`), Disconnected. Identity correct (BeginString; CompIDs with `check_comp_id` on): processed as LogoutSent's confirming Logout (E-6: frame class, `fromAdmin`, the reset under the knob; NextNumIn not advanced). Identity wrong: no `fromAdmin`, no reset, nothing written, NextNumIn kept | new (S-R26, S-R31) |
 | 4 | **BeginString** ≠ the session's | Active: `identity_refused` (E-6); LogonReceived: silent ending | moved ahead of step 5; was silent |
 | 5a | **validating**: `refuse_active_frame_`, then `validate_inbound_` unless 35=5 | `validate_failed` | 35=3 no longer skipped; the validator's order is E-4's (String-type and Boolean empty values, Boolean syntax) |
-| 5b | **not validating**: `hdr.first_empty_tag` ≠ 0 and 35 ≠ 5 | `validate_failed` with reason 4 and that tag (E-3; 35 included, S-R17) | new |
+| 5b | **not validating** (research D6's predicate: inbound validation off, or no validator on the session route; step 5a runs otherwise): `hdr.first_empty_tag` ≠ 0 and 35 ≠ 5 | `validate_failed` with reason 4 and that tag (E-3; 35 included, S-R17) | new |
 | 5c | **absent CompID**, every session, any MsgType, `check_comp_id` on or off: `hdr.sender_comp_id_present` or `hdr.target_comp_id_present` unset (E-3) | `validate_failed` with reason 1 and the absent tag, 49 first (E-16) | new (S-R33; spec D-22) |
 | 6 | **SendingTime** (Guard (3)), unless 35=5 | `sending_time_reject` | 35=3 checked; the clock condition removed; now ahead of steps 7 and 8 |
 | 7 | **CompID** (`check_comp_id`): a present 49 or 56 that differs (an absent one is step 5c's) | Active: `identity_refused`; LogonReceived: silent ending | moved behind step 6; was silent |
@@ -164,11 +164,15 @@ step 5c reads the 49 and 56 presence bits (Gate A round 3, S-R33).
 | Order | Check | Error | 373 |
 |---|---|---|---|
 | 1 | value empty | `wire_field_value_empty` (new slot) | 4 |
-| 2 | format (`check_field_type`): Int, Length, Char, Float, Boolean | `wire_invalid_field_format` (existing slot) | 6 |
+| 2 | format (`check_field_type`): Int (SeqNum, NumInGroup), Length (DayOfMonth), Char, Float (its decimal kinds), Boolean | `wire_invalid_field_format` (existing slot) | 6 |
 | 2 | Float precision loss | `wire_field_value_truncated` | 6 |
 | 2 | Float overflow (`decimal_overflow`: valid syntax, outside fixpp's range; spec D-18) | `wire_field_value_out_of_range` | 5 |
 | 3 | enumeration (`enum_valid`) | `wire_field_value_out_of_range` | 5 |
 | 4 | membership | `wire_unexpected_tag` / `wire_undefined_tag` | 2 / 0 |
+
+The walk is flat (101 D2: a tag inside a repeating-group instance is checked by the same loop), so a group member gets
+the same per-field order and reasons; the group-structure step after the walk (`validate_group_level`,
+`consume_group`: counts and delimiters) is unchanged.
 
 An undefined tag with an empty value therefore gets 4, not 0 (has-value runs first, as C++'s `iterate` runs
 `checkHasValue` before `checkValidTagNumber`; spec D-8); with a value it keeps 0.
@@ -180,7 +184,9 @@ add `wire_field_value_empty → 4` and `wire_invalid_field_format → 6`; defaul
 
 ## E-5. The veto's reason (FR-005; D2–D4)
 
-- **Source**: `cb_r.error()` of `parse_and_dispatch_` when it is not `app_callback_threw`.
+- **Source**: `cb_r.error()` of `parse_and_dispatch_` when it is not `app_callback_threw`. An Application that returns
+  `app_callback_threw` without throwing is answered as a throw (terminal close): the site tests the error value, as
+  every `fromAdmin` site does today.
 - **Mapped** by `wire_error_to_session_reject_reason` at the site that writes the Reject.
 - **Carried** across 107's mark: `peer_logout_mark` gains `std::uint8_t veto_reason` (proposed; set with `vetoed`);
   the owed record's `reject` outcome gains the same next to `ref`. Every claim site passes it to
@@ -195,7 +201,7 @@ Sub-arm (proposed `on_inbound_active_identity_refused_`), inputs: the kind (`beg
 | Step | BeginString | CompID |
 |---|---|---|
 | 0 | `own_logout_on_the_wire_()` (S-R18) → absorb, NextNumIn kept, return | same |
-| 0a | claim a pending too-high mark, synchronously (`claim_peer_logout_none_`, `record_owed_claim_`; spec D-14, S-R20); an unvetoed moved claim under `reset_on_logout` takes the `pending_receipt_owner` here; any later exit before step 3 (the exit rule) releases it, drops the owed record (`drop_owed_claim_unless_in_flight_`) and, for an overflow, records Disconnected and returns success, as Guard (2)'s silent ending does today | same |
+| 0a | claim a pending too-high mark, synchronously (`claim_peer_logout_none_`, `record_owed_claim_`; spec D-14, S-R20); an unvetoed moved claim under `reset_on_logout` takes the `pending_receipt_owner` here; any later exit before step 3 (the exit rule) releases it, drops the owed record (`drop_owed_claim_unless_in_flight_`) and, for an overflow, records Disconnected and returns success, as Guard (2)'s silent ending does today; with no mark pending, nothing is claimed and no receipt is taken | same |
 | 1 | NextNumIn + 1 at the expected number whatever 34 says, every MsgType (`check_inbound` of the expected number, `note_inbound_advance_`, persist); overflow → silent ending (0a's exit rule) | `consume_rejected_seqnum_` (at the expected number, never 35=4 or 35=A: S-R27); its overflow error → 0a's exit rule |
 | 1b | re-read `own_logout_on_the_wire_()` after the persist (the arm's own suspension): holding → stop, nothing written | same |
 | 2 | — | as the last statement before the Reject leaf's call, read the predicate (holding → stop); then Reject 9, 371 = 49 or 56, 372, Text "CompID problem" (E-2's shape); then re-read as 1b |
@@ -237,7 +243,9 @@ Any other frame failing an identity check during the wait is absorbed (step 0). 
    the record's only source of 45, 371, 372, 373 and 58: the scan carries none of them.
 2. **The record**: one `FIXPP_SLOG` at `warn` (proposed text "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={}
    SessionRejectReason={} Text={} TextLength={}"), registered in `src/log/format_registry.cpp`, no rate gate (D-9),
-   within the record's `k_max_args`: 45, 371, 373 and Text's length by `from_u64` (absent or not numeric: 0), 372 and
+   within the record's `k_max_args`: 45, 371 and 373 by `from_u64` when present and numeric, by an empty `from_inline` when absent and by
+   `from_inline` (first 15 bytes) when present but not numeric, so an absent field never reads as a received 0 (371=0
+   and 373=0 are values a peer can send); Text's length by `from_u64`; 372 and
    Text by `from_inline`, which keeps the first 15 bytes (`include/fixpp/log/record.hpp`); the length is what tells an
    operator the Text was cut (D-20). Written before `fromAdmin`, so every Reject past its checks is logged, vetoed or
    not, delivered or not.
@@ -298,7 +306,7 @@ For a Logout frame: no reply Logout, no `fromAdmin`, no reset; the session stays
 | Surface | Key | Default | Note |
 |---|---|---|---|
 | C++ | `SessionConfig::session_status_on_too_low_logout` (proposed) | false | effective on FIXT.1.1 only |
-| TOML | session scalar `session_status_on_too_low_logout` | false | `scalar_mappers.cpp`; the known-key list in `toml_config_loader.cpp` |
+| TOML | session scalar `session_status_on_too_low_logout` | false | `scalar_mappers.cpp`; the known-key list in `toml_config_loader.cpp`; a misspelt key is refused as an unknown key (`reason_class::unknown_key`), as every unknown session key is |
 | C ABI | none | off | a C session runs with it off (1.19's `write_timeout_ms` precedent) |
 | Python | none | off | SWIG over the C ABI |
 
@@ -314,7 +322,8 @@ Nothing observable changes before the last check passes.
 
 005's I-5 "no Reject or Logout is itself rejected" becomes, from 108: a Logout is not Rejected for its SendingTime or
 by the dictionary (follow-up F-5); an inbound Reject is Rejected when it fails validation, SendingTime or CompID, or
-when `fromAdmin` vetoes it; at most one Reject answers any inbound frame, and fixpp never answers its own write.
+when `fromAdmin` vetoes it; at most one Reject answers any inbound frame, and fixpp never answers its own write (a frame fixpp wrote; a peer frame
+that copies one is the peer's, answered as any inbound Reject).
 
 ## E-13. What changes layout
 
@@ -322,9 +331,14 @@ when `fromAdmin` vetoes it; at most one Reject answers any inbound frame, and fi
 - `Session::ending_wait_state` (public header, private member type): the identity flag (E-6).
 - `Session` (public header, private members): the mark's and the owed record's reason (E-5); the composed-Text buffer
   is a local, not a member.
-- `SessionConfig` (public): one `bool` (E-10). Re-derive the size pins before and after:
-  `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader)\)' -- include src tests bench`, then a
-  full `-k 0` build.
+- `SessionConfig` (public): one `bool` (E-10). Re-derive the size pins before and after (quickstart C-5):
+  `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader|ending_wait_state|peer_logout_mark)\)' -- include src tests bench`,
+  and the same for each by-value holder of a type that grows (`SessionConfig` is held by value in `Session`, in
+  `ConfigBundle` and in the C ABI's session-config wrapper in `src/capi/capi_internal.hpp`; re-derive the holders with
+  `git grep -nE 'SessionConfig [a-z_]+;' -- include src`). Known positive for the grep's form: the same pattern with
+  `OffsetTable::Config` finds its test-side pin in `tests/wire/offset_table_test.cpp`; a run that does not find it is
+  broken, and a zero for 108's types proves nothing without it. Then a full `-k 0` build (T214's), the instrument of
+  record: a pin the grep misses still fails to compile there.
 
 ## E-14. The reused helpers' contracts (Gate A round 1, root cause 2)
 

@@ -73,7 +73,8 @@ labelled push).
 
 **Performance Goals**: no regression beyond §VIII.2's +5 % on every bench `grep -nE 'valid|scan_frame|on_inbound'
 bench/ci-suite.txt` finds, each row read for its tier-2 column (known positive: `validator_bench`, `paired`: CI times
-it; for a `no` row the local paired run is the evidence). `validate_group_bench` is among them and is in 108's paired
+it; for a `no` row the local paired run is the evidence; S-R15's `scan_frame_header_bench` and `on_inbound_frame_bench` are `no`
+rows the recipe must find, known positives too). `validate_group_bench` is among them and is in 108's paired
 run: it calls `validator.validate()`, whose `check_fields` D5 changes (S-R37). All run locally A-B-A-B first (D6). The new per-message work: one comparison per field in the header scan, one branch per frame on
 a non-validating session, and the inbound Reject's `fromAdmin` and record.
 
@@ -137,10 +138,10 @@ ruled as S-R34; D-23 from round 5, ruled as S-R35) or a research decision here.
 | VI §4, §5 | coverage index before rows land; Normative References | the spec's Normative References list the coverage index's canonical entries; the sections it relies on that the index lacks (FIX-SL §9.6, §11.11, §11.12 and the 1409 note; FIX44-V1's Tag=Value syntax; FIX44-V2's test cases 2i, 2k, 7, 14d–14f; the TagValue Encoding sections, which have no DocAbbrev) are listed as owed and added before the PR's rows land; NOT YET MET until those entries exist and a DocAbbrev for TagValue is ruled ("## Gate A", S-R25) |
 | VII §3, §4 | TDD; no code without a test | every IN row has a RED-first cell on `43b56978` (contract C-9); re-pinned cells edited before the code |
 | VII §5 | conformance corpus | TC 2(i), 2(k), 7, 14d–14f witnessed; the corpus runs as for any PR |
-| VII §7 | fuzzing for parser-touching code | `scan_frame_header` and the validator are parser-touching: `fuzz_session_recovery_admin_parse`'s corpus gains empty-value frames and an invariant on the new member (D6); the validator's fuzz harness (`tests/fuzz/fuzz_wire_validator.cpp`) gains empty and malformed values; each corpus runs at least 10 minutes |
+| VII §7 | fuzzing for parser-touching code | `scan_frame_header` and the validator are parser-touching: `fuzz_session_recovery_admin_parse`'s corpus gains empty-value frames and an invariant on the new member (D6); the validator's fuzz harness (`tests/fuzz/fuzz_wire_validator.cpp`) gains empty and malformed values and two invariants (D6); each harness runs at least 10 minutes under `linux-clang-asan` with `FIXPP_BUILD_FUZZ=ON`, its duration and executions recorded (T207) |
 | VII §8 | grouped tests, ctest labels | the new session cells are a 105-shape bucket selected by `-L 108`; the validator file joins an existing grouped binary |
 | VIII §2, §3 | +5 %; a benchmark with a perf change | two per-message paths change (the scan, D6, for every caller of `scan_frame_header`, which its own bench bounds; `check_fields`, D5): the bench set is derived from `bench/ci-suite.txt` by research D6's recipe, each row read for its tier-2 column (known positive `validator_bench`, `paired`, timed by CI; a `no` row's evidence is the local run), `validate_group_bench` included (it runs `check_fields`; S-R37); all run locally A-B-A-B before the first labelled push (quickstart §6) |
-| VIII §5, XV §1 | zero allocation between parse and `fromApp`; the per-message zero | the per-message additions are allocation-free (a comparison, members, a branch); the inbound Reject's parse, `fromAdmin` and record use the parse buffer and the logger's inline arguments, witnessed by two new Release windows, with and without an Application (D16); refusal arms fall under 544 R-6/R-7 with no zero claimed |
+| VIII §5, XV §1 | zero allocation between parse and `fromApp`; the per-message zero | the per-message additions are allocation-free (a comparison, members, a branch); the inbound Reject's parse, `fromAdmin` and record use the parse buffer and the logger's inline arguments, witnessed by three new Release windows: the inbound Reject with and without an Application, and the GapFill with an accepting `fromAdmin` (D16); refusal arms fall under 544 R-6/R-7 with no zero claimed |
 | IX §1 | diff coverage 95/85, no uncovered error path | each new branch has a cell (C-9); the build-failure exits of the identity Logout and the shaped Text are cells or assessed in the verify record |
 | IX §2 | ASan, UBSan, TSan | targeted runs (quickstart §5) |
 | IX §4 | clang-tidy, format, cppcheck, IWYU | as for any PR |
@@ -239,7 +240,8 @@ rebases instead and takes 1.21.
 
 ## C ABI, Python and configuration (research D15, D12)
 
-- **C-ABI 1.20, BREAKING, behaviour only** (107 R4's precedent and §X.7): a C session (non-validating by default)
+- **C-ABI 1.20, BREAKING, behaviour only** (107 R4's precedent and §X.7): a C session (non-validating by default;
+  `fixpp_session_config_set_validate_inbound_messages` turns validation on)
   stops delivering a frame with an empty value; an identity mismatch now writes a Logout and waits; a validating C
   session's reasons move. No symbol, signature, type, constant or `fixpp_error_t` changes: the new `core::error`
   slot maps to `FIXPP_ERR_WIRE_CONFORMANCE`, and the validator's format result reuses an existing slot that no C
@@ -267,26 +269,23 @@ was found in the live file at `43b56978`; tasks re-grep each before editing.
   text), 107's U-13 row, `B-009-3` / `L-038-1` (row 12's 6 against Guard (3)'s 10; an empty 52 on an established session now draws 4 and
   stays Active, and L-038-1's sentence mapping an empty 52 to 10 there is corrected), `B-103-10` (its validate-gate
   carve-out gains FR-004's empty-value Reject), `B-041-2` (`Session::open()` too),
-  `B-104-6` (the 1409 option), `B-101-4` (the shape follows the session dictionary), `L-497-1` only if D16's window
+  `B-104-6` (the 1409 option), `B-101-4` (the shape follows the judging table, the one the validate gate uses for MsgType 3,
+  on FIXT the transport route's; it reaches the establishment Rejects, whose routing is unchanged, contract C-1.5), `L-497-1` only if D16's window
   shows a residual (else unchanged).
 - **New, a 108 section**: B-108-1 (the class: every Active refusal's reason, the shape rule, the order and every
   contract C-9a pair whose answer moves, the round-3 pairs at the sub-arm branches and the round-4 pairs at their
   outcomes, in LogonReceived and while fixpp's own Logout is on the wire included; the absent CompID's Reject 1, S-R33,
-  and S-R34's cost (a peer Logout without 49 or 56 no longer ends the session or a wait); the undefined tag with an empty value → 4; S-R27: a SequenceReset or Logon a
+  and S-R34's cost (a peer Logout without 49 or 56 no longer ends the session or a wait); the undefined tag with an empty value → 4;
+  an empty MsgSeqNum(34) → Reject 4 with RefSeqNum(45)=0, nothing consumed; a repeating-group member with an empty or
+  malformed value → 4 or 6 (the walk is flat, data-model E-4); S-R27: a SequenceReset or Logon a
   108 check Rejects is not consumed, so a GapFill with an empty field leaves its gap open, bounded by the resend gap
   deadline while a resend is outstanding); B-108-2 (the inbound Reject: `fromAdmin`, the record with its parse on every
-  path and its 15-byte Text with the length, a late parse failure's close only where `fromAdmin` was owed, the veto); B-108-3 (the 1409 option and its surfaces); B-108-4 (C-ABI
-  1.20); the departures table — 371 on the CompID Reject; a wrong-BeginString Logout not processed; FIXT11's 1409 values
-  and the option; the 35=5 exemptions (F-5); row 12's 6 against Guard (3)'s 10; the faulting Length/Data empty value
-  (092's 5); no format check without a validator; the unconditional BeginString advance; `fromApp` vetoes as BMR 380=0;
-  a Logout with an empty field not Rejected; 99 on FIX.4.3 in Text (D-10); a veto Reject with no 371; the per-field
-  order (D-8); a vetoed GapFill consumes its number (C++ does not); a wrong-identity Logout answered by the reply
-  Logout with no wait (S-R19; C++ waits after a wrong-CompID Logout); required fields after the walk and wire order
-  (D-17); a decimal overflow → 5 (D-18); a wrong-identity peer Logout ends the identity Logout's wait unprocessed (S-R26,
-  S-R31; C++ processes the reply through `nextLogout`); the absent CompID's departures (FR-026, D-22: Reject 1, not
-  BusinessMessageReject 380=5, for an application MsgType; a 35=A keeps the session; the BeginString answered first). Disclosures: the Reject-of-Reject exchange is non-amplifying and unbounded
-  while both applications veto (as QuickFIX); `build_logout`'s symbol and `sizeof(SessionConfig)` change (pre-release
-  C++ consumers rebuild).
+  path and its 15-byte Text with the length, a late parse failure's close only where `fromAdmin` was owed, an absent field told apart from a received 0 (data-model
+  E-7), the veto, and F-8's validation-off path with no record); B-108-3 (the 1409 option and its surfaces); B-108-4 (C-ABI
+  1.20); the departures table — exactly the rows of the spec's "New departures from QuickFIX" list (spec "B&L and catalogue
+  delta"), the one source FR-023 names; the plan keeps no second copy. Disclosures: the Reject-of-Reject exchange is non-amplifying and unbounded
+  while both applications veto (as QuickFIX); `build_logout`'s symbol, `sizeof(SessionConfig)` and `Session`'s layout (private
+  members) change (pre-release C++ consumers rebuild).
 - **I-5** amended by data-model E-12 (005 not edited).
 - **Catalogue**: TC-005, TC-010, the 2(i) and 2(k) rows; `spec/coverage-index.md`.
 - **Brain** (each read before editing; `brain/components/<component>.md` lists every document claiming the component):

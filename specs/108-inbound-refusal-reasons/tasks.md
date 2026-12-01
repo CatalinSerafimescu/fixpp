@@ -6,7 +6,7 @@ description: "Task list for 108-inbound-refusal-reasons"
 
 **Input**: the Gate-A-converged bundle `specs/108-inbound-refusal-reasons/` (head `0e569f6d`, "Gate A converged (loop 2
 round 3)"): spec.md (US1 to US7, FR-001 to FR-026, SC-001 to SC-010, the class table, defaults D-1 to D-23, Out of scope
-F-1 to F-8), plan.md (Summary, Constitution Check, Project Structure, "B&L and brain", "## Gate A"), research.md (F-1 to
+F-1 to F-9), plan.md (Summary, Constitution Check, Project Structure, "B&L and brain", "## Gate A"), research.md (F-1 to
 F-18, D1 to D19, Supersession, Risks R1 to R7), data-model.md (E-1 to E-16), contracts/inbound-refusal-reasons-108.md
 (C-1 to C-8, C-9's class table with its cells and kinds, C-9a's precedence grid and pair table) and quickstart.md
 (§1 censuses, §2 RED on the base, §3 cells by step, §4 mutants M-1 to M-54, §5 scope, §6 benches, §7 close-out).
@@ -233,8 +233,11 @@ assert over. Each census first shows its known positive. **Blocks every later ph
 
   Record each hit with the phase whose re-pin task owns it (the re-pin tasks below cite this list). Row 6a's census is
   not a grep: it is Phase 10's run-the-binaries method.
-- [ ] T013 [P] Census C-5, size pins: `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader)\)'
-  -- include src tests bench`. Record each pin; Phases 3, 5a, 8a, 8b and 14 grow a by-value type and re-read this list.
+- [ ] T013 [P] Census C-5, size pins (quickstart C-5; data-model E-13): `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader|ending_wait_state|peer_logout_mark)\)'
+  -- include src tests bench`, and the same for each by-value holder (`git grep -nE 'SessionConfig [a-z_]+;' -- include src`).
+  First show the known positive: the same pattern with `OffsetTable::Config` finds its pin in
+  `tests/wire/offset_table_test.cpp`. A zero for 108's types proves nothing alone; T214's full `-k 0` build is the
+  instrument of record. Record each pin; Phases 3, 5a, 8a, 8b and 14 grow a by-value type and re-read this list.
 - [ ] T014 [P] Census C-6, the too-low Logout sites (FR-018; contract C-7.2): `git grep -n 'write_too_low_text(' --
   src/session`, then each hit's enclosing function's callers, repeated until a caller writes a Logout with the text
   (`refuse_logon_with_logout_`, `send_ending_logout_`, `on_inbound_active_too_low_logout_`'s Logout) or passes it on as a
@@ -242,7 +245,9 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   `text` parameter from `on_inbound_active_out_of_sequence_`. The list of (builder caller → Logout write) pairs is the
   site manifest Phase 14's TEST_P rows follow.
 - [ ] T015 [P] The bench set (quickstart §6; research D6; S-R15): `grep -nE 'valid|scan_frame|on_inbound'
-  bench/ci-suite.txt`, each row read for its tier-2 column. Known positive: `bench/wire/validator_bench`, `paired`.
+  bench/ci-suite.txt`, each row read for its tier-2 column. Known positives: `bench/wire/validator_bench`, `paired`, and
+  S-R15's `bin/scan_frame_header_bench` and `bin/on_inbound_frame_bench`, both `no` (their local paired run is their only
+  timing evidence).
   Every row it finds is in the set Phase 19's paired run covers, `bench/wire/validate_group_bench` included (it calls
   `validator.validate()`, whose `check_fields` T049 changes; S-R37). Record the set.
 - [ ] T016 Record the targeted set (Test scope above): quickstart §3's binaries (`session_108_tests`,
@@ -633,7 +638,7 @@ record and the advance only.
   `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged` (Reject 35=3 at N with 45=7, 372=D, 371=54, 373=5, 58="bad side":
   the record written before `fromAdmin`, `fromAdmin` once with that message, NextNumIn N + 1 persisted, nothing written,
   Active) and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (a veto with `wire_required_field_missing`: Reject
-  45=N, 372=3, 373=1, NextNumIn N + 1, Active; the record asserted too). Both register an Application whose `fromApp`
+  45=N, 372=3, 373=1, exactly one Reject written (contract C-3.6), NextNumIn N + 1, Active; the record asserted too). Both register an Application whose `fromApp`
   counts calls and assert it is 0. `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin` (validating and not: `373=`
   draws Reject 372=3, 371=373, 373=4, NextNumIn N + 1, no `fromAdmin`). Add the Reject-of-Reject to T020's
   kinds. **RED-first** (base: no `fromAdmin`, no record, 35=3 exempt from the gate).
@@ -673,8 +678,8 @@ record and the advance only.
 - [ ] T068 [US2] `src/session/session.cpp`, `include/fixpp/session/session.hpp`, `src/log/format_registry.cpp`
   (data-model E-7 steps 1 to 5; spec D-19, D-20): at E-1 step 13 one parse through `parse_and_dispatch_` over the inbound
   parse buffer, whose callback writes the record (one `FIXPP_SLOG` at `warn`, format string registered, within
-  `k_max_args`: 45, 371, 373 and Text's length by `from_u64`, absent or non-numeric read as 0; 372 and Text by
-  `from_inline`) and then, in Active with an Application, returns `fromAdmin`'s answer; else success. A failed parse writes
+  `k_max_args`: 45, 371 and 373 by `from_u64` when present and numeric, by an empty `from_inline` when absent and by
+  `from_inline` (first 15 bytes) when not numeric; Text's length by `from_u64`; 372 and Text by `from_inline`) and then, in Active with an Application, returns `fromAdmin`'s answer; else success. A failed parse writes
   the record with every field absent and Text's length 0, and closes the session (the late-parse close,
   `close_on_late_parse_failure_`, 093 contract C-3 I-4) only in Active with an
   Application. A veto goes to `on_inbound_active_from_admin_failed_` (persist, then the Reject: 45 = this frame's 34,
@@ -1232,7 +1237,9 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
 - [ ] T140 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Census C-4 (#745's blast radius; SC-007; research R3), not a grep: in `$M` at `H14` apply E-11's
   refusal, build the targeted set plus every binary whose sources open a `Session` directly (re-derive:
   `git grep -lE 'Session::open|\.open\(\)' -- tests` mapped to their binaries), run them, and list every cell that fails on
-  `clock_not_set`. Prove the run can report: a seeded clockless cell must be listed. Revert `$M`. In `$T` give each listed
+  `clock_not_set`, or whose output carries the census build's marker line (the refusal writes one, so a cell that ignores
+  `open()`'s result and still passes is listed too; quickstart C-4). Prove the run can report: a seeded clockless cell
+  that ignores `open()`'s result must be listed. Revert `$M`. In `$T` give each listed
   cell a clock and, where Guard (3) now runs, a fresh SendingTime.
 
 ### Implementation
@@ -1251,7 +1258,7 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
 **Purpose**: the C-ABI bump (behaviour only), every record the PR carries, and the follow-up issues, before the Polish
 phases read them.
 
-- [ ] T143 **(orchestrator)** FR-024: file follow-ups F-1 to F-8 (spec "Out of scope") as fixpp issues, each with
+- [ ] T143 **(orchestrator)** FR-024: file follow-ups F-1 to F-9 (spec "Out of scope") as fixpp issues, each with
   labels chosen from `gh label list` at creation, each folded into an existing batch of PARENT
   `research/G19-fix-fpml-iso20022/phases/phase-4/issue-batches.md` (owner rule: no new batch ID), placed in that file's
   table and its batch section. F-4 is filed only if the plan's reading that the acceptor's Logon SendingTime Reject
@@ -1271,7 +1278,13 @@ phases read them.
 - [ ] T145 Final reading of `Refusal108.FixppPair_NoRejectOfOwnReject` at the head with every Reject kind the
   phases added (the gate's 4, 5, 6, 1; 9; 10; 11; 13 and 14; the veto's mapped reason and 99; the Reject-of-Reject; the
   GapFill and Reset-mode vetoes; stage 1's 1, 4, 6; the BusinessMessageReject 380=3): GREEN on every BeginString and the
-  FIX50SP2-over-FIXT11 case (SC-010). A kind missing from the cell goes to the orchestrator.
+  FIX50SP2-over-FIXT11 case (SC-010). Re-derive the kinds from census C-1 at the head (each Reject call site's reason is
+  one kind) and check the list above against it. A kind missing from the cell goes to the orchestrator.
+- [ ] T145a **(orchestrator)** QuickFIX C++'s answer per class-table row (spec "What fixpp does today, as one class"):
+  for every row whose Authority cell names neither QuickFIX C++ nor a recorded departure, read C++'s answer for the same
+  frame in PARENT `reference-engines/quickfix-cpp/src/C++/Session.cpp` at the checkout the spec cites, and record it in
+  the evidence file. A row where fixpp differs gains a row of the spec's "New departures from QuickFIX" list before
+  T146 writes the B&L table.
 - [ ] T146 `spec/behaviors-and-limitations.md` (the **live** file only) and `spec/behaviors-and-limitations-closed.md`
   (plan "B&L and brain"; spec "B&L and catalogue delta"; FR-023). Re-grep each id in the live file before editing it.
   - **Close** (move to the closed file): `L-075-1`, `L-509-1`.
@@ -1281,15 +1294,15 @@ phases read them.
   - **New, a 108 section**: B-108-1 (the class and every C-9a pair whose answer moves, with its witness), B-108-2 (the
     inbound Reject's record, its parse on every path, the 15-byte Text with its length, the late parse failure's close
     only where `fromAdmin` was owed, the veto), B-108-3 (the 1409 option and its surfaces, and T135's fit
-    result if it can overflow), B-108-4 (C-ABI 1.20); the departures table the plan lists; the disclosures (the
+    result if it can overflow), B-108-4 (C-ABI 1.20); the departures table the spec lists ("New departures from QuickFIX", the one source FR-023 names; the plan points to it); the disclosures (the
     Reject-of-Reject exchange non-amplifying and unbounded while both applications veto; `build_logout`'s mangled symbol
     and `sizeof(SessionConfig)` change, so a pre-release C++ consumer rebuilds). Each row cites its witness cells (names
     checked against the head binaries' `--gtest_list_tests`) and, where a limitation stays open, its follow-up issue
     (T143).
 - [ ] T147 `spec/coverage-index.md` (S-R25; constitution VI §4, §5; plan Constitution Check VI row, NOT YET MET): add a
-  DocAbbrev for the FIX TagValue Encoding document (for example `FIX-TV`) to the registry with rows for §4.2.5 and §4.3.2,
+  DocAbbrev for the FIX TagValue Encoding document (`FIX-TV`, S-R25) to the registry with rows for §4.2.5 and §4.3.2,
   and the owed FIX-SL (§9.6, §11.11, §11.12 and the 1409 note), FIX44-V1 (Tag=Value syntax) and FIX44-V2 (test cases 2i,
-  2k, 7, 14d to 14f) entries the spec's Normative References list as owed. This lands before the catalogue rows of
+  2k, 7, 14d to 14f) and FIX-TC §4.1 (Applicability) entries the spec's Normative References list as owed. This lands before the catalogue rows of
   T229; record VI as MET in the evidence.
 - [ ] T148 `brain/components/session.md`, `brain/components/inbound-message-path.md`, `brain/components/wire.md`,
   `brain/components/errors.md`, `brain/components/c-api.md`, `brain/components/config.md`,
@@ -1484,10 +1497,12 @@ nothing.
   the head first; `bench/wire/validate_group_bench` is in the set, S-R37), run base-against-candidate on one machine, A-B-A-B, min-per-tree, both trees built `linux-clang-release`
   at equal-length paths (pad the base path; `cmp` the `.text` sizes), before the first labelled push. Record each
   benchmark's delta for the PR body. A slowdown over +5 % goes to the PR thread for the owner's ratification (R-W1-4 form;
-  §VIII.2's recorded approval). `bench/ci-suite.txt` is unchanged.
+  §VIII.2's recorded approval). Record too the replay path's bound: the scan bench's delta times the scan calls per
+  replayed frame (research D6). `bench/ci-suite.txt` is unchanged.
 - [ ] T206 `tests/alloc_guard/test_544_run_thread_windows.cpp`, `tests/alloc_guard/CMakeLists.txt` (research D16; plan
   Constraints): a Release mallocnesia window for an in-sequence inbound Reject in Active with an accepting `fromAdmin` (the
-  record included), and one for the same frame on a session with no Application (the record-only parse), beside
+  record included), one for the same frame on a session with no Application (the record-only parse), and one for an
+  in-sequence GapFill (123=Y) with sequence validation on and an accepting `fromAdmin`, beside
   `alloc_guard_544_wa_active_heartbeat_mallocnesia` and in its registration's form (a row of the `_b35_rig_cells` list,
   so the registration gives it the `mallocnesia` label and its verdict properties; then label `108` appended under
   `if(TEST …)`, as the 101 and 103 windows append theirs), each with a known positive planted at the window's tail. In a Linux Release tree on `/mnt/wsl/fixppbuild`: run the known positive
@@ -1500,8 +1515,9 @@ nothing.
 - [ ] T207 `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`, `tests/fuzz/fuzz_wire_validator.cpp` and their corpus
   directories (re-derive the harnesses that reach the scan: `git grep -l scan_frame_header -- tests/fuzz`): the scan
   harness asserts `first_empty_tag` names an empty field whenever it is set and that each presence bit is set exactly when
-  the frame carries that tag before any fault; both corpora gain frames with empty values in and out of the excluded tags
-  and malformed values (Article VII §7). Prove the invariant can fire: a seeded violation in `$M` must crash the harness.
+  the frame carries that tag before any fault; the validator harness asserts that a `wire_field_value_empty` result names
+  a field whose value is empty and a `wire_invalid_field_format` result one whose value is not (research D6); both corpora gain frames with empty values in and out of the excluded tags
+  and malformed values (Article VII §7). Prove each invariant can fire: a seeded violation in `$M` must crash its harness.
   Run each corpus, then a fuzz run of at least 10 minutes per harness (Article VII §7), under `linux-clang-asan` with
   `FIXPP_BUILD_FUZZ=ON`; record each run's duration and executions.
 
@@ -1583,11 +1599,11 @@ One build or ctest at a time throughout.
 - [ ] T223 **(orchestrator)** `/speckit-verify 108-inbound-refusal-reasons` (Article XVII §8): targeted only, plus the ONE full
   ctest of T214. It writes `.specify/decisions/108-inbound-refusal-reasons-verify.md`. As the last actions before
   any labelled push, re-run T209, T218, T219, T217 and T222.
-- [ ] T224 **(orchestrator)** Before merge: every follow-up F-1 to F-8 that T143 filed exists, carries its
+- [ ] T224 **(orchestrator)** Before merge: every follow-up F-1 to F-9 that T143 filed exists, carries its
   labels, and is placed in PARENT `issue-batches.md` (FR-024); the S3 row of that file names the PR.
 - [ ] T225 **(orchestrator)** The PR body, written before the gate labels and before CI runs (an edited body re-queues the
   matrix). It states: C-ABI 1.20 BREAKING (behaviour only) with its `version.h` entry; `build_logout`'s symbol and
-  `sizeof(SessionConfig)` change; the bench deltas (T205); the `local build` line (T214); the Gate A
+  `sizeof(SessionConfig)` and `Session`'s layout change; the bench deltas (T205); the `local build` line (T214); the Gate A
   outcome and, after it, the Gate B outcome; the owner-review flags of S-R1 to S-R37 (D-8 flagged specifically, S-R14);
   #727's verdict; the closing keywords for #612, #684, #694, #734, #738, #745, and #727 (fixed, or refuted by its cell).
   `closingIssuesReferences` is read back: a keyword fires inside a negation, in the body and in commit messages, so no
@@ -1812,7 +1828,7 @@ One build or ctest at a time throughout.
 
 ## Implementation strategy
 
-1. **MVP**: Phases 1 to 3. Every Reject is shaped by the session dictionary and no Reject carries an implicit 3; vetoes and
+1. **MVP**: Phases 1 to 3. Every Reject is shaped by the judging table (the validate gate's for MsgType 3) and no Reject carries an implicit 3; vetoes and
    unsupported MsgTypes carry their FIX reason. Checkpoint: SC-005.
 2. **US1 complete**: Phases 4a, 4b, 5a and 5b (TC 14 on both session kinds and the empty value's precedence); 4a and 5a
    commit the cells and re-pins RED, 4b and 5b the code that turns them GREEN (S-R38).

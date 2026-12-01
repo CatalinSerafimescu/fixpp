@@ -69,7 +69,7 @@ old answer is re-pinned in the commit before the code, and named in tasks.
 - Row 6a (an absent 49 or 56 → Reject 1, FR-026): not a grep, since a frame builder can omit a field in many ways.
   Run the touched session binaries with step 5c in place (C-4's method) and read every cell that fails having sent a
   frame without 49 or 56. Prove the run can report: seed one cell that omits 56 on a session without a validator; the
-  run must list it.
+  run must list it. The seed is removed before the census's result is recorded.
 - FIXT11's 1409 values (research D12): `git grep -nE 'FIXT11' -- tests/dictionary tests/wire tools`, each hit read for a
   per-file count or an enumeration pin. Known positive: `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row.
 - The C ABI error map: `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
@@ -78,9 +78,16 @@ old answer is re-pinned in the commit before the code, and named in tasks.
 
 **C-4, #745's blast radius (SC-007).** Not a grep: build the touched test binaries with E-11's refusal in place and
 run them; every cell that fails on `clock_not_set` opened a clockless Session; give it a clock and, where Guard (3)
-now runs, a fresh SendingTime. Repeat until clean.
+now runs, a fresh SendingTime. Repeat until clean. A cell that ignores `open()`'s result could still pass, so in the
+census build the refusal also writes one marker line to stderr, and every cell whose output carries it is listed
+whether it passed or not. Prove the run can report: seed one cell that opens a Session with no clock and ignores
+`open()`'s result; the run must list it. Remove the seed and the marker before the result is recorded.
 
-**C-5, size pins.** `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader)\)' -- include src tests bench`.
+**C-5, size pins.** Data-model E-13's recipe: `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader|ending_wait_state|peer_logout_mark)\)' -- include src tests bench`,
+and the same for each by-value holder of a type that grows (re-derive: `git grep -nE 'SessionConfig [a-z_]+;' -- include src`).
+Known positive for the grep's form: the same pattern with `OffsetTable::Config` finds its pin in
+`tests/wire/offset_table_test.cpp`; a run that misses it is broken, and a zero for 108's types proves nothing on its
+own. The instrument of record is the full `-k 0` build of T214, where a pin the grep misses fails to compile.
 
 **C-6, too-low Logout sites (FR-018; contract C-7.2).** A caller census, not a phrase grep (the phrase has hits only
 where the text is built). (1) `git grep -n 'write_too_low_text(' -- src/session`; (2) for each hit's enclosing
@@ -116,13 +123,15 @@ no row, or a row with no entry, fails the census.
 | Dictionary (FIXT11's 1409) | the `dictionary` label's binaries | `ctest -L dictionary` |
 | Session (E-1 to E-9) | `session_108_tests` (new, labels `session;108`, in the 105 bucket shape) | `ctest -L 108 --no-tests=error` |
 | Re-pinned | `session_pure_tests`, `session_inbound_poss_dup_validation`, `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`, `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`, and every binary C-3 names | by binary |
-| Allocation (D16) | `test_544_run_thread_windows` (Release): the accepting-`fromAdmin` window and the no-Application window | its ctest entries |
+| Allocation (D16) | `test_544_run_thread_windows` (Release): the accepting-`fromAdmin` window, the no-Application window and the GapFill window | its ctest entries |
 | Fuzz (D6, D5) | `fuzz_session_recovery_admin_parse` (the scan) and `fuzz_wire_validator` (the validator) | each corpus run |
 | Python | the Python suite (behaviour only) | as the repository runs it |
 
 ## 4. Mutants (in a scratch copy, never in the PR's worktree)
 
-Each turns at least one named cell RED; a mutant whose reconfigure or build failed proves nothing.
+Each turns at least one named cell RED; a mutant whose reconfigure or build failed proves nothing. That is detected by
+the reconfigure's and the build's exit codes (each must be 0) and by the binary's freshness (built after the mutant's
+edit), checked before the run.
 - **M-1** restore 35=3's exemption at the validate gate → `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin`.
 - **M-2** reinstate an implicit 3 in `inbound_reject_best_effort_leaf_` → `Refusal108.LogoutVeto_RejectCarriesReason`.
 - **M-3** map default back to 3 → `Refusal108.AdminVeto_UnmappedError_Reason99` and `ValueChecks108.ReasonMap_FormatIs6_Default99`.
@@ -269,7 +278,11 @@ non-validating instances).
   censuses and the re-pins add; tasks.md's targeted-set task records the set and each phase extends it.
 - **Sanitizers, targeted only**: `linux-clang-asan` and `linux-clang-ubsan` on that recorded set and the fuzz
   harnesses' corpus runs; `linux-clang-tsan` on the session binaries of that set (the identity wait and the GapFill
-  dispatch run on the strand with the liveness loop). No `windows-msvc-asan` (no MSVC-specific path).
+  dispatch run on the strand with the liveness loop), the window and identity cells (`IdentityWait_*`, `Identity_*`,
+  `OwnLogoutOnWire_*`, `Precedence_OwnLogoutOnWire`) also run by binary with `--gtest_repeat=50` (not ctest's
+  `--repeat`, which repeats the whole grouped binary). No `windows-msvc-asan`: the diff has no MSVC-specific path
+  (re-derive at the head: `git diff origin/main...HEAD -- src include` read for `_MSC_VER`, `_WIN32` or `<windows.h>`);
+  a hit makes the lane necessary.
 - **GCC**: `linux-gcc-release` build of the touched targets.
 - **MSVC (Tier 2), `-k 0` before the first labelled push**, in the shared sandbox under its lock: `fixpp`,
   `fixpp_capi`, every binary of the recorded targeted set as the last phase extended it, every bench the §6 recipe
@@ -284,11 +297,15 @@ non-validating instances).
 
 The set is derived, not listed: `grep -nE 'valid|scan_frame|on_inbound' bench/ci-suite.txt`, each row read for its tier-2
 column. Known positive: `bench/wire/validator_bench`, `paired` (CI times it on the labelled push, so its local run must
-come first). Every row found is run paired base-against-candidate on one machine, A-B-A-B, min-per-tree, both trees
+come first); and S-R15's merge-condition benches, `bin/scan_frame_header_bench` and `bin/on_inbound_frame_bench`, both
+tier-2 `no`. For every `no` row (those two and `bench/wire/validate_group_bench` among them) this local run is the only
+timing evidence. Every row found is run paired base-against-candidate on one machine, A-B-A-B, min-per-tree, both trees
 built `linux-clang-release` at equal-length paths (pad the base path), before the first labelled push.
 `bench/wire/validate_group_bench` is among them and runs in 108's paired run: it calls `validator.validate()`, whose
 `check_fields` D5 changes, and §VIII.2's budget is measured against 108's own merge-base. Report each benchmark's delta
-in the PR body; a slowdown over +5 % needs §VIII.2's recorded approval by someone other than the author.
+in the PR body, with the replay path's bound (the scan bench's delta times the scan calls per replayed frame, research
+D6). A slowdown over +5 % goes to the PR thread for the owner's ratification (S-R15, R-W1-4 form), which is §VIII.2's
+recorded approval by someone other than the author.
 `bench/ci-suite.txt` is unchanged (no new bench binary).
 
 ## 7. Close-out checks
@@ -298,7 +315,7 @@ in the PR body; a slowdown over +5 % needs §VIII.2's recorded approval by someo
 - `include/fix/c_api/version.h`'s 1.20 entry, the observers' 1.20 clauses in `session.h`, `tools/capi_freeze.sha256`
   regenerated, `FIXPP_C_ABI_VERSION_MINOR` = 20 (re-read `version.h` after merging `origin/main`: if W2 merged first,
   take the next minor).
-- FR-024: follow-ups F-1 to F-8 filed as labelled issues, folded into existing batches.
+- FR-024: follow-ups F-1 to F-9 filed as labelled issues, folded into existing batches.
 - Catalogue: TC-005, TC-010, the 2(i)/2(k) rows; `spec/coverage-index.md`.
 - #727 closed by the PR (fix) or by its refuted cell; #612, #684, #694, #734, #738, #745 by the PR. Check
   `closingIssuesReferences` before merging (a closing keyword fires inside a negation).
