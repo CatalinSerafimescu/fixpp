@@ -363,32 +363,32 @@ unmapped), the reason travels with 107's mark to its claim, and an unsupported M
   372=1, 373=5, no 371, no Heartbeat, NextNumIn N + 1, Active) and `Refusal108.AdminVeto_UnmappedError_Reason99` (373=99
   on FIX.4.4; on FIX.4.2 and FIX.4.3 no 373 and Text naming the reason). Add the 99 instance to T019 and the
   veto Reject to T020's kinds. **RED-first** (base: 373=3).
-- [ ] T032 [US1] Same file (rows 25, 26): `Refusal108.LogoutVeto_RejectCarriesReason` (a Logout vetoed with
+- [ ] T032 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (rows 25, 26): `Refusal108.LogoutVeto_RejectCarriesReason` (a Logout vetoed with
   a named error: the best-effort Reject's 373 is the mapped reason) and `Refusal108.MarkVeto_OwedRejectCarriesReason` (a
   too-high Logout vetoed with a named error, its mark claimed later by another frame's ending: the owed Reject carries
   that reason, after the Logout as 107 R27/R28 route it). **RED-first** (base: 373=3).
-- [ ] T033 [US1] Same file (row 19; FR-015; C-3.5): `Refusal108.SequenceResetVeto_DerivedReason_NotApplied`:
+- [ ] T033 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (row 19; FR-015; C-3.5): `Refusal108.SequenceResetVeto_DerivedReason_NotApplied`:
   a Reset-mode SequenceReset vetoed with a named error: the reset not applied, NextNumIn not consumed, the Reject's 373 the
   mapped reason. **RED-first** (base: 373=3).
-- [ ] T034 [US1] Same file (row 23; FR-007; C-5.1; User Story 1 scenario 7): `Refusal108.Unsupported_Undefined_Reason11`
+- [ ] T034 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (row 23; FR-007; C-5.1; User Story 1 scenario 7): `Refusal108.Unsupported_Undefined_Reason11`
   (no Application; a MsgType the judging dictionary does not define: Reject 373=11, no 371),
   `Refusal108.Unsupported_Defined_Bmr380Is3` (defined, FIX.4.2 and above, FIXT.1.1 included: 35=j, 45, 372, 380=3) and
   `Refusal108.Unsupported_Fix41_TextReject` (below FIX.4.2: a Reject, Text "Unsupported message type", C-1's shape); each
   consumed and persisted. Add 11 and the BusinessMessageReject to T019 and T020. **RED-first** (base:
   373=3).
-- [ ] T035 [US1] Same file (rows 24a, 24b; C-5.2; spec D-12): `Refusal108.DupLogonNoApplication_Reason99` (373=99
+- [ ] T035 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (rows 24a, 24b; C-5.2; spec D-12): `Refusal108.DupLogonNoApplication_Reason99` (373=99
   on FIX.4.4; Text "Other", no 373, on FIX.4.2 and FIX.4.3): **RED-first** (base: 373=3). Row 24a: the cell
   `git grep -n DupLogon -- tests` finds with an Application registered, or if none, new
   `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`: **pin** (base: delivered to `fromApp`). Read
   `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (`tests/session/fsm_matrix_witness_test.cpp`) as a
   **pin**: it counts one Reject and stays Active, unmodified.
-- [ ] T036 [US1] Row 28 pin, unmodified: `ApplicationBusinessReject.FromAppReject_EmitsBusinessMessageReject_NotSessionReject`
+- [ ] T036 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 28 pin, unmodified: `ApplicationBusinessReject.FromAppReject_EmitsBusinessMessageReject_NotSessionReject`
   (`tests/session/test_application_business_reject.cpp`; the `fromApp` veto keeps BusinessMessageReject 380=0, spec D-1).
-- [ ] T037 [US1] Commit (`C2`). Read T031 to T036 on `$B`; record kinds, reasons and counts.
+- [ ] T037 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C2`). Read T031 to T036 on `$B`; record kinds, reasons and counts.
 
 ### Re-pins (before the code)
 
-- [ ] T038 [US1] The cells T012's "rows 17, 19, 23, 25, 26 (373=3)" and "row 24's no-Application leg"
+- [ ] T038 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 17, 19, 23, 25, 26 (373=3)" and "row 24's no-Application leg"
   sub-lists found (known positive: `tests/session/test_admin_emit_toadmin_coverage.cpp`'s 373=3 discriminator), re-pinned
   to the mapped reason, 11, 380=3 or 99. Each re-pin is listed with its binary and filter.
 
@@ -397,18 +397,18 @@ unmapped), the reason travels with 107's mark to its claim, and an unsupported M
 - [ ] T039 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (research D3; FR-006; SC-005): remove
   the reasonless `emit_session_reject_` overload; `inbound_reject_best_effort_leaf_` takes a `reason` with no default;
   every call site T009 listed names its 373.
-- [ ] T040 [US1] Same files (data-model E-5; research D2, D4; C-3.1): `on_inbound_active_from_admin_failed_` writes
+- [ ] T040 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-5; research D2, D4; C-3.1): `on_inbound_active_from_admin_failed_` writes
   `wire_error_to_session_reject_reason(cb_r.error())` (not for `app_callback_threw`), no 371, C-1.2's Text;
   `peer_logout_mark` gains a veto reason *(proposed `veto_reason`)* set with `vetoed`; the owed record's `reject` outcome
   gains the same beside `ref`; every claim site passes it to `inbound_reject_best_effort_leaf_`. 107's routing (which
   Rejects are written, when) is unchanged. The Reset-mode veto in `on_inbound_active_sequence_reset_` passes the mapped
   reason, and its comment that says the reset is applied is corrected (FR-015). Re-read T013 for the
   `Session` layout.
-- [ ] T041 [US1] Same files (data-model E-9; research D10): `on_inbound_active_unsupported_` per E-9's table, judged by
+- [ ] T041 [US1] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-9; research D10): `on_inbound_active_unsupported_` per E-9's table, judged by
   the session dictionary or, on FIXT, the frame's route; `build_inbound_business_reject_` gains the BusinessRejectReason,
   the `fromApp` veto passing 0; 35=A in Active with no Application draws 99. The comment "reason=3 unsupported message
   type" (019) names "108 D10 supersedes 019 …".
-- [ ] T042 [US1] At the head: `ctest -L 108` and every binary of T038 GREEN; T009 re-run at
+- [ ] T042 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T038 GREEN; T009 re-run at
   the head shows no call site passing 3 and no implicit reason (SC-005). Comment-claim check. Commit `H3`; `codegraph
   sync`.
 
@@ -443,20 +443,20 @@ their filters.
   and 14f (`7=X` on a ResendRequest: 6, 371=7; `43=X`: 6, 371=43), each asserting 45, 371, 372, 373, 58 and NextNumIn.
   **RED-first** for 14d and 14f; the 14e sub-case is a **pin** (base: 5). Add the 4 and 6 instances to T019 and
   T020.
-- [ ] T045 [US1] Same file. Create `Refusal108.Precedence_EmptyValue` (contract C-9a "Pairs"), a TEST_P whose
+- [ ] T045 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`. Create `Refusal108.Precedence_EmptyValue` (contract C-9a "Pairs"), a TEST_P whose
   parameter is the pair row and the session kind; this task instantiates the **validating** kind (the empty field a
   String-type or Boolean one, e.g. `58=`) for the rows at the in-sequence and admin leaves: E1 (`…/SendingTime`), E2 (`…/CompId`, an Active and a LogonReceived instance), E3 (`…/ResetSequenceReset`), KS (`…/KnobOffResetSequenceReset`), E10 (`…/GapFill`), KG (`…/KnobOffGapFill`), E11 (`…/TestRequest`), E12 (`…/HeartbeatEmpty112`), E12m (`…/HeartbeatMismatchedTestReqId`), E13 (`…/ResendRequest`), E14 (`…/UnsupportedNoApplication`), E15 (`…/LogonNoApplication`), E16 (`…/LogonWithApplication`), E17 (`…/LogonReceived`). Each row sends
   its pair's frame, asserts the pair's "After" and "NextNumIn after" cells, and asserts the "Today" reading does not
   occur. **RED-first** (base: each pair's "Today" cell).
 - [ ] T046 [US1] Same file, the same TEST_P's validating instances at the sequence leaves (10a to 10p): E4 (`…/MsgSeqNumZero`), E5 (`…/TooHigh`), E5a (`…/TooHighHeartbeatPendingTestRequest`, an `answers` and an `earlier` instance), E5m (`…/TooHighHeartbeatMismatchedTestReqId`), E5b (`…/TooHighResendRequest`), E6 (`…/PossDupStage1`, an empty, an absent and an unparseable 122 instance), E6a (`…/PossDupOrigSendingTimeLater`), E7 (`…/TooLow`), E8 (`…/TooLowPossDup`, `…/TooHighPossDupResendOutstanding`, `…/KnobOffPossDup`), E8b (`…/PossDupApplication`), E9 (`…/TooHighResendOutstanding`), E9a (`…/HeartbeatEmpty112ResendOutstanding`, an `answers` and an `earlier` instance), E9b (`…/TooHighResendRequestResendOutstanding`), E9m (`…/HeartbeatMismatchedTestReqIdResendOutstanding`), E9n (`…/HeartbeatNoPendingResendOutstanding`), K1 (`…/KnobOffHeartbeatEmpty112`, an `answers` and an `earlier` instance), K1m (`…/KnobOffHeartbeatMismatchedTestReqId`), K1n (`…/KnobOffHeartbeatNoPending`), K2 (`…/KnobOffDelivery`), K2n (`…/KnobOffNoApplication`), E18 (`…/Overflow`).
   **RED-first** (base: each pair's "Today" cell).
-- [ ] T047 [US1] Commit (`C3`). Read T043 to T046 on `$B` (`wire_dict_tests` filtered to
+- [ ] T047 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C3`). Read T043 to T046 on `$B` (`wire_dict_tests` filtered to
   `*ValueChecks108.*`; `session_108_tests` filtered to `*Tc14_Validating*:*Precedence_EmptyValue*Validating*`, the
   instance names the implementer chose). Record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T048 [US1] The cells T012's "rows 4, 4b" sub-list found on validating sessions (known positives
+- [ ] T048 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 4, 4b" sub-list found on validating sessions (known positives
   `ValidatorEnumDomain.EmptyValueStringAcceptsViaBypassedEnumCheck` and
   `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm`, `tests/wire/validator_enum_domain_test.cpp`), the
   vectors of `tests/wire/conformance/w014_validate.csv` whose expected reason moves, the validating arm of
@@ -475,7 +475,7 @@ their filters.
   (required fields, groups) are unchanged (spec D-17). Keep the hunks inside `check_fields`, `check_field_type` and
   `validate_field` (W2 edits `consume_group` and `validate_group_level`; plan "Merge order"). Comments: "108 D5 supersedes
   101 D2's membership-first walk" and "… supersedes 075's type arm and enum arm both → 5".
-- [ ] T050 [US1] At the head: `ctest -L 108`, `wire_dict_tests`, `wire_pure_tests` and every binary of
+- [ ] T050 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `wire_dict_tests`, `wire_pure_tests` and every binary of
   T048 GREEN; T045 and T046's validating instances GREEN. Comment-claim check. Commit
   `H4`; `codegraph sync`.
 
@@ -497,26 +497,26 @@ rule C, the frame not processed; a Logout is exempt.
   over FIX.4.2, FIX.4.4, FIXT.1.1; User Story 1 scenario 5: the same Reject as the validating 14d, the order not
   delivered) and `Refusal108.Row4b_FirstEmptyInWireOrder` (two empty fields: 371 names the first). **RED-first** (base:
   accepted and processed).
-- [ ] T052 [US1] Same file: `Refusal108.Row4b_LogoutExempt` (a Logout with an empty field on a session
+- [ ] T052 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Row4b_LogoutExempt` (a Logout with an empty field on a session
   without a validator is processed as a Logout per 107): **control** (base: processed as a Logout; teeth M-22).
   `Refusal108.Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout` (class row 4's 35=5 half, FR-009, F-5):
   **pin** (base: processed as a Logout; teeth M-18).
-- [ ] T053 [US1] Same file (S-R17; C-2.4): `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35` (Reject 4,
+- [ ] T053 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R17; C-2.4): `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35` (Reject 4,
   371=35, no 372, consumed at the expected number): **RED-first** (base: dispatched by an empty MsgType, no Reject 4).
   `Refusal108.EmptyMsgType_Validating_Reason11`: **pin** (base: Reject 11, no 371).
-- [ ] T054 [US1] Same file (class row 2; spec D-7; quickstart §2.3): `Refusal108.Row2_PairFaultKeepsReason5` (an
+- [ ] T054 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 2; spec D-7; quickstart §2.3): `Refusal108.Row2_PairFaultKeepsReason5` (an
   empty Length followed by a non-empty Data: 092's 373=5, 371 = the Length): **pin** (base: 5). *(proposed)*
   `Refusal108.Scan_EmptyLengthAndEmptyData_ReadWithoutFault` (`95=<SOH>96=<SOH>` is read without a fault, so it reaches the
   field checks and draws 4 like any empty value): its base half (no fault, the frame reaches dispatch) confirms F-5
   before D-7's code relies on it.
-- [ ] T055 [US1] Same file: instantiate `Refusal108.Precedence_EmptyValue`'s **non-validating** kind for every row of
+- [ ] T055 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: instantiate `Refusal108.Precedence_EmptyValue`'s **non-validating** kind for every row of
   T045 and T046 (E2's instance with an absent 56 and an empty field is 5b × 5c). **RED-first**
   (base: each pair's "Today" cell).
-- [ ] T056 [US1] Commit (`C4`). Read T051 to T055 on `$B`; record kinds, reasons, counts.
+- [ ] T056 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4`). Read T051 to T055 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T057 [US1] The cells T012 found that move on a session without a validator: the "rows 4, 4b"
+- [ ] T057 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012 found that move on a session without a validator: the "rows 4, 4b"
   sub-list's non-validating hits (`tests/capi` included: a C session is non-validating by default); the non-validating
   empty arm of `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (`7=` → 4;
   `7=X` still answered as 7=1, B-103-5); the "empty MsgType" sub-list's hits; and the non-validating side of the
@@ -537,7 +537,7 @@ rule C, the frame not processed; a Logout is exempt.
   35=A, then the shaped Reject). It sits at the validate gate's position; Phase 8 moves the BeginString check ahead of
   both. The comment of `answer_resend_request_` on an empty 7 names "108 FR-001/FR-004 supersedes 103 …" (research
   "Supersession").
-- [ ] T060 [US1] At the head: `ctest -L 108` and every binary of T057 GREEN; every
+- [ ] T060 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T057 GREEN; every
   `Refusal108.Precedence_EmptyValue` instance GREEN. Comment-claim check. Commit `H5`; `codegraph sync`.
 
 **Checkpoint**: US1 complete: TC 14 on both session kinds; the empty value's precedence pairs witnessed.
@@ -563,27 +563,27 @@ record and the advance only.
   counts calls and assert it is 0. `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin` (validating and not: `373=`
   draws Reject 372=3, 371=373, 373=4, NextNumIn N + 1, no `fromAdmin`). Add the Reject-of-Reject to T020's
   kinds. **RED-first** (base: no `fromAdmin`, no record, 35=3 exempt from the gate).
-- [ ] T062 [US2] Same file (S-R29, S-R30; C-8.4): `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength` (a Text
+- [ ] T062 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R29, S-R30; C-8.4): `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength` (a Text
   longer than 15 bytes: the record holds its first 15 bytes and its full length), `Refusal108.InboundReject_NoApplication_Logged`
   (TEST_P: Active with no Application, and LogonReceived: the record and the advance, nothing delivered) and
   `Refusal108.InboundReject_LateParseFailure_RecordFieldsAbsent` (TEST_P: no Application, the record with its fields
   absent and the session up; an Application in Active, the record then 092 C-6's close; the rig of
   `TooLowPeerLogout107.LateParseFailure_NoReset`). The record is read through the session logger's test sink. **RED-first**
   (base: no record).
-- [ ] T063 [US2] Same file (class row 7; User Story 2 scenario 4; C-3.3): `Refusal108.InboundReject_SendingTimeChecked`
+- [ ] T063 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 7; User Story 2 scenario 4; C-3.3): `Refusal108.InboundReject_SendingTimeChecked`
   (an inbound Reject at N with a SendingTime outside the bound: Reject 373=10, 371=52, then the Logout, as for any other
   MsgType): **RED-first** (base: 35=3 exempt). `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10` (row 7's 35=5
   half, F-5): **pin** (base: processed, no Reject 10; teeth M-18).
-- [ ] T064 [US2] Same file. `Refusal108.Precedence_InboundRejectStale52` (TEST_P; contract C-9a pairs; teeth M-30),
+- [ ] T064 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108.Precedence_InboundRejectStale52` (TEST_P; contract C-9a pairs; teeth M-30),
   one row per pair: R1 (`…/MsgSeqNumZero`), R2 (`…/TooHigh`), R3 (`…/PossDupStage1`, an instance per base reading), R4
   (`…/TooLow`), R5 (`…/TooLowPossDup`), R6 (`…/TooHighResendOutstanding`), R7 (`…/LogonReceived`), R8 (`…/Overflow`), R9
   (`…/GapDeadline`), RK (`…/KnobOff`), RKn (`…/KnobOffNoApplication`). Each sends a 35=3 with a stale 52 in its pair's
   shape and asserts the pair's "After" and "NextNumIn after". **RED-first** (base: each pair's "Today" cell).
-- [ ] T065 [US2] Commit (`C5`). Read T061 to T064 on `$B`; record kinds, reasons, counts.
+- [ ] T065 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C5`). Read T061 to T064 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T066 [US2] The cells T012's "rows 7, 18" sub-list (known positive
+- [ ] T066 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 7, 18" sub-list (known positive
   `CapiC7Witness.Row6_InboundRejectTrafficKeepsTheSessionUp`) and SC-009's recipe found, re-pinned to the inbound Reject
   being logged, delivered and checked; the cells of the "precedence pairs' later steps" sub-list that send a 35=3 with a
   stale 52. Each re-pin is listed with its binary and filter.
@@ -604,7 +604,7 @@ record and the advance only.
   Application. A veto goes to `on_inbound_active_from_admin_failed_` (persist, then the Reject: 45 = this frame's 34,
   372=3, the mapped reason); a throw is the terminal close. Step 15: persist and return; a 35=3 never reaches `fromApp`.
   No new `co_spawn`, mutex or `replay_gate` use.
-- [ ] T069 [US2] At the head: `ctest -L 108` and every binary of T066 GREEN. Comment-claim check. Commit
+- [ ] T069 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T066 GREEN. Comment-claim check. Commit
   `H6`; `codegraph sync`.
 
 **Checkpoint**: US2 complete: TC 7 witnessed; TC-005's #612 narrowing can lift (Phase 16 records it).
@@ -625,13 +625,13 @@ unchanged, Active.
   `Refusal108.GapFill_FromAdminOnce` (accepted: `fromAdmin` once, NextNumIn becomes NewSeqNo, as today) and
   `Refusal108.GapFillVeto_NewSeqNoNotApplied` (Reject 45=N, 372=4, the mapped reason; NextNumIn N + 1 persisted; AwaitingResend
   unchanged; Active). Add the GapFill veto Reject to T020's kinds. **RED-first** (base: no `fromAdmin`).
-- [ ] T071 [US4] Row 20 pin, unmodified: `InboundSequenceResetTest.NewSeqNoBelowExpectedRejects`
+- [ ] T071 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 20 pin, unmodified: `InboundSequenceResetTest.NewSeqNoBelowExpectedRejects`
   (`tests/session/test_inbound_sequence_reset.cpp`).
-- [ ] T072 [US4] Commit (`C6`). Read T070 and T071 on `$B`; record.
+- [ ] T072 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C6`). Read T070 and T071 on `$B`; record.
 
 ### Re-pins (before the code)
 
-- [ ] T073 [US4] The cells T012's "row 21" sub-list found (known positive
+- [ ] T073 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "row 21" sub-list found (known positive
   `tests/session/unparseable_frame_disposition_test.cpp`, "GapFill fromAdmin (sequence check off)"), each with its binary
   and filter.
 
@@ -642,7 +642,7 @@ unchanged, Active.
   (372=4, the mapped reason) and returns, NewSeqNo not applied and the resend state untouched; accepted:
   `apply_inbound_sequence_reset` as today. A departure from C++ (which leaves NextNumIn at the vetoed number) is recorded
   by Phase 16.
-- [ ] T075 [US4] At the head: `ctest -L 108` and T073's binaries GREEN. Commit `H7`; `codegraph sync`.
+- [ ] T075 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and T073's binaries GREEN. Commit `H7`; `codegraph sync`.
 
 ---
 
@@ -665,37 +665,37 @@ CompID. LogonReceived keeps its silent ending.
   fault: the BeginString Logout, not the gate's Reject) and its `/LogonReceived` instance (pair B2: the silent ending,
   nothing written, NextNumIn kept). **RED-first** (base: silent Disconnected; the order cell's base: the validate gate's
   Reject; B2's base: the gate's Reject, LogonReceived kept).
-- [ ] T077 [US3] Same file (S-R19): `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed` (a Logout
+- [ ] T077 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R19): `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed` (a Logout
   with `8=FIXT.1.1`: the BeginString Logout as the reply, NextNumIn advanced, the disconnect before the wait's bound with
   no peer Logout sent, its budget derived from `logout_disconnect_timeout_ms`; no `fromAdmin`, no `reset_on_logout`
   reset). **RED-first** (base: silent Disconnected; spurious-hit arm M-27).
-- [ ] T078 [US3] Same file (class row 6; TC 2(k); User Story 3 scenario 2): `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`
+- [ ] T078 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 6; TC 2(k); User Story 3 scenario 2): `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`
   (`check_comp_id` on, a Heartbeat at N with a wrong 49: Reject 45=N, 371=49, 372, 373=9, Text "CompID problem", NextNumIn
   N + 1, then a Logout whose Text names the field and the received value, the wait, the disconnect),
   `Refusal108.Tc2k_BothWrong_371Is49` and `Refusal108.IdentityLogout_ClaimsPendingMark` (FR-013: a pending too-high mark is
   claimed by the identity Logout; its owed outcome rides with it, 107 R27/R28). Add Reject 9 to T020's kinds.
   **RED-first** (base: silent Disconnected).
-- [ ] T079 [US3] Same file: `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed` (a Logout with a wrong CompID:
+- [ ] T079 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed` (a Logout with a wrong CompID:
   Reject 9, the reply Logout, the disconnect with no wait; budget as T077) and
   `Refusal108.Tc2k_SequenceResetAndLogon_NotConsumed` (TEST_P over a GapFill, a Reset-mode SequenceReset and a 35=A at N
   with a wrong 56: Reject 9, the Logout, NextNumIn kept; S-R27). **RED-first** (base: silent Disconnected; M-27).
-- [ ] T080 [US3] Same file (pairs T1, T2; User Story 3 scenario 5): `Refusal108.Order_SendingTimeBeforeCompId` (a
+- [ ] T080 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (pairs T1, T2; User Story 3 scenario 5): `Refusal108.Order_SendingTimeBeforeCompId` (a
   stale 52 and a wrong 56, Active: Reject 10 (371=52), the Logout, the wait; consumed) and its `/LogonReceived` instance
   (Reject 10, then Disconnected with no Logout). **RED-first** (base: the silent ending).
-- [ ] T081 [US3] Same file (spec D-14, S-R20): `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a
+- [ ] T081 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (spec D-14, S-R20): `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a
   pending too-high mark whose number the identity advance passes, a store whose persist suspends: one Reject 9, one Logout,
   the bound acknowledges nothing) and `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset` (`reset_on_logout` on, an
   unvetoed pending mark, a CompID failure, `close()` begun during the arm's suspension: `close()` waits for the reset).
   The suspending store is `HoldingStore`'s pattern (`tests/session/test_536_close_and_logout_wait.cpp`). **RED-first**
   (base: silent Disconnected, no reset).
-- [ ] T082 [US3] Same file *(proposed)* `Refusal108.IdentityLogout_DoesNotFit_StillDisconnected` (C-4.3's last
+- [ ] T082 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` *(proposed)* `Refusal108.IdentityLogout_DoesNotFit_StillDisconnected` (C-4.3's last
   sentence; research R4: CompIDs long enough that the identity Logout's Text does not fit: nothing written, the session
   ends Disconnected). **pin** of the ending (base: silent Disconnected); it covers the build-failure exit plan IX §1 names.
-- [ ] T083 [US3] Commit (`C7`). Read T076 to T082 on `$B`; record kinds, reasons, counts.
+- [ ] T083 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7`). Read T076 to T082 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T084 [US3] The cells T012's "rows 5, 6" sub-list found (known positive
+- [ ] T084 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 5, 6" sub-list found (known positive
   `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`'s BeginString-mismatch comment), re-pinned to the Logout,
   the wait and the disconnect (a C observer reads `fixpp_session_is_established` true during the wait). Cells that pin an
   absorption inside a wait armed from Active (`LogoutWait105.Absorbed_CompIdMismatch_ThenAppMessageAndPeerLogout`) stay
@@ -719,7 +719,7 @@ CompID. LogonReceived keeps its silent ending.
   Texts E-6 gives; step 4 the R-2 Logout arming the wait with `ending_wait_state`'s identity flag *(proposed member,
   cleared when the wait leaves `armed`)*, or for 35=5 the reply with no wait. The window reads (steps 0, 1b and the
   pre-leaf reads) are Phase 9's. Re-read T013 for `Session`.
-- [ ] T087 [US3] At the head: `ctest -L 108`, `-L 105`, `-L 107` and T084's binaries GREEN. Comment-claim
+- [ ] T087 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`, `-L 107` and T084's binaries GREEN. Comment-claim
   check. Commit `H8`; `codegraph sync`.
 
 ---
@@ -740,21 +740,21 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   each ends the wait at once with no `fromAdmin`, no reset under `reset_on_logout`, nothing written, NextNumIn kept; its
   budget derived from `logout_disconnect_timeout_ms`). **RED-first on its precondition** (rows 5 and 6: the identity
   Logout is written; base: the identity failure ended the session silently); a control for step 3a, teeth M-33, M-37.
-- [ ] T089 [US3] Same file: `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over
+- [ ] T089 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over
   the two arming failures, `reset_on_logout` on and off, the frame classes, plus a BeginString-armed wait with
   `check_comp_id` off and a peer Logout without 56: a correctly identified peer Logout at NextNumIn ends the wait at once,
   `fromAdmin` once, the reset only with the knob on, NextNumIn not advanced; 34=0: no `fromAdmin`, no reset; 43=Y below
   NextNumIn: the reset, no `fromAdmin`; a veto: no reset, no Reject). **RED-first on its precondition**; a control for
   step 3a, teeth M-33, M-36.
-- [ ] T090 [US3] Same file (S-R32; 104 DQ-14, 107 R13): `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`
+- [ ] T090 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R32; 104 DQ-14, 107 R13): `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`
   (107's wait after Guard (3)'s Logout: a wrong-CompID peer Logout is absorbed, the wait runs to its bound) and
   `Refusal108.LogoutSent_WrongCompIdConfirmingLogout_Processed` (LogoutSent: it confirms `close()`'s Logout, `fromAdmin` and
   the reset under the knob). **pin** (base: absorbed; processed).
-- [ ] T091 [US3] Same file (C-4.3; contract C-9a recipe step 5(b)): `Refusal108.IdentityFailureDuringWait_Absorbed` (a
+- [ ] T091 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3; contract C-9a recipe step 5(b)): `Refusal108.IdentityFailureDuringWait_Absorbed` (a
   wait armed from Active) and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed` (the liveness give-up's Logout write held
   by a store whose persist suspends): each sends its frame at NextNumIn and asserts nothing written and NextNumIn and its
   persisted value unchanged. **control** (base: absorbed through `end_session_silently_`; teeth M-11).
-- [ ] T092 [US3] Same file: `Refusal108.Identity_CloseLogoutInFlight_Absorbed` (TEST_P: a wrong BeginString and a
+- [ ] T092 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Identity_CloseLogoutInFlight_Absorbed` (TEST_P: a wrong BeginString and a
   wrong 56, each on a Heartbeat at NextNumIn and on a Logout, while `close()`'s phase-1 Logout is held in flight by a store
   whose persist suspends, window (b3); asserted before the store is released: nothing written, NextNumIn kept, no
   Disconnected at the frame, and for the Logout no `fromAdmin` and no reset with `reset_on_logout` on; then the close's
@@ -762,7 +762,7 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   Its post-persist instances (the frame first, its advance's persist suspended, `close()` begun then): wrong 56, no Reject
   9 and no identity Logout, a **control**; wrong BeginString, no identity Logout and no Disconnected at the frame,
   **RED-first** (base: the silent ending at the frame); teeth M-44 for both.
-- [ ] T093 [US3] Commit (`C8`). Read T088 to T092 on `$B`; record kinds, reasons, counts.
+- [ ] T093 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C8`). Read T088 to T092 on `$B`; record kinds, reasons, counts.
 
 ### Implementation
 
@@ -778,7 +778,7 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   (which writes no Reject); a throw returns `app_callback_threw`; a late parse failure closes (092 C-6); NextNumIn not
   advanced; no SendingTime or 122 check. Wrong: `resolve_ending_wait_`, Disconnected, nothing else. Whether the class logic
   is shared with `on_inbound_logout_sent_` or duplicated is the implementer's choice; its outcome per class is not.
-- [ ] T096 [US3] At the head: `ctest -L 108`, `-L 105`, `-L 107`, `-L 104` GREEN. Comment-claim check. Commit
+- [ ] T096 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`, `-L 107`, `-L 104` GREEN. Comment-claim check. Commit
   `H9`; `codegraph sync`.
 
 ---
@@ -800,19 +800,19 @@ both session kinds write the same Reject.
   Rejects, 52 aside). Add Reject 1 to T020's kinds. **RED-first** for the sessions without a validator and for
   35=5 on both kinds (base: `check_comp_id` on, silent Disconnected; off, processed); the validating non-Logout instances
   are **pins** (base: the gate's Reject 1, E-16).
-- [ ] T098 [US3] Same file: `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9` (a Logout with `56=` present
+- [ ] T098 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9` (a Logout with `56=` present
   and empty: row 6's Reject 9 and the reply Logout, not row 6a's 1). **RED-first on its precondition** (row 6's reason;
   base: silent Disconnected); a control for step 5c's presence test, teeth M-39.
-- [ ] T099 [US3] Same file: `Refusal108.Precedence_AbsentCompId` (TEST_P, one row per C-9a cell marked `A`, each with
+- [ ] T099 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Precedence_AbsentCompId` (TEST_P, one row per C-9a cell marked `A`, each with
   `check_comp_id` on and off, LogonReceived for row 17; for a 35=5 row a validating instance too; each asserts pair A's
   "After": Reject 1, not processed, the session up; past the resend gap deadline that deadline's Logout; at overflow E18's
   ending). **RED-first** (base: `check_comp_id` on, Guard (2)'s silent ending; off, the row's own answer; teeth M-38,
   M-40).
-- [ ] T100 [US3] Commit (`C9`). Read T097 to T099 on `$B`; record kinds, reasons, counts.
+- [ ] T100 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C9`). Read T097 to T099 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T101 [US3] Row 6a's census (quickstart C-3, not a grep): in `$M` at `H9`, apply step 5c, build the touched
+- [ ] T101 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 6a's census (quickstart C-3, not a grep): in `$M` at `H9`, apply step 5c, build the touched
   session and capi binaries, run them, and list every cell that fails having sent a frame without 49 or 56. Prove the run
   can report: seed one cell in `$M` that omits 56 on a session without a validator; the run must list it. Revert `$M`.
   In `$T`, re-pin each listed cell (a frame-builder fix where the omission was accidental, or the new answer where it was
@@ -825,7 +825,7 @@ both session kinds write the same Reject.
   `!hdr.sender_comp_id_present` names 49, else `!hdr.target_comp_id_present` names 56; the `validate_failed` slow path
   with reason 1 and Text "Required tag missing" (the resend gap deadline first, rule C, the shaped Reject). Step 7 now
   judges a present value only. Step 3a still runs first.
-- [ ] T103 [US3] At the head: `ctest -L 108` and T101's binaries GREEN. Comment-claim check. Commit
+- [ ] T103 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and T101's binaries GREEN. Comment-claim check. Commit
   `H10`; `codegraph sync`.
 
 **Checkpoint**: US3 complete: TC 2(i), 2(k) and 14b answered; the identity wait and the absorption windows hold.
@@ -847,23 +847,23 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
   on a PossDup Logout; **RED-first**, base: 1, empty read as absent) and
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4` (`58=` before an empty 122, so `first_empty_tag` names 58;
   **RED-first**, base: 1; teeth M-34).
-- [ ] T105 [US4] Same file (class row 12; User Story 4 scenario 3): `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`
+- [ ] T105 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 12; User Story 4 scenario 3): `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`
   (a Logout at N, 43=Y, a valid 122, `52=20261301-99:99:99`: Reject 45=N, 372=5, 371=52, 373=6, NextNumIn N + 1, no
   Logout written, no `fromAdmin`, no reset, Active), `Refusal108.PossDupLogout_Empty52_Reject4`,
   `Refusal108.PossDupLogout_Absent52_Reason1` and `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4` (teeth M-34).
   Add the 6 Rejects naming 52 and 122 to T020. **RED-first** (base: falls through, processed as a Logout).
 - [ ] T106 [US4] Pins, unmodified (`tests/session/test_inbound_poss_dup_validation.cpp`): row 9's
   `PossDupValidationTest.ArmC_MissingOrigSendingTime` and row 11's `PossDupValidationTest.ArmD_OrigSendingTimeAfter52`.
-- [ ] T107 [US4] Same file as T105: `Refusal108.Precedence_PossDupLogoutUnparseable52` (TEST_P; teeth M-16's
+- [ ] T107 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (as T105): `Refusal108.Precedence_PossDupLogoutUnparseable52` (TEST_P; teeth M-16's
   second arm), one row per pair: S1 (`…/TooLow`, validation on and off), S2 (`…/TooHighResendOutstanding`, a mark and a
   T = 0 instance), S3 (`…/Overflow`), S4 (`…/GapDeadlineAbove`), S5 (`…/KnobOffAbove`); each asserts its pair's "After" and
   "NextNumIn after". **RED-first** (base: each pair's "Today" cell).
-- [ ] T108 [US4] Commit (`C10`). Read T104 to T107 on `$B` (the pins in
+- [ ] T108 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C10`). Read T104 to T107 on `$B` (the pins in
   `session_inbound_poss_dup_validation` with their filter); record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T109 [US4] The cells T012's "row 10" (known positive
+- [ ] T109 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "row 10" (known positive
   `AdminEmitToAdminCoverageTest.Reject_021RC1_Malformed122`) and "row 12" (known positive
   `PossDupValidationTest.AdminPossDup_OutOfRangeSendingTime_FallsThrough`) sub-lists found, and the precedence pins that
   send a PossDup Logout with an unusable 52, each re-pinned with its binary and filter.
@@ -875,7 +875,7 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
   and one Reject; for a Logout no reply, no `fromAdmin`, no reset, Active. The 52 leg's gap-deadline precedence is Arm C's
   (pair S4). Comments: "108 FR-017 supersedes 021 RC#1" and Arm D's fall-through comment (research "Supersession").
   FR-025's reads in these branches are Phase 12's.
-- [ ] T111 [US4] At the head: `ctest -L 108`, `session_inbound_poss_dup_validation` and T109's binaries
+- [ ] T111 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `session_inbound_poss_dup_validation` and T109's binaries
   GREEN. Comment-claim check. Commit `H11`; `codegraph sync`.
 
 **Checkpoint**: US4 complete; L-509-1 can close (Phase 16).
@@ -908,21 +908,21 @@ held.
   `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (a validating session's empty Int field draws a Reject whose
   store suspends; `close()` begins during that suspension: the Reject's 34 is below the Logout's and reaches the transport
   first) — **pin** (base: the same order; teeth M-32).
-- [ ] T113 [US2] Same TEST_P, the US2 sub-cases: a stale 52 on a Heartbeat (base: Reject 10 written), which also
+- [ ] T113 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the US2 sub-cases: a stale 52 on a Heartbeat (base: Reject 10 written), which also
   asserts, before the window's store is released, no Disconnected at the frame (D-23) and runs in LogonReceived with
   `close()`'s Logout in flight too (base in (b3): Reject 10, then `send_ending_logout_` records Disconnected at the frame;
   teeth M-42) — **RED-first**; an inbound Reject's veto and its SendingTime failure (base: 35=3 exempt) — **control**
   (teeth M-25).
-- [ ] T114 [US3] Same TEST_P, the US3 sub-case: an absent 56 (step 5c; base: Guard (2)'s silent ending, nothing
+- [ ] T114 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the US3 sub-case: an absent 56 (step 5c; base: Guard (2)'s silent ending, nothing
   written) — **control** (teeth M-25).
-- [ ] T115 [US4] Same TEST_P, the US4 sub-cases: stage 1 on a Heartbeat with 43=Y and a malformed 122 (base: RC#1's
+- [ ] T115 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the US4 sub-cases: stage 1 on a Heartbeat with 43=Y and a malformed 122 (base: RC#1's
   Reject 1 written); stage 1 on a PossDup Logout at NextNumIn with an empty 122, in windows (b2) and (b3) only (base: Arm
   C's Reject 1, the empty value read as absent; in (b1) step 8 takes the 35=5 first on both sides, `=`) — **RED-first**;
   the GapFill veto (base: no `fromAdmin`) — **control** (teeth M-25). `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`
   (window (b3); each asserts the Reject IS written: a Heartbeat at NextNumIn with 43=Y and an absent 122 draws Arm C's
   Reject 1 (row 9); one with a 122 later than its 52 draws Arm D's Reject 10, then Disconnected at the frame (row 11)) —
   **control** (base: the same; teeth M-45).
-- [ ] T116 [US1] Same file: `Refusal108.Precedence_OwnLogoutOnWire` (TEST_P over pair, row, window and timing; contract
+- [ ] T116 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Precedence_OwnLogoutOnWire` (TEST_P over pair, row, window and timing; contract
   C-9a "Dimension (b)'s witnesses"), the rows at 108's empty-value and gate sites: W1 (`…/EmptyValueWrongCompId`), W3
   (`…/MismatchedTestReqId`), W4 (`…/EmptyValueStaleSendingTime`), W5 (`…/EmptyValueMsgSeqNumZero`), W6
   (`…/EmptyValuePossDupOrigSendingTimeLater`), W7 (`…/EmptyValueTooLow`). Each row asserts, while the window's write is
@@ -937,7 +937,7 @@ held.
   row per C-9a cell marked "W: W9" and per window its reading names). Kinds as T116 (teeth M-41c).
 - [ ] T119 [US4] Same TEST_P, the stage 1 rows: W10 (`…/PossDupLogoutUnusable52`, each 52 state, rows 12, 10hb and
   10i, windows (b2) and (b3); timing (ii) at 12). Kinds as T116 (teeth M-43a to M-43c).
-- [ ] T120 [US1] Commit (`C11`). Read T112 to T119 on `$B`; record each sub-case and row with
+- [ ] T120 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11`). Read T112 to T119 on `$B`; record each sub-case and row with
   its window, timing, kind and base reading.
 
 ### Implementation (one site per task; not in the shared leaves)
@@ -946,17 +946,17 @@ held.
   `refuse_active_frame_` refusals) reads the predicate at entry, after `consume_rejected_seqnum_`'s persist, and as the
   last statement before the Reject leaf's call; holding, no Reject, the consume standing, the resend gap deadline's
   ending kept.
-- [ ] T122 [US2] Same file: `on_inbound_active_sending_time_reject_` (Guard (3), every MsgType it checks) reads the
+- [ ] T122 [US2] `src/session/session.cpp`: `on_inbound_active_sending_time_reject_` (Guard (3), every MsgType it checks) reads the
   predicate the same way; holding, it writes no Reject 10 and calls no `send_ending_logout_`, the frame consumed (spec
   D-23).
-- [ ] T123 [US1] Same file: the veto sites — `on_inbound_active_from_admin_failed_` (the inbound Reject's veto
+- [ ] T123 [US1] `src/session/session.cpp`: the veto sites — `on_inbound_active_from_admin_failed_` (the inbound Reject's veto
   included), the GapFill veto in `on_inbound_active_gap_fill_`, the Reset-mode veto in `on_inbound_active_sequence_reset_`
   — and `on_inbound_active_unsupported_` (rows 23 and 24b): the same reads. 107's owed-claim Rejects keep 107's routing
   (spec D-16).
-- [ ] T124 [US4] Same file: `on_inbound_active_poss_dup_`'s IN branches (the 52 leg, the unparseable 122, the empty
+- [ ] T124 [US4] `src/session/session.cpp`: `on_inbound_active_poss_dup_`'s IN branches (the 52 leg, the unparseable 122, the empty
   122) each read the predicate in their own branch, not at the function's entry, so Arm C's absent-122 Reject 1 and Arm D
   (rows 9, 11) are unchanged.
-- [ ] T125 [US1] At the head: `ctest -L 108`, `-L 105`, `-L 107` GREEN. Re-derive E-15's sites with the class
+- [ ] T125 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`, `-L 107` GREEN. Re-derive E-15's sites with the class
   table's two-pass recipe (T010's method) and record that each IN site reads the predicate. Comment-claim
   check. Commit `H12`; `codegraph sync`.
 
@@ -967,14 +967,14 @@ held.
 **Goal**: if T018 reproduced, the acceptor's validate-first Reject is numbered from the store's next outbound
 number; if it was refuted, no production change and the cell is #727's closing evidence.
 
-- [ ] T126 [US7] Re-read `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` and its initiator twin at
+- [ ] T126 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-read `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` and its initiator twin at
   the head (`session_106_tests`, filtered): Phase 2's shape may have moved the Reject's fields on an old BeginString (C-1.5),
   so the cell's field assertions follow C-1.3 where they must. Record whether the verdict of T018 still holds.
 - [ ] T127 [US7] **Only if reproduced**: `src/session/session.cpp`: in `on_inbound_not_connected_`, the acceptor's
   validate-first refusal branch hydrates (`ensure_hydrated_`) before its Reject, so the Reject is numbered from the store
   (34=8, store and manager then 9, NotConnected). **If refuted**: no edit; record "refuted, no production change" and the
   cell's output in the evidence for #727's closing comment.
-- [ ] T128 [US7] At the head: both #727 cells GREEN (the initiator twin unmodified); `session_106_tests` unfiltered
+- [ ] T128 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: both #727 cells GREEN (the initiator twin unmodified); `session_106_tests` unfiltered
   GREEN. Commit `H13` (if code changed); `codegraph sync`.
 
 ---
@@ -995,17 +995,17 @@ T133's binaries.
   naming its entry; the option set through the TOML key so the base reading compiles) and
   `Refusal108.SessionStatus1409_TomlKey` (the key loads into the config). **RED-first** (base: the key unknown, no
   1409).
-- [ ] T130 [US5] Same file: `Refusal108.SessionStatus1409_Off_ByteIdentical` — **pin** (base: no 1409; teeth M-14
+- [ ] T130 [US5] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.SessionStatus1409_Off_ByteIdentical` — **pin** (base: no 1409; teeth M-14
   second arm); `Refusal108.SessionStatus1409_Fix44_Absent` — **control** (base: no 1409; teeth M-14 first arm).
   Every existing too-low-Logout cell (row 13's pins, the 107 cells of `tests/session/test_107_too_low_peer_logout.cpp`) is
   read as a pin with its assertions unmodified (SC-006).
-- [ ] T131 [US5] Same file: `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted` (a validating FIXT.1.1 session
+- [ ] T131 [US5] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted` (a validating FIXT.1.1 session
   accepts an inbound 1409=9 and 1409=10; C-7.5). **RED-first** (base: Reject 5).
-- [ ] T132 [US5] Commit (`C12`). Read T129 to T131 on `$B`; record kinds, reasons, counts.
+- [ ] T132 [US5] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C12`). Read T129 to T131 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T133 [US5] The hits of T012's "FIXT11's 1409 values" sub-list (known positive
+- [ ] T133 [US5] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The hits of T012's "FIXT11's 1409 values" sub-list (known positive
   `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row, whose code total moves), and the parity row in
   `tests/config/test_quickfix_parity_table.cpp` for the new key ("no QuickFIX key"). Each with its binary and filter.
 
@@ -1027,7 +1027,7 @@ T133's binaries.
   re-derive what moved with `git status --porcelain` over the generated and golden trees and
   `git grep -lE 'SessionStatus|1409' -- tests/codegen`; commit the regenerated files; run `codegraph index` in `$T` (codegen
   regeneration).
-- [ ] T137 [US5] At the head: `ctest -L 108`, `ctest -L dictionary`, `config_044_tests`, the codegen golden tests and
+- [ ] T137 [US5] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `ctest -L dictionary`, `config_044_tests`, the codegen golden tests and
   T133's binaries GREEN. Comment-claim check. Commit `H14`.
 
 ---
@@ -1045,11 +1045,11 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
   (returns `clock_not_set`, nothing written, state unchanged, a later `open()` once configured succeeds) — **RED-first**
   (base: open succeeds); `Refusal108.Open_ClockOverrideOnly_Succeeds` — **control** (base: succeeds; teeth M-15's second
   arm).
-- [ ] T139 [US6] Commit (`C13`). Read T138 on `$B`; record.
+- [ ] T139 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C13`). Read T138 on `$B`; record.
 
 ### Re-pins (before the code)
 
-- [ ] T140 [US6] Census C-4 (#745's blast radius; SC-007; research R3), not a grep: in `$M` at `H14` apply E-11's
+- [ ] T140 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Census C-4 (#745's blast radius; SC-007; research R3), not a grep: in `$M` at `H14` apply E-11's
   refusal, build the targeted set plus every binary whose sources open a `Session` directly (re-derive:
   `git grep -lE 'Session::open|\.open\(\)' -- tests` mapped to their binaries), run them, and list every cell that fails on
   `clock_not_set`. Prove the run can report: a seeded clockless cell must be listed. Revert `$M`. In `$T` give each listed
@@ -1061,7 +1061,7 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
   pre-mutation checks gain, after the null dictionary, a null effective clock → `clock_not_set`. `Session::open`'s comment
   says `Engine::start()` (not `Engine::open`). Then remove Guard (3)'s clock condition (E-1 step 6) and correct the
   liveness refresh's no-clock comment (step 3).
-- [ ] T142 [US6] At the head: `ctest -L 108` and every binary T140 listed GREEN. Commit `H15`;
+- [ ] T142 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary T140 listed GREEN. Commit `H15`;
   `codegraph sync`.
 
 ---
