@@ -2848,7 +2848,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                 effective_clock_->now(), cfg_.sending_time_precision, std::span<char>{rj_buf});
             std::string_view const rj_st52 =
                 rj_st ? std::string_view{rj_st->data(), rj_st->size()} : std::string_view{};
-            (void)co_await inbound_reject_best_effort_leaf_(true, owed.ref, "5", rj_st52);
+            (void)co_await inbound_reject_best_effort_leaf_(true, owed.ref, "5", owed.reason,
+                                                            rj_st52);
         }
     }
 
@@ -3474,12 +3475,13 @@ fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_reject_(
 
 fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_business_reject_(
     std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
-    std::string_view ref_msg_type, std::string_view sending_time) noexcept {
+    std::string_view ref_msg_type, int business_reject_reason,
+    std::string_view sending_time) noexcept {
     auto const build = [&](std::span<std::byte> out) {
         return fixpp::session::build_business_message_reject(
             out, seq, cfg_.sender_comp_id, cfg_.target_comp_id, ref_seq,
-            ref_msg_type,  // RefMsgType(372)
-            0,             // BusinessRejectReason(380) = Other
+            ref_msg_type,            // RefMsgType(372)
+            business_reject_reason,  // BusinessRejectReason(380): the caller's (108 D10)
             cfg_.begin_string, sending_time);
     };
     // 372 is required in a BusinessMessageReject: there is no step without it.
@@ -3599,60 +3601,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::refuse_too_low_logon_(
     co_return co_await refuse_logon_with_logout_(text, arm);
 }
 
-// ── emit_session_reject_ ─────────────────────────────────────────────────────
-//
-// Builds and emits a session Reject(35=3, RefTagID=0, reason=3) for an inbound
-// message that was rejected by a fromAdmin() veto (not-threw path),
-// OR for an inbound app-typed message when no Application is registered (unknown
-// MsgType in Active → reason=3 per [FIX-SL §4.5.4]).
-//
-// Error handling: Disconnected-on-failure for both assign_outbound and
-// store_then_emit. Callers that require "best-effort" emit (e.g. the Logout and
-// SequenceReset paths where the session disconnects or acts regardless) keep the
-// inline form — only the two sites with identical Disconnected-on-fail handling
-// are extracted here.
-//
-// Returns expected_t<void>{} on success, or when the Reject is not sent because it exceeds the
-// outbound ceiling even without 372 (101-inbound-reject-fidelity D7's outbound-ceiling ending; a
-// Reject that overflows only this site's buffer is rebuilt in the inbound reply slot and sent).
-// Returns unexpected(error) on assign_outbound / store_then_emit failure, after
-// recording Disconnected. Caller should propagate with co_return std::unexpected(…).
-// [019-app-callbacks T011/T016; FR-005; D4; INV-4]
-asio::awaitable<fixpp::core::expected_t<void>> Session::emit_session_reject_(
-    seqnum_t ref_seq, std::string_view ref_msg_type) noexcept {
-    std::array<std::byte, kInboundReplySiteBytes> rj_buf{};
-    inbound_reply_slot_hold hold{*this};
-    const auto rj_st52 = effective_clock_
-                             ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
-                             : SendingTimeStamp{};
-    const seqnum_t rj_seq = seqnum_mgr_.peek_outbound();
-    auto rj_r = build_inbound_reject_(rj_buf, hold, rj_seq, ref_seq,
-                                      0,                // RefTagID: n/a for MsgType/veto rejection
-                                      ref_msg_type, 3,  // SessionRejectReason = 3
-                                      rj_st52.value, std::string_view{});
-    if (rj_r) {
-        auto assign_r = co_await seqnum_mgr_.assign_outbound();
-        if (!assign_r) {
-            record_disconnected_unless_already_();
-            co_return std::unexpected(assign_r.error());
-        }
-        // 036 T015: ARM-1 — toAdmin observation before transmit (FR-001/FR-002).
-        // Throw arm: Disconnected + app_callback_threw (FR-003).
-        // Success path: no Disconnected recorded here (caller decides FSM state).
-        if (!fire_to_admin_(*rj_r)) {
-            record_state_transition_(fsm_state::Disconnected);
-            co_return std::unexpected(fixpp::core::error::app_callback_threw);
-        }
-        auto emit_r = co_await store_then_emit(rj_seq, *rj_r);
-        if (!emit_r) {
-            // 106 D11: a cut write or another ending's close returns here (FR-017).
-            record_disconnected_unless_already_();
-            co_return std::unexpected(emit_r.error());
-        }
-    }
-    co_return fixpp::core::expected_t<void>{};
-}
-
 // ── emit_session_reject_ (with reason + ref_tag_id) ──────────────────────────
 //
 // 041-validation-gate-wiring T010 — overload that threads the mapped
@@ -3669,7 +3617,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::emit_session_reject_(
 // 0 only when the failure site genuinely has no single offending tag (e.g.
 // Step-0 header-order).
 //
-// Identical Disconnected-on-failure handling to the zero-arg overload.
+// 108 (B65/B106) D3 supersedes 019's reasonless overload (RefTagID 0, reason 3), which is
+// removed: every caller names its 373.
+//
+// Returns expected_t<void>{} on success, or when the Reject is not sent because it exceeds the
+// outbound ceiling even without 372 (101-inbound-reject-fidelity D7's outbound-ceiling ending; a
+// Reject that overflows only this site's buffer is rebuilt in the inbound reply slot and sent).
+// Returns unexpected(error) on assign_outbound / store_then_emit failure, after recording
+// Disconnected. Caller should propagate with co_return std::unexpected(…).
 // [041-validation-gate-wiring T010; data-model E-4; RC-C; FR-004]
 asio::awaitable<fixpp::core::expected_t<void>> Session::emit_session_reject_(
     seqnum_t ref_seq, std::string_view ref_msg_type, int reason, int ref_tag_id,
@@ -4301,16 +4256,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_reject_leaf_(
     co_return fixpp::core::expected_t<void>{};
 }
 
-// Reject(35=3, RefTagID omitted, SessionRejectReason=3) answering a fromAdmin reject.
+// Reject(35=3, RefTagID omitted) answering a fromAdmin reject, with the caller's reason (108 D3).
 // Best-effort: a failed assign skips the emit; only a throwing toAdmin returns an error.
 asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_reject_best_effort_leaf_(
-    bool tic, seqnum_t ref_seq, std::string_view ref_msg_type,
+    bool tic, seqnum_t ref_seq, std::string_view ref_msg_type, int reason,
     std::string_view sending_time) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     const seqnum_t rj_seq = seqnum_mgr_.peek_outbound();
     std::array<std::byte, kInboundReplySiteBytes> rj_buf{};
     inbound_reply_slot_hold hold{*this};
-    auto rj_r = build_inbound_reject_(rj_buf, hold, rj_seq, ref_seq, 0, ref_msg_type, 3,
+    auto rj_r = build_inbound_reject_(rj_buf, hold, rj_seq, ref_seq, 0, ref_msg_type, reason,
                                       sending_time, std::string_view{});
     if (rj_r) {
         auto assign_r = co_await seqnum_mgr_.assign_outbound();
@@ -4544,14 +4499,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_heartbeat_reply_
 // a veto suppresses the emit and returns success, a throwing toApp closes the session
 // terminally and returns the error.
 asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_business_reject_leaf_(
-    bool tic, seqnum_t ref_seq, std::string_view ref_msg_type,
+    bool tic, seqnum_t ref_seq, std::string_view ref_msg_type, int business_reject_reason,
     std::string_view sending_time) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     const seqnum_t bmr_seq = seqnum_mgr_.peek_outbound();
     std::array<std::byte, kInboundReplySiteBytes> bmr_buf{};
     inbound_reply_slot_hold hold{*this};
-    auto bmr_r =
-        build_inbound_business_reject_(bmr_buf, hold, bmr_seq, ref_seq, ref_msg_type, sending_time);
+    auto bmr_r = build_inbound_business_reject_(bmr_buf, hold, bmr_seq, ref_seq, ref_msg_type,
+                                                business_reject_reason, sending_time);
     if (bmr_r) {
         // 036 C2: route 35=j through toApp before assign_outbound.
         // toApp fires BEFORE seqnum assignment so a veto consumes
@@ -5898,7 +5853,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_slow_(
         case kind::resend_request:
             return on_inbound_active_resend_request_(tic, hdr);
         case kind::unsupported:
-            return on_inbound_active_unsupported_(tic, hdr);
+            return on_inbound_active_unsupported_(tic, hdr, route);
         case kind::from_app_failed:
             return on_inbound_active_from_app_failed_(tic, hdr, slow.cb_r);
         case kind::none:
@@ -6144,16 +6099,19 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sequen
         if (!cb_r) {
             // fromAdmin reject → emit session Reject(35=3). Not consumed
             // (fixpp#423): consume_rejected_seqnum_ excludes SequenceReset.
-            // Best-effort: proceed even if assign or emit fails
-            // (session still applies the SequenceReset below — co_return ok).
+            // Best-effort: proceed even if assign or emit fails. 108 (B65/B106) FR-015 supersedes
+            // 019's "the session still applies the SequenceReset": the arm returns after the
+            // Reject and the deadline below, so the reset is not applied; the Reject carries the
+            // veto's mapped reason (108 D2).
             const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
+            const int rj_reason = fixpp::wire::wire_error_to_session_reject_reason(cb_r.error());
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)
                                                   : SendingTimeStamp{};
             {
-                FIXPP_INBOUND_SPLIT_AWAIT(
-                    r, tic,
-                    inbound_reject_best_effort_leaf_(tic, rj_ref, hdr.msg_type, rj_st52.value));
+                FIXPP_INBOUND_SPLIT_AWAIT(r, tic,
+                                          inbound_reject_best_effort_leaf_(
+                                              tic, rj_ref, hdr.msg_type, rj_reason, rj_st52.value));
                 if (!r) {
                     co_return r;
                 }
@@ -6314,6 +6272,8 @@ Session::on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte>
             }
             if (!cb_r) {
                 peer_logout_.vetoed = true;
+                peer_logout_.veto_reason = static_cast<std::uint8_t>(
+                    fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
             }
         }
         // The join counter is incremented before the spawn (liveness_counter_'s FQ-C), by
@@ -6345,6 +6305,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
                               peer_logout_.phase == peer_logout_mark::phase_t::acking &&
                               peer_logout_.vetoed;
     seqnum_t const mark_seq = peer_logout_.seq;
+    // 108 D4: the mark's veto reason, read with its veto.
+    int reject_reason = peer_logout_.veto_reason;
     // 107 (B126, fixpp#719), ruling R8 (claim-ok: a ruling id; data-model E-11): read before the
     // leaf, as on_inbound_active_logout_ reads it.
     bool const own_logout = own_logout_on_the_wire_();
@@ -6381,6 +6343,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
         if (!cb_r) {
             rejected = true;
             reject_ref = parse_seqnum(hdr->msg_seq_num);
+            reject_reason = fixpp::wire::wire_error_to_session_reject_reason(cb_r.error());
         }
     }
     if (rejected && !own_logout) {
@@ -6388,7 +6351,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
             effective_clock_ ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                              : SendingTimeStamp{};
         FIXPP_INBOUND_SPLIT_AWAIT(
-            r, tic, inbound_reject_best_effort_leaf_(tic, reject_ref, "5", rj_st52.value));
+            r, tic,
+            inbound_reject_best_effort_leaf_(tic, reject_ref, "5", reject_reason, rj_st52.value));
         if (!r) {
             co_return r;
         }
@@ -6939,7 +6903,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
                                                                        cfg_.sending_time_precision)
                                                   : SendingTimeStamp{};
             FIXPP_INBOUND_SPLIT_AWAIT(
-                rj, tic, inbound_reject_best_effort_leaf_(tic, owed.ref, "5", rj_st52.value));
+                rj, tic,
+                inbound_reject_best_effort_leaf_(tic, owed.ref, "5", owed.reason, rj_st52.value));
             if (!rj) {
                 co_return rj;
             }
@@ -7524,7 +7489,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
                                                                        cfg_.sending_time_precision)
                                                   : SendingTimeStamp{};
             FIXPP_INBOUND_SPLIT_AWAIT(
-                rj, tic, inbound_reject_best_effort_leaf_(tic, owed.ref, "5", rj_st52.value));
+                rj, tic,
+                inbound_reject_best_effort_leaf_(tic, owed.ref, "5", owed.reason, rj_st52.value));
             if (!rj) {
                 co_return rj;
             }
@@ -7563,8 +7529,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
                                                   : SendingTimeStamp{};
             FIXPP_INBOUND_SPLIT_AWAIT(
                 r, tic,
-                inbound_reject_best_effort_leaf_(tic, parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
-                                                 rj_st52.value));
+                inbound_reject_best_effort_leaf_(
+                    tic, parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
+                    fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()), rj_st52.value));
             if (!r) {
                 co_return r;
             }
@@ -7608,12 +7575,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
     // MsgSeqNum. No owed claim record is set.
     bool mark_vetoed = false;
     seqnum_t mark_seq = 0;
+    int mark_reason = 0;  // 108 D4: the claimed mark's veto reason
     if (fsm_state_ == fsm_state::Active) {
         // 103 (research D4.6): the in-sequence Logout claims a pending mark; its own
         // acknowledgement is the one.
         auto const claim = claim_peer_logout_none_();
         mark_vetoed = claim.vetoed;
         mark_seq = peer_logout_.seq;
+        mark_reason = claim.veto_reason;
         // Active → emit confirming Logout → Disconnected.
         // Emit a confirming Logout via store_then_emit.
         // Use a stack buffer (I-7: no heap on inbound-dispatch path).
@@ -7678,7 +7647,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
             {
                 FIXPP_INBOUND_SPLIT_AWAIT(
                     r, tic,
-                    inbound_reject_best_effort_leaf_(tic, rj_ref, hdr.msg_type, rj_st52.value));
+                    inbound_reject_best_effort_leaf_(
+                        tic, rj_ref, hdr.msg_type,
+                        fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()),
+                        rj_st52.value));
                 if (!r) {
                     co_return r;
                 }
@@ -7690,7 +7662,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
             effective_clock_ ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                              : SendingTimeStamp{};
         FIXPP_INBOUND_SPLIT_AWAIT(
-            r, tic, inbound_reject_best_effort_leaf_(tic, mark_seq, "5", rj_st52.value));
+            r, tic,
+            inbound_reject_best_effort_leaf_(tic, mark_seq, "5", mark_reason, rj_st52.value));
         if (!r) {
             co_return r;
         }
@@ -7758,7 +7731,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
         if (auto p_r = co_await persist_inbound_advance_(); !p_r) {
             co_return p_r;
         }
-        co_return co_await emit_session_reject_(parse_seqnum(hdr.msg_seq_num), hdr.msg_type);
+        // 108 (data-model E-5; contract C-3.1): the reason the veto's error maps to, no RefTagID
+        // (an expected_t error names no tag), and C-1.2's Text.
+        co_return co_await emit_session_reject_(
+            parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
+            fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
     }
     co_return fixpp::core::expected_t<void>{};
 }
@@ -7844,21 +7821,45 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::answer_resend_request_(
     co_return fixpp::core::expected_t<void>{};
 }
 
-// An application MsgType in Active with no Application registered: persist, then Reject.
+// An application MsgType in Active with no Application registered: persist, then answer.
+// 108 (B65/B106) D10 supersedes 019's "reason=3 unsupported message type" (3 is "Undefined tag"):
+// data-model E-9's table, judged by the frame's route's table (the session dictionary's, or on
+// FIXT the frame's application route). A Logon (35=A) while Active draws Reject 99 (spec D-12). A
+// MsgType the table does not define draws Reject 11, no RefTagID. A defined one draws a
+// BusinessMessageReject 380=3 from FIX.4.2 (FIXT.1.1 included), and below FIX.4.2, where MsgType j
+// is not defined, a Reject with Text "Unsupported message type" in C-1's shape.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_unsupported_(
-    bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept {
+    bool tic, fixpp::session::detail::FrameHeader const& hdr, inbound_route const& route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
-    // No Application registered — pre-019 behaviour: Reject.
-    // Unknown / app-type MsgType in Active →
-    // Reject(reason=session_msg_type_invalid_for_state=3).
-    // SessionRejectReason 3 = unsupported message type per [FIX-SL §4.5.4].
     // Disconnected-on-failure for assign_outbound + store_then_emit.
     // fixpp#423: Guard (4) consumed the seqnum; persist it before this
     // early return, as the delivering path does.
     if (auto p_r = co_await persist_inbound_advance_(); !p_r) {
         co_return p_r;
     }
-    co_return co_await emit_session_reject_(parse_seqnum(hdr.msg_seq_num), hdr.msg_type);
+    seqnum_t const ref_seq = parse_seqnum(hdr.msg_seq_num);
+    if (hdr.msg_type == "A") {
+        co_return co_await emit_session_reject_(ref_seq, hdr.msg_type, /*reason=*/99);
+    }
+    fixpp::dict::table_view const* const table =
+        route.entry.owner != nullptr ? route.entry.owner->get() : nullptr;
+    if (table == nullptr || !table->valid_tags_for(hdr.msg_type).found()) {
+        co_return co_await emit_session_reject_(ref_seq, hdr.msg_type, /*reason=*/11);
+    }
+    if (cfg_.begin_string == "FIX.4.0" || cfg_.begin_string == "FIX.4.1") {
+        // The reason is dropped on the stock tables below FIX.4.2, which declare no 373; on an
+        // inline table that declares one, 99 (Other) names no reason the frame did not have.
+        co_return co_await emit_session_reject_(ref_seq, hdr.msg_type, /*reason=*/99,
+                                                /*ref_tag_id=*/0, "Unsupported message type");
+    }
+    const auto st52 = effective_clock_
+                          ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                          : SendingTimeStamp{};
+    FIXPP_INBOUND_SPLIT_AWAIT(
+        r, tic,
+        inbound_business_reject_leaf_(tic, ref_seq, hdr.msg_type,
+                                      /*business_reject_reason=*/3, st52.value));
+    co_return r;
 }
 
 // fromApp did not accept the frame: a late parse failure, a throw, or a reject answered by a
@@ -7884,7 +7885,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
                               : SendingTimeStamp{};
         {
             FIXPP_INBOUND_SPLIT_AWAIT(
-                r, tic, inbound_business_reject_leaf_(tic, ref_seq, hdr.msg_type, st52.value));
+                r, tic,
+                inbound_business_reject_leaf_(tic, ref_seq, hdr.msg_type,
+                                              /*business_reject_reason=*/0, st52.value));
             if (!r) {
                 co_return r;
             }
@@ -9420,17 +9423,17 @@ asio::awaitable<void> Session::run_liveness_loop() noexcept {
 // in flight's writer. An actionable `reset` runs the marker-less reset point; an actionable
 // `reject` writes the vetoed mark's Reject after the give-up's Logout.
 // NOLINTBEGIN(cppcoreguidelines-macro-usage): statements with co_await, as the reset-point macros
-#define FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(writer)                                         \
-    if (writer) {                                                                         \
-        auto const owed_ = take_owed_claim_();                                            \
-        if (owed_.kind == owed_claim_record::kind_t::reset) {                             \
-            FIXPP_OWED_CLAIM_RESET_POINT();                                               \
-        } else if (owed_.kind == owed_claim_record::kind_t::reject && effective_clock_) { \
-            const auto owed_st52_ =                                                       \
-                stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);       \
-            (void)co_await inbound_reject_best_effort_leaf_(true, owed_.ref, "5",         \
-                                                            owed_st52_.value);            \
-        }                                                                                 \
+#define FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(writer)                                               \
+    if (writer) {                                                                               \
+        auto const owed_ = take_owed_claim_();                                                  \
+        if (owed_.kind == owed_claim_record::kind_t::reset) {                                   \
+            FIXPP_OWED_CLAIM_RESET_POINT();                                                     \
+        } else if (owed_.kind == owed_claim_record::kind_t::reject && effective_clock_) {       \
+            const auto owed_st52_ =                                                             \
+                stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);             \
+            (void)co_await inbound_reject_best_effort_leaf_(true, owed_.ref, "5", owed_.reason, \
+                                                            owed_st52_.value);                  \
+        }                                                                                       \
     }
 // NOLINTEND(cppcoreguidelines-macro-usage)
 

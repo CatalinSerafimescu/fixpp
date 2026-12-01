@@ -384,8 +384,9 @@ struct session_test_access {
     // executor.
     [[nodiscard]] static asio::awaitable<fixpp::core::expected_t<void>>
     inbound_reject_best_effort_leaf(Session& s, seqnum_t ref_seq, std::string_view ref_msg_type,
-                                    std::string_view sending_time) {
-        return s.inbound_reject_best_effort_leaf_(false, ref_seq, ref_msg_type, sending_time);
+                                    int reason, std::string_view sending_time) {
+        return s.inbound_reject_best_effort_leaf_(false, ref_seq, ref_msg_type, reason,
+                                                  sending_time);
     }
 
     // Enters a callback_dispatch_scope on `s`, as a callback site of the session does,

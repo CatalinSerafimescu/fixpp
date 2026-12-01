@@ -1374,19 +1374,10 @@ private:
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>>
     close_on_late_parse_failure_() noexcept;
 
-    // emit_session_reject_ — dedup helper: build + emit a session Reject(35=3) with
-    // RefTagID=0, SessionRejectReason=3, and Disconnected-on-failure error handling
-    // for both assign_outbound and store_then_emit.  ref_seq is the MsgSeqNum of the
-    // offending inbound message; ref_msg_type is its MsgType tag.
-    // Returns expected_t<void>{} on success (or build failure); returns unexpected on
-    // assign_outbound / store_then_emit failure (caller should propagate).
-    // [019-app-callbacks T011/T016; FR-005; D4; INV-4]
-    [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> emit_session_reject_(
-        seqnum_t ref_seq, std::string_view ref_msg_type) noexcept;
-
-    // 041-validation-gate-wiring T010 — overload that carries a mapped
+    // 041-validation-gate-wiring T010 — carries a mapped
     // SessionRejectReason(373) and an optional RefTagID(371) through to the
-    // Reject builder. validate() returns a
+    // Reject builder. 108 (B65/B106) D3 supersedes 019's reasonless overload (RefTagID 0,
+    // SessionRejectReason 3): it is removed, so every caller names its 373. validate() returns a
     // wire_* error; the caller maps it via wire_error_to_session_reject_reason()
     // and passes the result here. ref_tag_id == 0 → 371 omitted.
     // 092-garbled-frame-reject (research R-5): builds via build_reject_with_text and
@@ -1619,8 +1610,10 @@ private:
     // request that is not in sequence (`in_sequence` false) persists nothing.
     [[nodiscard]] inbound_result_t answer_resend_request_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, bool in_sequence) noexcept;
+    // 108 (data-model E-9; research D10): judged by `route`'s table.
     [[nodiscard]] inbound_result_t on_inbound_active_unsupported_(
-        bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept;
+        bool tic, fixpp::session::detail::FrameHeader const& hdr,
+        inbound_route const& route) noexcept;
     [[nodiscard]] inbound_result_t on_inbound_active_from_app_failed_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr,
         fixpp::core::expected_t<dispatch_outcome> cb_r) noexcept;
@@ -1653,8 +1646,10 @@ private:
     [[nodiscard]] inbound_result_t inbound_reject_leaf_(
         bool tic, seqnum_t ref_seq, int ref_tag_id, std::string_view ref_msg_type, int reason,
         std::string_view sending_time, std::optional<fsm_state> arm = std::nullopt) noexcept;
+    // 108 D3: `reason` has no default; a veto's is wire_error_to_session_reject_reason of its
+    // error, carried by the mark and the owed record (D4).
     [[nodiscard]] inbound_result_t inbound_reject_best_effort_leaf_(
-        bool tic, seqnum_t ref_seq, std::string_view ref_msg_type,
+        bool tic, seqnum_t ref_seq, std::string_view ref_msg_type, int reason,
         std::string_view sending_time) noexcept;
     // 105 (data-model E-3): the ending a Logout's leaf writes for. R-1 is the liveness loop's
     // give-up, which claims the Logout owner and enters the ending state machine at its decision;
@@ -1679,8 +1674,10 @@ private:
         bool tic, seqnum_t begin_seqno, std::string_view sending_time) noexcept;
     [[nodiscard]] inbound_result_t inbound_heartbeat_reply_leaf_(
         bool tic, std::string_view test_req_id, std::string_view sending_time) noexcept;
+    // 108 D10: `business_reject_reason` is BusinessRejectReason(380): 0 for a fromApp veto, 3
+    // for an unsupported MsgType.
     [[nodiscard]] inbound_result_t inbound_business_reject_leaf_(
-        bool tic, seqnum_t ref_seq, std::string_view ref_msg_type,
+        bool tic, seqnum_t ref_seq, std::string_view ref_msg_type, int business_reject_reason,
         std::string_view sending_time) noexcept;
     [[nodiscard]] inbound_result_t inbound_acceptor_reply_logon_leaf_(
         bool tic, bool peer_sent_reset, int heartbt_sec, std::string_view reply_sending_time_view,
@@ -2028,6 +2025,8 @@ private:
         fixpp::core::steady_time_point at;
         phase_t phase = phase_t::none;
         bool vetoed = false;
+        // 108 (data-model E-5; research D4): the veto's SessionRejectReason, set with vetoed.
+        std::uint8_t veto_reason = 0;
     };
     peer_logout_mark peer_logout_;
     // 107 (B126, fixpp#719), rulings R26 to R28 and R30 (1) (claim-ok: ruling ids; data-model
@@ -2045,6 +2044,8 @@ private:
         kind_t kind = kind_t::none;
         bool numbered = false;
         seqnum_t ref = 0;
+        // 108 (data-model E-5): a `reject` record's SessionRejectReason, the mark's veto_reason.
+        std::uint8_t reason = 0;
     };
     owed_claim_record owed_claim_;
     // What a claim of the mark did: whether it moved a pending mark to `none`, and the mark's veto
@@ -2053,6 +2054,7 @@ private:
     struct mark_claim {
         bool moved = false;
         bool vetoed = false;
+        std::uint8_t veto_reason = 0;  // 108: the mark's, only when it moved a vetoed mark
     };
     // Records the owed outcome of an acknowledging claim (data-model E-13's field row).
     void record_owed_claim_(mark_claim const c) noexcept {
@@ -2062,6 +2064,7 @@ private:
         if (c.vetoed) {
             owed_claim_.kind = owed_claim_record::kind_t::reject;
             owed_claim_.ref = peer_logout_.seq;
+            owed_claim_.reason = c.veto_reason;
         } else if (cfg_.reset_on_logout) {
             owed_claim_.kind = owed_claim_record::kind_t::reset;
         }
@@ -2170,7 +2173,9 @@ private:
         mark_claim c;
         if (peer_logout_.phase == peer_logout_mark::phase_t::pending) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
-            c = mark_claim{.moved = true, .vetoed = peer_logout_.vetoed};
+            c = mark_claim{.moved = true,
+                           .vetoed = peer_logout_.vetoed,
+                           .veto_reason = peer_logout_.veto_reason};
         }
         wake_peer_logout_bound_();
         return c;
@@ -2960,7 +2965,8 @@ private:
     }
     [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_inbound_business_reject_(
         std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
-        std::string_view ref_msg_type, std::string_view sending_time) noexcept;
+        std::string_view ref_msg_type, int business_reject_reason,
+        std::string_view sending_time) noexcept;
 };
 
 }  // namespace fixpp::session
