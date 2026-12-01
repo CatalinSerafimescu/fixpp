@@ -335,19 +335,20 @@ public:
     // the outer entry slice's globally-unique `data` pointer
     // (`outer_occurrence_id`), collision-free at every nesting depth because
     // every occurrence's slice is carved in place from the one parent frame
-    // buffer. Build-once / fetch-cached: on a first request for a given
+    // buffer. Build-once / fetch-cached, as the D-668-1 rule below lets a row
+    // serve a call: on a first request for a given
     // `(slice_data, bundle, nested_no_tag)` key, builds a dict-aware sub-OffsetTable
     // over the slice via `build_nested_subview` (T005, RC1 — slice-scoped
     // `len+1`, the whole-frame `build()` guard and `group_slice.len` stay
     // UNCHANGED) and caches it in THIS table's own per-message arena; a
     // second distinct `nested_no_tag` over the SAME `slice_data` AND the SAME
-    // bundle reuses the already-built sub-table (one sub-OffsetTable indexes
+    // bundle reuses the already-built sub-table when that rule lets its row
+    // serve the call (one sub-OffsetTable indexes
     // every entry in the slice, so no rebuild is needed); a caller supplying a
     // DIFFERENT bundle over the same slice gets its own build, because the
     // split itself can differ — strictly fewer builds than
     // INV-G3's "at most one per key" bound while every call on a slice carries
-    // one context (D-668-1 below builds once more per further context on a
-    // healthy row). Repeat requests for the same KEY and context allocate zero
+    // one context. Repeat requests for the same KEY and context allocate zero
     // (the returned span is served from the sub-table's own already-cached
     // `group_slices()`). Empty span if the group is
     // absent, the slice is null, or the sub-build failed (degrade, never

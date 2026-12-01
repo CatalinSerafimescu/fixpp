@@ -38,6 +38,9 @@ namespace fixpp::wire {
 // trigger a build: the caller must already have invoked
 // `nested_group_slices(slice_data, ..., nested_no_tag, ...)` once so the row
 // exists. Production code must not call it.
+// W2 D-668-1 (fixpp#668): one key can hold a row per context, since a healthy row
+// serves only its own sub-table's context; this returns the key's FIRST row,
+// whatever that sub-table's context.
 struct offset_table_test_access {
     // fixpp#426 (Gate B r11 T-1): `hooks` is REQUIRED and has NO default. The
     // cache key is `(slice_data, hooks.opaque_dict(), nested_no_tag)`, and this

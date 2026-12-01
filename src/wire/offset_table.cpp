@@ -1159,9 +1159,10 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
     // on `nested_cache_row::hooks_key` in offset_table.hpp — and re-derive it
     // there rather than trusting it here.
     void const* const hooks_key = hooks.opaque_dict();
-    // Single pass over the flat cache:
-    //  - exact (slice, hooks, no_tag) hit → serve immediately (build-once per key);
-    //  - otherwise remember the FIRST row for this slice AND bundle so a second
+    // Single pass over the flat cache, over the rows the D-668-1 rule below does
+    // not pass over:
+    //  - exact (slice, hooks, no_tag) hit → serve that row;
+    //  - otherwise remember the FIRST such row for this slice AND bundle so a second
     //    distinct no_tag on the SAME slice reuses its already-built
     //    sub-OffsetTable (one sub-table indexes every nested group in the
     //    slice). FIRST-wins keeps the prior `break`-on-first-same-slice
