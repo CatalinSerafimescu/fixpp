@@ -1,14 +1,21 @@
 # fixpp#665, #666, #667, #668, #685, #686, #736 — group context after 100: one definition per key, the validator's bare fallback, nested caps and cache keys, the first-seen survivor, the delimiter guard, and the shared empty view (lane W2 = B96)
 
-> **Status: v0.1 — draft for Gate A.** Issue-mode design note. Branch `wire-665-736-group-context`, cut from
-> `origin/main` at `43b56978`. Nothing is implemented. No Gate A round has run.
+> **Status: v0.2 — Gate A round 1 applied.** Issue-mode design note. Branch `wire-665-736-group-context`, cut
+> from `origin/main` at `43b56978`. Nothing is implemented. Round 1 applied 2026-12-01: Codex P1=3 P2=5 P3=0;
+> Opus post-judging P1=1 P2=13 P3=11; rewrite addresses root causes 1 (the rulings folded as decisions), 2 (the
+> class re-derived by the readers of each store), 3 (every instrument given a known positive aimed at the half it
+> watches) and 4 (the three-way nested cache-row rule). Reviews: parent
+> `research/reviews/codex_665_666_667_668_685_686_736_1_group_context_review.md` and
+> `research/reviews/opus_665_666_667_668_685_686_736_1_group_context_triage.md`. "## Gate A" holds the record.
 >
 > **Rulings this note applies** (owner, 2026-11-27, standing): the official FIX documents decide first; then
 > QuickFIX's behaviour where copying it has no downside, with QuickFIX C++ as the drop-in target; correctness
 > before everything else; every deviation from QuickFIX is recorded in the B&L. Owner rule: enumerate a defect
 > CLASS on its first finding and fix it by construction (§0). The owner delegated W2 end to end on 2026-12-01
-> (parent `decisions/speckit/pr-w2-665-736-group-context-owner-rulings.md`). Open decisions are not taken to the
-> owner: each is a Q-n in §13 with a recommendation, and the orchestrator rules on it under that delegation.
+> (parent `decisions/speckit/pr-w2-665-736-group-context-owner-rulings.md`). The orchestrator's rulings R-W2-1..6
+> on v0.1's Q-1..Q-6 are applied below as decisions; §13.1 maps each to its decision. Design choices round 1
+> forced that those rulings do not cover are proposed in §13.2 as R-W2-7 onward, each with the recommendation
+> this note already applies, for the orchestrator to record.
 >
 > *Read* means read from source at `43b56978`; *run* names a command a reader can repeat. The census
 > scripts are inlined in §A so Gate A can re-run them; their results are a Python model of the loaders'
@@ -21,14 +28,15 @@
 
 | Id | Issue | Decision |
 |---|---|---|
-| D-736-1 | #736 | No `const` member of `OffsetTable` writes a table that has no entries. The guard sits in each writer: `set_group_context`, the caching tail of `group_slices_status`, and `nested_group_slices`. So both public routes to the shared `kEmpty` view (`group<>()` and `offsets().…`) are covered by one rule, and `MessageView::first_unknown_` already follows it (W1 D-688-2). No per-handle empty view. |
-| D-665-1 | #665 (L-100-1 bullets 1, 2), #685's membership effect | `Dictionary::build_table_view` registers each context-keyed group (`group_ctx_`) from the loaders' per-occurrence capture records (the occurrence's own path, delimiter, direct members and group-relative required members), never from the tag-de-duplicated message run. |
-| D-665-2 | #665 (N5-1, the section-key bullet) | A key that two occurrences reach with different definitions (delimiter, direct-member set or required set) is refused at load: in `flush_group_ctx_delims` for message keys and in `SectionGroupSink::record` for section keys, shared by both loaders. A deviation from QuickFIX, recorded in the B&L. |
+| D-736-1 | #736 | No `const` member of `OffsetTable` writes a table that has no entries. The guard sits in each writer: `set_group_context`, the caching tail of `group_slices_status`, and `nested_group_slices` (after its null-slice return and its INV-G6 liveness check, before the cache scan). So both public routes to the shared `kEmpty` view (`group<>()` and `offsets().…`) are covered by one rule, and `MessageView::first_unknown_` already follows it (W1 D-688-2). No per-handle empty view. |
+| D-665-1 | #665 (L-100-1 bullets 1, 2), #685's membership effect | `Dictionary::build_table_view` registers each context-keyed group (`group_ctx_`) from the loaders' per-occurrence capture records (the occurrence's own path, delimiter, direct members and group-relative required members), never from the tag-de-duplicated message run. The FR-023 sweep stops deriving context paths from that run (§2.4; R-W2-7). |
+| D-665-2 | #665 (N5-1, the section-key bullet); R-W2-2 | One canonical group definition, `{delimiter, sorted-unique direct members, sorted-unique required members}`, produced by both capture paths (each loader's message expansion and its section walk). A key two occurrences reach with different canonical definitions is refused at load: in `flush_group_ctx_delims` for message keys and in `SectionGroupSink` for section keys, shared by both loaders. `group_record` carries the same definition (R-W2-2), so `add_occurrence_group`, `add_section_group` and `group_ctx_` hold the same definition at a key. A deviation from QuickFIX, recorded in the B&L. |
 | D-685-1 | #685 | Both loaders' per-message de-duplication keeps the first occurrence in expansion order (header, body, trailer; document order): `std::ranges::stable_sort` in one shared helper. No refusal of repeated tags. |
-| D-686-1 | #686 | The 072 nested-vs-parent delimiter guard runs over every per-occurrence record (each message capture with its full path, and each section record), not over the first-seen `GroupDef` per count tag. Shared by both loaders. A hand-built `table_view` stays the caller's responsibility (L-063-4 leg 1, narrowed). |
-| D-666-1 | #666 | The validator's Step-3 group walk asks the read's own resolver, `table_view::wire_group_resolve`: its `registered` gates group detection, and its delimiter and members drive `consume_group` and both nested probes. What the validator does with a count tag that is not registered at the level it appears is Q-1. |
+| D-686-1 | #686; R-W2-3, R-W2-4 | The delimiter guard checks every per-occurrence record against every ANCESTOR occurrence on its unclamped path (each message capture against the captures its `full_path` names; each section record against its enclosing section records), in a helper both loaders share. The 072 first-seen block in both `finalize`s is deleted (R-W2-4). Ancestor width rather than parent only is R-W2-8. A hand-built `table_view` stays the caller's responsibility (R-W2-3; L-063-4's FR-005a residual). |
+| D-666-1 | #666 | The validator's Step-3 walk asks the read's own resolver, `table_view::wire_group_resolve`, for registration, delimiter, members and (R-W2-2) required members, at every level and in both nested probes. `wire_group_resolve` gains a pre-filter by construction: a third private bitset, "has a record key", set by `add_record`; the resolver answers "not registered" at once when none of `group_bit`, `ctx_key_bit` and that bit is set (R-W2-9). |
+| D-666-2 | #666; R-W2-1 | At the root, a tag the resolver does not register, whose any-of-three bits is set (a count tag somewhere in the dictionary), is a plain field when the message declares it as a scalar at its root, and otherwise `wire_unexpected_tag` with RefTagID = that tag. "Declared at its root" is a per-message root-scalar store captured from the expansion's level 0 (R-W2-10), never the de-duplicated run. Inside an instance a non-member ends the instance, as today (§5.3 states which ending each frame reaches). |
 | D-667-1 | #667 | A nested sub-table is built under the root's `Config`: `nested_group_slices` (always a member of the root) passes `cfg_` to `build_nested_subview`. |
-| D-668-1 | #668 | A `nested_cache_` row serves a call only when its sub-table's stored context equals the call's `ctx`, on both the exact-hit and the same-slice-reuse branches. No member is added. A row whose sub-table is null or failed its build matches on `(slice, bundle, no_tag)` as today, because its answer never reads the stored context (§7.3). |
+| D-668-1 | #668 | A `nested_cache_` row serves a call by what its sub-table holds: a null row serves only its exact `(slice, bundle, no_tag)` key; a non-null row whose build failed serves every `no_tag` and every context on its `(slice, bundle)`; a healthy row serves only a call whose `ctx` equals the sub-table's stored context, on both the exact-hit and the same-slice-reuse branches. No member is added (§7.3; R-W2-11). |
 
 ---
 
@@ -41,24 +49,39 @@ and the recipe that re-derives the member list:
 
 | # | Per-tag (or shared) store answering a per-occurrence question | Issue | Disposition |
 |---|---|---|---|
-| C1 | `build_table_view`'s `group_ctx_` member sets and parent paths, derived from `message_fields(mt)` after `append_run`'s per-tag de-dup (one `FieldRef`, so one `group_no_tag`, per tag) | #665 bullets 1, 2; #685 | D-665-1 |
-| C2 | `flush_group_ctx_delims`' key-only de-dup (`group_ctx_delim_less` leaves the delimiter and members out; the adjacent check compares `full_path` only) | #665 N5-1 | D-665-2 |
-| C3 | `SectionGroupSink::record`' first-wins per section key | #665 section bullet | D-665-2 |
+| C1 | `build_table_view`'s `group_ctx_` member sets, required sets and parent paths, derived from `message_fields(mt)` after `append_run`'s per-tag de-dup (one `FieldRef`, so one `group_no_tag`, per tag) and from the per-message `(no_tag, tag)` required union | #665 bullets 1, 2; #685 | D-665-1 |
+| C2 | `flush_group_ctx_delims`' key-only de-dup (`group_ctx_delim_less` leaves the delimiter, members and required set out; the adjacent check compares `full_path` only) | #665 N5-1 | D-665-2 |
+| C3 | `SectionGroupSink::record`' first-wins per section key, with no required set | #665 section bullet | D-665-2 |
 | C4 | `append_run`' unstable sort: which `FieldRef` of a repeated tag survives | #685 | D-685-1 |
-| C5 | the 072 guard's first-seen `groups_` (one `GroupDef` per count tag) | #686 | D-686-1 |
-| C6 | the validator's bare-store fallback (`table_view::group_first_field(msg, path, no)` and its siblings fall back to the first-seen bare store on a context miss) | #666 | D-666-1 |
+| C5 | the 072 guard's first-seen `groups_`: `parent_group_no_tag` from the tag's first encounter in expansion order, `first_field_tag` from the first record in pool order (two different "firsts", §4.1) | #686 | D-686-1 (the block is deleted, R-W2-4) |
+| C6 | the validator's bare-store fallback (`table_view::group_first_field(msg, path, no)` and its two siblings fall back to the first-seen bare store on a context miss) | #666 | D-666-1, D-666-2 |
 | C7 | `nested_cache_`' key without `ctx` | #668 | D-668-1 |
 | C8 | the nested sub-table's `Config`: the default, not the root's | #667 | D-667-1 |
 | C9 | the shared `kEmpty` view written through `mutable` members | #736 | D-736-1 |
+| C10 | the FR-023 completeness sweep (`find_context_without_delim_record`, called through `find_incomplete_group_context`): context paths walked over the de-duplicated run's `group_no_tag` chain | #665 (Opus N-1) | D-665-1, narrowed (§2.4; R-W2-7) |
+| C11 | "is this count tag a scalar at the root of this message?": no store answers it today; the de-duplicated run's `group_no_tag == 0` would be C1 again | #666 (R-W2-1) | D-666-2 (root-scalar store from the expansion; R-W2-10) |
+| C12 | the read's flat splitter (`group_slices_status`' `is_boundary` over the group's whole nesting-aware extent) against every ANCESTOR's delimiter, where the 072 guard checked only the parent's | #686 (Opus N-3) | D-686-1 at ancestor width (R-W2-8) |
+| C13 | codegen's readers of the survivor's `group_no_tag`: `collect_top_fields` (top-level = `group_no_tag == 0`) and `emit_messages.cpp`'s version-wide member map `gmm` (members bucketed by `group_no_tag`) | #685 (Opus N-7) | Residual, custom-only: D-685-1 makes the place deterministic (the first occurrence's); §A.3's 685 `group` axis is zero on every shipped dictionary; recorded in `B-685-1` |
+| — | `group_index_` (the per-tag row cache at the top of `group_slices_status`), keyed without context while the split depends on the stored context | — (Opus N-8) | Not in the class, by `set_group_context`'s contract ("safe to call repeatedly with the SAME value within one parse", FR-005); `offsets().set_group_context` is public, so the condition is stated in `B-668-1` |
 
-Re-derive C1–C6's sources (each must list the stores named above; a run that misses one is not this recipe):
-`git grep -n -E 'ranges::(sort|unique)|first-seen|group_index_by_no_tag_|keys_\.insert|group_first_field\(no_tag\)|group_member_tags\(no_tag\)|group_required_members\(no_tag\)' -- src/dictionary include/fixpp/dict/table_view.hpp include/fixpp/wire/validator.hpp`,
-then disposition every hit as a per-occurrence answer (in the class) or a genuinely per-tag fact (not in it:
-e.g. `length_pair_data_tag`, field type). C7–C9's sources: `git grep -n 'mutable ' -- include/fixpp/wire/offset_table.hpp include/fixpp/wire/parser.hpp` (§1.1).
+**The recipe re-derives the class by READERS, not by the stores the issues named** (root cause 2 of round 1).
+Each command's every hit is dispositioned in the table above (in the class, or a genuinely per-tag fact such as
+`length_pair_data_tag` or a field type):
+1. Readers of the survivor's attributes: `git grep -n -E '\bgroup_no_tag\b|parent_group_no_tag' -- src tools include`.
+   Known positives: `collect_top_fields`, `find_context_without_delim_record`, the 072 block in both `finalize`s,
+   and `build_table_view`'s "063 Defect-A" loop.
+2. Per-tag stores: `git grep -n -E 'ranges::(sort|unique)|first-seen|group_index_by_no_tag_|keys_\.insert|group_first_field\(no_tag\)|group_member_tags\(no_tag\)|group_required_members\(no_tag\)' -- src/dictionary include/fixpp/dict/table_view.hpp include/fixpp/wire/validator.hpp`.
+3. Caches keyed without context: `git grep -n -E 'group_index_|nested_cache_' -- include/fixpp/wire src/wire`.
+4. Consumers of a flat delimiter split: `git grep -n 'is_boundary' -- src/wire include/fixpp/wire`.
+5. Writes through `const`: `git grep -n 'mutable ' -- include/fixpp/wire/offset_table.hpp include/fixpp/wire/parser.hpp` (§1.1).
 
-**Not in the class, and left alone:** the bare store itself (`Validator::group_first_field(no_tag)` is a
-frozen pure virtual, `[const §XIV.2]`, and must answer context-free); the arm-1 occurrence records 100
-added (already per occurrence; after D-665-1 they duplicate `group_ctx_` at message keys, and are kept, §2.5).
+A run of a command that misses one of its named known positives is not this recipe.
+
+**Not in the class, and left alone:** the bare store itself. `Validator::group_first_field(no_tag)` is a pure
+virtual of `Validator` and answers context-free; adding a context-taking overload to `Validator` would grow a
+pluggable interface held to `[const §XIV.2]`'s small-surface rule, which is out of W2's scope. The arm-1 occurrence
+records 100 added are already per occurrence; after D-665-1 they duplicate `group_ctx_` at message keys, and they
+are kept with the redundancy recorded and pinned (R-W2-6; §2.6 item 9).
 
 ---
 
@@ -121,7 +144,9 @@ nothing to deviate from.
   skipped, and a repeat recomputes it allocation-free (100 research D10 already serves an uncached answer when
   its row does not fit). The cache scan at the top then reads a vector that is never written.
 - **`OffsetTable::nested_group_slices`** (the 6-argument overload; the 4-argument one forwards): on a root
-  with no entries it returns `{.slices = {}, .status = ok, .is_group = false}` before the cache scan. A table
+  with no entries it returns `{.slices = {}, .status = ok, .is_group = false}` after its `slice_data == nullptr`
+  return and after the zero-length INV-G6 liveness check (so a stale token handed to an empty root still traps in
+  debug), and before the cache scan. A table
   with no entries has handed out no instance slice, so any slice passed to it belongs to another table: that
   is outside the overload's documented precondition (a slice of this root's own instance), and the decline
   is the answer a tag the read cannot establish as a group gets. No in-tree caller reaches it: the C getter and
@@ -136,9 +161,10 @@ nothing to deviate from.
 ### 1.5 Tests (RED first)
 
 A new standalone binary, `tests/dictionary/reify_empty_view_group_concurrency_test.cpp`, target
-`dictionary_reify_empty_view_group_concurrency_test`, added to `FIXPP_REIFY_STANDALONE` in
-`tests/dictionary/CMakeLists.txt` (genuine concurrency, a TSan target: `[const §VII.8]` keeps it out of a
-bucket). **One cell per process**: the shared view is process-wide, and a write made by an earlier cell (or a
+`dictionary_reify_empty_view_group_concurrency_test`, defined in `tests/dictionary/CMakeLists.txt` OUTSIDE
+`FIXPP_REIFY_STANDALONE` (genuine concurrency, a TSan target: `[const §VII.8]` keeps it out of a bucket). That
+list's `foreach` registers a whole-binary entry (`add_test(NAME dictionary_${target} COMMAND dictionary_${target})`,
+label `dictionary`), which would run every T and S cell in one process: the shape the next sentence forbids. **One cell per process**: the shared view is process-wide, and a write made by an earlier cell (or a
 main-thread call before the threads start) would happen-before the threads and hide the race, which is W1 cell
 (e)'s discipline. So each cell is its own ctest entry, `add_test(NAME dictionary_reify_empty_view_group_concurrency_test_<cell> COMMAND dictionary_reify_empty_view_group_concurrency_test --gtest_filter=<Suite>.<Cell>)`,
 each labelled `dictionary;tsan;736` (the `736` label is the selector, never `-R`). A CMake check
@@ -212,11 +238,18 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
     flush); a section-only collision needs a dictionary with no message, two header components at one level, or
     an Orchestra repository whose messages omit `componentRef` 1024/1025 (the section walk reads both
     components regardless: `OrchestraLoaderState`' section walk).
-- **Reach (run, §A.2–A.3).** The census over the ten shipped dictionaries reports no message key reached twice
-  with different definitions, no count tag reached at two parent paths in one message (with any definitions),
-  and no section key with two definitions (XML header/trailer, and FIX Latest's 1024/1025 walk); each instrument
-  reports non-zero on its seed. So D-665-1 and D-665-2
-  are expected to leave every shipped `table_view` byte-identical; §2.6 names the instrument that proves it.
+- **Reach (run, §A.2–A.3, census v2).** Over the ten shipped dictionaries the census reports no message key
+  reached twice with different definitions, whether in delimiter or members (`665SAMEKEY`) or in the required set
+  alone (`REQ_SAMEKEY`); no count tag reached at two parent paths in one message, with any definitions
+  (`MULTIPATH_ANY`); and no section key with two definitions, required-only ones included (`665S`, `665S_REQ`; XML
+  header/trailer, and FIX Latest's 1024/1025 walk). Each axis reported non-zero on its seed in the same run. The
+  required-only axes model the loaders' group-relative predicate (§A.0), which v0.1's census omitted (Codex C-5);
+  the Orchestra seed for them is one group referenced at one key with two `presence` values, the shape that makes a
+  required-only difference Orchestra-specific.
+- **What that does and does not imply.** D-665-1 and D-665-2 leave every pre-W2 store of every shipped
+  `table_view` unchanged, and each record's pre-W2 projection (delimiter, members) too. The table is not
+  byte-identical: R-W2-2 gives each record a required set, and D-666-1 / D-666-2 add two stores. §2.6 item 9 names
+  the instrument for each half.
 
 ### 2.2 FIX documents and QuickFIX
 
@@ -247,35 +280,61 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   `full_path`, its clamped key, its delimiter and its direct members (100's `open_member_level` /
   `close_member_level`), in both loaders' `expand_field_list`. It gains each direct member's
   group-relative required bit, by the predicate that feeds `group_required_pairs_out` today
-  (`req && group_scope_component_required && enclosing_group_no_tag != 0`), so required members are per
-  occurrence too.
+  (`req && group_scope_component_required && enclosing_group_no_tag != 0`, where the scope resets to the group
+  reference's own `required=` / `presence` at the group boundary and ANDs each `componentRef`'s inside it, 081 D-3).
+  A nested group's own count tag is a direct member of the outer occurrence and carries the outer scope's bit, as
+  `group_required_pairs_out` gives it today.
 - `flush_group_ctx_delims` flushes the required run beside the member run (a third run parallel to
-  `group_ctx_delim_pool_` in `dict_metadata_handle`; loader-private, `src/` only).
+  `group_ctx_delim_pool_` in `dict_metadata_handle`; loader-private, `src/` only). Both runs are stored
+  sorted-unique (D-665-2's canonical form).
 - `build_table_view`' "063 Defect-A" loop is replaced by one pass over `for_each_group_ctx_record(mt, …)`:
   `set_group_first_ctx(mt, path, no_tag, rec.delimiter)`, `add_group_member_ctx` for each direct member,
-  `add_group_required_member_ctx` for each required one. `immediate_parent` and the `group_parent_path` walk
-  leave this function (the cyclic-path branch with them: a capture's path is its expansion's stack, which cannot
-  cycle). The FR-023 completeness sweep (`find_context_without_delim_record`) keeps checking the same
-  invariant, now true by construction; whether it stays is left to the implementation's coverage assessment
-  (§IX.1), not deleted here.
-- The bare store loop above it and the arm-1 / section loops below it are unchanged. After D-665-1 every arm-1
-  record at a message key equals that key's `group_ctx_` entry; the arm-1 store stays (it is what
-  `group_registered` arm 1 and `wire_group_resolve` already read), and the redundancy is recorded, not removed.
+  `add_group_required_member_ctx` for each required one; the same pass calls `add_occurrence_group` with the same
+  canonical definition (so arm 1 and `group_ctx_` cannot disagree at a key, R-W2-6). `immediate_parent` and the
+  `group_parent_path` walk leave this function, the cyclic-path branch with them (a capture's path is its
+  expansion's stack, which cannot cycle).
+- **The FR-023 sweep (C10; R-W2-7).** `find_context_without_delim_record` builds `immediate_parent` from the
+  de-duplicated run's `group_no_tag`, walks `group_parent_path` over it, and probes the delimiter pool for that
+  key. After D-665-1 the table registers the capture keys instead, so the sweep checks keys the table no longer
+  registers, and where a survivor chain mixes occurrences it refuses a dictionary D-665-1 registers correctly
+  (Opus N-1: `M` reaches `P` at the root with no nested group, and `Q{…, P{X, N{Z}}}`; with the root `P` as
+  `P`'s survivor, `N`'s sweep path is `[P]`, which no capture holds, so the load throws). **Decision:** the sweep
+  keeps its cross-check of expansion against capture and loses its path walk: for each message, every count tag
+  the run marks as a group with members (C-3.4a's `has_members` leg, unchanged) must own at least one capture
+  record in that message, at any path. That cannot refuse a per-occurrence shape, and the existing FR-023 seam
+  (`maybe_drop_first_group_ctx_delim_run_for_testing`, which drops a message's whole run) should still turn its
+  cells RED: a reading, which the implementation confirms first by running those cells against the narrowed sweep. `group_parent_path` then has no caller (re-derive: `git grep -n 'group_parent_path' -- src`) and is removed
+  with its doc comment.
+- The bare store loop above it and the section loop below it are unchanged except that each `group_record` gains
+  its required set (D-665-2).
 - `as_table_view()` stays non-throwing: nothing new can fail there.
 
 ### 2.5 D-665-2 — the shape
 
-- `flush_group_ctx_delims`: the sort becomes `std::ranges::stable_sort` (so the kept capture is the first in
-  expansion order even where it does not matter), and the adjacent check flags a clash when equal keys differ in
-  `full_path` (today's clamp clash) **or** in delimiter, member set, or required set (new). Its return grows
-  from the offending `no_tag` to `{kind, no_tag, …}` so each loader keeps throwing its own type with a
-  message naming the kind (FR-006c's rule): `xml_parse_error` / `orchestra_parse_error`, as the clamp clash does.
-  `finalize`' "agree by construction" comment is rewritten to the condition.
-- `SectionGroupSink::record`: on an existing key with a different definition (delimiter or members) it records a
-  clash, and `flush` reports it the same way. Header-before-trailer first-wins stays for equal definitions.
+- **One canonical definition.** `{delimiter, sorted-unique direct members, sorted-unique required members}`,
+  built by one helper in `dictionary_internal.hpp` that both capture paths call. Members are compared as sets,
+  not sequences (Opus N-12): the read and the validator test membership, not order, and a capture keeps repeats in
+  emission order (`capture_member_emission`: "A repeat is kept").
+- **Message keys: `flush_group_ctx_delims`.** The sort becomes `std::ranges::stable_sort` (so the kept capture is
+  the first in expansion order even where it does not matter), and the adjacent check flags a clash when equal
+  keys differ in `full_path` (today's clamp clash) **or** in the canonical definition (new). Its return grows from
+  the offending `no_tag` to `{kind, no_tag, …}` so each loader keeps throwing its own type with a message naming
+  the kind (FR-006c's rule): `xml_parse_error` / `orchestra_parse_error`, as the clamp clash does. `finalize`'
+  "agree by construction" comment is rewritten to the condition.
+- **Section keys: `SectionGroupSink`.** `record` takes the canonical definition (the two section walks,
+  `LoaderState::collect_section_groups` and `OrchestraLoaderState::collect_section_groups`, compute the required
+  bit by the same predicate, seeded at each section group's boundary from the reference's own `required=` /
+  `presence`). On an existing key with a different definition it records a clash, and `flush` reports it the
+  same way. Header-before-trailer first-wins stays for equal definitions.
+- **The record stores.** `group_record` gains `required` (R-W2-2), filled by `add_occurrence_group` (from the
+  capture) and `add_section_group` (from the sink), and `wire_group_resolution` / `wire_group_def` gain a
+  `required` span returned from the same selected record as the delimiter and members. Three sites, one
+  definition: the arm-1 record, the `group_ctx_` entry and the section record at one key cannot disagree on
+  required members (Opus C-2's third site).
 - **The false-positive arm is the load-bearing one** (brain `components/dictionary.md`, "Group context keys";
-  failure class 7): a group reached twice at one key with the same definition (one component used in the header
-  and the body; one component used twice in a body at the same level) must still load, in both loaders.
+  failure class 7): a group reached twice at one key with the same canonical definition (one component used in the
+  header and the body; one component used twice in a body at the same level; two occurrences whose members differ
+  only in order or repeats) must still load, in both loaders.
 
 ### 2.6 Tests (RED first)
 
@@ -290,19 +349,49 @@ W2 appends a `w2` label to the entry, after its last LABELS setter, as 097–102
 2. **RED, bullet 1:** `M` reaches `NoN` (same definition) under `P1` and under `P2`. Assert `NoN` is a
    member of both `P1`'s and `P2`'s `group_ctx_` set, and a parsed `M` frame reads `P2`'s instance through
    its nested `NoN`. RED on the base for exactly one parent, whichever survives. Orchestra twin.
-3. **RED, N5-1:** the `seed_div.xml` body/trailer `NoT` shape: `EXPECT_THROW(…, xml_parse_error)`; the
+3. **RED, the FR-023 sweep (C10, Opus N-1):** the shape in §2.4 (`P` at the root with no nested group, and
+   `Q{…, P{X, N{Z}}}`), in both declaration orders (root `P` first; nested `P` first), both loaders: it loads,
+   and `N` reads under `[Q, P]`. The base result is recorded per lane and per order (the survivor, and so which
+   order is RED on the base, depends on the standard library until D-685-1). An order that is green on every lane
+   on the base is kept as a labelled regression pin, not counted as a RED.
+4. **RED, N5-1:** the `seed_div.xml` body/trailer `NoT` shape: `EXPECT_THROW(…, xml_parse_error)`; the
    message names `NoT` and the message type. Loads on the base. Orchestra twin (`orchestra_parse_error`).
-4. **RED, section key:** an Orchestra repository whose components 1024 and 1025 both `groupRef` one numInGroup
-   with different first members, and no message referencing either: refused. Loads on the base. (The XML twin
-   needs a message-free dictionary; included if the XML loader accepts one — the cell's first job is to check.)
-5. **Controls (false-positive arm), both loaders:** a group reached twice at one key with the same definition
-   loads; all ten shipped dictionaries load (the existing `LoaderDisposition` all-dictionaries cell).
-6. **The shipped table views do not move:** `W17NoArgument.CanonicalDumpHash`
-   (`tests/dictionary/test_099_fixt_framing_table_view.cpp`, `dictionary_099_tests`) hashes the canonical dump
-   of every shipped dictionary's `table_view`, `group_ctx` included, against a literal. It must stay green
-   unchanged. **Its known positive** (run at implementation, recorded at Gate B): a mutant that drops one
-   member in the new registration loop turns at least one row RED.
-7. **The validator half** of bullet 4 is §5's cells.
+5. **RED, required-only (Codex C-2/C-5):** the same key reached twice with equal delimiter and members and
+   different required sets: XML `NoT` in the body (`T2` optional) and the trailer (`T2` required) (census seed
+   `seed_req_samekey.xml`); Orchestra: one group referenced twice at the message root, once directly with
+   `presence="required"` and once through a body component without, with 1024 and 1025 not referencing it, so only
+   the message check sees the key twice (the census seed `seed_orch_req.xml` also clashes in the section walk and is
+   not this cell's fixture). Refused. Loads on the base.
+6. **RED, section key:** an Orchestra repository whose components 1024 and 1025 both `groupRef` one numInGroup
+   with different first members, and no message referencing either: refused. Its required-only twin (1024 references
+   the group `presence="required"`, 1025 without) is refused too. Both load on the base. No message expands the
+   sections, so only the section check can turn these RED (the isolation Opus N-6 asks for). (The XML twin needs a
+   message-free dictionary; included if the XML loader accepts one: the cell's first job is to check.)
+7. **Controls (false-positive arm), both loaders:** a group reached twice at one key with the same canonical
+   definition loads; so do two occurrences whose members differ only in order or repeats (Opus N-12); all ten
+   shipped dictionaries load (the existing `LoaderDisposition` all-dictionaries cell).
+8. **Per-half mutation arms (Gate B evidence, Opus N-6):** delete D-665-2's message check and re-run: cells 4 and 5
+   go RED (load) and 6 stays green; delete its section check: 6 goes RED and 4 and 5 stay green. A half whose
+   deletion leaves its own cell green is not pinned.
+9. **The shipped stores, seen by an instrument that can see them (Opus N-2; R-W2-12).**
+   `W17NoArgument.CanonicalDumpHash` (`tests/dictionary/test_099_fixt_framing_table_view.cpp`,
+   `dictionary_099_tests`) hashes `canonical_dump` of every shipped dictionary's `table_view` against a literal.
+   `canonical_dump` does not emit `ctx_key_bits_`, `occurrence_records_`, `section_records_` or `defined_tags_`
+   (read: the function's body, against `tests/support/table_view_test_access.hpp`, which exposes all four), so it
+   cannot see the stores W2 changes. The plan:
+   1. W2's first commit, before any library change, extends `canonical_dump` with those four stores, each record
+      as its pre-W2 projection (delimiter, members), and re-derives the literal on the unchanged library. The
+      literal's move is then the dump's, not W2's.
+   2. Every later W2 commit keeps that literal green: a move is a finding, not a regeneration.
+   3. The W2-only data (each record's required set, the record-key bitset, the root-scalar store) is emitted by a
+      second dump function with its own literal, established once the stores exist.
+   4. A separate cell asserts, at every message key of every shipped dictionary, that `occurrence_records_[k]`
+      equals `group_ctx_[k]` in delimiter, members and required: R-W2-6's redundancy as an invariant.
+   5. Known positives, run at implementation and recorded at Gate B: a mutant that drops one member in the new
+      registration loop moves the first literal; a mutant that drops one required member in ONE store's fill only
+      (the `add_group_required_member_ctx` loop, not `add_occurrence_group`) turns item 4's cell RED. A mutant in the
+      shared capture changes both sides alike and cannot.
+10. **The validator half** of bullet 4 is §5's cells.
 
 ---
 
@@ -321,7 +410,8 @@ W2 appends a `w2` label to the entry, after its last LABELS setter, as 097–102
 - **Readers of the survivor:** `Dictionary::field_ref`, `Dictionary::message_fields`, `build_table_view`
   (valid set, Length+Data pairs, and today `group_ctx_` — §2.1), and codegen
   (`tools/codegen/fixpp-codegen/ir.cpp` reads `dict.message_fields` / `dict.field_ref`;
-  `emit_fields.cpp` writes every `FieldRef` member, `component_index` included, into `Fields.hpp`).
+  `emit_fields.cpp` writes every `FieldRef` member, `component_index` included, into `Fields.hpp`;
+  `collect_top_fields` and `emit_messages.cpp`'s `gmm` place a field by its `group_no_tag`, §0 C13).
   Re-derive: `git grep -n -E 'message_fields\(|field_ref\(' -- src tools include`.
 - **Reach (run, §A.2–A.3) — this contradicts the batch line ("latent, custom") and the scope pass ("not
   verified").** Shipped `dictionaries/FIX50.xml` reaches the condition: in the legs messages, `LegOptionRatio`
@@ -376,7 +466,13 @@ A new file `tests/dictionary/test_w2_dedup_first_seen.cpp` in `dictionary_pure_t
    lane** — an unspecified order can coincide with the first — so the cell's first job is a base run per lane
    (clang/libstdc++, gcc/libstdc++, and MSVC at its `-k 0` build), recorded at Gate B with which shapes were
    RED. The sweep's parameters are fixed by that run: the smallest set that is RED on the base on the CI's
-   libstdc++ lane. Until it runs, the RED is a reading.
+   libstdc++ lane. Until it runs, the RED is a reading. **If no shape is RED on the base on any Linux lane**
+   (Opus N-13), the cell stays as a regression pin labelled green-on-base in the verify record, the MSVC base run
+   is its second chance at a RED, and the RED moves to the helper: a direct cell on
+   `detail::dedupe_message_fields` over a run long enough for introsort (many equal-tag `FieldRef`s with distinct
+   payloads), asserting the first survives, with a Gate B mutation arm that replaces the helper's
+   `stable_sort` by `std::ranges::sort` and must turn it RED on the lane that records it. A green-on-base pin is
+   not reported as a RED.
 2. **The shipped cell.** On `FIX50.xml`, for each legs message the census lists, `field_ref(msg, LegOptionRatio)` /
    `LegPrice` carry the component index of the first occurrence in expansion order. The oracle is computed in
    the cell from the XML (the first occurrence's enclosing component, then `Dictionary::component(name)`), not
@@ -396,59 +492,98 @@ A new file `tests/dictionary/test_w2_dedup_first_seen.cpp` in `dictionary_pure_t
 ### 4.1 The premise at `43b56978` (read; run)
 
 - The guard (`LoaderState::finalize`, "Load-time delimiter guard (072 …)"; `OrchestraLoaderState::finalize`
-  has the same block) walks `groups_`, one `GroupDef` per count tag: `parent_group_no_tag` is the parent
-  at the tag's first encounter, and `first_field_tag` is the first-seen projection of the capture pool. It
-  throws `group_delimiter_collision_error` when the two first-seen delimiters are equal.
+  has the same block) walks `groups_`, one `GroupDef` per count tag, and throws
+  `group_delimiter_collision_error` when `g.first_field_tag == parent.first_field_tag`. Its two inputs come from
+  two different "firsts" (Opus C-6):
+  - `g.parent_group_no_tag` is set at the tag's FIRST ENCOUNTER in expansion order (`expand_field_list`, "Record
+    the GroupRef (deduplicated by no_tag — first-seen wins)");
+  - `g.first_field_tag` is projected from `h.group_ctx_delim_pool_` in POOL order (the 083 T028/T029 and T030
+    projection loops): messages in `messages_` order, and within a message the records `flush_group_ctx_delims`
+    sorted by `group_ctx_delim_less` (no_tag, depth, path).
+  So the guard can compare a parent from one occurrence with a child delimiter from another, and refuse a dictionary
+  in which no co-occurring pair collides: message `M` reaches `P{X1, N{Z}}` first and `Q{W, N{X1}}` later, with
+  `Q < P` numerically; `N`'s pool-first record is the one under `Q` (delimiter `X1`), its first-encounter parent is
+  `P` (delimiter `X1`), and the load throws. That is a spurious refusal of a loadable dictionary, failure class 7's
+  shape. v0.1's census axis `686firstseen` took both inputs from the first encounter, so it could not see this
+  shape (run: `686firstseen_old` is zero on the seed above while `686pool`, the loader's model, is non-zero).
 - The splitter is `OffsetTable::group_slices_status`' flat `is_boundary`
-  (`k > first && entries_[k].tag == delim`); `consume_group_extent`' extent is nesting-aware and correct.
-- So a count tag `N` whose first-seen context is safe, nested in another message under `Q` whose delimiter
-  equals `N`'s there, loads, and `Q`'s instances are mis-split. A hand-built `table_view` reaches the same
-  splitter with no loader (072 FR-005a).
-- **The first-seen guard can also fire on a pair that never co-occurs**: its parent and its child delimiter can
-  come from different occurrences. That is a spurious refusal of a loadable dictionary, failure class 7's shape.
-- **Reach (run, §A.2–A.3):** no occurrence in any shipped dictionary has a nested delimiter equal to its
-  immediate parent's; the any-occurrence instrument and the first-seen instrument each report non-zero on a seed.
-  The extended guard therefore refuses no shipped dictionary.
+  (`k == group_end || (k > first && entries_[k].tag == delim)`) over the root's flat `entries_` in
+  `[first, group_end)`. `consume_group_extent` makes that extent nesting-aware, so it contains every descendant
+  entry, and the flat split therefore breaks at ANY descendant whose tag equals the group's delimiter, not only a
+  child's (Opus N-3). Wire trace, `P{X1, N{Y, M{X1}}}` and `P=1|X1=a|N=1|Y=b|M=1|X1=c`: the validator's
+  `consume_group` recurses `P → N → M`, consumes `X1=c` as `M`'s delimiter and counts one `P` instance; the read's
+  flat split of `P` breaks at `X1=c` and returns two. A silent mis-split the validator accepts.
+- So: a count tag `N` whose first-seen context is safe, nested in another message under `Q` whose delimiter equals
+  `N`'s there, loads, and `Q`'s instances are mis-split; a grandparent collision loads and mis-splits the
+  grandparent; and the guard can fire on a pair that never co-occurs. A hand-built `table_view` reaches the same
+  splitter with no loader (072 FR-005a; R-W2-3).
+- **Reach (run, §A.2–A.3, census v2):** no occurrence in any shipped dictionary has a delimiter equal to its
+  immediate parent's (`686any`) or to any further ancestor's (`686anc`), in a message expansion or a section walk
+  (`686sec`), and the 072 guard as the loader runs it fires on none (`686pool`). Each axis reported non-zero on its
+  seed in the same run. So the widened guard refuses no shipped dictionary, and deleting the 072 block lifts no
+  shipped refusal.
 
 ### 4.2 FIX documents and QuickFIX
 
-A nested group whose first field equals its parent's first field has no unique parse (083's two synthetic
-dialects, `tests/wire/typed_read_split_agreement_test.cpp`); QuickFIX parses such a frame by its nested
+A nested group whose first field equals an enclosing group's first field has no unique flat parse (083's two
+synthetic dialects, `tests/wire/typed_read_split_agreement_test.cpp`); QuickFIX parses such a frame by its nested
 `DataDictionary` and has no load guard. Refusing at load is fixpp's existing (072) deviation, recorded in
-L-063-4; W2 applies it to every occurrence, which is the same deviation at full width.
+L-063-4. W2 applies it to every occurrence and every ancestor, which is the same deviation at full width; the
+ancestor width is a further step from QuickFIX and gets its own line in `B-686-1`.
 
 ### 4.3 Options
 
 | | Option | Outcome |
 |---|---|---|
-| **A** | **The guard over every per-occurrence pair** (D-686-1). | **Chosen.** Every pair that co-occurs is checked, in both loaders and every overlay (an overlay merges into the document that `build_handle_from_doc` loads, so it reaches `finalize`: read in both loaders' `load_with_overlay` paths). |
+| **A** | **The guard over every per-occurrence record against every ancestor occurrence** (D-686-1). | **Chosen.** Every pair the flat splitter can confuse is checked, in both loaders and every overlay (an overlay merges into the document that `build_handle_from_doc` loads, so it reaches `finalize`: read in both loaders' `load_with_overlay` paths). |
+| A′ | The same, immediate parent only (v0.1). | Rejected (R-W2-8): it leaves the grandparent mis-split of §4.1 loading, and v0.1's own control (a grandparent-equal delimiter "loads") would have pinned the defect. |
 | B | A nesting-aware splitter. | Rejected (083's measurement, L-063-4): it breaks the 485-context shape where the outer delimiter is a nested count tag. |
-| C | Also check a hand-built `table_view` at `table_view_builder`'s build. | Not chosen in v0.1: Q-3. |
+| C | Also check a hand-built `table_view` at `table_view_builder`'s build. | Rejected (R-W2-3): the build is non-throwing and a hand-built table is caller-validated by contract; FR-005a stays in L-063-4. |
 
-### 4.4 D-686-1 — the shape
+### 4.4 D-686-1 — the shape (R-W2-4 applied)
 
 - **Message occurrences:** in `flush_group_ctx_delims`, before the de-dup, each capture with a non-empty
-  `full_path` is checked against the capture of its immediate parent occurrence (`no_tag == full_path.back()`,
-  path `full_path` minus its last element, in the same message): equal delimiters are a collision. The unclamped
-  `full_path` is used, so the check holds past `kMaxGroupContextDepth`.
-- **Section occurrences:** `SectionGroupSink` checks each nested section record against its parent section record.
-- The result kind joins D-665-2's `{kind, …}`; the XML loader throws `group_delimiter_collision_error::make(no_tag, delimiter, parent)`
-  as today, and the Orchestra loader throws what its 072 block throws today (the same type).
-- **The 072 first-seen block** is subsumed for every co-occurring pair; what it adds is only the spurious case.
-  Whether it is deleted is Q-4.
+  `full_path` is checked against the capture of each ancestor occurrence its `full_path` names (for ancestor
+  `full_path[i]`: the capture with that `no_tag` and path `full_path[0..i)`, in the same message): an equal
+  delimiter is a collision. The unclamped `full_path` is used, so the check holds past `kMaxGroupContextDepth`.
+- **Section occurrences:** `SectionGroupSink` checks each nested section record against each enclosing section
+  record on its path the same way.
+- The result kind joins D-665-2's `{kind, …}`; both loaders throw `group_delimiter_collision_error::make(no_tag,
+  delimiter, ancestor)`, as their 072 blocks do today.
+- **The 072 first-seen block is deleted** in both `finalize`s (R-W2-4). Every pair it could rightly refuse
+  co-occurs and is checked above; what it adds is only the spurious case. Its comment and the pool-projection
+  comment that says the guard reads `first_field_tag` ("WRITE ORDER IS LOAD-BEARING") are rewritten to the
+  projection's remaining reader (the bare `group_first_field(no_tag)` store).
+- **Not covered, recorded (Opus N-3 item 3):** a non-delimiter descendant MEMBER equal to an ancestor's delimiter
+  also breaks the flat split. It stays L-062-3's census-only residual and is named in `B-686-1`, so the row is not
+  read as "every collision is guarded".
 
 ### 4.5 Tests (RED first)
 
 In `tests/dictionary/loader_disposition_test.cpp`:
 
-1. **RED:** message `A`: group `P{P1, N{X1}}`; message `B`: group `Q{X1, N{X1}}` (the census's
-   `seed_686.xml`). `EXPECT_THROW(…, group_delimiter_collision_error)`. **Its first job is to confirm the
-   base loads it**; if the base already refuses, the premise is wrong and the cell is re-designed. Orchestra twin.
-2. **RED, section:** a header group `P{X1, N{X1}}` reached by no first-seen guard pair (built so `N`'s first-seen
-   context is a body one). Refused.
-3. **Controls (false-positive arm):** a nested delimiter equal to a grandparent's or a sibling's delimiter (not
-   the immediate parent's) loads; all ten shipped dictionaries load.
-4. **Hand-built:** `TypedReadSplitAgreement.OutOfScopeWireProbesUnchanged` and the 072 census cells
+1. **RED, parent:** message `A`: group `P{P1, N{X1}}`; message `B`: group `Q{X1, N{X1}}` (census seed
+   `seed_686.xml`). `EXPECT_THROW(…, group_delimiter_collision_error)`. **Its first job is to confirm the base
+   loads it** (`686pool` is zero on the seed); if the base refuses, the premise is wrong and the cell is
+   re-designed. Orchestra twin.
+2. **RED, ancestor:** `P{X1, N{Y, M{X1}}}` (`seed_686anc.xml`; the Orchestra twin is a repository holding only
+   the shape of `seed_orch_686.xml`'s message `A`). Refused. Loads on the base.
+3. **RED, section, isolated (Opus N-6):** an Orchestra repository whose messages reference neither 1024 nor 1025,
+   with a header section group `P{X1, N{X1}}`. No message capture holds the pair, so only the section check can
+   turn it RED. Refused. Loads on the base (read: the 072 block walks `groups_`, which `collect_section_groups` does not
+   write; the cell's first job is to confirm it).
+4. **RED, the R-W2-4 deletion witness (Codex C-6, Opus C-6):** the §4.1 pool-order shape (`seed_686pool.xml`;
+   the Orchestra twin is a repository holding only the shape of `seed_orch_686.xml`'s message `M`). Each cell is its
+   own dictionary: the census seeds combine shapes and stay census-only. It must throw on the base and load after the fix, both loaders.
+   `N` has two definitions at two paths here, so the cell also exercises D-665-1. If it does not throw on the
+   base, the model of §4.1 is wrong and the cell is re-designed, not kept.
+5. **Controls (false-positive arm):** a nested delimiter equal to a SIBLING's delimiter loads (a sibling's
+   entries lie outside the other sibling's extent); all ten shipped dictionaries load. v0.1's grandparent control
+   is dropped: it pinned the defect (Opus N-3).
+6. **Per-half mutation arms (Gate B evidence, Opus N-6):** delete the message-side check: cells 1 and 2 fail
+   (they load) and cell 3 still passes; delete the section-side check: cell 3 fails and cells 1 and 2 still pass;
+   restore the 072 block: cell 4 fails. A half whose deletion leaves its own cell passing is not pinned.
+7. **Hand-built:** `TypedReadSplitAgreement.OutOfScopeWireProbesUnchanged` and the 072 census cells
    (`reused_tag_census_test.cpp`'s `NestedGroupDelimiterCensus`) stay green unchanged.
 
 ---
@@ -477,48 +612,135 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   Today the bare fallback walks 802 as a group and rejects on the count; the read answers "not a group"
   (B-100-3). **The scope pass put #666's reach at custom dictionaries and hand-built tables; it is wider.**
 
+- **What a record without a bit returns.** The record stores do not set `group_bit` or `ctx_key_bit` (the comment
+  above `add_occurrence_group`: "Neither sets `group_bit` or the 'has a context key' bitset"), and
+  `group_registered`'s comment says the record stores are probed without the pre-filter "so a record cannot be
+  hidden by it". `wire_group_resolve` probes them whenever `!registered || !def`, so today it builds a query and
+  makes two hash probes for every tag it is asked about, group or not (Opus N-4); its `!has_group_bit` branch
+  returns `registered` with an empty definition, for a record whose count tag has no `group_bit`.
+- **Order of the steps (read, `dictionary_driven_validator::validate`):** Step 1 (`check_fields` over
+  `valid_tags_for(msg_type)`, message-wide) rejects a tag the message does not declare anywhere before Step 3
+  runs, so Step 3 sees only tags the message declares at some level.
+
 ### 5.2 FIX documents and QuickFIX
 
 - QuickFIX validates a group through the same `getGroup(msgType, field)` definition its parser used, per
   occurrence, so its validator and parser cannot disagree.
-- A NumInGroup tag outside its group is not a field of that message level: QuickFIX's `checkIsInMessage`
-  rejects it with `TagNotDefinedForMessage` (SessionRejectReason 2). A scalar reuse declared at that level is an
-  ordinary field and passes. (Read in `reference-engines/quickfix-cpp/src/C++/DataDictionary.cpp`; re-check at
-  implementation.)
+- A field outside the message level it is defined at is not a field of that level: QuickFIX's
+  `checkIsInMessage` throws `TagNotDefinedForMessage` when `!isMsgField(msgType, tag)` (read in
+  `reference-engines/quickfix-cpp/src/C++/DataDictionary.h`), SessionRejectReason 2. A NumInGroup tag outside its
+  group is one such field. A scalar reuse declared at that level is an ordinary field and passes. When a
+  non-member follows a group instance, QuickFIX's parser ends the group there and the field is read at the
+  enclosing level.
+- **What fixpp still accepts and QuickFIX rejects (Opus N-11, pre-existing, not W2's).** A NON-count scalar at a
+  level that does not declare it (for example `523=x` at the root of a FIX 4.4 `D`) still passes: Step 1's valid
+  set is message-wide, and a non-member ends an instance without a reject. R-W2-1 changes only count tags.
+  Recorded in `B-666-1` as a residual.
 
 ### 5.3 D-666-1 — the shape
 
+- **The resolver, with a pre-filter by construction (R-W2-9).** `table_view` gains a third private bitset, "has
+  a record key", set by `add_record` for the record's `no_tag` (so by both `add_occurrence_group` and
+  `add_section_group`). `wire_group_resolve` returns `{.registered = false}` before building its query when none
+  of `group_bit`, `ctx_key_bit` and that bit is set. The answer cannot change: with all three clear,
+  `group_ctx_` is not probed today, no record key carries this `no_tag`, and arm 3 answers
+  `!ctx_key_bit && group_bit` = false. A public `noexcept` accessor answers the same three-bit OR for the
+  validator ("a count tag somewhere in this dictionary", D-666-2's predicate). The same three bits, in one place,
+  serve the read, the validator's gate and the wrong-level predicate.
 - `validate_group_level` gates on `dict_.wire_group_resolve(msg_type, parent_path, tag).registered`.
-- `consume_group` takes `delimiter` and `members` from the same resolution, resolved once per call; both
-  nested probes ask `wire_group_resolve(…, child_path, t).registered`.
-- Required members: after D-665-1 a `group_ctx_` hit is exact per occurrence. A section-record hit has no
-  required set today (`group_record` holds delimiter and members). Q-2.
-- The cost is a second and third hash probe on a `group_ctx_` miss for a tag whose `group_bit` or
-  `ctx_key_bit` is set; group-free traffic still short-circuits on the bit pre-filter.
-  `validator_bench` is a `paired` row (§12.4).
-- **What the validator does with a count tag that is not registered here** is Q-1. The recommendation there:
-  a scalar declared at this level is a plain field (read parity, QuickFIX parity); otherwise
-  `wire_unexpected_tag` (QuickFIX's `TagNotDefinedForMessage`). Either way this is a verdict change on shipped
-  dictionaries, recorded as BREAKING in the B&L.
+- `consume_group` takes `delimiter`, `members` and `required` from the same resolution, resolved once per call;
+  both nested probes (`delim_opens_nested_group` and the member loop's query-before-push) ask
+  `wire_group_resolve(…, child_path, t).registered`. The three context overloads
+  (`group_first_field`, `group_member_tags`, `group_required_members` with a path) lose their validator callers;
+  whether they keep other callers is re-derived at implementation
+  (`git grep -n -E 'group_(first_field|member_tags|required_members)\(' -- include src tools tests`), and an
+  accessor left with none is reported, not deleted, in this lane.
+- **A registered answer with an empty definition** (only `wire_group_resolve`'s `!has_group_bit` branch returns
+  one) is consumed as the read's `group_resolved` consumes it: its step 5 answers "present, zero instances", so the
+  validator consumes the count field only. Agreement with the read is D-666-1's invariant. Whether a loaded
+  dictionary can reach that branch is the first job of §2.6 item 6's section-only fixture; a reachable branch is
+  filed as a lead against the read, not changed here.
+- **The cost, as the code will run (Opus N-4).** A tag with none of the three bits: three bit tests (today's gate
+  tests one, `group_bit`, inside the context overload). A registered count tag: one `group_ctx_` probe, as today.
+  A count tag the level does not register: the two record probes, then D-666-2's root-scalar probe at the root.
+  On a valid frame a nested count tag is consumed inside its group and never reaches the root scanner, so the last
+  case is malformed or scalar-reuse traffic. `validate_group_bench` (`BM_ValidateGroup_NoGroup`,
+  `_FirstSeenContext`, `_DivergentContext`) measures exactly this gate, and `validator_bench` is the `paired` row
+  (§12.4).
 
-### 5.4 Tests (RED first)
+### 5.4 D-666-2 — the wrong-level ending (R-W2-1 applied)
+
+- **The root-scalar store (R-W2-10).** `detail::DelimCapture` gains a level-0 buffer: `capture_member_emission`,
+  which returns at `open_levels == 0` today, appends a level-0 emission there instead. Every tag the expansion emits
+  at the message's root (header, body and trailer levels, a group's own count tag included) is in it.
+  `flush_group_ctx_delims` flushes the buffer, sorted-unique and unfiltered, as a per-message run beside the
+  delimiter pool: whether a tag is a count tag somewhere is known only after the last message is expanded.
+  `build_table_view` copies the run into a new `table_view` store of `(msg_type, tag)` keys through a new
+  `table_view_builder` method, after the bare, context and record loops have set their bits, keeping only tags
+  whose three-bit OR is set (a size filter only: the store is probed only after that test passes). Its source is the
+  expansion, never `message_fields(mt)` filtered on `group_no_tag == 0` (that is C1's survivor again: for a tag
+  declared at the root and in a group, `append_run`'s survivor would decide). A hand-built table that declares no
+  root scalar answers "not a root scalar" (fail closed; R-W2-3's caller responsibility).
+- **The root scanner's order**, for an entry `t` of `validate_group_level` at the root context:
+  1. `wire_group_resolve(mt, {}, t).registered` → `consume_group` (a group).
+  2. else none of the three bits → a plain field, as today.
+  3. else `t` is a root scalar of `mt` → a plain field (scalar reuse; read parity, QuickFIX parity).
+  4. else → `wire_unexpected_tag`, RefTagID = `t`; the session reply carries the reason
+     `wire_error_to_session_reject_reason` maps it to (QuickFIX's `TagNotDefinedForMessage`; B106 edits that map,
+     so this note names the function, not its number).
+- **Inside an instance** (`consume_group`'s member loop for group `G` at path `p`): a member `t` that the
+  resolver registers at `p + G` is a nested group; a member it does not register is a plain member (nested
+  scalar reuse; today the bare fallback walks it as a group); a non-member ends the instance, unchanged. Which
+  ending a stray count tag then reaches depends on the count, read in `consume_group`:
+  - the declared count is already met → `consume_group` returns at the stray tag, and the enclosing level
+    examines it: an enclosing group's member loop takes it as that group's member if it is one, and the root
+    scanner applies the four steps above if no enclosing level declares it;
+  - the declared count is not met → the instance loop stops at the stray tag and the count check fails:
+    `wire_required_field_missing`, RefTagID = `G`'s delimiter, unchanged.
+  So R-W2-1's refusal is reached wherever the stray tag is not declared at any enclosing level and the counts
+  before it are consistent; an inconsistent count reports first, as it does today.
+
+### 5.5 Tests (RED first)
 
 A new file `tests/wire/test_w2_validator_group_registration.cpp` in `wire_dict_tests` (it needs real dictionaries):
 
-1. **RED, scalar reuse:** `kScalarReuseXml`'s `V2` with `600=2` validated strictly: the verdict matches the read
-   (`group_slices_status(600).is_group == false`, so the field validates as a plain NumInGroup field and the
-   message passes). RED on the base (`wire_required_field_missing`).
-2. **RED, a definition that differs from the bare one:** 100's `Divergent100` / `test_100_section_divergent.cpp`
+1. **RED, root scalar reuse:** `kScalarReuseXml`'s `V2` with `600=2` validated strictly: the message passes
+   (600 is a root scalar of `V2`), as the read answers (`group_slices_status(600).is_group == false`). RED on the
+   base (`wire_required_field_missing`).
+2. **RED, nested scalar reuse:** a custom XML whose group `H` declares count tag `G` as a plain member (census seed
+   `seed_lvl.xml`'s message `B`), with `G=2` inside an `H` instance: passes. RED on the base. Orchestra twin
+   (`seed_orch_lvl.xml`).
+3. **RED, a definition that differs from the bare one:** 100's `Divergent100` / `test_100_section_divergent.cpp`
    fixtures (a header group whose occurrence definition differs from the bare store's), a frame valid under the
    occurrence's definition: accepted. RED on the base.
-3. **The agreement sweep:** for every key of every shipped dictionary (100's D9 sweep's key list,
-   `tests/dictionary/test_100_registration_records.cpp`), the validator's group decision equals the read's
-   registration. Green on the base for shipped keys except where §5.1's wrong-level case applies; the cell
-   reports the keys where they differed on the base.
-4. **Q-1's cell**, FIX 4.4 `D` with `802=2|523=x` at the root: today rejected with `wire_required_field_missing`
-   (ref tag 523); under the recommendation, `wire_unexpected_tag` (ref tag 802) and SessionRejectReason 2 through
-   `wire_error_to_session_reject_reason`. Written after the ruling, and after B106 lands (§11).
-5. **Cells that pin today's verdict and must move:** re-derive with
+4. **The endings, FIX 4.4 `D`, one cell each, each pinning error, RefTagID and the reason through
+   `wire_error_to_session_reject_reason` (Codex C-8, Opus C-1):**
+   - `802=2|523=x` at the root (802 is `NoPartySubIDs`, registered only under 453): `wire_unexpected_tag`, ref 802.
+     Base: `wire_required_field_missing`, ref 523.
+   - `453=1|448=a|457=1|458=x` (457 `NoUnderlyingSecurityAltID`, registered only inside `NoUnderlyings`, not a 453 member):
+     the 453 instance ends at 457 with its count met, 457 reaches the root: `wire_unexpected_tag`, ref 457. Base:
+     accepted (the root gate's bare fallback walks 457 as a group and its count is met), so this is a RED.
+   - `453=2|448=a|457=1|458=x`: the count is not met: `wire_required_field_missing`, ref 448, on the base and after.
+   - a registered root group (`453=1|448=a`) and a registered nested group (`453=1|448=a|802=1|523=x`): accepted
+     on the base and after.
+5. **The agreement sweep (asserts, observed through `validate()`):** after D-666-1 the validator calls the read's
+   resolver itself, so comparing "the validator's decision" with that resolver would be a tautology. The cell
+   observes the validator's verdict instead. For every shipped dictionary, every message, and every count tag the
+   message declares, at every level of that message (the root, and each registered group's instance), it builds the
+   smallest frame that places the tag there with a count of 1 and one instance, and runs `validate()`. It asserts
+   the verdict D-666-2's order predicts for that (level, tag): registered → validated as a group; a root scalar or a
+   plain member → a plain field; otherwise at the root → `wire_unexpected_tag` with RefTagID = the tag. The
+   prediction is computed from the loaded table's resolver, bits and root-scalar store; the verdict comes from the
+   validator's walk, which is what changes. **Known positive:** the cell is RED on the base at FIX 4.4 `D` /
+   `NoPartySubIDs` at the root (the base walks it as a group through the bare fallback). §A's `LVL_*` axes model the
+   same population from the XML; numbers live in the verify record, not here.
+6. **The pre-filter's known positive (R-W2-9):** a table whose record key's `no_tag` has neither `group_bit` nor
+   `ctx_key_bit` (built through `table_view_builder`'s record methods only) still answers `registered`; a mutant that
+   drops the bit's set in `add_record` turns it RED. 100's comparison cells in
+   `tests/dictionary/test_100_registration_records.cpp`, which compare `wire_group_resolve` with
+   `group_registered` / `wire_group_first_field` / `wire_group_member_tags` at every key of every shipped
+   dictionary, stay green unchanged.
+7. **Cells that pin today's verdict and must move:** re-derive with
    `git grep -n -E 'wire_required_field_missing|RequiredFieldMissing' -- tests/wire tests/session tests/conformance | grep -i -E 'group|802|count'`
    and disposition each hit at implementation.
 
@@ -549,25 +771,26 @@ A new file `tests/wire/test_w2_validator_group_registration.cpp` in `wire_dict_t
   one instance can exceed the sub-table's smaller per-build budget).
 - **This is a C-ABI result change** (`[const §X.7]`: a call that returned `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` now returns
   `FIXPP_ERR_OK` with the instances). `message.h`'s row 2 and its "defensive" paragraph are amended and
-  marked with the next C-ABI minor (1.19 is current, `include/fix/c_api/version.h`), BREAKING by §X.7's
-  definition though no caller can be broken by a read that now succeeds. Q-5 asks whether it bumps on its own
-  or rides B106's bump if B106 bumps first.
+  marked with W2's one C-ABI minor (R-W2-5: whichever of 108 and W2 merges second takes the next number, re-read
+  from `include/fix/c_api/version.h` after the merge), BREAKING by §X.7's definition though no caller can be broken
+  by a read that now succeeds. The amended text states the CONDITION ("a nested sub-table is built under the root's
+  `Config`"), not a result such as "the entry-cap leg is unreachable" (Opus N-14).
 - DoS: the root's caps already bound the whole frame; inheriting them adds no work the root's build did not
   already admit.
 
 ### 6.3 Tests — cells that exist and flip
 
-Re-derive the pinned cells: `git grep -n 'D7i_' -- tests`. At `43b56978` they are in
-`tests/capi/test_100_group_getters.cpp` (`capi_pure_tests`, the first read and the repeat),
-`tests/wire/test_100_group_read_status.cpp` and `tests/wire/test_100_typed_reads.cpp` (`wire_dict_tests`).
+Re-derive the pinned cells: `git grep -n -E 'D7ii?_' -- tests`. Every `D7i_` hit (the nested entry-cap leg) flips;
+every `D7ii_` hit (the probe-budget leg) is a control. A run that lists no `D7ii_` cell under `tests/capi` is not
+this recipe: the C-ABI control is what keeps `message.h` row 2's remaining leg pinned (Opus N-10).
 
 1. **RED by flipping:** each D7i cell's assertion becomes the successful nested read (OK, the instance count
    the frame carries, the nested members readable), and its name says so
    (`…_NestedReadInheritsRootCaps_Ok`). Each flipped cell is RED on the base. The comment that names FR-011
    and research D7 (i) is rewritten to name D-667-1.
-2. **Controls that must stay `limit_exceeded`:** `SeedHookStatus100.D7ii_NestedSubBuildOverProbeBudget_LimitExceededTwice`
-   and `SeedHookTyped100.D7ii_TypedNestedSubBuildOverProbeBudget_ReadFailedTwice` (`wire_seed_hook_tests`).
-   Re-check at implementation that their roots do not rely on the default `Config`.
+2. **Controls that must stay `limit_exceeded`:** every `D7ii_` cell of the recipe, the C-ABI one
+   (`SeedHookCapi100.D7ii_NestedSubBuildOverProbeBudget_WireLimitExceededTwice`) included. Re-check at
+   implementation that their roots do not rely on the default `Config`.
 3. **Coverage (§IX.1):** `resolve_nested_result`' `wire_offset_table_full → limit_exceeded` arm stays covered
    by the D7ii cells. The entry-cap breach inside `OffsetTable::build` stays covered by root-level cells. No arm
    becomes uncovered by D-667-1 alone; the verify record states it after the coverage run.
@@ -598,7 +821,7 @@ Re-derive the pinned cells: `git grep -n 'D7i_' -- tests`. At `43b56978` they ar
 
 | | Option | Outcome |
 |---|---|---|
-| **A** | **Match a row only when its sub-table's `stored_group_context()` equals the call's `ctx`** (D-668-1). | **Chosen.** No member is added, so `nested_cache_row` and `offset_table_test_access::nested_cache_row_size` do not move and abidiff has nothing to report. |
+| **A** | **Match a row only when its sub-table's `stored_group_context()` equals the call's `ctx`** (D-668-1). | **Chosen.** No member is added, so `nested_cache_row` and `offset_table_test_access::nested_cache_row_size` do not move. |
 | B | `ctx` in the row key. | Rejected: the row grows by a `group_context` (a `string_view` and a fixed path array), every 100 D10 room-stepping cell that sizes arenas by `nested_cache_row_size` moves, and the information is already in the sub-table. |
 
 ### 7.3 D-668-1 — the shape, and its interaction with D-736-1
@@ -606,15 +829,27 @@ Re-derive the pinned cells: `git grep -n 'D7i_' -- tests`. At `43b56978` they ar
 - Equality is `msg_type` by content, `depth`, and the first `depth` path elements: one helper,
   `same_group_context(a, b)`, beside `group_context`. A test helper of that name exists in
   `tests/capi/message_write_test.cpp`; the library one does not replace it.
-- **Exact hit:** a row with the call's `(slice, bundle, no_tag)` serves only if its context matches; otherwise the scan
-  continues, and a miss builds a sub-table for this context and pushes its row. **Reuse:** the first row for
-  `(slice, bundle)` whose context matches.
-- **A row whose sub-table is null or failed its build** (`!table->build_status()`, an empty table, whose stored
-  context D-736-1 no longer writes) matches on `(slice, bundle, no_tag)` as today, whatever the context. Its answer
-  is `resolve_nested_result`' mode (a) or (c), which reads the build status and the call's own `ctx`, never
-  the stored one. That keeps 100 research D10's "a repeat fails the same way" and the D7ii cells' "the nested
-  read cached its sub-table" set-up: without this rule a failed sub-table would never match and would be rebuilt
-  on every repeat.
+- **Today's reuse contract, read in `OffsetTable::nested_group_slices` (6-argument):** an exact
+  `(slice, bundle, no_tag)` row returns `resolve_nested_result(row.table, …)` whatever the row holds; a different
+  `no_tag` takes `table = row.table` from the FIRST `(slice, bundle)` row, so a null first row makes the call
+  rebuild while a non-null row whose build failed is reused for every `no_tag`. v0.1's "a null or failed row
+  matches on `(slice, bundle, no_tag)` as today" was false for the reuse branch (Codex C-4).
+- **D-668-1, three-way by what the row holds (R-W2-11):**
+  - **a null row** (`table == nullptr`: the push succeeded and the build or its placement failed) serves only its
+    exact `(slice, bundle, no_tag)` key, whatever the context, and is never taken as the reuse candidate: as today;
+  - **a non-null row whose build failed** (`!table->build_status()`) serves every `no_tag` and every context on
+    its `(slice, bundle)`, on both branches: the failure is a property of indexing that slice, not of the tag or
+    context asked about;
+  - **a healthy row** serves a call only when `same_group_context(table->stored_group_context(), ctx)`, on both the
+    exact-hit and the reuse branch; otherwise the scan continues, and a miss builds a sub-table for this context and
+    pushes its row.
+- **Why the failed row must ignore the context.** D-736-1 stops `set_group_context` writing an empty table, so a
+  failed sub-table keeps the default context and could never equal a caller's. Under a context-checked rule, each
+  new `no_tag` or context on that slice would place a fresh `OffsetTable` in the per-message arena and breach its
+  cap again. On a session's bounded parse buffer that can turn a `limit_exceeded` answer into `alloc_failed` for
+  later reads. A failed row's answer is `resolve_nested_result`' mode (a) or (c), which reads the build status
+  and the call's own `ctx`, never the stored one, so serving it to every context is exact. That also keeps 100
+  research D10's "a repeat fails the same way" and the D7ii cells' "the nested read cached its sub-table" set-up.
 
 ### 7.4 Tests (RED first)
 
@@ -624,22 +859,26 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
    under `(M1, [P])` and not under `(M2, [P])`), the six-argument overload called with the `M1` context and
    then the `M2` one: the second answers not a group. RED on the base.
 2. **Reuse branch RED:** the same, with the second call on another `no_tag` of the same slice.
-3. **Controls:** the same context twice builds once (`offset_table_test_access::resolve` returns the same
-   sub-table); a failed sub-table's row serves a second context with the same failure (D10), its repeat too.
-4. The existing `NestedGroupSlicesCache.*` cells and 100's D10 room-stepping cells stay green unchanged.
+3. **The failed-row witness (Codex C-4):** a non-null sub-table whose build failed on its entry cap, then a read
+   with a second `no_tag` and a second context on the same slice: the same failure, and no second placement
+   (`offset_table_test_access::resolve` returns the same sub-table; a counting resource sees no new allocation).
+   Under a context-checked rule for failed rows it would rebuild, so this cell is what pins the third branch.
+4. **Controls:** the same context twice builds once (`offset_table_test_access::resolve` returns the same
+   sub-table); a null row is served to its exact key and not reused for another `no_tag` (today's behaviour).
+5. The existing `NestedGroupSlicesCache.*` cells and 100's D10 room-stepping cells stay green unchanged.
 
 ---
 
 ## 8. B&L delta (the live `spec/behaviors-and-limitations.md`)
 
 - **Closed → `behaviors-and-limitations-closed.md`:**
-  - `L-100-1` — bullets 1 and 2 by D-665-1, bullet 3 (N5-1) and the section-key bullet refused by D-665-2,
-    bullet 4 by D-666-1. Closed only if every bullet is disposed of at Gate B; a bullet left open keeps the row
-    live, narrowed to it.
+  - `L-100-1` — bullets 1 and 2 by D-665-1 (bullet 1's nested shape also needs the FR-023 narrowing, §2.4), bullet 3
+    (N5-1) and the section-key bullet refused by D-665-2, bullet 4 by D-666-1 / D-666-2. Closed only if every bullet
+    is disposed of at Gate B; a bullet left open keeps the row live, narrowed to it.
   - `L-100-2` by D-668-1; `L-100-3` by D-667-1; `L-077-2` by D-685-1 (its XML half recorded in the closing line).
 - **Amended:** `L-063-4` — leg 1's load-path residual (072 FR-005b, "a collision only in a non-first-seen context
-  … is unguarded") is closed by D-686-1; the hand-built `table_view` residual (FR-005a) stays, so the row stays
-  live, narrowed, with an "Amended (W2)" line.
+  … is unguarded") is closed by D-686-1, now at ancestor width; the hand-built `table_view` residual (FR-005a) stays
+  (R-W2-3), so the row stays live, narrowed, with an "Amended (W2)" line.
 - **Amended:** `B-688-1`'s threading bullet: "A null reify handle's shared empty view is never written by
   `unknown_fields()`" becomes "… is never written by any `const` member (D-736-1)".
 - **Amended:** `B-100-1` / `B-100-5` where they state the nested entry-cap ending (D-667-1), and `B-100-4`
@@ -648,18 +887,45 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
   - `B-736-1` — a null (moved-from) reify handle's view is safe to read from any number of threads; no
     `const` member writes a table with no entries. A nested read through an empty root declines.
   - `B-665-1` — group membership is per occurrence: a count tag reached under two parents, or at two paths with
-    different definitions, reads each at its own definition (QuickFIX parity).
-  - `B-665-2` — **deviation from QuickFIX:** a dictionary that defines one count tag differently at one key
-    (body and trailer at the root; header and trailer in Orchestra) is refused at load, with the kind named.
+    different definitions, reads each at its own definition, required members included (QuickFIX parity).
+  - `B-665-2` — **deviation from QuickFIX, BREAKING (a load that succeeded now fails):** a dictionary that defines
+    one count tag differently at one key, in delimiter, member set or required set (body and trailer at the root;
+    header and trailer in Orchestra; one Orchestra group referenced at one key with two `presence` values), is
+    refused at load, with the kind named.
+  - `B-665-3` — **C++ source change:** `dict::group_record` gains `required`; `table_view`'s
+    `wire_group_resolution` gains a `required` span; `table_view` gains the record-key bitset and the root-scalar
+    store, and `table_view_builder` a method to fill the latter. A C++ consumer that compiles against
+    `include/fixpp/dict/table_view.hpp` must be rebuilt (the `B-100-6` / `B-688-1` form). No C-ABI type changes:
+    `<fix/c_api.h>` exposes no `table_view` type.
   - `B-685-1` — a tag repeated in one message keeps its first occurrence's attributes, on every standard
-    library; on shipped `FIX50.xml` this fixes the legs messages' `component_index`.
-  - `B-686-1` — the delimiter guard covers every occurrence; Q-4 decides whether a dictionary the old guard
-    refused spuriously now loads.
-  - `B-666-1` — **BREAKING (verdicts on shipped dictionaries):** the validator decides group-ness as the read
-    does; Q-1's ruling states the wrong-level ending and the reject reason.
+    library; on shipped `FIX50.xml` this fixes the legs messages' `component_index`. Residual (§0 C13): codegen
+    places a tag declared at two levels of one custom message once, at its first occurrence's level
+    (`collect_top_fields`, `gmm`).
+  - `B-686-1` — **BREAKING for custom dictionaries (a load that succeeded now fails, and one that failed now
+    loads):** the delimiter guard covers every occurrence against every ancestor, so a grandparent collision is
+    refused too (a further deviation from QuickFIX, which has no load guard); a dictionary only the old first-seen
+    guard refused (parent and child delimiter from different occurrences) now loads. Residual: a non-delimiter
+    descendant member equal to an ancestor's delimiter still mis-splits (L-062-3's census-only residual).
+  - `B-666-1` — **BREAKING (verdicts on shipped dictionaries):** the validator decides group-ness as the read does.
+    At the root, a count tag a message declares only at another level is rejected with `wire_unexpected_tag`,
+    RefTagID = that tag (QuickFIX's `TagNotDefinedForMessage`), where the bare fallback used to walk it as a group;
+    a count tag declared as a root scalar, or as a plain member of the enclosing group, is a plain field. A stray
+    count tag after an instance whose count is not met still reports the count. Only count tags change: a non-count
+    scalar at a level that does not declare it still passes (residual, pre-existing; QuickFIX rejects it).
   - `B-667-1` — **BREAKING by `[const §X.7]`:** nested reads run under the root's caps; the nested getter's
-    entry-cap ending is gone (C-ABI minor per Q-5).
-  - `B-668-1` — the six-argument `nested_group_slices` answers each context by its own registration.
+    entry-cap ending is gone.
+  - `B-668-1` — the six-argument `nested_group_slices` answers each context by its own registration; a sub-table
+    whose build failed answers every context with its failure, without a rebuild. Condition stated for the per-tag
+    `group_index_` row cache: it stays keyed without context, which is exact only while `set_group_context` is
+    called with one value per parse (its FR-005 contract); `offsets().set_group_context` is public.
+- **C-ABI (R-W2-5, one minor for W2, Opus N-5):** the `version.h` entry lists every C-ABI-observable result
+  change, each marked BREAKING where it narrows: D-667-1 (`message.h` group-getter row 2); D-666-1 / D-666-2 (a C
+  session with `fixpp_session_config_set_validate_inbound_messages` on sends a different Reject, with RefTagID and
+  the reason `wire_error_to_session_reject_reason` maps `wire_unexpected_tag` to; amended in `session.h`'s
+  validation clause, as `version.h`'s earlier session-validation entries are declared: re-read with
+  `grep -n -i 'validat' include/fix/c_api/version.h`); D-665-2 and D-686-1 (`fixpp_dict_load_from_xml`
+  / `_with_overlay` refuse a custom dictionary they loaded); R-W2-4 and the FR-023 narrowing (a dictionary they
+  refused now loads).
 
 ---
 
@@ -668,11 +934,15 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
 Each list comes from a recipe, re-run at implementation; every hit is dispositioned.
 
 - **Code and test comments that state what the code does not do** (amended in the PR):
-  `git grep -n -E 'agree by construction|first-seen wins|Stable sort by tag|pre-dedup context|ignored on a warm hit|keyed without|default (entry cap|OffsetTable::Config|Config)|kEmpty' -- src include tests tools`.
+  `git grep -n -E 'agree by construction|first-seen wins|Stable sort by tag|pre-dedup context|ignored on a warm hit|keyed without|default (entry cap|OffsetTable::Config|Config)|kEmpty|WRITE ORDER IS LOAD-BEARING|FR-023 / C-3.4|Neither sets|validator keeps' -- src include tests tools`.
   Known positives (a run that misses one is not this recipe): `append_run`'s "Stable sort" comment (becomes
   true), `finalize`' "agree by construction", `build_table_view`' "pre-dedup context that survives
   finalize()", `nested_group_slices`' doc comment in `offset_table.hpp` ("ctx is ignored on a warm hit"),
-  `message.h`'s "default entry cap" paragraph, and `reify.cpp`'s `kEmpty` comment.
+  `message.h`'s "default entry cap" paragraph, `reify.cpp`'s `kEmpty` comment, both projection loops' "WRITE ORDER IS
+  LOAD-BEARING" (the guard they name is deleted), `find_context_without_delim_record`'s doc comment (narrowed,
+  §2.4), the record stores' "Neither sets `group_bit`" (a third bit now exists) and `wire_group_member_tags`'
+  "the validator keeps `group_member_tags` above" (D-666-1). Every rewritten comment states a condition, not a
+  result (§12 item 10 runs the checker).
 - **brain `components/dictionary.md`:** "Group context keys" — the ⚠️ paragraph on the unstable sort and the
   cyclic relation gets "⚠️ Superseded by W2 (D-685-1, D-665-1)"; the "refuse only a measured COLLISION" decision
   gains D-665-2's definition clash; "Not fixed: custom dictionaries that define one count tag differently at one
@@ -691,23 +961,34 @@ Each list comes from a recipe, re-run at implementation; every hit is dispositio
 | Appendix A trigger | Touched | By |
 |---|---|---|
 | Threading / concurrency | **yes** | D-736-1 (a shared object's writes removed) |
-| Wire format / parser | **yes** | offset-table semantics: D-667-1, D-668-1, D-736-1; validator change: D-666-1 |
+| Wire format / parser | **yes** | offset-table semantics: D-667-1, D-668-1, D-736-1; validator change: D-666-1, D-666-2 |
 | Codegen layout (dictionary loader) | **yes** | D-665-1, D-665-2, D-685-1, D-686-1 (loader output and refusals; no generated header is expected to change, §12.5) |
-| ABI surface / error semantics | **yes**, C-ABI documented result | D-667-1 (`message.h` row 2; `[const §X.7]`); no symbol, constant or error code is added |
+| ABI surface / error semantics | **yes**: C-ABI documented results, and a C++ public-header layout change | C-ABI: D-667-1 (`message.h` row 2), D-666-1 / D-666-2 (session Reject verdicts), D-665-2 and D-686-1 (new load refusals), R-W2-4 and the FR-023 narrowing (loads that used to fail), all under one minor (§8, R-W2-5); no symbol, constant or error code is added. C++: `group_record`, `table_view`, `table_view_builder` (`B-665-3`) |
 | a new `.specify/` document | **yes** | this note |
 
-All four Appendix A controls apply: Codex Gate A on this note; `/clarify` by hand (the rulings record holds Q-1
-to Q-6's rulings); `/analyze` by the spec-analyzer over the converged note; the owner's `/plan` sign-off is the
-2026-12-01 delegation.
+All four Appendix A controls apply: Codex Gate A on this note; `/clarify` by hand (the rulings record holds R-W2-1..6
+and the orchestrator records §13.2's proposals); `/analyze` by the spec-analyzer over the converged note; the owner's
+`/plan` sign-off is the 2026-12-01 delegation.
 
-**Layout and ABI.**
+**Layout and ABI** (R-W2-2 applied: the change is unconditional).
 - No decision adds a member to `OffsetTable`, `MessageView`, `owning_message_handle`, `nested_cache_row` or
   `group_span`. D-667-1 changes a private static's parameters (out of line).
-- D-665-1 adds a run to `dict_metadata_handle` (`src/`, private).
-- Q-2's option (b) would add a member to `table_view`'s `group_record` (a public header): abidiff and size pins
-  then apply.
+- D-665-1 adds runs to `dict_metadata_handle` (the required run, and D-666-2's root-scalar run; `src/`, private).
+- `include/fixpp/dict/table_view.hpp` (installed): `group_record` gains `std::vector<std::uint16_t> required`, held by
+  value in `occurrence_records_` and `section_records_`; `wire_group_resolution` and `wire_group_def` gain a
+  `required` span; `table_view` gains the record-key bitset and the root-scalar store; `table_view_builder` gains the
+  root-scalar method. One layout change, recorded once in `B-665-3`.
+- **The ABI check, as a procedure (Codex C-7).** Build `linux-clang-debug` (DWARF) at the base and at the
+  candidate, and run `abidiff` over the two builds of each library that compiles `table_view.hpp` into an exported
+  entity, the C shared library included. Expected: the C++ layout change of `group_record` / `table_view` is
+  reported, and `fixpp_capi_shared`'s exported C surface reports no change (`<fix/c_api.h>` exposes no
+  `table_view` type). `abidiff` is known to fail on debug-info-less archives (`.github/workflows/abi-golden.yml`'s
+  note): where it cannot read a build, the verify record says so and falls back to compile-time `sizeof` /
+  `offsetof` checks of the changed types, stated as the fallback, not as an abidiff pass.
 - Re-derive the size pins before and after: `git grep -n -E 'sizeof\((wire::|dict::)?(OffsetTable|MessageView|owning_message_handle|nested_cache_row|group_span|group_record|group_ctx_entry|table_view|FieldRef)' -- include src tests bench`,
-  then a full `-k 0` build (the memory rule: size pins live in tests too).
+  then a full `-k 0` build (the memory rule: size pins live in tests too). `bench/dictionary/table_view_footprint_bench`'s
+  `sizeof(table_view)` reading moves by design and is reported, with the total record count and the added
+  required-vector bytes over the shipped dictionaries, in the verify record.
 
 ---
 
@@ -716,28 +997,31 @@ to Q-6's rulings); `/analyze` by the spec-analyzer over the converged note; the 
 - B106 edits `include/fixpp/wire/validator.hpp` (`check_field_type`, `validate_field`, `check_fields`),
   `include/fixpp/dict/table_view.hpp` (`enum_valid`), `reject_reason_map.hpp`, `core/error.hpp`,
   `wire/errors.hpp` and `src/capi/error.cpp`, and is expected to merge first. W2 edits `validator.hpp`'s Step-3
-  walk (`validate_group_level`, `consume_group`) and, only under Q-2 (b), `table_view.hpp`'s group records.
-  Different functions; a textual merge is expected to be clean.
+  walk (`validate_group_level`, `consume_group`) and `table_view.hpp`'s group records, resolver and the two new
+  stores. Different functions; a textual merge is expected to be clean.
 - **Plan:**
-  1. W2 lands D-736-1, D-667-1, D-668-1, D-685-1, D-665-1/2 and D-686-1 first; none touches B106's files.
-  2. D-666-1 is implemented last.
-  3. When B106 merges, `git merge origin/main` into the W2 branch at once (the memory rule for a peer PR that
+  1. W2's first commit is the `canonical_dump` extension at the base (§2.6 item 9.1).
+  2. W2 lands D-736-1, D-667-1, D-668-1, D-685-1, D-665-1/2 and D-686-1 next; none touches B106's files except
+     `table_view.hpp`'s group records, which B106 does not edit.
+  3. D-666-1 and D-666-2 are implemented last.
+  4. When B106 merges, `git merge origin/main` into the W2 branch at once (the memory rule for a peer PR that
      lands mid-feature), then re-run B106's cells (`validator_enum_domain_test.cpp`,
      `validator_type_check_test.cpp`, 103's tag-7 cell) and W2's validator cells together.
-  4. If B106 has not merged when D-666-1 is ready, D-666-1 waits for it rather than the reverse.
-- **W2 cells that can move when B106 lands:** §5.4 item 4 (Q-1's ending: its reject reason goes through
-  `wire_error_to_session_reject_reason`, which B106 edits: a reason-4 slot and a re-scoped reason 6); any cell
-  pinning a reject on a group member's type or enum (B106 changes those endings). §5.4 items 1–3 assert
-  acceptance or agreement and should not move.
-- **C-ABI version:** B106 may bump the C-ABI minor (a new `FIXPP_ERR_*`); D-667-1 needs one too (Q-5). Whichever
-  merges second takes the next number, re-read from `include/fix/c_api/version.h` after the merge.
+  5. If B106 has not merged when D-666-1 / D-666-2 are ready, they wait for it rather than the reverse.
+- **W2 cells that can move when B106 lands:** §5.5 item 4 (the endings: their reason goes through
+  `wire_error_to_session_reject_reason`, which B106 edits); any cell pinning a reject on a group member's type or
+  enum (B106 changes those endings). §5.5 items 1–3 assert acceptance and should not move.
+- **C-ABI version (R-W2-5):** one minor for W2. Whichever of 108 and W2 merges second takes the next number,
+  re-read from `include/fix/c_api/version.h` after the merge.
 
 ---
 
 ## 12. Verification plan
 
-1. **RED first, per issue:** each cell in §1.5, §2.6, §3.5, §4.5, §5.4, §6.3 and §7.4 is run on the base and its
-   RED recorded (lane, binary, cell) before the fix; a cell that is green on the base is re-designed, not kept.
+1. **RED first, per issue:** each cell in §1.5, §2.6, §3.5, §4.5, §5.5, §6.3 and §7.4 is run on the base and its
+   RED recorded (lane, binary, cell) before the fix; a cell that is green on the base is re-designed, not kept,
+   except the named green-on-base pins (§2.6 item 3's green order, §3.5 item 1's fallback), which are labelled as
+   pins in the verify record and never counted as REDs.
 2. **Targeted ctest (Linux, clang debug, then gcc release of the touched targets):** the entries that hold the
    touched sources — `dictionary_pure_tests`, `dictionary_099_tests`, `dictionary_100_tests`,
    `wire_pure_tests`, `wire_dict_tests`, `wire_seed_hook_tests`, `capi_pure_tests`, the new
@@ -749,18 +1033,27 @@ to Q-6's rulings); `/analyze` by the spec-analyzer over the converged note; the 
    whole pytest suite and every buildless Tier-1 step before the first labelled push (memory rule).
 3. **Sanitizers, targeted only:** `linux-clang-tsan` with `-L 736` and W1's cell; ASan and UBSan on the touched
    buckets above. Not `-L session` or a full sanitizer run.
-4. **`[const §VIII.2]`:** `bench/wire/validator_bench` (D-666-1), `bench/dictionary/xml_loader_bench` (D-685-1,
-   D-665-2, D-686-1) and `bench/wire/parser_bench` (D-736-1's branch in `set_group_context`) are `paired` rows in
-   `bench/ci-suite.txt`. W1's R-W1-4 route applies: measure first; an over-band row is posted in the PR thread with
-   its figures and a recommendation, and the owner's ratification there is a merge condition. No band is
-   accepted in advance. **`bench/ci-suite.txt`:** W2 adds no bench binary, so it is unchanged; the new test binary
-   is not a bench and has no row.
+4. **Benchmarks (`[const §VIII.2]`, `[const §VIII.3]`; Codex C-3, Opus N-4, N-9).** Each changed hot path has a
+   bench that exercises it, measured base vs candidate as a paired same-runner A-B-A-B run:
+   - D-666-1 / D-666-2 (the validator's gate and resolver): `bench/wire/validator_bench` (`paired` in
+     `bench/ci-suite.txt`) and `bench/wire/validate_group_bench` (listed `no`; its `BM_ValidateGroup_NoGroup`,
+     `_FirstSeenContext` and `_DivergentContext` cases measure exactly the gate), the latter run by hand.
+   - D-668-1 (the warm branches of `nested_group_slices`): no bench reaches them today (`typed_read_group_bench`'s
+     cases read top-level groups). W2 adds nested cases to `bench/wire/typed_read_group_bench`, through the public
+     six-argument overload so they build on the base too: same context exact hit, same context slice reuse, and a
+     cold build, each with a counter showing the timed loop hit or reused the cache. Measured by hand; the
+     binary's `ci-suite.txt` row is unchanged (its paired status is not this note's decision, and is irreversible,
+     `[const §VIII.2a]`).
+   - D-685-1, D-665-2, D-686-1 (load time): `bench/dictionary/xml_loader_bench` (`paired`).
+   - D-736-1 (the branch in `set_group_context`): `bench/wire/parser_bench` (`paired`).
+   W1's R-W1-4 route applies: measure first; an over-band row is posted in the PR thread with its figures and a
+   recommendation, and the owner's ratification there is a merge condition. No band is accepted in advance.
 5. **Codegen:** the golden tests (v42, v44, v50sp2, vt11, vlatest) must stay green unchanged; the census finds no
    `rule`/`group_no_tag` conflict and no `component_index` conflict on a codegen'd dictionary. A golden that moves
    is a finding, not a regeneration.
 6. **Coverage (`[const §IX.1]`):** touched modules `wire` and `dictionary`; every uncovered new or newly reachable
-   line gets a recorded assessment, including the FR-023 sweep's status after D-665-1 (§2.4) and the nested
-   entry-cap arm after D-667-1 (§6.3).
+   line gets a recorded assessment, including the narrowed FR-023 sweep (§2.4), the resolver's empty-definition
+   branch in the validator (§5.3) and the nested entry-cap arm after D-667-1 (§6.3).
 7. **MSVC `-k 0` (the one sandbox, under `.sandbox-lock`):** the libraries `fixpp_dictionary`
    (`src/dictionary/CMakeLists.txt`), `fixpp_wire` (`src/wire/CMakeLists.txt`), `fixpp_capi_objects`,
    `fixpp_capi` and `fixpp_capi_shared` (`src/capi/CMakeLists.txt`), the generator `fixpp-codegen`
@@ -770,42 +1063,55 @@ to Q-6's rulings); `/analyze` by the spec-analyzer over the converged note; the 
    `dictionary_reify_shared_empty_view_concurrency_test`, and the D-685-1 sweep's MSVC base run (§3.5). Re-derive
    from the diff as in item 2; the target names above are read from the CMake files at `43b56978`
    (`git grep -n -E 'add_library\(fixpp|add_executable\(' -- src tools tests`).
-8. **Census re-run at Gate B:** §A's scripts over the ten shipped dictionaries and the seeds; every seed must
-   report non-zero on its axis before a zero is believed.
+8. **Census re-run at Gate B:** §A's v2 scripts over the ten shipped dictionaries and the seeds, seeds first in the
+   same invocation; every seed must report non-zero on its axis before a zero is believed.
 9. **`codegraph sync` in `fixpp-parallel`** after each code-changing step.
+10. **Comment claims (Opus N-14):** `.claude/scripts/check-comment-claims.py --root <tree> --base origin/main` over
+    the diff (parent repository's script), and a read of every rewritten comment §9 lists: the checker is lexical
+    and cannot see a claim inside a runtime string.
 
 ---
 
-## 13. Open questions (each with a recommendation; the orchestrator rules)
+## 13. Rulings
 
-- **Q-1 (D-666-1): a count tag that is not registered at the level where it appears.** Options:
-  (a) validate it as a plain field (read parity; accepts `802=2|523=x` at the root of a FIX 4.4 `D`, which
-  today is rejected); (b) keep today's bare-store walk for that case (no verdict change; the validator stays
-  stricter than the read there); (c) a scalar declared at that level (the scalar-reuse case) is a plain field,
-  anything else is `wire_unexpected_tag` (SessionRejectReason 2). **Recommendation: (c)** — it is QuickFIX's
-  `TagNotDefinedForMessage`, it agrees with the read on every registered key and on scalar reuse, and it
-  rejects what both FIX and QuickFIX reject. "Declared at this level" comes from D-665-1's per-occurrence
-  records plus one root-level record per message (the root's direct members), so it is exact, not the flat valid
-  set. It changes verdicts on shipped dictionaries for malformed frames (BREAKING row `B-666-1`). Fallback if
-  the ruling wants no new reject: (b).
-- **Q-2 (D-666-1): required members at a section-record (or arm-1-only) key.** (a) keep
-  `group_required_members`' bare fallback there (a residual, recorded); (b) give `group_record` a required set,
-  filled from the captures and the section walk, and return it from `wire_group_resolve`. **Recommendation: (b)** —
-  it is the same class (C6) and closes it; cost: a public-header struct member (abidiff, §10).
-- **Q-3 (D-686-1): guard a hand-built `table_view` too?** **Recommendation: no** — keep 072 FR-005a's residual
-  in `L-063-4`: `table_view_builder`'s build is non-throwing, and a hand-built table is caller-validated by
-  contract. Revisit if a public loader-free construction path appears.
-- **Q-4 (D-686-1): delete the 072 first-seen guard?** **Recommendation: delete it**, with a cell showing the
-  dictionary it alone refused (parent and child delimiters from different occurrences) now loads. A spurious
-  refusal is class 7's defect, and the per-occurrence guard covers every pair that co-occurs. Keeping it costs a
-  known false positive.
-- **Q-5 (D-667-1): the C-ABI minor bump.** **Recommendation:** bump once for W2 (the next free minor after B106
-  merges), marked BREAKING on `message.h`'s amended row per `[const §X.7]`, in the PR description and in `B-667-1`.
-- **Q-6 (D-665-1): keep the arm-1 occurrence store** now that `group_ctx_` holds the same keys?
-  **Recommendation: keep** (no deletion of a working store in a bug-fix lane); record the redundancy in brain
-  `dictionary.md` and file a follow-up if a measurement shows its cost.
+### 13.1 Applied (orchestrator, 2026-12-01, on v0.1's Q-1..Q-6)
 
----
+| Ruling | v0.1 | Applied as |
+|---|---|---|
+| R-W2-1 — option (c): a count tag met where its context does not register it is a plain field when that level declares it as a scalar, otherwise `wire_unexpected_tag` | Q-1 | D-666-2 (§5.4); `B-666-1` |
+| R-W2-2 — `group_record` gains a required set; abidiff runs; the public-header change is recorded | Q-2 | D-665-2's canonical definition at three sites (§2.5); §10's ABI procedure; `B-665-3` |
+| R-W2-3 — hand-built `table_view`s are not guarded; FR-005a stays in L-063-4 | Q-3 | §4.3 option C; §8's L-063-4 amendment |
+| R-W2-4 — the first-seen 072 guard is deleted, with a cell showing a dictionary it alone refused now loads | Q-4 | D-686-1 (§4.4); §4.5 item 4 |
+| R-W2-5 — one C-ABI minor for W2, BREAKING-behaviour; the second of 108 and W2 to merge takes the next number | Q-5 | §6.2, §8's C-ABI list, §11 |
+| R-W2-6 — the arm-1 occurrence store stays; its redundancy with `group_ctx_` is recorded | Q-6 | §2.4; §2.6 item 9.4 pins it as an invariant |
+
+### 13.2 Rulings requested (proposals forced by round 1; this note already applies each recommendation)
+
+- **R-W2-7 (Opus N-1): the FR-023 sweep after D-665-1.** (a) Narrow it to "every count tag the run marks as a group
+  with members owns at least one capture record in that message", drop its path walk and `group_parent_path`;
+  (b) delete it with a `[const §IX.1]` assessment; (c) keep it. **Recommendation: (a).** (c) refuses shapes D-665-1
+  registers correctly (§2.4), which is class 7. (a) keeps the sweep's real job, a cross-check that the expansion
+  and the capture agree, and keeps the existing seam cells RED; (b) loses that cross-check for no gain.
+- **R-W2-8 (Opus N-3): the width of D-686-1.** (a) Every ancestor; (b) the immediate parent only, the ancestor case
+  recorded as a residual. **Recommendation: (a)** — correctness first: the flat splitter mis-splits any ancestor
+  (§4.1's wire trace), the validator accepts the frame, and `686anc` is zero on every shipped dictionary, so the
+  widening refuses none. A further deviation from QuickFIX (no load guard there), recorded in `B-686-1`.
+- **R-W2-9 (Opus N-4): the resolver's pre-filter.** (a) A third private bitset, "has a record key", set by
+  `add_record`, tested inside `wire_group_resolve` with `group_bit` and `ctx_key_bit`; (b) make the record stores
+  set `group_bit`; (c) no pre-filter. **Recommendation: (a)** — answer-preserving by construction (§5.3), one
+  predicate for the read, the validator's gate and D-666-2's "count tag somewhere"; (b) would change what the bare
+  accessors answer (100's FR-009); (c) puts two hash probes on every root entry of every message.
+- **R-W2-10 (Codex C-1, Opus C-1): the root-scalar record.** Source: a level-0 buffer in `DelimCapture`, flushed
+  unfiltered per message and filtered to count tags in `build_table_view` once every bit is set; store: `(msg_type, tag)` keys in `table_view`, filled through a new `table_view_builder`
+  method; a hand-built table without it answers "not a root scalar". **Recommendation: as stated** — it is the only
+  source that is per occurrence (the run's `group_no_tag == 0` is C1's survivor), and it rides R-W2-2's layout
+  change.
+- **R-W2-11 (Codex C-4): D-668-1's three-way row rule** (null: exact key only; failed: every `no_tag` and context on
+  its slice; healthy: context equality). **Recommendation: adopt** — v0.1's two-way rule placed a fresh sub-table
+  per context on a failed slice (§7.3).
+- **R-W2-12 (Opus N-2): the canonical-dump extension** lands as W2's first commit, at the base, with the record
+  stores in their pre-W2 projection, and the W2-only data in a second dump with its own literal. **Recommendation:
+  adopt** — it is the only order in which a move of the first literal is attributable.
 
 ## 14. Where this note contradicts the scope pass
 
@@ -821,17 +1127,68 @@ to Q-6's rulings); `/analyze` by the spec-analyzer over the converged note; the 
 5. **#667 changes a documented C-ABI result** (`message.h` row 2), so the ABI trigger applies (§6.2); the scope
    pass listed the wire triggers only.
 6. **#736's W1 control already exists** (`ReifySharedEmptyViewConcurrency.*`); the scope pass proposed a new one.
-7. **The D7i cells are in three files**, not one (§6.3; re-derive with `git grep -n 'D7i_' -- tests`).
+7. **The D7i cells are in more than one file**, and a C-ABI D7ii control exists too (§6.3; re-derive with
+   `git grep -n -E 'D7ii?_' -- tests`).
 
 ---
 
 ## Gate A
 
-No round has run. Each round's applied findings and disagreements are recorded here, newest first.
+Each round's applied findings and disagreements are recorded here, newest first.
+
+### Round 1 (2026-12-01)
+
+Round 1 applied 2026-12-01: Codex P1=3 P2=5 P3=0; Opus post-judging P1=1 P2=13 P3=11; rewrite addresses root causes
+1 (v0.1 predated R-W2-1..6), 2 (the class enumerated from stores, not readers), 3 (instruments named without
+checking what they can see) and 4 (D-736-1 changes what a failed sub-table's stored context reads, and D-668-1 keyed
+reuse on it). Reviews: parent `research/reviews/codex_665_666_667_668_685_686_736_1_group_context_review.md` and
+`research/reviews/opus_665_666_667_668_685_686_736_1_group_context_triage.md`.
+
+| Finding (post-judging severity) | Where v0.2 applies it |
+|---|---|
+| C-1 (P1) root resolver for R-W2-1 | D-666-2, §5.4 (store, order, endings); §5.5 item 4; R-W2-10 |
+| C-2 (P2) required members at section keys | D-665-2, §2.5 (canonical definition, three sites); §2.6 items 5, 6 |
+| C-3 (P2) no benchmark for D-668-1 | §12 item 4 (nested cases in `typed_read_group_bench`, measured by hand) |
+| C-4 (P2) null vs failed cache rows | D-668-1, §7.3; §7.4 item 3; R-W2-11 |
+| C-5 (P2) census blind to required sets | §A v2 (`REQ_SAMEKEY`, `REQ_MULTIPATH`, `665S_REQ` with seeds); §2.1 |
+| C-6 (P2) R-W2-4 deletion witness | §4.1 (two "firsts"), §4.5 item 4; §A `686pool` |
+| C-7 (P2) ABI plan conditional | §10 (unconditional; abidiff procedure with its fallback); `B-665-3` |
+| C-8 (P2) verdict changes not enumerated | §5.5 items 4, 5; §A `LVL_*` axes |
+| N-1 (P2) FR-023 sweep refuses D-665-1 shapes | §0 C10, §2.4, §2.6 item 3; R-W2-7 |
+| N-2 (P2) canonical dump cannot see the changed stores | §2.6 item 9; §2.1; R-W2-12 |
+| N-3 (P2) ancestor mis-split; grandparent control pinned the defect | §0 C12, §4.1, D-686-1 at ancestor width, §4.5 items 2, 5; §A `686anc`; R-W2-8 |
+| N-4 (P2) two unfiltered probes per root entry | D-666-1, §5.3 (third bitset, cost); §5.5 item 6; R-W2-9 |
+| N-5 (P2) C-ABI accounting lists only D-667-1 | §8 C-ABI list; §10 |
+| N-6 (P2) section REDs not isolated | §2.6 items 6, 8; §4.5 items 3, 6 |
+| N-7 (P3) codegen readers of the survivor | §0 C13 and recipe 1; §3.1; `B-685-1` |
+| N-8 (P3) `group_index_` not dispositioned | §0 last row; `B-668-1` |
+| N-9 (P3) benches named by row, not by path | §12 item 4 |
+| N-10 (P3) C-ABI D7ii control omitted | §6.3 recipe and item 2 |
+| N-11 (P3) wrong-level scalars still accepted | §5.2; `B-666-1` |
+| N-12 (P3) member comparison unspecified | §2.5 (sorted-unique sets); §2.6 item 7 |
+| N-13 (P3) D-685-1 sweep with no RED on the base | §3.5 item 1's fallback; §12 item 1 |
+| N-14 (P3) comment-claims checker | §12 item 10; §6.2 (`message.h` states the condition); §9 |
+| N-15 (P3) D-736-1 nested guard placement | D-736-1, §1.4 |
+| N-16 (P3) whole-binary ctest entry | §1.5 |
+| N-17 (P3) `[const §XIV.2]` read as "frozen" | §0 "Not in the class" |
+
+### Round 1 — disagreements
+
+- **Codex C-3's counter-proposal to promote `typed_read_group_bench` to `paired` is not applied** (Opus: Disagree).
+  Paired status is irreversible (`[const §VIII.2a]`) and is a bench-gate decision, not a design-note one; and the
+  binary's existing cases read top-level groups, so promoting it would not measure the nested warm hit. v0.2 adds
+  nested cases to it and measures them by hand (§12 item 4).
+- **Severity, not substance:** Codex C-2 and C-3 were judged P2, not P1 (Opus). C-2: D-665-2's decision row already
+  named the required set and the predicate exists (081 D-3), so the gap was a body hole. C-3: the added work per
+  warm hit is small beside the scan that already runs; the gap was the missing benchmark. Both fixes are applied
+  in full.
+- **Codex C-1's "nested levels project direct members from the enclosing group record"** is already what
+  `consume_group`'s member loop does (Opus); v0.2 adds no nested store and applies the resolver only at the root
+  (§5.4).
 
 ---
 
-## A. Census (run 2026-12-01; Python 3, `python3 -I`, over the files at `43b56978`)
+## A. Census (v2, run 2026-12-01; Python 3, `python3 -I`, over the files at `43b56978`)
 
 ### A.0 What the model mirrors, and what it does not
 
@@ -841,268 +1198,456 @@ No round has run. Each round's applied findings and disagreements are recorded h
   count tag emitted at the outer level before its members; a group's delimiter = the first member emitted at
   its level (a nested count tag included); `rule` = the occurrence's own `required`/`presence`;
   `group_no_tag` = innermost enclosing group; component = innermost enclosing component (carried through groups).
-- **Does not mirror:** overlays, the step counter, `unresolved_group_policy`, enum and type parsing, the
-  required-scope component-AND. Names, not tag numbers, identify XML fields (names are unique in a QuickFIX XML).
-  A cycle guard skips a component already on the stack, as the loaders' walks do.
+  **New in v2:** the group-relative required predicate (a direct member is required iff its own `required="Y"` /
+  `presence="required"` and every `componentRef` between the group boundary and it is required, the scope reset to
+  the group reference's own value at each boundary, 081 D-3); the pool order the 072 guard's projection reads
+  (messages in order, then per message `(no_tag, depth, path)`, one record per key, by tag number from `<fields>`);
+  the occurrence chain (each occurrence's ancestors); the section walk with required sets.
+- **Does not mirror:** overlays, the step counter, `unresolved_group_policy`, enum and type parsing. Names, not tag
+  numbers, identify XML fields (names are unique in a QuickFIX XML; numbers are used only for the pool order). A
+  cycle guard skips a component already on the stack, as the loaders' walks do. The `LVL_*` axes approximate the
+  loaded `table_view` (registered = an occurrence at that path; count tag = any occurrence's count tag, or a section
+  record's); §5.5 item 5's C++ recipe is the authority on the loaded table.
+- **Axes.** `685` repeated tags whose (rule, group, component) differ; `665SAMEKEY` one key, two (delimiter, member
+  set) definitions; `665MULTI` / `MULTIPATH_ANY` one count tag at two parent paths (different definitions / any);
+  `REQ_SAMEKEY` one key, equal delimiter and members, two required sets; `REQ_MULTIPATH` two paths, different
+  required sets; `665S` / `665S_REQ` the same over section keys; `686any` an occurrence whose delimiter equals its
+  parent occurrence's; `686anc` the same against a further ancestor; `686sec` (Orchestra) the parent case over
+  section records; `686pool` the 072 guard as the loader runs it (parent at first encounter, delimiter by pool
+  order); `686firstseen_old` (XML) v0.1's model of it, kept to show what it missed; `LVL_ROOT_UNEXPECTED` a count tag
+  the message declares, not at its root (D-666-2 step 4); `LVL_ROOT_SCALAR` a count tag the message declares as a
+  root scalar and not as a root group (step 3); `LVL_NESTED_SCALAR` a count tag that is a plain member of an
+  occurrence and not registered under it.
 
 ### A.1 The scripts
 
-`w2_census.py` (QuickFIX XML):
+`w2_census_v2.py` (QuickFIX XML):
 
 ```python
 #!/usr/bin/env python3
-# W2 census (read-only). Mirrors the XML loader's per-message expansion: messages sorted
-# bytewise by msgtype; header, then body, then trailer; components inline; a <group>
-# emits its count tag at the OUTER level before descending.
-# Reports, per dictionary:
-#  685: tags reached >=2 times in one message's expansion whose (rule, group_no_tag,
-#       component) differ  -> the unstable de-dup survivor can matter.
-#  665: one count tag reached >=2 times in one message with different (delimiter, members)
-#       split into SAMEKEY (same parent path: the flush keeps one capture) and MULTIPATH
-#       (different parent paths: group_ctx_ takes the union of members).
-#  665S: section records (header/trailer walk) at one (path,no_tag) with different defs.
-#  686: a nested occurrence whose delimiter equals its immediate parent occurrence's
-#       delimiter (ANY occurrence) vs the 072 guard's first-seen-only check.
+# W2 census v2 (read-only, run with python3 -I). Mirrors the XML loader's per-message
+# expansion (LoaderState::expand_field_list): messages sorted bytewise by msgtype;
+# header, then body, then trailer; components inline; a <group> emits its count tag at
+# the OUTER level before descending. Each group occurrence records its parent path,
+# delimiter (first emission at its level), direct members (every emission at its level,
+# a nested count tag included) and its group-relative required set: a direct member is
+# required iff its own required="Y" AND every componentRef between the group boundary
+# and the member is required="Y"; the scope resets to the group's own required= at
+# each group boundary (081 D-3). Fields are identified by name; tag numbers come from
+# <fields> (used only for the pool order the 072 guard's projection reads).
+# Axes (per dictionary): see AXES below. Results are a model of the loader, not the loader.
 import sys, xml.etree.ElementTree as ET
 from collections import defaultdict
 
+AXES = ['685', '665SAMEKEY', '665MULTI', 'MULTIPATH_ANY', 'REQ_SAMEKEY', 'REQ_MULTIPATH',
+        '665S', '665S_REQ', '686any', '686anc', '686pool', '686firstseen_old',
+        'LVL_ROOT_UNEXPECTED', 'LVL_ROOT_SCALAR', 'LVL_NESTED_SCALAR']
+
 def run(path):
     root = ET.parse(path).getroot()
-    comps = {c.get('name'): c for c in (root.find('components') if root.find('components') is not None else [])}
+    cnode = root.find('components')
+    comps = {c.get('name'): c for c in (cnode if cnode is not None else [])}
+    fnode = root.find('fields')
+    num = {f.get('name'): int(f.get('number')) for f in (fnode if fnode is not None else []) if f.get('number')}
+    key = lambda n: (num.get(n, 1 << 20), n)
     hdr, trl = root.find('header'), root.find('trailer')
     msgs = sorted(root.find('messages'), key=lambda m: m.get('msgtype').encode())
-    res = {'685': [], '665SAMEKEY': [], '665MULTI': [], 'MULTIPATH_ANY': [], '686any': [], '686firstseen': [], 'maxrun': 0}
-    first_group = {}      # no_tag -> (parent_no_tag, delimiter) first-seen (loader's groups_)
-    for m in msgs:
-        occ = []          # field occurrences: (name, rule, group, comp)
-        groups = []       # (path tuple, no_tag, delimiter, members tuple)
-        def walk(node, gpath, comp, stack, level):
+    res = {a: [] for a in AXES}
+    res['maxrun'] = 0
+    first_parent = {}     # no_tag -> parent no_tag at first encounter (GroupDef.parent_group_no_tag)
+    first_members = {}    # no_tag -> members of the first-encountered occurrence (bare group_fields)
+    pool = []             # (msg index, sort key, no_tag, delimiter) in the loader's pool order
+    old_first = {}        # v0.1's model: (parent, delimiter) both from the first encounter
+    per_msg = []
+    for mi, m in enumerate(msgs):
+        occ, groups = [], []   # groups: dict(id, parent, path, g, d, mem, req)
+        root_emits = []
+        def walk(node, gpath, gid, comp, stack, level, scope_req):
             for ch in node:
                 if ch.tag == 'field':
-                    occ.append((ch.get('name'), ch.get('required', 'N'), gpath[-1] if gpath else None, comp))
-                    if level is not None: level.append(ch.get('name'))
+                    n, r = ch.get('name'), ch.get('required', 'N') == 'Y'
+                    occ.append((n, 'Y' if r else 'N', gpath[-1] if gpath else None, comp))
+                    if level is not None: level.append((n, r and scope_req))
+                    else: root_emits.append(n)
                 elif ch.tag == 'component':
                     n = ch.get('name')
                     if n in stack or n not in comps: continue
-                    walk(comps[n], gpath, n, stack | {n}, level)
+                    creq = ch.get('required', 'N') == 'Y'
+                    walk(comps[n], gpath, gid, n, stack | {n}, level, scope_req and creq)
                 elif ch.tag == 'group':
-                    g = ch.get('name')
-                    occ.append((g, ch.get('required', 'N'), gpath[-1] if gpath else None, comp))
-                    if level is not None: level.append(g)
+                    g, greq = ch.get('name'), ch.get('required', 'N') == 'Y'
+                    occ.append((g, 'Y' if greq else 'N', gpath[-1] if gpath else None, comp))
+                    if level is not None: level.append((g, greq and scope_req))
+                    else: root_emits.append(g)
+                    first_parent.setdefault(g, gpath[-1] if gpath else None)
                     mem = []
-                    walk(ch, gpath + [g], comp, stack, mem)
+                    me = len(groups)
+                    groups.append(None)
+                    walk(ch, gpath + [g], me, comp, stack, mem, greq)
                     if mem:
-                        groups.append((tuple(gpath), g, mem[0], tuple(mem)))
-                        first_group.setdefault(g, (gpath[-1] if gpath else None, mem[0]))
+                        groups[me] = dict(id=me, parent=gid, path=tuple(gpath), g=g, d=mem[0][0],
+                                          mem=tuple(t for t, _ in mem),
+                                          req=frozenset(t for t, rq in mem if rq))
+                        first_members.setdefault(g, frozenset(t for t, _ in mem))
+                        old_first.setdefault(g, (gpath[-1] if gpath else None, mem[0][0]))
         for sec in (hdr, m, trl):
-            if sec is not None: walk(sec, [], None, frozenset(), None)
+            if sec is not None: walk(sec, [], None, None, frozenset(), None, True)
+        groups = [x for x in groups if x is not None]
+        mt = m.get('msgtype')
         res['maxrun'] = max(res['maxrun'], len(occ))
+        # 685
         by = defaultdict(list)
         for o in occ: by[o[0]].append(o[1:])
-        for name, os in by.items():
+        for n, os in by.items():
             if len(os) > 1 and len(set(os)) > 1:
-                axes = []
-                if len({o[1] for o in os}) > 1: axes.append('group')
-                if len({o[0] for o in os}) > 1: axes.append('rule')
-                if len({o[2] for o in os}) > 1: axes.append('comp')
-                res['685'].append((m.get('msgtype'), name, len(occ), '+'.join(axes), os[:4]))
+                axes = [a for a, i in (('rule', 0), ('group', 1), ('comp', 2)) if len({o[i] for o in os}) > 1]
+                res['685'].append((mt, n, '+'.join(axes)))
+        # 665 / REQ (members compared as sets: N-12)
         gb = defaultdict(list)
-        for (p, g, d, mem) in groups: gb[g].append((p, d, frozenset(mem)))
+        for x in groups: gb[x['g']].append(x)
         for g, os in gb.items():
-            if len({p for (p, _, _) in os}) > 1:
-                res['MULTIPATH_ANY'].append((m.get('msgtype'), g, sorted({p for (p, _, _) in os}, key=str)[:3]))
-        for g, os in gb.items():
-            defs = {(d, mem) for (_, d, mem) in os}
-            if len(defs) < 2: continue
             paths = defaultdict(set)
-            for (p, d, mem) in os: paths[p].add((d, mem))
-            if any(len(v) > 1 for v in paths.values()):
-                res['665SAMEKEY'].append((m.get('msgtype'), g, sorted({p for p in paths}, key=str), sorted({d for (d, _) in defs})))
+            for x in os: paths[x['path']].add((x['d'], frozenset(x['mem']), x['req']))
             if len(paths) > 1:
-                res['665MULTI'].append((m.get('msgtype'), g, sorted(paths, key=str)[:3], sorted({d for (d, _) in defs})))
-        dmap = {}
-        for (p, g, d, mem) in groups: dmap.setdefault((p, g), set()).add(d)
-        for (p, g, d, mem) in groups:
-            if not p: continue
-            parent = dmap.get((p[:-1], p[-1]), set())
-            if d in parent:
-                res['686any'].append((m.get('msgtype'), g, p, d))
-    for g, (par, d) in first_group.items():
-        if par is not None and first_group.get(par, (None, None))[1] == d:
-            res['686firstseen'].append((g, par, d))
-    # 665S: section records, header then trailer, first wins per (path,no_tag)
+                res['MULTIPATH_ANY'].append((mt, g))
+                if len({(d, mm) for v in paths.values() for (d, mm, _) in v}) > 1:
+                    res['665MULTI'].append((mt, g))
+                if len({rq for v in paths.values() for (_, _, rq) in v}) > 1:
+                    res['REQ_MULTIPATH'].append((mt, g))
+            for p, defs in paths.items():
+                if len({(d, mm) for (d, mm, _) in defs}) > 1:
+                    res['665SAMEKEY'].append((mt, g, p))
+                elif len(defs) > 1:
+                    res['REQ_SAMEKEY'].append((mt, g, p))
+        # 686 per occurrence chain
+        byid = {x['id']: x for x in groups}
+        for x in groups:
+            par = byid.get(x['parent'])
+            if par is not None and par['d'] == x['d']:
+                res['686any'].append((mt, x['g'], x['path'], x['d']))
+            anc = byid.get(par['parent']) if par is not None else None
+            while anc is not None:
+                if anc['d'] == x['d']:
+                    res['686anc'].append((mt, x['g'], x['path'], x['d'], anc['g']))
+                    break
+                anc = byid.get(anc['parent'])
+        # pool order: per message, sorted by (no_tag, depth, path), one record per key
+        seen = set()
+        for x in sorted(groups, key=lambda x: (key(x['g']), len(x['path']), [key(p) for p in x['path']])):
+            k = (x['g'], x['path'])
+            if k in seen: continue
+            seen.add(k)
+            pool.append((x['g'], x['d']))
+        # levels (R-W2-1 populations)
+        per_msg.append((mt, groups, set(root_emits), {t for (t, *_ ) in occ}))
+    # 686pool: the 072 guard as the loader runs it
+    ff = {}
+    for g, d in pool: ff.setdefault(g, d)
+    for g, par in first_parent.items():
+        if par is not None and g in ff and par in ff and ff[g] == ff[par]:
+            res['686pool'].append((g, par, ff[g]))
+    for g, (par, d) in old_first.items():
+        if par is not None and old_first.get(par, (None, None))[1] == d:
+            res['686firstseen_old'].append((g, par, d))
+    count_tags = set(ff)
+    for mt, groups, r0, valid in per_msg:
+        root_reg = {x['g'] for x in groups if x['path'] == ()}
+        for t in sorted(valid & count_tags):
+            if t in root_reg: continue
+            res['LVL_ROOT_SCALAR' if t in r0 else 'LVL_ROOT_UNEXPECTED'].append((mt, t))
+        child = {(x['path'], x['g']) for x in groups}
+        for x in groups:
+            cp = x['path'] + (x['g'],)
+            for t in set(x['mem']) & count_tags:
+                if (cp, t) not in child:
+                    res['LVL_NESTED_SCALAR'].append((mt, x['g'], t))
+    # section walk: header then trailer, every depth, one record per (path, no_tag)
     sec = defaultdict(set)
-    def swalk(node, gpath, stack, level):
+    def swalk(node, gpath, stack, level, scope_req):
         for ch in node:
             if ch.tag == 'field':
-                if level is not None: level.append(ch.get('name'))
+                if level is not None: level.append((ch.get('name'), ch.get('required', 'N') == 'Y' and scope_req))
             elif ch.tag == 'component':
                 n = ch.get('name')
                 if n in stack or n not in comps: continue
-                swalk(comps[n], gpath, stack | {n}, level)
+                swalk(comps[n], gpath, stack | {n}, level, scope_req and ch.get('required', 'N') == 'Y')
             elif ch.tag == 'group':
-                g = ch.get('name')
-                if level is not None: level.append(g)
+                g, greq = ch.get('name'), ch.get('required', 'N') == 'Y'
+                if level is not None: level.append((g, greq and scope_req))
                 mem = []
-                swalk(ch, gpath + [g], stack, mem)
-                if mem: sec[(tuple(gpath), g)].add((mem[0], tuple(mem)))
+                swalk(ch, gpath + [g], stack, mem, greq)
+                if mem: sec[(tuple(gpath), g)].add((mem[0][0], frozenset(t for t, _ in mem), frozenset(t for t, r in mem if r)))
     for s in (hdr, trl):
-        if s is not None: swalk(s, [], frozenset(), None)
-    res['665S'] = [(k, sorted(v)) for k, v in sec.items() if len(v) > 1]
+        if s is not None: swalk(s, [], frozenset(), None, True)
+    for k, v in sec.items():
+        if len({(d, mm) for (d, mm, _) in v}) > 1: res['665S'].append(k)
+        elif len(v) > 1: res['665S_REQ'].append(k)
     return res
 
 for p in sys.argv[1:]:
     r = run(p)
-    print(f"== {p}: maxrun={r['maxrun']} 685={len(r['685'])} 665SAMEKEY={len(r['665SAMEKEY'])} 665MULTI={len(r['665MULTI'])} MULTIPATH_ANY={len(r['MULTIPATH_ANY'])} 665S={len(r['665S'])} 686any={len(r['686any'])} 686firstseen={len(r['686firstseen'])}")
-    axes = defaultdict(int)
-    for h in r['685']: axes[h[3]] += 1
-    if axes: print('   685 by axis:', dict(axes))
-    for k in ('685', '665SAMEKEY', '665MULTI', 'MULTIPATH_ANY', '665S', '686any', '686firstseen'):
-        for h in r[k][:3]: print('   ', k, h)
+    print(f"== {p}: maxrun={r['maxrun']} " + ' '.join(f"{a}={len(r[a])}" for a in AXES))
+    for a in AXES:
+        for h in r[a][:2]: print('   ', a, h)
 ```
 
-`w2_orch_census.py` (Orchestra):
+`w2_orch_census_v2.py` (Orchestra):
 
 ```python
 #!/usr/bin/env python3
-# W2 Orchestra census (read-only): the same four reports as w2_census.py, over a FIX
-# Orchestra repository. One expansion per message's <fixr:structure> (header/trailer are
-# componentRefs 1024/1025 inside it); groupRef emits its numInGroup at the OUTER level first.
+# W2 Orchestra census v2 (read-only, python3 -I): the same axes as w2_census_v2.py over a
+# FIX Orchestra repository (OrchestraLoaderState::expand_field_list). One expansion per
+# message's <fixr:structure> (header/trailer are componentRefs 1024/1025 inside it);
+# groupRef emits its numInGroup at the OUTER level first. Required: presence="required";
+# a componentRef's presence ANDs into the scope; the scope resets to the groupRef's own
+# presence at each group boundary (081 D-3), so one group referenced twice can carry two
+# required sets. Tags are numeric ids.
 import sys, xml.etree.ElementTree as ET
 from collections import defaultdict
 NS = '{http://fixprotocol.io/2020/orchestra/repository}'
+AXES = ['685', '665SAMEKEY', '665MULTI', 'MULTIPATH_ANY', 'REQ_SAMEKEY', 'REQ_MULTIPATH',
+        '665S', '665S_REQ', '686any', '686anc', '686sec', '686pool',
+        'LVL_ROOT_UNEXPECTED', 'LVL_ROOT_SCALAR', 'LVL_NESTED_SCALAR']
+def isreq(n): return n.get('presence', '') == 'required'
 def run(path):
     root = ET.parse(path).getroot()
     comps = {c.get('id'): c for c in root.iter(NS + 'component')}
-    groups = {g.get('id'): g for g in root.iter(NS + 'group')}
-    res = {'685': [], '665SAMEKEY': [], '665MULTI': [], 'MULTIPATH_ANY': [], '686any': [], 'maxrun': 0, 'msgs': 0}
+    gdefs = {g.get('id'): g for g in root.iter(NS + 'group')}
+    res = {a: [] for a in AXES}; res['maxrun'] = 0; res['msgs'] = 0
+    first_parent, first_members, pool, per_msg = {}, {}, [], []
     msgs = sorted(root.iter(NS + 'message'), key=lambda m: (m.get('msgType') or '').encode())
     for m in msgs:
         st = m.find(NS + 'structure')
         if st is None: continue
         res['msgs'] += 1
-        occ, gl = [], []
-        def walk(node, gpath, comp, stack, level):
+        occ, groups, root_emits = [], [], []
+        def walk(node, gpath, gid, comp, stack, level, scope):
             for ch in node:
                 if ch.tag == NS + 'fieldRef':
-                    occ.append((ch.get('id'), ch.get('presence', ''), gpath[-1] if gpath else None, comp))
-                    if level is not None: level.append(ch.get('id'))
+                    t, r = int(ch.get('id')), isreq(ch)
+                    occ.append((t, r, gpath[-1] if gpath else None, comp))
+                    if level is not None: level.append((t, r and scope))
+                    else: root_emits.append(t)
                 elif ch.tag == NS + 'componentRef':
                     i = ch.get('id')
                     if i in stack or i not in comps: continue
-                    walk(comps[i], gpath, i, stack | {i}, level)
+                    walk(comps[i], gpath, gid, i, stack | {i}, level, scope and isreq(ch))
                 elif ch.tag == NS + 'groupRef':
                     i = ch.get('id')
-                    if i in stack or i not in groups: continue
-                    g = groups[i]; t = g.find(NS + 'numInGroup').get('id')
-                    occ.append((t, ch.get('presence', ''), gpath[-1] if gpath else None, comp))
-                    if level is not None: level.append(t)
-                    mem = []
-                    walk(g, gpath + [t], comp, stack | {i}, mem)
-                    if mem: gl.append((tuple(gpath), t, mem[0], tuple(mem)))
-        walk(st, [], None, frozenset(), None)
+                    if i in stack or i not in gdefs: continue
+                    g = gdefs[i]; t = int(g.find(NS + 'numInGroup').get('id')); greq = isreq(ch)
+                    occ.append((t, greq, gpath[-1] if gpath else None, comp))
+                    if level is not None: level.append((t, greq and scope))
+                    else: root_emits.append(t)
+                    first_parent.setdefault(t, gpath[-1] if gpath else None)
+                    mem = []; me = len(groups); groups.append(None)
+                    walk(g, gpath + [t], me, comp, stack | {i}, mem, greq)
+                    if mem:
+                        groups[me] = dict(id=me, parent=gid, path=tuple(gpath), g=t, d=mem[0][0],
+                                          mem=tuple(x for x, _ in mem), req=frozenset(x for x, r in mem if r))
+                        first_members.setdefault(t, frozenset(x for x, _ in mem))
+        walk(st, [], None, None, frozenset(), None, True)
+        groups = [x for x in groups if x is not None]
+        mt = m.get('msgType')
         res['maxrun'] = max(res['maxrun'], len(occ))
         by = defaultdict(list)
         for o in occ: by[o[0]].append(o[1:])
-        for name, os in by.items():
+        for n, os in by.items():
             if len(os) > 1 and len(set(os)) > 1:
-                axes = []
-                if len({o[1] for o in os}) > 1: axes.append('group')
-                if len({o[0] for o in os}) > 1: axes.append('rule')
-                if len({o[2] for o in os}) > 1: axes.append('comp')
-                res['685'].append((m.get('msgType'), name, len(occ), '+'.join(axes), os[:4]))
+                axes = [a for a, i in (('rule', 0), ('group', 1), ('comp', 2)) if len({o[i] for o in os}) > 1]
+                res['685'].append((mt, n, '+'.join(axes)))
         gb = defaultdict(list)
-        for (p, g, d, mem) in gl: gb[g].append((p, d, frozenset(mem)))
+        for x in groups: gb[x['g']].append(x)
         for g, os in gb.items():
-            if len({p for (p, _, _) in os}) > 1:
-                res['MULTIPATH_ANY'].append((m.get('msgType'), g, sorted({p for (p, _, _) in os}, key=str)[:3]))
-        for g, os in gb.items():
-            defs = {(d, mem) for (_, d, mem) in os}
-            if len(defs) < 2: continue
             paths = defaultdict(set)
-            for (p, d, mem) in os: paths[p].add((d, mem))
-            if any(len(v) > 1 for v in paths.values()):
-                res['665SAMEKEY'].append((m.get('msgType'), g, sorted(paths, key=str)[:3], sorted({d for (d, _) in defs})))
+            for x in os: paths[x['path']].add((x['d'], frozenset(x['mem']), x['req']))
             if len(paths) > 1:
-                res['665MULTI'].append((m.get('msgType'), g, sorted(paths, key=str)[:3], sorted({d for (d, _) in defs})))
-        dmap = {}
-        for (p, g, d, mem) in gl: dmap.setdefault((p, g), set()).add(d)
-        for (p, g, d, mem) in gl:
-            if p and d in dmap.get((p[:-1], p[-1]), set()):
-                res['686any'].append((m.get('msgType'), g, p, d))
-    # 665S / 686 on the section walk: components 1024 (header) then 1025 (trailer), every depth;
-    # each section key (path, numInGroup) with its (delimiter, members); a key with two definitions
-    # is a 665S hit; a nested section record whose delimiter equals its parent section record's is 686sec.
+                res['MULTIPATH_ANY'].append((mt, g))
+                if len({(d, mm) for v in paths.values() for (d, mm, _) in v}) > 1: res['665MULTI'].append((mt, g))
+                if len({rq for v in paths.values() for (_, _, rq) in v}) > 1: res['REQ_MULTIPATH'].append((mt, g))
+            for p, defs in paths.items():
+                if len({(d, mm) for (d, mm, _) in defs}) > 1: res['665SAMEKEY'].append((mt, g, p))
+                elif len(defs) > 1: res['REQ_SAMEKEY'].append((mt, g, p))
+        byid = {x['id']: x for x in groups}
+        for x in groups:
+            par = byid.get(x['parent'])
+            if par is not None and par['d'] == x['d']: res['686any'].append((mt, x['g'], x['path'], x['d']))
+            anc = byid.get(par['parent']) if par is not None else None
+            while anc is not None:
+                if anc['d'] == x['d']:
+                    res['686anc'].append((mt, x['g'], x['path'], x['d'], anc['g'])); break
+                anc = byid.get(anc['parent'])
+        seen = set()
+        for x in sorted(groups, key=lambda x: (x['g'], len(x['path']), list(x['path']))):
+            k = (x['g'], x['path'])
+            if k in seen: continue
+            seen.add(k); pool.append((x['g'], x['d']))
+        per_msg.append((mt, groups, set(root_emits), {o[0] for o in occ}))
+    ff = {}
+    for g, d in pool: ff.setdefault(g, d)
+    for g, par in first_parent.items():
+        if par is not None and g in ff and par in ff and ff[g] == ff[par]:
+            res['686pool'].append((g, par, ff[g]))
+    count_tags = set(ff)
     sec = defaultdict(set)
-    def swalk(node, gpath, stack, level):
+    def swalk(node, gpath, stack, level, scope):
         for ch in node:
             if ch.tag == NS + 'fieldRef':
-                if level is not None: level.append(ch.get('id'))
+                if level is not None: level.append((int(ch.get('id')), isreq(ch) and scope))
             elif ch.tag == NS + 'componentRef':
                 i = ch.get('id')
                 if i in stack or i not in comps: continue
-                swalk(comps[i], gpath, stack | {i}, level)
+                swalk(comps[i], gpath, stack | {i}, level, scope and isreq(ch))
             elif ch.tag == NS + 'groupRef':
                 i = ch.get('id')
-                if i in stack or i not in groups: continue
-                g = groups[i]; t = g.find(NS + 'numInGroup').get('id')
-                if level is not None: level.append(t)
+                if i in stack or i not in gdefs: continue
+                g = gdefs[i]; t = int(g.find(NS + 'numInGroup').get('id')); greq = isreq(ch)
+                if level is not None: level.append((t, greq and scope))
                 mem = []
-                swalk(g, gpath + [t], stack | {i}, mem)
-                if mem: sec[(tuple(gpath), t)].add((mem[0], tuple(mem)))
+                swalk(g, gpath + [t], stack | {i}, mem, greq)
+                if mem: sec[(tuple(gpath), t)].add((mem[0][0], frozenset(x for x, _ in mem), frozenset(x for x, r in mem if r)))
     for cid in ('1024', '1025'):
-        if cid in comps: swalk(comps[cid], [], frozenset({cid}), None)
-    res['665S'] = [(k, sorted(v)) for k, v in sec.items() if len(v) > 1]
-    res['686sec'] = [(k, d) for k, v in sec.items() if k[0] for (d, _) in v
-                     if d in {pd for (pd, _) in sec.get((k[0][:-1], k[0][-1]), set())}]
-    res['secgroups'] = len(sec)
+        if cid in comps: swalk(comps[cid], [], frozenset({cid}), None, True)
+    count_tags |= {t for (_, t) in sec}
+    for mt, groups, r0, valid in per_msg:
+        root_reg = {x['g'] for x in groups if x['path'] == ()}
+        for t in sorted(valid & count_tags):
+            if t in root_reg: continue
+            res['LVL_ROOT_SCALAR' if t in r0 else 'LVL_ROOT_UNEXPECTED'].append((mt, t))
+        child = {(x['path'], x['g']) for x in groups}
+        for x in groups:
+            cp = x['path'] + (x['g'],)
+            for t in set(x['mem']) & count_tags:
+                if (cp, t) not in child: res['LVL_NESTED_SCALAR'].append((mt, x['g'], t))
+    for k, v in sec.items():
+        if len({(d, mm) for (d, mm, _) in v}) > 1: res['665S'].append(k)
+        elif len(v) > 1: res['665S_REQ'].append(k)
+        if k[0]:
+            for (d, _, _) in v:
+                if d in {pd for (pd, _, _) in sec.get((k[0][:-1], k[0][-1]), set())}:
+                    res['686sec'].append((k, d))
+    res['section_keys'] = len(sec)
     return res
 for p in sys.argv[1:]:
     r = run(p)
-    print(f"== {p}: msgs={r['msgs']} maxrun={r['maxrun']} 685={len(r['685'])} 665SAMEKEY={len(r['665SAMEKEY'])} 665MULTI={len(r['665MULTI'])} MULTIPATH_ANY={len(r['MULTIPATH_ANY'])} 686any={len(r['686any'])} section_keys={r['secgroups']} 665S={len(r['665S'])} 686sec={len(r['686sec'])}")
-    axes = defaultdict(int)
-    for h in r['685']: axes[h[3]] += 1
-    if axes: print('   685 by axis:', dict(axes))
-    for k in ('685', '665SAMEKEY', '665MULTI', 'MULTIPATH_ANY', '686any', '665S', '686sec'):
-        for h in r[k][:4]: print('   ', k, h)
+    print(f"== {p}: msgs={r['msgs']} maxrun={r['maxrun']} section_keys={r['section_keys']} " + ' '.join(f"{a}={len(r[a])}" for a in AXES))
+    for a in AXES:
+        for h in r[a][:2]: print('   ', a, h)
 ```
-
-`MULTIPATH_ANY` is every count tag a message reaches at two or more distinct parent paths, whatever their
-definitions. The Orchestra script also walks components 1024 and 1025 as the loader's section walk does, and
-reports a section key with two definitions (`665S`) and a nested section record whose delimiter equals its
-parent section record's (`686sec`). In the XML script `665S` is the same section walk over `<header>` and
-`<trailer>`; the XML section groups' nested-delimiter pairs are already in `686any`, because every XML message
-expands both sections.
 
 ### A.2 Seeds (each axis's known positive)
 
-- `seed_div.xml` (parent `research/reviews/scripts_100_gate_a/`): 665SAMEKEY (body/trailer `NoT`), 665MULTI and
-  MULTIPATH_ANY (header `NoB` under `NoA` and `NoZ`), 685 group axis — each non-zero.
-- 685 rule axis: a message with `Acct` optional at top level and required in a group, padded with 40 fields — non-zero.
-- 665S: `NoT` in `<header>` with `{T610}` and in `<trailer>` with `{T620}` — non-zero (665SAMEKEY too).
-- 686any: message `A` `P{P1, N{X1}}`, message `B` `Q{X1, N{X1}}` — 686any non-zero, 686firstseen zero (the
-  #686 shape exactly).
-- 686firstseen: message `A` `P{X1, N{X1}}` — both non-zero.
-- Orchestra: a repository with a top-level optional `fieldRef 1` and the same id required in a group, padded,
-  and numInGroup 603 under 605 and 607 with a member equal to 607's delimiter (685, MULTIPATH_ANY, 686any); one
-  with numInGroup 603 defined by two groups (`{610}`, `{620}`) at the root and under 605 (665SAMEKEY, 665MULTI);
-  and one whose components 1024 and 1025 each `groupRef` numInGroup 603 with different first members, with a
-  nested section group 607 under 605 sharing 605's delimiter, and no message referencing either component
-  (665S, 686sec) — each non-zero.
+Carried from v0.1, described: `seed_div.xml` (parent `research/reviews/scripts_100_gate_a/`: body/trailer `NoT`,
+header `NoB` under `NoA` and `NoZ`); `seed_665s.xml` (`NoT` in `<header>` with `{T610}` and in `<trailer>` with
+`{T620}`); `seed_685.xml` (`Acct` optional at the top level and required in a group, padded with 40 fields);
+`seed_686.xml` (message `A` `P{P1, N{X1}}`, message `B` `Q{X1, N{X1}}`); `seed_686fs.xml` (message `A`
+`P{X1, N{X1}}`); `seed_orch_665.xml` (numInGroup 603 defined by two groups, `{610}` and `{620}`, at the root and
+under 605); `seed_orch_665s.xml` (components 1024 and 1025 each `groupRef` numInGroup 603 with different first
+members, a nested section group 607 under 605 sharing 605's delimiter, no message referencing either);
+`seed_orch_685.xml` (a top-level optional `fieldRef 1` and the same id required in a group, padded; numInGroup 603
+under 605 and 607 with a member equal to 607's delimiter).
+
+New in v2, verbatim:
+
+`seed_req_samekey.xml`:
+
+```xml
+<fix major="4" minor="4"><header><field name="BeginString" required="Y"/></header>
+<messages><message name="M" msgtype="M" msgcat="app"><group name="NoT" required="Y"><field name="T1" required="Y"/><field name="T2" required="N"/></group></message></messages>
+<trailer><group name="NoT" required="Y"><field name="T1" required="Y"/><field name="T2" required="Y"/></group><field name="CheckSum" required="Y"/></trailer>
+<components/><fields><field number="8" name="BeginString" type="STRING"/><field number="10" name="CheckSum" type="STRING"/><field number="600" name="NoT" type="NUMINGROUP"/><field number="610" name="T1" type="STRING"/><field number="620" name="T2" type="STRING"/></fields></fix>
+```
+
+`seed_686anc.xml`:
+
+```xml
+<fix major="4" minor="4"><header><field name="BeginString" required="Y"/></header>
+<messages><message name="A" msgtype="A" msgcat="app"><group name="NoP" required="N"><field name="X1" required="N"/><group name="NoN" required="N"><field name="Y" required="N"/><group name="NoM" required="N"><field name="X1" required="N"/></group></group></group></message></messages>
+<trailer><field name="CheckSum" required="Y"/></trailer><components/>
+<fields><field number="8" name="BeginString" type="STRING"/><field number="10" name="CheckSum" type="STRING"/><field number="601" name="NoP" type="NUMINGROUP"/><field number="602" name="NoN" type="NUMINGROUP"/><field number="603" name="NoM" type="NUMINGROUP"/><field number="610" name="X1" type="STRING"/><field number="611" name="Y" type="STRING"/></fields></fix>
+```
+
+`seed_686pool.xml`:
+
+```xml
+<fix major="4" minor="4"><header><field name="BeginString" required="Y"/></header>
+<messages><message name="M" msgtype="M" msgcat="app"><group name="NoP" required="N"><field name="X1" required="N"/><group name="NoN" required="N"><field name="Z" required="N"/></group></group><group name="NoQ" required="N"><field name="W" required="N"/><group name="NoN" required="N"><field name="X1" required="N"/></group></group></message></messages>
+<trailer><field name="CheckSum" required="Y"/></trailer><components/>
+<fields><field number="8" name="BeginString" type="STRING"/><field number="10" name="CheckSum" type="STRING"/><field number="605" name="NoP" type="NUMINGROUP"/><field number="603" name="NoQ" type="NUMINGROUP"/><field number="604" name="NoN" type="NUMINGROUP"/><field number="610" name="X1" type="STRING"/><field number="611" name="Z" type="STRING"/><field number="612" name="W" type="STRING"/></fields></fix>
+```
+
+`seed_lvl.xml`:
+
+```xml
+<fix major="4" minor="4"><header><field name="BeginString" required="Y"/></header>
+<messages><message name="A" msgtype="A" msgcat="app"><group name="NoG" required="N"><field name="G1" required="N"/></group></message>
+<message name="B" msgtype="B" msgcat="app"><field name="NoG" required="N"/><group name="NoH" required="N"><field name="H1" required="N"/><field name="NoG" required="N"/></group></message></messages>
+<trailer><field name="CheckSum" required="Y"/></trailer><components/>
+<fields><field number="8" name="BeginString" type="STRING"/><field number="10" name="CheckSum" type="STRING"/><field number="600" name="NoG" type="NUMINGROUP"/><field number="601" name="NoH" type="NUMINGROUP"/><field number="610" name="G1" type="STRING"/><field number="611" name="H1" type="STRING"/></fields></fix>
+```
+
+`seed_orch_req.xml`:
+
+```xml
+<fixr:repository xmlns:fixr='http://fixprotocol.io/2020/orchestra/repository'>
+<fixr:components><fixr:component id='1024'><fixr:fieldRef id='8'/><fixr:groupRef id='5' presence='required'/></fixr:component><fixr:component id='1025'><fixr:fieldRef id='10'/><fixr:groupRef id='5'/></fixr:component></fixr:components>
+<fixr:groups><fixr:group id='5'><fixr:numInGroup id='603'/><fixr:fieldRef id='610' presence='required'/></fixr:group></fixr:groups>
+<fixr:messages><fixr:message msgType='M' name='M'><fixr:structure><fixr:groupRef id='5' presence='required'/><fixr:componentRef id='1025'/></fixr:structure></fixr:message></fixr:messages>
+</fixr:repository>
+```
+
+`seed_orch_686.xml`:
+
+```xml
+<fixr:repository xmlns:fixr='http://fixprotocol.io/2020/orchestra/repository'>
+<fixr:components><fixr:component id='1024'><fixr:fieldRef id='8'/></fixr:component><fixr:component id='1025'><fixr:fieldRef id='10'/></fixr:component></fixr:components>
+<fixr:groups>
+<fixr:group id='1'><fixr:numInGroup id='601'/><fixr:fieldRef id='610'/><fixr:groupRef id='2'/></fixr:group>
+<fixr:group id='2'><fixr:numInGroup id='602'/><fixr:fieldRef id='611'/><fixr:groupRef id='3'/></fixr:group>
+<fixr:group id='3'><fixr:numInGroup id='606'/><fixr:fieldRef id='610'/></fixr:group>
+<fixr:group id='4'><fixr:numInGroup id='605'/><fixr:fieldRef id='610'/><fixr:groupRef id='6'/></fixr:group>
+<fixr:group id='5'><fixr:numInGroup id='603'/><fixr:fieldRef id='612'/><fixr:groupRef id='7'/></fixr:group>
+<fixr:group id='6'><fixr:numInGroup id='604'/><fixr:fieldRef id='611'/></fixr:group>
+<fixr:group id='7'><fixr:numInGroup id='604'/><fixr:fieldRef id='610'/></fixr:group>
+</fixr:groups>
+<fixr:messages><fixr:message msgType='A' name='A'><fixr:structure><fixr:componentRef id='1024'/><fixr:groupRef id='1'/><fixr:componentRef id='1025'/></fixr:structure></fixr:message>
+<fixr:message msgType='M' name='M'><fixr:structure><fixr:componentRef id='1024'/><fixr:groupRef id='4'/><fixr:groupRef id='5'/><fixr:componentRef id='1025'/></fixr:structure></fixr:message></fixr:messages>
+</fixr:repository>
+```
+
+`seed_orch_lvl.xml`:
+
+```xml
+<fixr:repository xmlns:fixr='http://fixprotocol.io/2020/orchestra/repository'>
+<fixr:components><fixr:component id='1024'><fixr:fieldRef id='8'/></fixr:component><fixr:component id='1025'><fixr:fieldRef id='10'/></fixr:component></fixr:components>
+<fixr:groups><fixr:group id='1'><fixr:numInGroup id='600'/><fixr:fieldRef id='610'/></fixr:group><fixr:group id='2'><fixr:numInGroup id='601'/><fixr:fieldRef id='611'/><fixr:fieldRef id='600'/></fixr:group></fixr:groups>
+<fixr:messages><fixr:message msgType='A' name='A'><fixr:structure><fixr:componentRef id='1024'/><fixr:groupRef id='1'/><fixr:componentRef id='1025'/></fixr:structure></fixr:message>
+<fixr:message msgType='B' name='B'><fixr:structure><fixr:componentRef id='1024'/><fixr:fieldRef id='600'/><fixr:groupRef id='2'/><fixr:componentRef id='1025'/></fixr:structure></fixr:message></fixr:messages>
+</fixr:repository>
+```
 
 ### A.3 Results on the shipped dictionaries
 
-`python3 -I w2_census.py <seeds> dictionaries/FIX4*.xml dictionaries/FIX5*.xml dictionaries/FIXT11.xml` and
-`python3 -I w2_orch_census.py <seeds> dictionaries/orchestra/OrchestraFIXLatest.xml`, run 2026-12-01 with every
-seed first (each reported non-zero on its axis in the same run):
+Run, seeds first in the same invocation (each seed reported non-zero on the axes it targets: `REQ_SAMEKEY` on
+`seed_req_samekey.xml` and `seed_orch_req.xml`, `665S_REQ` on `seed_orch_req.xml`, `686anc` on `seed_686anc.xml`
+and `seed_orch_686.xml`, `686pool` on `seed_686pool.xml` and `seed_orch_686.xml` while `686firstseen_old` stayed
+zero on `seed_686pool.xml`, the `LVL_*` axes on `seed_lvl.xml` / `seed_orch_lvl.xml`, and v0.1's axes on its seeds):
 
-| Dictionary | 685 | 665SAMEKEY | 665MULTI | MULTIPATH_ANY | 665S | 686any | 686firstseen / 686sec |
+```
+python3 -I w2_census_v2.py <XML seeds> dictionaries/FIX4*.xml dictionaries/FIX5*.xml dictionaries/FIXT11.xml
+python3 -I w2_orch_census_v2.py <Orchestra seeds> dictionaries/orchestra/OrchestraFIXLatest.xml
+```
+
+| Dictionary | 685 | 665SAMEKEY, 665MULTI, MULTIPATH_ANY | REQ_SAMEKEY, REQ_MULTIPATH | 665S, 665S_REQ | 686any, 686anc, 686pool (686sec) | LVL_ROOT_UNEXPECTED | LVL_ROOT_SCALAR, LVL_NESTED_SCALAR |
 |---|---|---|---|---|---|---|---|
-| FIX40, FIX41, FIX42, FIX43, FIX44 | 0 | 0 | 0 | 0 | 0 | 0 | 686firstseen 0 |
-| FIX50 | **non-zero, `comp` axis only** (`LegOptionRatio`, `LegPrice` in `NoLegs`: `InstrumentLeg` vs `LegOrdGrp`) | 0 | 0 | 0 | 0 | 0 | 686firstseen 0 |
-| FIX50SP1, FIX50SP2, FIXT11 | 0 | 0 | 0 | 0 | 0 | 0 | 686firstseen 0 |
-| OrchestraFIXLatest | 0 | 0 | 0 | 0 | 0 (its section walk reaches section keys: `section_keys` in the output is non-zero) | 0 | 686sec 0 |
+| FIX40 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| FIX41, FIX42, FIX43, FIX44 | 0 | 0 | 0 | 0 | 0 | **non-zero** (FIX 4.4 `D`'s `NoPartySubIDs` among them) | 0 |
+| FIX50 | **non-zero, `comp` axis only** (`LegOptionRatio`, `LegPrice` in `NoLegs`) | 0 | 0 | 0 | 0 | **non-zero** | 0 |
+| FIX50SP1, FIX50SP2 | 0 | 0 | 0 | 0 | 0 | **non-zero** | 0 |
+| FIXT11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| OrchestraFIXLatest | 0 | 0 | 0 | 0 (its section walk reaches section keys: `section_keys` is non-zero) | 0 | **non-zero** | 0 |
 
-The per-file longest run (`maxrun` in the output) is above every standard library's insertion-sort cutoff on every
-shipped dictionary; re-read it from the output rather than from this note. Re-run before believing any zero
-above, and check every seed's non-zero first.
+What the zeros support: D-665-1/2 move no pre-W2 store of a shipped table (§2.1); the widened guard and the deleted
+072 block change no shipped load (§4.1); scalar reuse is custom-only (§5.5 items 1, 2). What the non-zero
+`LVL_ROOT_UNEXPECTED` supports: R-W2-1's verdict change reaches shipped dictionaries (`B-666-1`). Counts are not
+recorded here; re-run, seeds first, before believing any zero above.
