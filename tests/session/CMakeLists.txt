@@ -523,6 +523,21 @@ target_compile_options(session_107_tests PRIVATE
   $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
 )
 
+# 108-inbound-refusal-reasons (tasks.md T007): the feature's Session cells, in
+# add_session_105_bucket's shape, so `ctest -L 108 --no-tests=error` selects them. Each cell task
+# appends its cells to its file.
+add_session_105_bucket(session_108_tests "session;108"
+  test_108_inbound_refusal_reasons.cpp                                  # 108 T007
+)
+# The TOML cell of 108's SessionStatus(1409) option drives the SessionConfig load_toml_config
+# returns.
+target_link_libraries(session_108_tests PRIVATE fixpp::config_toml)
+# MSVC C1128: a TU whose section count exceeds the default COFF object-format limit under the
+# debug configuration needs /bigobj, as session_107_tests does.
+target_compile_options(session_108_tests PRIVATE
+  $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
+)
+
 # 103 T023: test_reset_seqnum_policy_matrix.cpp's AS5 cells use mock_reconnect_factory.hpp's
 # FaultStoreFactory, whose header includes the mock transport.
 set_source_files_properties(test_reset_seqnum_policy_matrix.cpp PROPERTIES
