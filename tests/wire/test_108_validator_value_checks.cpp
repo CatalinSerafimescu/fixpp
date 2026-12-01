@@ -8,3 +8,20 @@
 // says so in its task, and every other cell compiles on the base for its RED reading.
 
 #include <gtest/gtest.h>
+
+#include <fixpp/core/error.hpp>
+#include <fixpp/wire/reject_reason_map.hpp>
+
+// [RED-first] tasks.md T022 (contract C-9 row 17; S-R36; FR-006): the reason map names an
+// incorrect format 6, and an error it does not name 99, never 3. wire_field_value_truncated is
+// still 6 (C-2.4's precision-loss edge, which the validator cannot reach with the configured
+// decimal type, so the map is its witness).
+TEST(ValueChecks108, ReasonMap_FormatIs6_Default99) {
+    using fixpp::core::error;
+    using fixpp::wire::wire_error_to_session_reject_reason;
+    EXPECT_EQ(wire_error_to_session_reject_reason(error::wire_invalid_field_format), 6);
+    EXPECT_EQ(wire_error_to_session_reject_reason(error::wire_field_value_truncated), 6);
+    // Errors the map does not name: a store fault and an application's own veto.
+    EXPECT_EQ(wire_error_to_session_reject_reason(error::store_io_failure), 99);
+    EXPECT_EQ(wire_error_to_session_reject_reason(error::app_do_not_send), 99);
+}

@@ -71,6 +71,27 @@ struct session_test_access {
         return v.outcome == Session::validate_outcome::reject ? v.reject.reason : -1;
     }
 
+    // 108-inbound-refusal-reasons (tasks.md T020): validate_inbound_ over the route the Active arm
+    // would select for `frame`, as a receiving session's gate validates the frame. First: the
+    // SessionRejectReason of its refusal, -1 when it passes the frame, -2 when its parse fails;
+    // second: the refusal's RefTagID. The session must validate (has_validator). A template for
+    // the reason refuse_active_frame_reason gives.
+    template <class FrameHeaderT>
+    [[nodiscard]] static std::pair<int, int> validate_inbound_reason(
+        Session const& s, std::span<const std::byte> frame, FrameHeaderT const& hdr) noexcept {
+        auto const route = s.select_route_(frame, /*establishment_arm=*/false);
+        auto const v = s.validate_inbound_(frame, hdr, route);
+        switch (v.outcome) {
+            case Session::validate_outcome::pass:
+                return {-1, 0};
+            case Session::validate_outcome::parse_failed:
+                return {-2, 0};
+            case Session::validate_outcome::reject:
+                break;
+        }
+        return {v.reject.reason, v.reject.ref_tag_id};
+    }
+
     // Hands a route set to a session right after construction and before open(), as the role
     // loops do through session_engine_access (099, tasks.md T007, T039).
     static void adopt_routes(Session& s, std::shared_ptr<const detail::fixt_route_set> set) {
