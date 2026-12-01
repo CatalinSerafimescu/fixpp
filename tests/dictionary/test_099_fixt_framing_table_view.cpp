@@ -203,7 +203,8 @@ std::vector<std::string> record_lines(Store const& store) {
             s += std::to_string(key.parent_path[i]);
             s += '.';
         }
-        s += "/no=" + std::to_string(key.no_tag) + " delimiter=" + std::to_string(record.delimiter) +
+        s += "/no=" + std::to_string(key.no_tag) +
+             " delimiter=" + std::to_string(record.delimiter) +
              " members=" + join_in_order(record.members);
         lines.push_back(std::move(s));
     }
