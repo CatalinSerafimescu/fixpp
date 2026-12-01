@@ -145,8 +145,10 @@ included): Reject 373=1, 371 = the absent tag (49 when both are absent), 372, Te
 gate and the empty value, and before SendingTime (C-2.3). A validating session (stock dictionaries) and one without a
 validator write the same Reject for the same frame. A present but empty 49 or 56 is not absent: C-2.1 or C-2.2
 answers it, and on a Logout, which is exempt from both, C-4.2 does. While fixpp's own Logout is on the wire: no Reject
-(C-3.7), the frame consumed and not processed. Departures from QuickFIX C++ (B&L): an application MsgType from
-FIX.4.2 gets Reject 1, not BusinessMessageReject 380=5; a 35=A keeps the session; a wrong BeginString is answered first.
+(C-3.7), the frame consumed and not processed. One exception: a Logout that ends the identity Logout's wait is decided
+by step 3a (C-4.3; data-model E-6), which runs first. Departures from QuickFIX C++ (B&L): an application MsgType from
+FIX.4.2 gets Reject 1, not BusinessMessageReject 380=5; a 35=A keeps the session; a wrong BeginString is answered first;
+an empty field on the same frame is answered first, with 4.
 
 ## C-5. Unsupported MsgType (FR-007; D10)
 
@@ -231,8 +233,8 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | | | `Refusal108.Tc2k_SequenceResetAndLogon_NotConsumed` (TEST_P over a GapFill, a Reset-mode SequenceReset and a 35=A at N with a wrong 56: Reject 9, the Logout, NextNumIn kept; S-R27) | RED-first (base: silent Disconnected) |
 | 6a (absent CompID, S-R33) | IN | `Refusal108.AbsentCompId_Reason1_StaysUp` (TEST_P: 49 absent, 56 absent, both; a Heartbeat, a NewOrderSingle, a Logout; `check_comp_id` on and off; with and without a validator; Active and LogonReceived. Each asserts Reject 1 with 371 = the absent tag (49 when both), 45, 372, NextNumIn per C, no `fromAdmin` or `fromApp`, the session up, and that the two session kinds wrote byte-identical Rejects, 52 aside; teeth M-38) | RED-first for the sessions without a validator and for 35=5 on both kinds (base: `check_comp_id` on, silent Disconnected; off, processed); the validating non-Logout instances are pins (base: the gate's Reject 1, E-16) |
 | | | `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9` (a Logout with `56=` present and empty: row 6's Reject 9 and the reply Logout, not row 6a's 1) | RED-first on its precondition (row 6's reason; base: silent Disconnected); a control for step 5c's presence test, teeth M-39 |
-| 5, 6 (the identity wait, S-R26, S-R31) | IN | `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (TEST_P over waits armed by a BeginString and by a CompID failure: after the identity Logout, a peer Logout with the wrong BeginString, with a wrong CompID, each also off NextNumIn and with 34=0; each ends the wait at once, with `fromAdmin` not called, no reset with `reset_on_logout` on, nothing written and NextNumIn kept; its budget is derived from `logout_disconnect_timeout_ms`; teeth M-33, M-37) | RED-first on its precondition (rows 5 and 6: the identity Logout is written; base: the identity failure ended the session silently, so every step-3a assertion holds trivially there); a control for step 3a, teeth M-33, M-37 |
-| | | `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over waits armed by a BeginString and by a CompID failure, `reset_on_logout` on and off, and the frame classes: a correctly identified peer Logout at NextNumIn ends the wait at once with `fromAdmin` called once and the reset only with `reset_on_logout` on, and NextNumIn not advanced, which step 8's in-sequence route would advance; 34=0: no `fromAdmin`, no reset; 43=Y below NextNumIn: the reset, no `fromAdmin`; a `fromAdmin` veto: no reset, no Reject; teeth M-33, M-36) | RED-first on its precondition (rows 5 and 6: the identity Logout is written; base: the identity failure ended the session silently, with no `fromAdmin` and no reset); a control for step 3a, teeth M-33, M-36 |
+| 5, 6 (the identity wait, S-R26, S-R31) | IN | `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (TEST_P over waits armed by a BeginString and by a CompID failure: after the identity Logout, a peer Logout with the wrong BeginString, with a wrong CompID, and, with `check_comp_id` on, without 56 (step 3a reads the absent 56 as an empty, wrong view, E-6; FR-026 does not answer it), each also off NextNumIn and with 34=0; each ends the wait at once, with `fromAdmin` not called, no reset with `reset_on_logout` on, nothing written and NextNumIn kept; its budget is derived from `logout_disconnect_timeout_ms`; teeth M-33, M-37) | RED-first on its precondition (rows 5 and 6: the identity Logout is written; base: the identity failure ended the session silently, so every step-3a assertion holds trivially there); a control for step 3a, teeth M-33, M-37 |
+| | | `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over waits armed by a BeginString and by a CompID failure, `reset_on_logout` on and off, and the frame classes, plus a BeginString-armed wait with `check_comp_id` off and a peer Logout without 56 (correctly identified: step 3a does not judge CompIDs there, and FR-026 does not answer it, E-6): a correctly identified peer Logout at NextNumIn ends the wait at once with `fromAdmin` called once and the reset only with `reset_on_logout` on, and NextNumIn not advanced, which step 8's in-sequence route would advance; 34=0: no `fromAdmin`, no reset; 43=Y below NextNumIn: the reset, no `fromAdmin`; a `fromAdmin` veto: no reset, no Reject; teeth M-33, M-36) | RED-first on its precondition (rows 5 and 6: the identity Logout is written; base: the identity failure ended the session silently, with no `fromAdmin` and no reset); a control for step 3a, teeth M-33, M-36 |
 | | | `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed` (107's wait after Guard (3)'s Logout: a wrong-CompID peer Logout is absorbed and the wait runs to its bound, as today) | pin (base: absorbed through `end_session_silently_`) |
 | | | `Refusal108.LogoutSent_WrongCompIdConfirmingLogout_Processed` (LogoutSent: a wrong-CompID Logout confirms `close()`'s Logout, gets `fromAdmin` and the reset under the knob; 104 DQ-14, 107 R13) | pin (base: processed) |
 | | | `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a pending too-high mark whose number the identity advance passes, with a store whose persist suspends: one Reject 9, one Logout, the bound acknowledges nothing; D-14) | RED-first (base: silent Disconnected) |
@@ -282,7 +284,7 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | S-R28 (FR-025) | — | `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (a validating session's empty Int field draws a Reject whose store suspends; `close()` begins during that suspension: the Reject's 34 is below the Logout's, and the Reject reaches the transport first) | pin (base: the same order; teeth M-32) |
 | SC-010 | — | `Refusal108.FixppPair_NoRejectOfOwnReject` (TEST_P over FIX.4.0 to FIXT.1.1: two validating fixpp sessions exchange every Reject kind this feature writes, and the cell calls the receiving route's validator directly on each written Reject; the FIXT.1.1 case also runs with FIX50SP2 as the session dictionary and FIXT11 as the transport) | RED-first (base: a FIX.4.0 Reject carries 371, 372 and 373, which FIX.4.0's table does not declare on MsgType 3) |
 
-## C-9a. The precedence grid (FR-022; regenerated at Gate A round 2, and at round 3 from E-1's branch-level leaves)
+## C-9a. The precedence grid (FR-022; regenerated at Gate A round 2, at round 3 from E-1's branch-level leaves, and at round 4 with one row per outcome)
 
 A check this feature adds or moves can refuse a frame before a later step sees it. The grid crosses every such check
 with every later step of data-model E-1, so a pair with no disposition is visible as an empty cell; an empty cell
@@ -295,7 +297,12 @@ fails the gate.
    10c: the 52 leg; 11 and 13: a `fromAdmin` veto). An E-1 step whose change only moves a reason (16d) is not a column:
    it refuses nothing new.
 2. **Rows**: every E-1 leaf, in E-1's order, as E-1's derivation recipe gives them: the branches of each sub-arm
-   (10b1 to 10b4, 10d to 10q) and the MsgType branches (9, 11 to 16e), not the guard that routed a frame there.
+   (10b1a to 10b4, 10c1 and 10c2, 10d to 10q) and the MsgType branches (9a to 16e), not the guard that routed a frame
+   there. **One row per outcome**: a leaf whose Answer cell names more than one outcome the frame, the session's state
+   or a knob selects is one row per outcome, a called helper's session-ending outcome included
+   (`answer_pending_test_request_`'s `mismatch`), and so is the Application-present/absent split. Outcomes selected
+   only by an Application callback's result or a fault are not rows (E-1's recipe, classes (i) to (iii)): every column
+   refuses before they are reached. Known positive: rows 10b1m and 10m2; a grid without them is broken.
 3. **Cells**: `·` where the row is the column's step or precedes it. Otherwise ask, for a frame the column's check
    refuses: could it reach the row's step on the base (`43b56978`), and what did it draw there?
    - it cannot: `U:<reason>` (legend below);
@@ -312,7 +319,7 @@ fails the gate.
    (C-4.4), (b) while `own_logout_on_the_wire_()` holds, where the base absorbed the frame at Guard (2) with NextNumIn
    kept and a moved check now consumes it (FR-025 withholds only the Reject), and (c) for column 5c, with
    `check_comp_id` on and off. A cell whose answer or NextNumIn moves under a dimension gets its own pair id, written
-   in the cell as "LR: …" or "W: …". Known positive for (b): W1; for (a): B2.
+   in the cell as "LR: …" or "W: …". Known positive for (b): W1 (and W3, from a split row); for (a): B2.
 
 **Legend.** `U:L`: one side acts only on a Logout (35=5) and the other exempts it (S-R4) or never sees it.
 `U:W`: step 3a ends the identity Logout's wait, so step 8 sees only 107's other waits. `U:M5`: the check refuses only
@@ -337,38 +344,53 @@ In LogonReceived, columns 4 and 7 answer with the silent ending the base gave th
 | 4 BeginString | O:S-R26 | · | · | · | · | · | · | · | · | · |
 | 5a validate gate (validating) | U:L | B1; LR: B2 | · | · | · | · | · | · | · | · |
 | 5b empty value (not validating) | U:L | O:5 | U:K | · | · | · | · | · | · | · |
-| 5c absent CompID | O:S-R26 | O:5 | = (35=3: O:18) | E2 | · | · | · | · | · | · |
+| 5c absent CompID | O:S-R26 | O:5 | O:4 (35=3: O:18) | E2 | · | · | · | · | · | · |
 | 6 SendingTime | U:L | O:5 | E1 | E1 | A | · | · | · | · | · |
 | 7 CompID | O:S-R26 | O:5 | E2 | E2; W: W1 | O:6a | T1; LR: T2; W: W2 | · | · | · | · |
 | 8 107/105 ending response | U:W | O:5 | U:L | U:L | A | U:L | O:6 | · | · | · |
-| 9 Reset-mode SequenceReset | U:M5 | O:5 | E3 | E3 | A | = | O:6 | · | · | · |
+| 9a Reset-mode SequenceReset, validation on | U:M5 | O:5 | E3 | E3 | A | = | O:6 | · | · | · |
+| 9b Reset-mode SequenceReset, validation off: not applied | U:M5 | O:5 | KS | KS | A | = | O:6 | · | · | · |
 | 10a MsgSeqNum 0 | O:S-R26 | O:5 | E4 | E4 | A | R1 | O:6 | · | · | · |
-| 10b1 too high: Heartbeat, TestRequest pending | U:M5 | O:5 | E5a | E5a | A | = | O:6 | · | · | · |
+| 10b1a too high: Heartbeat, TestRequest pending, 112 answers | U:M5 | O:5 | E5a | E5a | A | = | O:6 | · | · | · |
+| 10b1e too high: Heartbeat, TestRequest pending, 112 earlier | U:M5 | O:5 | E5a | E5a | A | = | O:6 | · | · | · |
+| 10b1m too high: Heartbeat, TestRequest pending, 112 mismatch: silent ending | U:M5 | O:5 | E5m; W: W3 | E5m; W: W3 | A | = | O:6 | · | · | · |
 | 10b2 too high: ResendRequest answered | U:M5 | O:5 | E5b | E5b | A | = | O:6 | · | · | · |
-| 10b3 too high: Logout, 103's mark | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | · | · | · |
+| 10b3a too high: Logout, 103's mark | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | · | · | · |
+| 10b3b too high: Logout, acknowledged at once | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | · | · | · |
 | 10b4 too high: ResendRequest written | O:S-R26 | O:5 | E5 | E5 | A | R2 (35=3); = (others) | O:6 | · | · | · |
-| 10c PossDup stage 1 | O:S-R26 | O:5 | E6 | E6 | A | R3 | O:6 | · | · | · |
+| 10c1 PossDup stage 1, Arm C (122 absent, empty, unparseable) | O:S-R26 | O:5 | E6 | E6 | A | R3 (35=3); = (others) | O:6 | · | · | · |
+| 10c2 PossDup stage 1, Arm D (122 later than 52) | O:S-R26 | O:5 | E6a | E6a | A | R3 (35=3); = (others) | O:6 | · | · | · |
 | 10d overflow | O:S-R26 | = | E18 | E18 | A | R8 (35=3); = (others) | = | S3 | · | · |
 | 10e1 resend gap deadline: its Logout | U:M5 | O:5 | = | = | A | R9 (35=3); = (others) | O:6 | U:G3 | · | · |
 | 10e2 resend gap deadline: 107's receipt | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | S4 (above NextNumIn); = (below) | · | · |
-| 10f Heartbeat off NextNumIn: TestRequest answered | U:M5 | O:5 | E9a; K1 (validation off) | E9a; K1 | A | = | O:6 | U:G3 | · | · |
+| 10fn Heartbeat off NextNumIn, no TestRequest pending: ignored | U:M5 | O:5 | E9n; K1n (validation off) | E9n; K1n | A | = | O:6 | U:G3 | · | · |
+| 10fa Heartbeat off NextNumIn, TestRequest pending, 112 answers | U:M5 | O:5 | E9a; K1 (validation off) | E9a; K1 | A | = | O:6 | U:G3 | · | · |
+| 10fe Heartbeat off NextNumIn, TestRequest pending, 112 earlier | U:M5 | O:5 | E9a; K1 (validation off) | E9a; K1 | A | = | O:6 | U:G3 | · | · |
+| 10fm Heartbeat off NextNumIn, TestRequest pending, 112 mismatch: silent ending | U:M5 | O:5 | E9m; K1m (validation off); W: W3 | E9m; K1m; W: W3 | A | = | O:6 | U:G3 | · | · |
 | 10g ResendRequest above, resend outstanding: answered | U:M5 | O:5 | E9b | E9b | A | = | O:6 | U:G3 | · | · |
-| 10h Logout above, resend outstanding: 103's mark | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | S2 | · | · |
+| 10ha Logout above, resend outstanding: 103's mark | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | S2 | · | · |
+| 10hb Logout above, resend outstanding: acknowledged at once | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | S2 | · | · |
 | 10i 43=Y Logout above, validation off: 107 R10 | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | S5 | · | · |
 | 10j 43=Y admin: ignored | O:S-R26 | O:5 | E8 | E8 | A | R5 (35=3); = (others) | O:6 | S1 | · | · |
-| 10k 43=Y application: redelivered or dropped | U:M5 | O:5 | E8b | E8b | A | = | O:6 | U:G3 | · | · |
+| 10k1 43=Y application: redelivered | U:M5 | O:5 | E8b | E8b | A | = | O:6 | U:G3 | · | · |
+| 10k2 43=Y application: dropped (`redeliver_poss_dup` off, or no Application) | U:M5 | O:5 | E8b | E8b | A | = | O:6 | U:G3 | · | · |
 | 10l Logout, validation off: 107 R9 | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | U:P | · | · |
-| 10m validation off: delivered without advance | U:M5 | O:5 | K2 | K2 | A | RK (35=3); = (others) | O:6 | U:P | · | · |
+| 10m1 validation off, an Application: delivered without advance | U:M5 | O:5 | K2 | K2 | A | RK (35=3); = (others) | O:6 | U:P | · | · |
+| 10m2 validation off, no Application: nothing | U:M5 | O:5 | K2n | K2n | A | RKn (35=3); = (others) | O:6 | U:P | · | · |
 | 10n too high, resend outstanding: ignored | U:M5 | O:5 | E9 | E9 | A | R6 (35=3); = (others) | O:6 | U:G3 | · | · |
 | 10o too low, Logout: 107's receipt | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | U:P | · | · |
 | 10p too low: the too-low Logout | U:M5 | O:5 | E7 | E7 | A | R4 (35=3); = (others) | O:6 | U:P | · | · |
 | 10q sequence mutex drained | U:D | U:D | U:D | U:D | U:D | U:D | U:D | U:D | · | · |
-| 11 GapFill | U:M5 | O:5 | E10 | E10 | A | = | O:6 | U:M4 | · | · |
+| 11a GapFill, validation on | U:M5 | O:5 | E10 | E10 | A | = | O:6 | U:M4 | · | · |
+| 11b GapFill, validation off: NewSeqNo not applied | U:M5 | O:5 | KG | KG | A | = | O:6 | U:M4 | · | · |
 | 12 Logout | O:S-R26 | O:5 | U:L | U:L | A | U:L | O:6 | O:12 | U:M4 | · |
 | 13 35=3: E-7's parse (record, then `fromAdmin`) | U:M5 | O:5 | O:18 | O:18 | O:6a | O:7 | O:6 | U:G3 | U:M4 | · |
 | 14 `fromAdmin` (0, 1, 2) | U:M5 | O:5 | E11 | E11 | A | = | O:6 | U:G3 | U:M4 | U:M3 |
 | 15 35=3: persist, return | U:M5 | O:5 | O:18 | O:18 | O:6a | O:7 | O:6 | U:G3 | U:M4 | O:18 |
-| 16a Heartbeat | U:M5 | O:5 | E12 | E12 | A | = | O:6 | U:G3 | U:M4 | U:M3 |
+| 16an Heartbeat, no TestRequest pending | U:M5 | O:5 | O:4 | O:4b | A | = | O:6 | U:G3 | U:M4 | U:M3 |
+| 16aa Heartbeat, TestRequest pending, 112 answers | U:M5 | O:5 | E12 | E12 | A | = | O:6 | U:G3 | U:M4 | U:M3 |
+| 16ae Heartbeat, TestRequest pending, 112 earlier | U:M5 | O:5 | O:4 | O:4b | A | = | O:6 | U:G3 | U:M4 | U:M3 |
+| 16am Heartbeat, TestRequest pending, 112 mismatch: silent ending | U:M5 | O:5 | E12m; W: W3 | E12m; W: W3 | A | = | O:6 | U:G3 | U:M4 | U:M3 |
 | 16b TestRequest | U:M5 | O:5 | E11 | E11 | A | = | O:6 | U:G3 | U:M4 | U:M3 |
 | 16c ResendRequest | U:M5 | O:5 | E13 | E13 | A | = | O:6 | U:G3 | U:M4 | U:M3 |
 | 16d no Application: unsupported (app MsgType; 35=A) | U:M5 | O:5 | E14, E15 | E14, E15 | A | = | O:6 | U:G3 | U:M4 | U:M3 |
@@ -381,7 +403,13 @@ Boolean field) and on a session without a validator; its teeth are M-4 (the non-
 validating rows) and M-28 (the rows at the sequence leaves, 10a to 10p). The `Precedence_InboundRejectStale52` rows'
 teeth are M-30, the `Precedence_PossDupLogoutUnparseable52` rows' M-16's second arm, the
 `Precedence_OwnLogoutOnWire` rows' M-25, and the `Precedence_AbsentCompId` rows' M-38 and M-40. B2 and T2 are
-LogonReceived instances of the order cells (M-8, M-9).
+LogonReceived instances of the order cells (M-8, M-9). R3's stage-1-pass instance is not a row of its own: the frame
+goes on to the leaf its number selects, whose column-6 cell reads it too; R3 keeps it as L-509-1's witness.
+The `mismatch` pairs (E5m, E9m, K1m, E12m) under dimension (b): while an ending wait armed from Active is open,
+`end_session_silently_` returns without ending (`ending_in_progress_()`) and after 108 FR-025 withholds the Reject, so
+neither writes or ends there (`=`, pinned by the `LogoutWait105.Absorbed_TestReqIdMismatch*` cells); where
+`own_logout_on_the_wire_()` holds without such a wait (`close()`'s Logout in flight), today's silent ending at the frame
+becomes no ending at the frame: pair W3.
 
 **Leaf pins.** A leaf that processes the frame rather than refusing it is not a class-table row, so the branch itself
 keeps a pin apart from its pairs, passing with its assertions unmodified (FR-022): 10b1 to 10b4 and 10f to 10h, the
@@ -390,7 +418,10 @@ pins of class rows 13a and 13b; 10e1 and 10e2, row 13c's; 10i and 10j, row 14's;
 `W7Application.D4_PossDupRedelivery` (`tests/session/test_099_dispatch_sites.cpp`); 10l, the R9 rows of the
 `ValidationOff107` cells (`git grep -n 'TEST(ValidationOff107' -- tests/session/test_107_too_low_peer_logout.cpp`); 10m,
 `ValidationCompatToggles.Seq_KnobOff_AdminVsAppFanOut` (`tests/session/test_validation_compat_toggles.cpp`) and
-`HeartbeatKnobOff105.AbsentTestReqId_Answers` for 10f's knob-off half (`tests/session/test_105_heartbeat_knob_off.cpp`).
+`HeartbeatKnobOff105.AbsentTestReqId_Answers` for 10f's knob-off half (`tests/session/test_105_heartbeat_knob_off.cpp`);
+10b1m, 10fm and 16am, 105's mismatch cells (`git grep -nE 'TestReqIdMismatch|MismatchedTestReqId' -- tests/session`;
+known positive: `HeartbeatKnobOff105.MismatchedTestReqId_EndsAndCloses`, 10fm's knob-off half), whose
+`LogoutWait105.Absorbed_TestReqIdMismatch*` cells pin dimension (b)'s absorption.
 
 | Pair | Check × step | Frame | Today (read, not run) | After | NextNumIn after | Witness (RED-first) | B&L |
 |---|---|---|---|---|---|---|---|
@@ -399,22 +430,32 @@ pins of class rows 13a and 13b; 10e1 and 10e2, row 13c's; 10i and 10j, row 14's;
 | E1 | 5a, 5b × 6 | in sequence; an empty 52, or an empty field (validating: a String-type one, e.g. `58=`) with a stale 52 | Reject 10, Logout, end | Reject 4, Active | consumed | `Refusal108.Precedence_EmptyValue/SendingTime` | `B-009-3`, `L-038-1` |
 | E2 | 5a, 5b × 7; 5b × 5c | `check_comp_id` on; an empty 49 or 56, or an empty field with a wrong or absent 56; Active and LogonReceived | silent Disconnected | Reject 4, the session up; the CompIDs are never judged | consumed | `…/CompId` (an Active and a LogonReceived instance) | `B-028-1`, B-108-1 |
 | E3 | 5a, 5b × 9 | Reset-mode SequenceReset with an empty field | `fromAdmin`; the reset applied | Reject 4; no `fromAdmin`; the reset not applied | kept (35=4) | `…/ResetSequenceReset` | B-108-1 |
+| KS | 5a, 5b × 9b | sequence validation off; a Reset-mode SequenceReset with an empty field, an Application registered | `fromAdmin`; the reset not applied (028 S6), NextNumIn unchanged | Reject 4; no `fromAdmin` | kept (35=4) | `…/KnobOffResetSequenceReset` | B-108-1 |
 | E4 | 5a, 5b × 10a | 34=0 and an empty field | silent ending (row 8) | Reject 4 with 45=0, Active | kept (0 is never the expected number) | `…/MsgSeqNumZero` | B-108-1 |
 | E5 | 5a, 5b × 10b4 | above NextNumIn, no resend outstanding, an empty field, a MsgType 10b1 to 10b3 do not take | ResendRequest | Reject 4, no ResendRequest | kept | `…/TooHigh` | B-108-1 |
-| E5a | 5a, 5b × 10b1 | a Heartbeat above NextNumIn, no resend outstanding, a TestRequest pending, `112=` (validating: 112 is a String field) | the empty 112 answers the pending TestRequest (`classify_test_req_id_`), then AwaitingResend and a ResendRequest | Reject 4 (371=112); the TestRequest still pending, so the liveness loop's deadline for it runs on; no ResendRequest, AwaitingResend not entered | kept | `…/TooHighHeartbeatPendingTestRequest` | B-108-1 |
+| E5a | 5a, 5b × 10b1a, 10b1e | a Heartbeat above NextNumIn, no resend outstanding, a TestRequest pending, and `112=` (validating: 112 is a String field), or 112 = the pending id or an earlier TestRequest's id of this connection with another empty field (validating: a String-type one) | `answers`: the TestRequest cleared; `earlier`: kept pending; either way then AwaitingResend and a ResendRequest | Reject 4 (371 = the empty field); the TestRequest still pending, so the liveness loop's deadline for it runs on; no ResendRequest, AwaitingResend not entered | kept | `…/TooHighHeartbeatPendingTestRequest` (an `answers` and an `earlier` instance) | B-108-1 |
+| E5m | 5a, 5b × 10b1m | a Heartbeat above NextNumIn, no resend outstanding, a TestRequest pending, a non-empty 112 that `classify_test_req_id_` reads as `mismatch`, and another empty field (validating: a String-type one) | the session ends silently (`end_session_silently_` inside `answer_pending_test_request_`); no ResendRequest | Reject 4 (371 = the empty field); the session up; the TestRequest still pending, the liveness loop's deadline running on; no ResendRequest | kept | `…/TooHighHeartbeatMismatchedTestReqId` | B-108-1 |
 | E5b | 5a, 5b × 10b2 | a ResendRequest above NextNumIn, no resend outstanding, an empty field (`16=`; validating: a String-type field) | answered (retransmission or GapFill), then fixpp's ResendRequest | Reject 4; nothing retransmitted; no ResendRequest | kept | `…/TooHighResendRequest` | `B-103-5`, B-108-1 |
-| E6 | 5a, 5b × 10c | 43=Y, not 35=5: an empty 122, or another empty field with a usable 122 and 52 | Reject 1 (Arm C reads an empty 122 as absent), or processed | Reject 4, 371 = the first empty field | consumed | `…/PossDupStage1` | B-108-1 |
+| E6 | 5a, 5b × 10c1 | 43=Y, not 35=5: an empty 122; or an absent or unparseable 122 with another empty field; or another empty field with a 122 and a 52 stage 1 passes | Reject 1 naming 122 (Arm C, for an empty, absent or unparseable 122), or processed | Reject 4, 371 = the first empty field | consumed | `…/PossDupStage1` (an empty, an absent and an unparseable 122 instance) | B-108-1 |
+| E6a | 5a, 5b × 10c2 | 43=Y, not 35=5: a 122 and a 52 that parse, 52 within the bound, 122 later than 52, and another empty field (validating: a String-type one) | Reject 10 naming 122, the Logout, the end (Arm D) | Reject 4, 371 = the empty field; Active | C | `…/PossDupOrigSendingTimeLater` | B-108-1 |
 | E7 | 5a, 5b × 10p | below NextNumIn, no 43=Y, not a Logout, an empty field | the too-low Logout, end | Reject 4, Active | kept | `…/TooLow` | `B-103-10` |
 | E8 | 5a, 5b × 10j | 43=Y, an admin MsgType 10f to 10i do not take, an empty field: below NextNumIn; above it with a resend outstanding; or off it with sequence validation off | ignored | Reject 4 | kept | `…/TooLowPossDup`, `…/TooHighPossDupResendOutstanding`, `…/KnobOffPossDup` | B-108-1 |
-| E8b | 5a, 5b × 10k | 43=Y, an application MsgType, off NextNumIn as E8, an empty field, an Application registered, `redeliver_poss_dup` on and off | redelivered to `fromApp`, or dropped | Reject 4; not delivered | kept | `…/PossDupApplication` | B-108-1 |
+| E8b | 5a, 5b × 10k1, 10k2 | 43=Y, an application MsgType, off NextNumIn as E8, an empty field: an Application registered with `redeliver_poss_dup` on and off, and no Application | redelivered to `fromApp`, or dropped | Reject 4; not delivered | kept | `…/PossDupApplication` | B-108-1 |
 | E9 | 5a, 5b × 10n | above NextNumIn with a resend outstanding, an empty field, a MsgType 10f to 10k do not take | ignored (fixpp#537) | Reject 4; past the resend gap deadline, that deadline's Logout instead (`resend_gap_deadline_`, as at today's gate) | kept | `…/TooHighResendOutstanding` | B-108-1 |
-| E9a | 5a, 5b × 10f | a Heartbeat above NextNumIn with a resend outstanding, a TestRequest pending, `112=` | answers the pending TestRequest; no advance | Reject 4 (371=112); the TestRequest still pending | kept | `…/HeartbeatEmpty112ResendOutstanding` | B-108-1 |
+| E9a | 5a, 5b × 10fa, 10fe | a Heartbeat above NextNumIn with a resend outstanding, a TestRequest pending, and `112=`, or 112 = the pending id or an earlier id with another empty field | `answers`: cleared; `earlier`: kept pending; no advance | Reject 4; the TestRequest still pending | kept | `…/HeartbeatEmpty112ResendOutstanding` (an `answers` and an `earlier` instance) | B-108-1 |
 | E9b | 5a, 5b × 10g | a ResendRequest above NextNumIn with a resend outstanding, an empty field | answered; no second ResendRequest | Reject 4; nothing retransmitted | kept | `…/TooHighResendRequestResendOutstanding` | `B-103-5`, B-108-1 |
-| K1 | 5a, 5b × 10f, validation off | sequence validation off; a Heartbeat off NextNumIn, a TestRequest pending, `112=` | answers the pending TestRequest (105's knob-off route); no advance | Reject 4; the TestRequest still pending | kept | `…/KnobOffHeartbeatEmpty112` | B-108-1 |
+| E9m | 5a, 5b × 10fm | a Heartbeat above NextNumIn with a resend outstanding, a TestRequest pending, a `mismatch` 112, another empty field | the session ends silently (as E5m) | Reject 4; the session up; the TestRequest still pending | kept | `…/HeartbeatMismatchedTestReqIdResendOutstanding` | B-108-1 |
+| E9n | 5a, 5b × 10fn | a Heartbeat above NextNumIn with a resend outstanding, no TestRequest pending, an empty field | ignored; no advance | Reject 4 | kept | `…/HeartbeatNoPendingResendOutstanding` | B-108-1 |
+| K1 | 5a, 5b × 10fa, 10fe, validation off | sequence validation off; a Heartbeat off NextNumIn, a TestRequest pending, `112=`, or the pending or an earlier id with another empty field | `answers`: cleared (105's knob-off route); `earlier`: kept pending; no advance | Reject 4; the TestRequest still pending | kept | `…/KnobOffHeartbeatEmpty112` (an `answers` and an `earlier` instance) | B-108-1 |
+| K1m | 5a, 5b × 10fm, validation off | sequence validation off; a Heartbeat off NextNumIn, a TestRequest pending, a `mismatch` 112, another empty field | the session ends silently (as E5m) | Reject 4; the session up; the TestRequest still pending | kept | `…/KnobOffHeartbeatMismatchedTestReqId` | B-108-1 |
+| K1n | 5a, 5b × 10fn, validation off | sequence validation off; a Heartbeat off NextNumIn, no TestRequest pending, an empty field | ignored; no advance | Reject 4 | kept | `…/KnobOffHeartbeatNoPending` | B-108-1 |
 | K2 | 5a, 5b × 10m | sequence validation off; off NextNumIn, no 43=Y, not a Heartbeat or a Logout, an Application registered, an empty field | delivered without advance: `fromAdmin` for an admin MsgType, `fromApp` otherwise | Reject 4; not delivered | kept | `…/KnobOffDelivery` | B-108-1 |
+| K2n | 5a, 5b × 10m2 | sequence validation off; off NextNumIn, no 43=Y, not a Heartbeat or a Logout, no Application, an empty field | nothing written, nothing delivered, no advance | Reject 4 | kept | `…/KnobOffNoApplication` | B-108-1 |
 | E10 | 5a, 5b × 11 | GapFill (123=Y) at N with an empty field | NewSeqNo applied | Reject 4; NewSeqNo not applied; the gap stays open until the peer resends, and with a resend outstanding the resend gap deadline ends the session | kept (35=4, S-R27) | `…/GapFill` | B-108-1 |
+| KG | 5a, 5b × 11b | sequence validation off; a GapFill at N with an empty field, an Application registered | `fromAdmin`; the +1 persisted, NewSeqNo not applied (028 S7) | Reject 4; no `fromAdmin`; not consumed | kept (35=4, S-R27; today consumed) | `…/KnobOffGapFill` | B-108-1 |
 | E11 | 5a, 5b × 14, 16b | TestRequest with an empty field (`112=`, or validating `58=`), an Application registered | `fromAdmin`, then the Heartbeat | Reject 4; no `fromAdmin`; no Heartbeat | consumed | `…/TestRequest` | B-108-1 |
-| E12 | 5a, 5b × 16a | Heartbeat with an empty 112 while a TestRequest is pending | answers the pending TestRequest (`classify_test_req_id_`) | Reject 4; the TestRequest stays pending | consumed | `…/HeartbeatEmpty112` | B-108-1 |
+| E12 | 5a, 5b × 16aa | Heartbeat while a TestRequest is pending, with an empty 112, or with the pending id and another empty field | answers the pending TestRequest (`classify_test_req_id_`) | Reject 4; the TestRequest stays pending | consumed | `…/HeartbeatEmpty112` | B-108-1 |
+| E12m | 5a, 5b × 16am | in sequence, a Heartbeat while a TestRequest is pending, a `mismatch` 112, another empty field | the session ends silently (as E5m); no persist | Reject 4; the session up; the TestRequest stays pending | consumed | `…/HeartbeatMismatchedTestReqId` | B-108-1 |
 | E13 | 5a, 5b × 16c | ResendRequest with an empty field (`16=`; validating: a String-type field) | answered | Reject 4; no resend | consumed | `…/ResendRequest` | `B-103-5`, B-108-1 |
 | E14 | 5a, 5b × 16d | an application MsgType, no Application, an empty field | Reject 3 (row 23) | Reject 4 | consumed | `…/UnsupportedNoApplication` | B-108-1 |
 | E15 | 5a, 5b × 16d | 35=A in Active, no Application, an empty field | Reject 3 (row 24b), consumed | Reject 4 | kept (35=A, S-R27) | `…/LogonNoApplication` | B-108-1 |
@@ -424,11 +465,12 @@ pins of class rows 13a and 13b; 10e1 and 10e2, row 13c's; 10i and 10j, row 14's;
 | A | 5c × every cell marked `A` | that row's frame (as its E or R pair, or the leaf's own MsgType) with SenderCompID(49) or TargetCompID(56) absent and no fault before step 5c; a session without a validator, and for 35=5 a validating one too (a validating session's gate already answers the other MsgTypes' absent CompID with the same Reject 1, data-model E-16, so those instances are pins); `check_comp_id` on and off; LogonReceived for row 17 | `check_comp_id` on: Guard (2)'s silent ending (absorbed, NextNumIn kept, while an ending is in progress); off: the row's own answer (at 8, 12, 10b3, 10e2, 10h, 10i, 10l and 10o: the Logout processed by that leaf) | Reject 1, 371 = the absent tag (49 first), not processed, the session up; through the validate gate's slow path, so past the resend gap deadline that deadline's Logout instead (no receipt sub-arm), at overflow E18's ending, and while fixpp's own Logout is on the wire no Reject (FR-025), the frame consumed | C (so kept off NextNumIn and for 35=4 and 35=A) | `Refusal108.Precedence_AbsentCompId` (TEST_P, one row per `A` cell, each with `check_comp_id` on and off; M-38, M-40) | B-108-1 (S-R33), `B-028-1`, `L-028-2` |
 | T1 | 6 × 7 | a stale 52 and a wrong 56, Active | silent ending | Reject 10, Logout, the wait | consumed | `Refusal108.Order_SendingTimeBeforeCompId` (M-9) | `B-028-1` |
 | T2 | 6 × 7, LogonReceived | the same frame in LogonReceived | silent ending | Reject 10, then Disconnected with no Logout (as R7) | consumed | `Refusal108.Order_SendingTimeBeforeCompId/LogonReceived` (M-9) | `B-028-1`, B-108-1 |
-| W1 | 5b × 7, own Logout on the wire | no validator, `check_comp_id` on; fixpp's own Logout on the wire (a wait armed from Active, or `close()`'s Logout in flight); a frame at NextNumIn with an empty field and a wrong 56 | absorbed at Guard (2) (`end_session_silently_`), nothing written | no Reject (FR-025); the frame consumed and not processed | consumed (today kept) | `Refusal108.Precedence_OwnLogoutOnWire/EmptyValueWrongCompId` | B-108-1 |
-| W2 | 6 × 7, own Logout on the wire | the same predicate; a frame at NextNumIn with a stale 52 and a wrong 56 | absorbed at Guard (2), nothing written | FR-025's answer at Guard (3)'s site: no Reject 10, the frame consumed and not processed | consumed (today kept) | `…/StaleSendingTimeWrongCompId` | B-108-1 |
+| W1 | 5b × 7, own Logout on the wire | no validator, `check_comp_id` on; fixpp's own Logout on the wire (a wait armed from Active, or `close()`'s Logout in flight); a frame at NextNumIn with an empty field and a wrong 56 | with a wait armed from Active: absorbed at Guard (2) (`end_session_silently_` tests `ending_in_progress_()`), nothing written, NextNumIn kept; with only `close()`'s Logout in flight (`ending_in_progress_()` false): Guard (2)'s silent ending, Disconnected at the frame, nothing written | no Reject (FR-025); the frame consumed and not processed | consumed (today kept) | `Refusal108.Precedence_OwnLogoutOnWire/EmptyValueWrongCompId` (a wait instance and a `close()` instance) | B-108-1 |
+| W2 | 6 × 7, own Logout on the wire | the same predicate; a frame at NextNumIn with a stale 52 and a wrong 56 | as W1's: absorbed with a wait armed from Active; with only `close()`'s Logout in flight, the silent ending at the frame | FR-025's answer at Guard (3)'s site: no Reject 10, the frame consumed and not processed | consumed (today kept) | `…/StaleSendingTimeWrongCompId` (a wait instance and a `close()` instance) | B-108-1 |
+| W3 | 5a, 5b × 10b1m, 10fm, 16am, own Logout on the wire with no ending wait armed from Active | a `mismatch` pair's frame (E5m, E9m, K1m, E12m) while `close()`'s Logout is in flight (`logout_in_flight_`) and no wait armed from Active is open, so `ending_in_progress_()` is false | the silent ending at the frame (`end_session_silently_` records Disconnected) | no Reject (FR-025); the frame not processed and not ending the session; the close goes on to its own ending | as the row's pair: kept off NextNumIn, consumed at 16am | `Refusal108.Precedence_OwnLogoutOnWire/MismatchedTestReqIdDuringClose` (a store that suspends holds `close()`'s Logout in flight, as `RejectNumberedBeforeLogout_CloseDuringStore` does) | B-108-1 |
 | R1 | 6 × 10a | 35=3, 34=0, a stale 52 | silent ending (row 8) | Reject 10 with 45=0, Logout, the wait | kept | `Refusal108.Precedence_InboundRejectStale52/MsgSeqNumZero` | `B-041-1` |
 | R2 | 6 × 10b4 | 35=3 above NextNumIn, no resend outstanding, a stale 52 | ResendRequest | Reject 10, Logout, the wait | kept | `…/TooHigh` | `B-041-1` |
-| R3 | 6 × 10c | 35=3, 43=Y, a parseable 122, an unparseable or stale 52 | stage 1 falls through (L-509-1) or passes; processed | Reject 10, Logout, the wait | consumed | `…/PossDupStage1` | `B-041-1` |
+| R3 | 6 × 10c1, 10c2, and stage 1's pass | 35=3, 43=Y, an unparseable or stale 52: with a parseable 122 not later than it; with 122 absent or unparseable; or with a parseable 122 later than a parseable stale 52 | stage 1 falls through (L-509-1) or passes, processed; Arm C's Reject 1 naming 122, the session up; Arm D's Reject 10 naming 122 and the Logout | Reject 10 naming 52, Logout, the wait | consumed | `…/PossDupStage1` (an instance per base reading) | `B-041-1` |
 | R4 | 6 × 10p | 35=3 below NextNumIn, a stale 52 | the too-low Logout | Reject 10, then the SendingTime Logout | kept | `…/TooLow` | `B-041-1` |
 | R5 | 6 × 10j | 35=3 off NextNumIn, 43=Y, a stale 52 | ignored | Reject 10, Logout, the wait | kept | `…/TooLowPossDup` | `B-041-1` |
 | R6 | 6 × 10n | 35=3 above NextNumIn with a resend outstanding, a stale 52 | ignored | Reject 10, Logout, the wait | kept | `…/TooHighResendOutstanding` | `B-041-1` |
@@ -436,8 +478,9 @@ pins of class rows 13a and 13b; 10e1 and 10e2, row 13c's; 10i and 10j, row 14's;
 | R8 | 6 × 10d | 35=3 at the expected number at overflow, a stale 52 | silent Disconnected; success | Disconnected, nothing written; `store_seqnum_overflow` | unchanged | `Refusal108.Precedence_InboundRejectStale52/Overflow` | B-108-1 |
 | R9 | 6 × 10e1 | 35=3 off NextNumIn with a resend outstanding, past the resend gap deadline, a stale 52 | the deadline's Logout ("ResendRequest unanswered") | Reject 10, then the SendingTime Logout: Guard (3)'s sub-arm runs no deadline test | kept | `…/GapDeadline` | `B-041-1`, B-108-1 |
 | RK | 6 × 10m | sequence validation off; 35=3 off NextNumIn, a stale 52, an Application registered | delivered to `fromAdmin` without advance | Reject 10, Logout, the wait; no `fromAdmin` | kept | `…/KnobOff` | `B-041-1`, B-108-1 |
+| RKn | 6 × 10m2 | sequence validation off; 35=3 off NextNumIn, a stale 52, no Application | nothing written, nothing delivered, no advance | Reject 10, Logout, the wait | kept | `…/KnobOffNoApplication` | `B-041-1`, B-108-1 |
 | S1 | 10c × 10j | 35=5, 43=Y, below NextNumIn (sequence validation on, or off), a parseable 122, an unparseable 52 | ignored (the PossDup arm's admin row; with validation off, 107 R10's row E2-lower) | Reject 6 (371=52); not processed; Active | kept | `Refusal108.Precedence_PossDupLogoutUnparseable52/TooLow` | `L-509-1` (closed), B-108-1 |
-| S2 | 10c × 10h | the same frame above NextNumIn with a resend outstanding | falls through to 103's too-high Logout mark | Reject 6; no mark set | kept | `…/TooHighResendOutstanding` | B-108-1 |
+| S2 | 10c × 10ha, 10hb | the same frame above NextNumIn with a resend outstanding | falls through to 103's too-high Logout mark, or with T = 0 acknowledged at once (the reply, the end) | Reject 6; no mark set, no acknowledgement; Active | kept | `…/TooHighResendOutstanding` (a mark and a T = 0 instance) | B-108-1 |
 | S3 | 10c × 10d | 35=5, 43=Y at the expected number at overflow, a parseable 122, an unparseable 52 | silent Disconnected; success | Disconnected, nothing written; `store_seqnum_overflow` | unchanged | `Refusal108.Precedence_PossDupLogoutUnparseable52/Overflow` | B-108-1 |
 | S4 | 10c × 10e2 | 35=5, 43=Y, above NextNumIn with a resend outstanding, past the resend gap deadline, a parseable 122, an unparseable 52 | stage 1 falls through; the deadline hands it to 107's receipt sub-arm with `fromAdmin` (107 R34 (1)) | stage 1's 52 leg runs the deadline first with Arm C's receipt: the receipt sub-arm without `fromAdmin` (107 R7); below NextNumIn both read without `fromAdmin`, so that half is `=` | kept | `…/GapDeadlineAbove` | B-108-1 |
 | S5 | 10c × 10i | sequence validation off; 35=5, 43=Y, above NextNumIn, a parseable 122, an unparseable 52 | stage 1 falls through (L-509-1); 107 R10's receipt: the plain reply, `fromAdmin`, Disconnected, the reset under the knob | Reject 6 (371=52); no reply, no `fromAdmin`, no reset; Active | kept | `…/KnobOffAbove` | `L-509-1` (closed), B-108-1 |

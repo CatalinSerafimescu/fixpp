@@ -22,9 +22,9 @@ each hit read in its function and kept when reached from `on_inbound_active_`.
 `git grep -nE 'Session::on_inbound_active_[a-z_]*\(' -- src/session/session.cpp`, then read every `co_return` and every
 `slow.k =` in `on_inbound_active_` and in each of them, and keep those that leave a frame unprocessed. Known positive:
 the 103 acknowledgement drain in `on_inbound_active_` (class row 1b), which pass (1) cannot see. A new arm found here is
-checked against the spec's table, not added to scope. Then derive E-1's leaves at branch granularity (data-model E-1's
-recipe; known positives: leaves 10b1 and 10m, which a guard-level reading collapses), and from them the precedence
-pairs (contract C-9a's recipe).
+checked against the spec's table, not added to scope. Then derive E-1's leaves at branch granularity, one leaf per
+outcome (data-model E-1's recipe; known positive: the splits 10b1a/10b1e/10b1m and 10m1/10m2, which a leaf-level reading
+collapses), and from them the precedence pairs (contract C-9a's recipe, one row per outcome).
 
 **C-3, the cells that pin today's behaviour of an IN row and must move.** Each hit is read; a cell that asserts the
 old answer is re-pinned in the commit before the code, and named in tasks.
@@ -161,7 +161,8 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
   and `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed`; each asserts the disconnect before the wait's bound
   (`logout_disconnect_timeout_ms`) with no peer Logout sent, its budget derived from that bound.
 - **M-28** FR-004's test moved behind the sequence checks → the C-9a rows of `Refusal108.Precedence_EmptyValue` at the
-  sequence leaves (E4, E5, E5a, E5b, E6, E7, E8, E8b, E9, E9a, E9b, K1, K2; its non-validating instances).
+  sequence leaves (E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a, E9m, E9n, E9b, K1, K1m, K1n, K2, K2n; its
+non-validating instances).
 - **M-29** the validator's has-value test skipped for String, Boolean and Data fields (today's acceptance) → the
   validating instances of every `Refusal108.Precedence_EmptyValue` row.
 - **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108.Precedence_InboundRejectStale52` and

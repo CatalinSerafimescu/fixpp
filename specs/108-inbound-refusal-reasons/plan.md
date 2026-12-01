@@ -4,7 +4,7 @@
 
 **Input**: the feature specification `specs/108-inbound-refusal-reasons/spec.md` with its Clarifications (three
 sessions of 2026-12-01: the owner's answers, rulings S-R1 to S-R9, and the spec-phase rulings S-R10 to S-R13 with this
-spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R33, S-R29 to S-R32 being round 2's (S-R31 applied after round 2) and S-R33 round 3's). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
+spec's own defaults; then the Gate A sessions: rulings S-R17 to S-R34, S-R29 to S-R32 being round 2's (S-R31 applied after round 2), S-R33 round 3's and S-R34 its scoped edit's). **Base**: `origin/main` `43b56978` (107 merged), where the source was read. Decisions D1–D19 and
 the findings F-1–F-18 are in [research.md](research.md), the entities and their order in
 [data-model.md](data-model.md), the observable rules (C-1 to C-9, with the class table and its cells) in
 [contracts/inbound-refusal-reasons-108.md](contracts/inbound-refusal-reasons-108.md), and validation in
@@ -97,7 +97,7 @@ config, `dictionaries/FIXT11.xml` and generated code, the C-ABI version and docs
 No NEEDS CLARIFICATION remains: the spec's two markers are resolved (S-R10, S-R11); every point the rulings leave
 silent is an informed default in the spec's Assumptions (D-1 to D-22; D-14 to D-18 from Gate A round 1, ruled as
 S-R20 to S-R24; D-19 to D-21 from round 2, ruled as S-R29 to S-R32 in "## Gate A"; D-22 from round 3's scoped edit,
-requested as S-R34 there) or a research decision here.
+ruled as S-R34) or a research decision here.
 
 ## Constitution Check
 
@@ -177,7 +177,7 @@ specs/108-inbound-refusal-reasons/
 ### Source Code (repository root)
 
 ```text
-src/session/scan_frame_header.hpp      # FrameHeader::first_empty_tag, sending_time_present, orig_sending_time_present and their setting (E-3; D6, D11)
+src/session/scan_frame_header.hpp      # FrameHeader::first_empty_tag, sending_time_present, orig_sending_time_present, sender_comp_id_present, target_comp_id_present and their setting (E-3; D6, D11; E-16)
 src/session/session.cpp                # E-1's order; the identity sub-arm (E-6); the Reject branch and its record (E-7); from_admin_failed_ with the reason (E-5); unsupported_ (E-9); gap_fill_ (E-7); poss_dup_ (E-8); sequence_reset_'s veto; the claim sites (E-5); build_inbound_reject_ and the shaping step (E-2); build_inbound_business_reject_; apply_inbound_sequence_reset; open() (E-11); the too-low Logout writers (E-10); on_inbound_not_connected_ (#727, conditional)
 include/fixpp/session/session.hpp      # the sub-arm's declaration; the reason parameters; the mark's and owed record's reason (E-5); the removed overload; ending_wait_state's identity flag (E-6)
 include/fixpp/session/session_config.hpp   # the 1409 option (E-10)
@@ -261,15 +261,17 @@ was found in the live file at `43b56978`; tasks re-grep each before editing.
   Logout's wait, which ends at the first peer Logout, S-R26: processed as LogoutSent's confirming Logout is when its
   identity is correct, unprocessed when it is wrong, S-R31; W-8 absorption of other identity failures), `B-107-1` (the identity class: answered, still no `fromAdmin` and no reset; the
   departures row for a wrong-BeginString Logout; a wrong-identity Logout ending the identity Logout's wait joins its
-  exceptions, S-R31), `B-104-1` (re-read; its identity exception keeps its no-reset
+  exceptions, S-R31; and under S-R34, with `B-105-2`, a peer Logout without 49 or 56 draws Reject 1, is not
+  processed and no longer ends the session or the wait, which runs to its bound), `B-104-1` (re-read; its identity exception keeps its no-reset
   text), 107's U-13 row, `B-009-3` / `L-038-1` (row 12's 6 against Guard (3)'s 10; an empty 52 on an established session now draws 4 and
   stays Active, and L-038-1's sentence mapping an empty 52 to 10 there is corrected), `B-103-10` (its validate-gate
   carve-out gains FR-004's empty-value Reject), `B-041-2` (`Session::open()` too),
   `B-104-6` (the 1409 option), `B-101-4` (the shape follows the session dictionary), `L-497-1` only if D16's window
   shows a residual (else unchanged).
 - **New, a 108 section**: B-108-1 (the class: every Active refusal's reason, the shape rule, the order and every
-  contract C-9a pair whose answer moves, the round-3 pairs at the sub-arm branches, in LogonReceived and while fixpp's
-  own Logout is on the wire included; the absent CompID's Reject 1, S-R33; the undefined tag with an empty value → 4; S-R27: a SequenceReset or Logon a
+  contract C-9a pair whose answer moves, the round-3 pairs at the sub-arm branches and the round-4 pairs at their
+  outcomes, in LogonReceived and while fixpp's own Logout is on the wire included; the absent CompID's Reject 1, S-R33,
+  and S-R34's cost (a peer Logout without 49 or 56 no longer ends the session or a wait); the undefined tag with an empty value → 4; S-R27: a SequenceReset or Logon a
   108 check Rejects is not consumed, so a GapFill with an empty field leaves its gap open, bounded by the resend gap
   deadline while a resend is outstanding); B-108-2 (the inbound Reject: `fromAdmin`, the record with its parse on every
   path and its 15-byte Text with the length, a late parse failure's close only where `fromAdmin` was owed, the veto); B-108-3 (the 1409 option and its surfaces); B-108-4 (C-ABI
@@ -462,7 +464,7 @@ B&L). Recommendation first.
 - 2026-12-01: S-R31 applied before round 3 (ruling application, not a Gate A rewrite).
 - 2026-12-01: round 3 exhausted (Codex P1=0 P2=1 P3=1; Opus P1=0 P2=3 P3=3); owner chose hand-edit + one targeted round; scoped edit applied: data-model E-1 re-derived from every branch of each sub-arm, with a recipe and a known positive (10b1 to 10b4, 10d to 10q; LogonReceived and own-Logout-on-the-wire read as grid dimensions); contract C-9a regenerated from it (column 5c; pairs B2, E5a, E5b, E8b, E9a, E9b, K1, K2, R9, RK, S4, S5, T2, W1, W2 and the absent-CompID rule pair A; E5, E7, E8, E9 narrowed; S1's base reading corrected; leaf pins); S-R33 applied (spec FR-026, class row 6a, D-22, FR-011/FR-012/C-2.3/C-4.2/C-4.4/C-4.5, data-model E-3's 49/56 presence bits and E-16, cells `AbsentCompId_*` and `Precedence_AbsentCompId`, M-38 to M-40, B&L); FR-008's knob-off scope as follow-up F-8; class rows 13a, 13b and 14 narrowed and 13c (the resend gap deadline) added with pins; the identity-wait cells relabelled RED-first on their precondition; provenance ranges S-R1 to S-R33; the round-2 table's superseded cell name; the spec's C-ABI and Appendix A sentences aligned with research D5 and S-R16.
 
-### Round 3 — ruling requested (scoped edit)
+### Round 3 — ruling requested (scoped edit; ruled as S-R34, as recommended)
 
 - **S-R34 (spec D-22; the absent CompID beyond S-R33's text).** Recommend: FR-026 on every session, whatever
   `check_comp_id`, in Active and LogonReceived, for every MsgType, 35=5 included (not processed); absence read from two
@@ -473,3 +475,38 @@ B&L). Recommendation first.
   the session; during 105's or 107's wait it no longer ends the wait, which runs to its bound (contract C-9a pair A at
   steps 8 and 12). Alternative: FR-026 in Active with `check_comp_id` on only, the Logout kept on FR-011. It keeps those
   Logouts ending the session, but leaves a default session answering differently from a validating one.
+
+### Round 4 (targeted, loop instance 2)
+
+- Round 4 applied 2026-12-01: Codex P1=0 P2=1 P3=1; Opus post-judging P1=0 P2=1 P3=4; rewrite addresses root causes 1, 2, 3. Reviews: research/reviews/codex_108-inbound-refusal-reasons_gate_a_4_review.md, research/reviews/opus_108-inbound-refusal-reasons_gate_a_4_adversarial_review.md (parent repository).
+  - Root causes, as the Opus review numbers them:
+    1. The grid had one row per E-1 leaf, and a leaf with several outcomes kept only one. Fixed: data-model E-1's recipe now splits a leaf into one leaf per outcome, naming the selectors and the three classes that do not split. Its known positive is a split (10b1m, 10m2). C-9a's recipe step 2 has one row per outcome.
+    2. Step 5c was crossed with later steps but not read against earlier ones. Fixed: cell 5c × 5a is `O:4`, and the empty-value-first departure is recorded. Step 3a's precedence over FR-026 is stated.
+    3. Record state and B&L lagged S-R34.
+  - The split was re-run over every sub-arm the Active arm awaits, not only the review's list. Besides the review's rows (10b1m, 10fm with validation on and off, 16am, 10m2, 10fn), it found more pre-emptions with no pair:
+    - stage 1's Arm D with an empty field (E6a: today Reject 10 and the end, after it Reject 4 and the session up);
+    - Arm C's absent or unparseable 122 with an empty field (E6 instances);
+    - a 35=3 PossDup frame with a stale 52 at Arm C or D (R3 instances);
+    - the knob-off Reset-mode SequenceReset and GapFill (KS, KG; KG's NextNumIn moves from consumed to kept);
+    - the knob-off 35=3 with no Application (RKn);
+    - the `earlier` TestReqID (instances in E5a, E9a and K1; O:4 at 16ae);
+    - the too-high Logout acknowledged at once (an S2 instance);
+    - the `mismatch` rows under dimension (b). `end_session_silently_` tests `ending_in_progress_()`, which is narrower than `own_logout_on_the_wire_()`, so while `close()`'s Logout is in flight with no wait armed from Active, today's mismatch ends the session at the frame. That is pair W3. W1's and W2's "today" readings are corrected for the same window: there the base ends the session silently, and it absorbs only with a wait armed from Active.
+  - The Opus review widened Codex #1 to the in-sequence Heartbeat (16am) and to 10f with validation off. The widened set is applied.
+
+| Finding | Where it is applied |
+|---|---|
+| Codex #1 / Opus P2 / root cause 1 | data-model E-1 (one leaf per outcome, classes (i) to (iii), known positive a split; rows 9a/9b, 10b1a/10b1e/10b1m, 10b2's not-split note, 10b3a/10b3b, 10c1/10c2, 10fn to 10fm, 10g, 10ha/10hb, 10k1/10k2, 10m1/10m2, 11a/11b, 16an to 16am); contract C-9a (recipe step 2, the grid's rows, pairs E5m, E6a, E9m, E9n, K1m, K1n, K2n, KS, KG, E12m, RKn, W3, instances in E5a, E6, E8b, E9a, K1, E12, R3, S2, W1, W2; the `mismatch` pairs' dimension (b) note; the leaf pins of 10b1m, 10fm, 16am); spec FR-022, the edge case "A frame an earlier check now refuses", B-108-1, Clarifications; quickstart C-2 known positive, M-28 |
+| Codex #2 / Opus P3 / root cause 3 | spec Input and Decision basis (S-R1 to S-R34), D-22 "ruled as S-R34"; plan Input, "No NEEDS CLARIFICATION", Project Structure (`sender_comp_id_present`, `target_comp_id_present`), the round 3 heading; research inputs; data-model E-16; checklist Notes |
+| N-1 / root cause 2 | contract C-9a cell 5c × 5a (`O:4 (35=3: O:18)`), C-4.5; spec D-22, the departures list; data-model E-16 |
+| N-2 / root cause 2 | spec FR-026, the absent-CompID edge case, Clarifications; data-model E-6 (step 3a reads the received views), E-16; contract C-4.5, the two identity-wait cells (absent-56 instances) |
+| N-3 / root cause 3 | spec B&L Amend (`B-105-2`, `B-107-1` under S-R34), B-108-1 (S-R34's cost) |
+
+### Round 4 — disagreements
+
+Where the Opus adversarial review disagrees with Codex, Codex's counter-proposal is not applied as written:
+- **Codex #1, 10b2 and 10g answer-failure pairs (declined).** `answer_resend_request_`'s failure branch is a store or transport fault the test injects, not a property of the peer's frame. Steps 5a to 5c refuse before the answer is attempted, so the success and failure outcomes are pre-empted at the same point with the after-state E5b and E9b already assert. A separate cell would detect nothing those do not. Applied instead: E-1's class (ii) (a fault is not split) and one sentence in leaf 10b2 ("both outcomes are pre-empted alike"), which 10g cites.
+
+### Round 4 — rulings requested
+
+None. The per-outcome split follows the existing FR-022 (every pre-emption a pair with a RED-first cell and a B&L record) and needs no new design. Every new pair's after-state is the one step 5a, 5b or 6 (or, for W3, FR-025) already decides, in QuickFIX C++'s order (has-value before `verify`). Step 3a's precedence over FR-026 is a consequence of the order S-R26, S-R31 and S-R34 already fix. The empty-value-first answer for an absent CompID follows FR-012's order (D-17's class of departure).

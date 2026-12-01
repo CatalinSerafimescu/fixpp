@@ -32,8 +32,9 @@
 ## Notes
 
 - Every "today" cell of the class table is read, not run, at `43b56978`; the plan's RED cells are the measurement.
-- The owner rulings and S-R1 to S-R33 are encoded, not reopened; the remaining informed defaults under Assumptions are flagged for review at merge; D-19 to D-21 were ruled as S-R29 to S-R32 (S-R31 refining S-R26 against the proposed literal reading).
+- The owner rulings and S-R1 to S-R34 are encoded, not reopened; the remaining informed defaults under Assumptions are flagged for review at merge; D-19 to D-21 were ruled as S-R29 to S-R32 (S-R31 refining S-R26 against the proposed literal reading).
 - `/speckit-clarify` applied S-R10 to S-R13 (2026-12-01); the plan followed (`plan.md`, research, data model, contract, quickstart).
 - Gate A round 1 (2026-12-01) applied S-R17 to S-R19 and added defaults D-14 to D-18, ruled as S-R20 to S-R25 (accepted as recommended).
 - Gate A round 2 (2026-12-01) applied S-R26 to S-R28, regenerated the contract's precedence grid (C-9a) by recipe, and added defaults D-19 to D-21 (ruled as S-R29 to S-R32; S-R31 applied before round 3 as a ruling application); see the plan's "## Gate A".
-- Gate A round 3 (2026-12-01) exhausted the rewrite cap (P1=0); the owner chose a hand edit and one targeted round. The scoped edit applied S-R33 (FR-026, row 6a, default D-22, requested as S-R34), re-derived E-1 from every sub-arm branch and regenerated C-9a from it, added row 13c and follow-up F-8, and applied round 3's P3 hygiene; see the plan's "## Gate A". The targeted Gate A round is next.
+- Gate A round 3 (2026-12-01) exhausted the rewrite cap (P1=0); the owner chose a hand edit and one targeted round. The scoped edit applied S-R33 (FR-026, row 6a, default D-22, ruled as S-R34), re-derived E-1 from every sub-arm branch and regenerated C-9a from it, added row 13c and follow-up F-8, and applied round 3's P3 hygiene; see the plan's "## Gate A". The targeted Gate A round is next.
+- Gate A round 4 (2026-12-01; the owner-approved targeted round, loop instance 2) split E-1's leaves and C-9a's rows one per outcome, added the pairs that split found (E5m, E6a, E9m, E9n, K1m, K1n, K2n, KS, KG, E12m, RKn, W3; instances in E5a, E6, E8b, E9a, K1, E12, R3, S2, W1, W2), stated step 3a's precedence over FR-026, and recorded S-R34's cost in B&L; see the plan's "## Gate A".
