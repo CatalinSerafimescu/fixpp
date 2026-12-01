@@ -133,7 +133,8 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-8** BeginString back behind the validate gate → `Refusal108.Order_BeginStringBeforeValidation`.
 - **M-9** CompID back ahead of SendingTime → `Refusal108.Order_SendingTimeBeforeCompId`.
 - **M-10** no unconditional advance on BeginString → `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect`.
-- **M-11** identity failure not absorbed during a wait → `Refusal108.IdentityFailureDuringWait_Absorbed`.
+- **M-11** identity failure not absorbed during a wait (E-6 step 0 deleted) → `Refusal108.IdentityFailureDuringWait_Absorbed`
+  and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed`.
 - **M-12** GapFill applies NewSeqNo despite a veto → `Refusal108.GapFillVeto_NewSeqNoNotApplied`.
 - **M-13** the mark drops its reason (claim writes 99) → `Refusal108.MarkVeto_OwedRejectCarriesReason`.
 - **M-14** 1409 on a FIX.4.4 session → `Refusal108.SessionStatus1409_Fix44_Absent`; 1409 with the option off →
@@ -152,7 +153,8 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-21** `decimal_overflow` mapped with `decimal_invalid_input` to 6 → `ValueChecks108.DecimalOverflow_Reason5`.
 - **M-22** FR-004's 35=5 exemption dropped → `Refusal108.Row4b_LogoutExempt`.
 - **M-23** the identity arm's entry test narrowed to `ending_in_progress_()` → `Refusal108.Identity_CloseLogoutInFlight_Absorbed`
-  (and the give-up twin).
+  (not the give-up twin or the wait cell: `ending_in_progress_()` holds in both of their windows, so they stay GREEN
+  under M-23; their teeth are M-11).
 - **M-24** the identity arm claims the mark after its advance, with a store whose persist suspends long enough for the
   bound to run → `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout`.
 - **M-25** E-15's test removed from every site → `Refusal108.OwnLogoutOnWire_NoReject` (its control sub-cases included).
@@ -192,6 +194,23 @@ non-validating instances).
 - **M-39** step 5c keyed on the empty view instead of the presence bits → `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9`.
 - **M-40** step 5c moved behind Guard (3) → `Refusal108.Precedence_AbsentCompId`'s row at step 6 (a stale 52 and an
   absent 56: Reject 10 and the Logout instead of Reject 1).
+- **M-41a**, **M-41b**, **M-41c** step 5a's, 5b's and 5c's refusals at the validate gate's slow path (one mutant per branch;
+  where the implementation shares one read between branches, the shared read's mutant names every branch's rows, and the PR
+  says so). Each has two arms. Arm 1: the branch's FR-025 test deleted turns its timing (i) rows of
+  `Refusal108.Precedence_OwnLogoutOnWire` RED (a Reject 4 or 1 appears): W1, W3 to W7 for 5a and 5b, W8 and W9 for 5c.
+  Arm 2: only its post-consume re-read deleted turns its timing (ii) rows RED. Arm 2 needs a timing (ii) row: in timing (i) the
+  window is open at the frame's entry, so the entry read withholds the Reject whatever the later reads do, and deleting
+  only the post-consume re-read leaves those rows GREEN.
+- **M-42** Guard (3)'s site, three arms:
+  - its FR-025 test deleted → the timing (i) rows of W2 and W11 to W14 (a Reject 10 appears);
+  - its post-consume re-read deleted → the timing (ii) rows of W2 and W12;
+  - its ending called while the predicate holds (spec D-23 reverted) → the (b3) rows of W2 and W11 to W14, and the (b3)
+    instances of `Refusal108.OwnLogoutOnWire_NoReject`'s stale-52 sub-case (Disconnected at the frame).
+- **M-43a**, **M-43b**, **M-43c** the absent-52, empty-52 and unparseable-52 branch of stage 1's 52 leg, two arms each:
+  - its FR-025 test deleted → the W10 rows with that 52 (a Reject 1, 4 or 6 appears);
+  - its post-consume re-read deleted → W10's timing (ii) row at 12 with that 52.
+- **M-44** the identity arm's post-persist re-read (data-model E-6 step 1b) deleted → `Refusal108.Identity_CloseLogoutInFlight_Absorbed`'s
+  post-persist instance (a Reject 9 or the identity Logout appears).
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the

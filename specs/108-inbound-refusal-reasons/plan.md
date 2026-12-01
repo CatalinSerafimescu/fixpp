@@ -510,3 +510,39 @@ Where the Opus adversarial review disagrees with Codex, Codex's counter-proposal
 ### Round 4 — rulings requested
 
 None. The per-outcome split follows the existing FR-022 (every pre-emption a pair with a RED-first cell and a B&L record) and needs no new design. Every new pair's after-state is the one step 5a, 5b or 6 (or, for W3, FR-025) already decides, in QuickFIX C++'s order (has-value before `verify`). Step 3a's precedence over FR-026 is a consequence of the order S-R26, S-R31 and S-R34 already fix. The empty-value-first answer for an absent CompID follows FR-012's order (D-17's class of departure).
+### Round 5 (targeted, loop instance 2, rewrite 2)
+
+- Round 5 applied 2026-12-01: Codex P1=0 P2=1 P3=1; Opus post-judging P1=0 P2=1 P3=1; rewrite addresses root causes 1, 2. Reviews: research/reviews/codex_108-inbound-refusal-reasons_gate_a_5_review.md, research/reviews/opus_108-inbound-refusal-reasons_gate_a_5_adversarial_review.md (parent repository).
+  - Root causes, as the Opus review numbers them:
+    1. Recipe step 5(b) still said the base "absorbed the frame at Guard (2) with NextNumIn kept". That is false while only `close()`'s phase-1 Logout holds the owner. Fixed in the generator, not by hand: step 5(b) now derives its windows from the writers of the Logout owner (the grep in the recipe, each hit classified by its enclosing function) and from the wait armed from Active. A table gives each window's predicates. The base's reading at a row follows from the predicate the row's leaf reads. Every W cell was regenerated from it as a row of `Refusal108.Precedence_OwnLogoutOnWire`. That gives W1 to W3 restated per window, and W4 to W14 new. Each row has a timing (i) instance, a timing (ii) instance where the branch consumes at the expected number, and a mutant per branch (M-41a to M-41c, M-42, M-43a to M-43c, M-44). `Identity_CloseLogoutInFlight_Absorbed` is RED-first, with an assertion made before the close's store is released, and its post-persist instance has teeth M-44. The spec's stale "today it is absorbed" sentence, FR-013, the identity edge case, C-4.3, data-model E-1 (10c's 52 leg) and B-108-1 follow.
+    2. Record hygiene: the checklist's chronology.
+  - **Refinement of the review's fix (not a disagreement).** The review groups "a wait armed from Active, or the give-up's write" as one absorbing window. That holds at the silent-ending and R-2 sites, which read `ending_in_progress_()`. It does not hold for a crossing Logout. Step 8 reads `armed`, and the give-up's write leaves the wait `writing`, so in that window a 35=5 reaches its leaf: row 12, the immediate acknowledgement and 107's validation-off receipt callers process it, and the validation-on receipt callers absorb. Step 5(b) therefore separates the give-up's write from the armed wait, and W9 and W10 carry give-up instances.
+  - **The review's mutant shape, adjusted.** In the W3 rig, `close()` holds the owner before the frame arrives, so E-15's entry read already withholds the Reject. A mutant that deletes only the post-consume re-read would leave every such row GREEN. Each branch's mutant therefore has two arms:
+    - its whole FR-025 test deleted, against the timing (i) rows;
+    - only its post-consume re-read deleted, against a timing (ii) row, where `close()` is begun during the branch's own consume persist (as in `RejectNumberedBeforeLogout_CloseDuringStore`).
+
+    Frames that consume nothing (34=0, or off NextNumIn) have timing (i) only.
+  - **A design point the regeneration forced: D-23, listed below as S-R35.** Without a rule, Guard (3)'s site would still call `send_ending_logout_` after withholding its Reject 10, and in `close()`'s window that records Disconnected at the frame.
+
+| Finding | Where it is applied |
+|---|---|
+| Codex #1 / Opus P2 / root cause 1 | contract C-9a: recipe step 5(b) per window, the legend's `A`, the grid's W cells, pairs W1 to W14, the `mismatch` note, and a new "Dimension (b)'s witnesses" paragraph. Contract C-9: the identity cells split, with the close cell RED-first, and `OwnLogoutOnWire_NoReject` run in each window step 5(b) derives, with the stale-52 ending assertion. Contract C-3.7 and C-4.3. Quickstart M-11, M-23, M-41 to M-44. data-model E-1 (row 10c, and the note on the absorbing predicate), E-15 (D-23). Spec: the Gate A round 5 clarifications; FR-013, FR-025, the identity edge case, the "A frame an earlier check now refuses" tail and its round-5 bullet, B-108-1, D-23 |
+| Codex #2 / Opus P3 / root cause 2 | checklist Notes (round 4's "is next" corrected; round 5 line) |
+
+### Round 5 — disagreements
+
+Where the Opus adversarial review disagrees with Codex, Codex's counter-proposal is not applied as written:
+- **Codex #1: new E-1 leaves for the unusable-52 outcomes (declined).** E-1's leaves are the base's branches, and a grid cell asks what a frame drew on the base at a leaf (recipe step 3). On the base the 52 leg does not exist: the frame falls through to the leaf its number selects. The 52 leg is therefore column 10c's growth (recipe step 1), and its moves are pairs S1 to S5 and, under dimension (b), W10. Applied instead: E-1 row 10c names the 52 leg as column 10c's refusal (Opus's P3 folded into Codex #1), and W10 covers the unusable-52 PossDup Logout in the windows where the base processes it, without adding leaves. 10e2 is not a W10 row: its move under (b) is S4's alone (the `fromAdmin`).
+
+Noted against the Opus review, from source: its list for column 10c names 10b3b. `on_inbound_active_` routes a frame above NextNumIn with no resend outstanding to the too-high branch (`slow.k = too_high`) before stage 1 runs, so 10b3b precedes step 10c, and the grid's `·` stands. W10 covers 12, 10hb and 10i; pair A (5c) does reach 10b3b, and W9 carries it.
+
+### Round 5 — rulings requested
+
+- **S-R35 (spec D-23): Guard (3)'s site calls no ending while fixpp's own Logout is on the wire.** Once `own_logout_on_the_wire_()` holds at Guard (3)'s site, the site writes no Reject 10 (FR-025), calls no `send_ending_logout_`, and the frame is consumed (FR-001's rule). The ending of fixpp's own Logout governs. **Recommendation: accept.**
+  - S-R18 already keys absorption on fixpp's own Logout being on the wire.
+  - FIX 4.4 Vol. 2 p. 25 has the logout initiator send nothing more.
+  - QuickFIX C++'s `doBadTime` writes a Reject and a Logout and does not disconnect at the frame, so not ending at the frame matches its observable ending.
+  - The alternative, which keeps the call, ends the session at the frame during `close()`'s phase 1 but absorbs the same frame under a wait armed from Active. That splits one rule by an internal flag.
+
+  Scope: 108's Guard (3) site only. The CONFORMS rows' R-2 endings keep `ending_in_progress_()` (FR-022, D-15). Peer-visible only during fixpp's own Logout, and disclosed in B-108-1.
+

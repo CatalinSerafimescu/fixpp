@@ -64,7 +64,7 @@ list 10b1m and 10m2 is broken.
 | 10b3a | Logout, the bound usable | `on_inbound_active_too_high_logout_`: 103's mark, then 10b4 | — |
 | 10b3b | Logout, with T = 0, no clock, a Logout in flight, or a close or stop begun | acknowledged at once (`acknowledge_peer_logout_`), 10b4 not reached | — |
 | 10b4 | every frame that reaches it | AwaitingResend entered, fixpp's ResendRequest from NextNumIn; the frame not processed | — |
-| 10c | 43=Y, not 35=4: stage 1 (`on_inbound_active_poss_dup_`, E-8), whose refusing branches are 10c1 and 10c2; a frame it passes goes on to `check_inbound` (in sequence, or 10d to 10q) | — | the 52 leg refuses; 122's states per E-8 |
+| 10c | 43=Y, not 35=4: stage 1 (`on_inbound_active_poss_dup_`, E-8), whose refusing branches on the base are 10c1 and 10c2; a frame it passes goes on to `check_inbound` (in sequence, or 10d to 10q) | — | the 52 leg refuses (a parseable 122 with an absent, empty or unparseable 52, E-8). It is not a leaf: on the base that frame falls through to the leaf its number selects, so the 52 leg is column 10c's growth in contract C-9a (pairs S1 to S5, W10); 122's states per E-8 |
 | 10c1 | Arm C: 122 absent, empty or unparseable | Reject 1 naming 122 (after 108: 4 for an empty 122, 6 for an unparseable one), consumed; the session up | per E-8 |
 | 10c2 | Arm D: 122 and 52 parse, 122 later than 52 | Reject 10 naming 122, then the Logout | — |
 | — | `check_inbound` refuses → `out_of_sequence` (`on_inbound_active_out_of_sequence_`), whose branches are 10d to 10q, in its order | — | — |
@@ -110,7 +110,9 @@ list 10b1m and 10m2 is broken.
 The resend outstanding that 10e, 10f, 10g, 10h and 10n test is entered only by 10b4 (re-derive:
 `git grep -n 'enter_awaiting_resend(' -- src/session`), so with sequence validation off no resend is outstanding:
 10e never fires, and an off-NextNumIn frame takes 10d, 10f or 10i to 10m. A step-4 or step-7 failure while `own_logout_on_the_wire_()` holds is absorbed (W-8; S-R18), NextNumIn kept; that
-predicate is wider than the `ending_in_progress_()` that `end_session_silently_` tests today (E-14). Every Reject an IN
+predicate is wider than the `ending_in_progress_()` that `end_session_silently_` tests today (E-14), so during
+`close()`'s phase-1 Logout, where only the wider one holds, the base ends the session at the frame and 108 absorbs
+(contract C-9a recipe step 5(b), window (b3)). Every Reject an IN
 row writes from steps 5 to 16 is subject to the same predicate (E-15), step 5c's included. Step 3a's flag is set only by the identity
 arm's Logout (E-6), so 107's other waits armed from Active keep step 8 and the W-8 absorption of a wrong-identity
 Logout (S-R26 and S-R31 narrow nothing else; S-R32).
@@ -350,7 +352,12 @@ assigned an outbound number once `own_logout_on_the_wire_()` holds (the Logout o
 Active, or LogoutSent). Each IN arm reads the predicate at its own site: at entry; after each of the arm's **own**
 suspensions (the persist inside `consume_rejected_seqnum_` or the identity advance); and as the last statement before
 its Reject leaf's call (107 R8's "read before the leaf" form). Holding at any of those reads, it writes no Reject; the
-arm's other effects stand (the frame is not processed; a number it consumed stays consumed).
+arm's other effects stand (the frame is not processed; a number it consumed stays consumed). Guard (3)'s site, whose
+refusal also ends the session, calls no `send_ending_logout_` once a read holds (spec D-23), so a frame it refuses while
+fixpp's own Logout is on the wire does not end the session: in `close()`'s phase 1, where `send_ending_logout_` does not
+absorb (it tests `ending_in_progress_()`), the base records Disconnected at the frame. The identity arm's rule is E-6 step 0; the other sites' refusals write a
+Reject and end nothing of their own; the resend gap deadline the validate gate's slow path runs first keeps its
+ending.
 
 **Why no read follows the leaf's own suspensions.** Between that last read and the leaf's `assign_outbound` nothing
 yields the strand: the leaf stamps, peeks and builds synchronously, the split macros' awaits
