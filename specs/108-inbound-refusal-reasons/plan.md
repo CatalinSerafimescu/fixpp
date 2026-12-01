@@ -34,7 +34,8 @@ refusal class answer with the reason FIX names, by construction, and delivers th
    BeginString mismatch draws a Logout naming it, an unconditional NextNumIn + 1, the ending wait; a CompID mismatch
    Reject 9 with 371, then a Logout. Both are 107 endings; the arm claims a pending mark at entry (spec D-14). On a
    35=5 frame the Logout is the reply kind, with no wait (S-R19). The identity Logout's wait ends at the first peer
-   Logout, unprocessed, whatever its identity (S-R26; a new step ahead of the BeginString check). No 108 arm's Reject
+   Logout (S-R26; a new step ahead of the BeginString check): one whose identity is correct is processed as LogoutSent's
+   confirming Logout is (`fromAdmin`, the `reset_on_logout` reset), one whose identity is wrong is not (S-R31). No 108 arm's Reject
    is assigned an outbound number once fixpp's own Logout is on the wire or about to be (`own_logout_on_the_wire_()`,
    S-R18, S-R28; FR-025). A SequenceReset or Logon a 108 check Rejects is not consumed (S-R27).
 6. **The inbound Reject and the GapFill reach `fromAdmin` (D9; S-R3, S-R4).** A Reject is validated and
@@ -94,7 +95,7 @@ config, `dictionaries/FIXT11.xml` and generated code, the C-ABI version and docs
 
 No NEEDS CLARIFICATION remains: the spec's two markers are resolved (S-R10, S-R11); every point the rulings leave
 silent is an informed default in the spec's Assumptions (D-1 to D-21; D-14 to D-18 from Gate A round 1, ruled as
-S-R20 to S-R24; D-19 to D-21 from round 2, requested as S-R29 to S-R31 in "## Gate A") or a research decision here.
+S-R20 to S-R24; D-19 to D-21 from round 2, ruled as S-R29 to S-R32 in "## Gate A") or a research decision here.
 
 ## Constitution Check
 
@@ -255,8 +256,10 @@ was found in the live file at `43b56978`; tasks re-grep each before editing.
 - **Amend**: `B-075-4` (closed for FR-002's types; its `54=` example conditioned on QuickFIX's
   `ValidateFieldsHaveValues`), `B-041-1` (35=5 only), `B-103-5` (an empty `7=` → 4 on every session, FR-001 or FR-004; a non-numeric `7=X` → 6 on a validating session, still answered as 7=1 without one),
   `B-028-1` (a) and `L-028-2` (identity answered), `B-105-1` (the identity Logout's wait), `B-105-2` (the identity
-  Logout's wait, which ends at the first peer Logout unprocessed, S-R26; W-8 absorption of other identity failures), `B-107-1` (the identity class: answered, still no `fromAdmin` and no reset; the
-  departures row for a wrong-BeginString Logout), `B-104-1` (re-read; its identity exception keeps its no-reset
+  Logout's wait, which ends at the first peer Logout, S-R26: processed as LogoutSent's confirming Logout is when its
+  identity is correct, unprocessed when it is wrong, S-R31; W-8 absorption of other identity failures), `B-107-1` (the identity class: answered, still no `fromAdmin` and no reset; the
+  departures row for a wrong-BeginString Logout; a wrong-identity Logout ending the identity Logout's wait joins its
+  exceptions, S-R31), `B-104-1` (re-read; its identity exception keeps its no-reset
   text), 107's U-13 row, `B-009-3` / `L-038-1` (row 12's 6 against Guard (3)'s 10; an empty 52 on an established session now draws 4 and
   stays Active, and L-038-1's sentence mapping an empty 52 to 10 there is corrected), `B-103-10` (its validate-gate
   carve-out gains FR-004's empty-value Reject), `B-041-2` (`Session::open()` too),
@@ -273,8 +276,8 @@ was found in the live file at `43b56978`; tasks re-grep each before editing.
   a Logout with an empty field not Rejected; 99 on FIX.4.3 in Text (D-10); a veto Reject with no 371; the per-field
   order (D-8); a vetoed GapFill consumes its number (C++ does not); a wrong-identity Logout answered by the reply
   Logout with no wait (S-R19; C++ waits after a wrong-CompID Logout); required fields after the walk and wire order
-  (D-17); a decimal overflow → 5 (D-18); the identity Logout's wait ends at any peer Logout unprocessed (S-R26; C++
-  processes the reply through `nextLogout`). Disclosures: the Reject-of-Reject exchange is non-amplifying and unbounded
+  (D-17); a decimal overflow → 5 (D-18); a wrong-identity peer Logout ends the identity Logout's wait unprocessed (S-R26,
+  S-R31; C++ processes the reply through `nextLogout`). Disclosures: the Reject-of-Reject exchange is non-amplifying and unbounded
   while both applications veto (as QuickFIX); `build_logout`'s symbol and `sizeof(SessionConfig)` change (pre-release
   C++ consumers rebuild).
 - **I-5** amended by data-model E-12 (005 not edited).
@@ -425,7 +428,7 @@ Where the Opus adversarial review disagrees with Codex, Codex's counter-proposal
 - **Codex #6 (P2 → P3, severity only).** The option is off by default and C-7.2 named its sites; the census is
   rewritten as asked.
 
-### Rulings requested
+### Round 2 — rulings requested (ruled as S-R29 to S-R32; S-R29, S-R30 and S-R32 as recommended, S-R31 against the recommendation; rulings record)
 
 Each follows the owner rule (FIX documents first; QuickFIX C++ where no downside; correctness first; departures to
 B&L). Recommendation first.
@@ -438,11 +441,18 @@ B&L). Recommendation first.
 - **S-R30 (spec D-20; the record's Text).** Recommend: Text's first 15 bytes and its length (RefMsgType likewise),
   within the record's `k_max_args`, disclosed in B-108-2. Alternative: an owned, bounded copy, which allocates per
   inbound Reject or grows the fixed-size log record for every caller.
-- **S-R31 (spec D-21; reading S-R26).** Recommend: during the identity Logout's wait, no peer Logout is processed, a
-  correctly identified one included (no `fromAdmin`, no reset), and the end test is a new step ahead of the BeginString
-  check, keyed on a flag the identity arm sets on the ending wait. Alternative: process a correctly identified reply
-  through 107's ending-response path, which needs the identity checked first, as S-R26 rules out.
+- **S-R31 (spec D-21; reading S-R26).** Recommended, NOT adopted: during the identity Logout's wait, no peer Logout is
+  processed, a correctly identified one included (no `fromAdmin`, no reset). Alternative: process a correctly identified
+  reply through 107's ending-response path, which needs the identity checked first. **Ruled (S-R31, refining S-R26):**
+  the end test stays a new step ahead of the BeginString check, keyed on the identity arm's flag on the ending wait, and
+  checks the peer Logout's identity itself (BeginString; CompIDs with `check_comp_id` on). A correctly identified peer
+  Logout is processed exactly as LogoutSent's confirming Logout is (107 R7's class: `fromAdmin` by its frame class, the
+  `reset_on_logout` reset; NextNumIn not advanced, as `on_inbound_logout_sent_` does); a wrong-identity one ends the
+  wait unprocessed. Reason: the literal reading drops `fromAdmin` and the reset for a received peer Logout that ends
+  the session, reopening 107 R7 without cause.
 - **S-R32 (spec D-21; 107's other waits).** Recommend: not in 108. 107's waits armed from Active keep 105's W-8
   absorption of a wrong-identity peer Logout (pinned by `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`), so no
   merged decision (B-105-2's bound) is reopened; the widening stays the owner's to order, outside 108.
   Alternative: key step 3a on every wait armed from Active, which ends those waits earlier and reopens 105.
+
+- 2026-12-01: S-R31 applied before round 3 (ruling application, not a Gate A rewrite).

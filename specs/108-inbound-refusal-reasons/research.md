@@ -82,7 +82,7 @@ Inputs: [spec.md](spec.md) (its Clarifications, three sessions of 2026-12-01), t
   Re-derive: read `FrameHeader` in `src/session/scan_frame_header.hpp` for a `_present` member per view.
 - **F-17. Nothing records which ending armed a wait.** `ending_wait_state` (`session.hpp`) keeps the phase, kind,
   entry state, cut and deadline; `own_logout_on_the_wire_()` and step 8's response test read only the phase and the
-  entry state. S-R26's end test needs a flag of its own (data-model E-6).
+  entry state. S-R26's end test (S-R31: with its own identity check) needs a flag of its own (data-model E-6).
 - **F-18. The logger keeps 15 bytes of an inline string, silently, and at most `k_max_args` arguments**
   (`ArgValue::from_inline` and `Record` in `include/fixpp/log/record.hpp`). A peer's Text is commonly longer.
 
@@ -285,7 +285,7 @@ and it is W2's file. (c) The framer: rejected — session-agnostic, shared with 
 
 **Decision.** `on_inbound_active_`'s order becomes: the garble test (unchanged: an empty third-field MsgType is not
 garbled, S-R17), the fault disposition (rows 1–2), the liveness
-refresh, the identity wait's end (S-R26; D8 step 6), **BeginString** (FR-010), **the empty value and the validate gate** (FR-001/FR-004; 35=3 now validated,
+refresh, the identity wait's end (S-R26, S-R31; D8 step 6), **BeginString** (FR-010), **the empty value and the validate gate** (FR-001/FR-004; 35=3 now validated,
 35=5 still exempt), **SendingTime** (Guard (3): 35=3 checked; no clock condition, FR-020), **CompID** (FR-011),
 105's ending-response test, the Reset-mode bypass, the sequence checks. Guard (2) is split in two: BeginString moves
 ahead of the validate gate (C++ raises UnsupportedVersion before validation), CompID moves behind Guard (3) (C++'s
@@ -335,13 +335,19 @@ of Guard (2) in Active.
    Disconnected (its existing contract).
 5. **LogonReceived** keeps the silent ending: FR-010 and FR-011 are Active rows, and `inbound_logout_leaf_` writes
    nothing outside Active.
-6. **The identity wait's end (S-R26; spec D-21).** A new step of `on_inbound_active_`, after the fault disposition
-   and the liveness refresh and ahead of the BeginString check (data-model E-1 step 3a): while the wait is armed with
-   the identity flag, a 35=5 frame ends it (`resolve_ending_wait_`, then Disconnected) with no `fromAdmin`, no reset,
-   nothing written and NextNumIn kept, whatever its identity or MsgSeqNum. It must precede steps 4 and 7, which would
+6. **The identity wait's end (S-R26, S-R31; spec D-21).** A new step of `on_inbound_active_`, after the fault
+   disposition and the liveness refresh and ahead of the BeginString check (data-model E-1 step 3a): while the wait is
+   armed with the identity flag, a 35=5 frame ends it, whatever its MsgSeqNum. The step checks the frame's identity
+   itself, with the checks the session runs (BeginString always; CompIDs only with `check_comp_id` on). Identity
+   correct: the frame is processed exactly as LogoutSent's confirming Logout is (S-R31; 107 R7 and R13): the shape is
+   `on_inbound_logout_sent_`'s 35=5 branch (the receipt, `classify_received_logout`'s frame class, `fromAdmin` by
+   class, Disconnected, the reset point under `reset_on_logout` unless vetoed or withheld by the class, NextNumIn not
+   advanced, no SendingTime or 122 check), with `resolve_ending_wait_` in place of that branch's phase-1 wake. It is
+   not `on_inbound_ending_response_`, whose in-sequence route advances NextNumIn. Identity wrong: `resolve_ending_wait_`,
+   then Disconnected, with no `fromAdmin`, no reset, nothing written and NextNumIn kept (the shape of
+   `on_inbound_ending_response_`'s 34-missing branch, 107 R9). The step must precede steps 4 and 7, which would
    otherwise absorb a wrong-identity reply (S-R18) and let the wait run to its bound; and it is keyed on the flag so
-   107's other waits keep step 8 and W-8 (S-R32 asks whether to widen it). The shape is `on_inbound_ending_response_`'s
-   34-missing branch (107 R9).
+   107's other waits keep step 8 and W-8 (S-R32: not widened in 108).
 
 ## D9 — The inbound Reject and the GapFill reach `fromAdmin` (FR-008, FR-009, FR-014; S-R3, S-R4; D-9)
 
@@ -544,7 +550,9 @@ checkouts the spec cites. Re-read the source before relying on a line here.
   (Note: likely will have incorrect BeginString(8)) or wait LogoutAckThreshold seconds"; TC 2(k) (p. 10): "(Note: likely
   will have incorrect SenderCompID(49) or TargetCompID(56))". LogoutSent's merged rule, unchanged:
   `on_inbound_logout_sent_`'s 107 R13 comment, "no CompID, SendingTime or OrigSendingTime(122) check is made (104
-  DQ-14)".
+  DQ-14)". S-R31 (refining S-R26): a correctly identified reply is processed as that branch processes a confirming
+  Logout, because not processing it would drop `fromAdmin` and the reset for a received peer Logout that ends the
+  session (107 R7); the TC notes govern only the wrong-identity reply, which ends the wait unprocessed.
 - **S-R27 (35=4 and 35=A not consumed).** C++ `Session::generateReject`: NextNumIn is incremented only when the frame
   is at the expected number and is neither a Logon nor a SequenceReset ("The engines", above); fixpp's
   `consume_rejected_seqnum_` opens with the same exclusion.

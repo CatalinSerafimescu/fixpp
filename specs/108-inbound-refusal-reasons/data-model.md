@@ -16,7 +16,7 @@ with every later leaf, so a step added here is a row and possibly a column there
 | 1 | third field not 35 | garble record, return | — (an empty 35 is not garbled, S-R17) |
 | 2 | header-scan fault | `dispose_unparseable_` | — |
 | 3 | liveness refresh | — | its no-clock comment corrected (FR-020) |
-| 3a | **the identity Logout's wait** is armed (`ending_wait_`'s identity flag, E-6) and 35=5 | the wait ends: `resolve_ending_wait_`, Disconnected; no `fromAdmin`, no reset, nothing written, NextNumIn kept | new (S-R26) |
+| 3a | **the identity Logout's wait** is armed (`ending_wait_`'s identity flag, E-6) and 35=5 | the wait ends (`resolve_ending_wait_`), Disconnected. Identity correct (BeginString; CompIDs with `check_comp_id` on): processed as LogoutSent's confirming Logout (E-6: frame class, `fromAdmin`, the reset under the knob; NextNumIn not advanced). Identity wrong: no `fromAdmin`, no reset, nothing written, NextNumIn kept | new (S-R26, S-R31) |
 | 4 | **BeginString** ≠ the session's | Active: `identity_refused` (E-6); LogonReceived: silent ending | moved ahead of step 5; was silent |
 | 5a | **validating**: `refuse_active_frame_`, then `validate_inbound_` unless 35=5 | `validate_failed` | 35=3 no longer skipped; the validator's order is E-4's (String-type and Boolean empty values, Boolean syntax) |
 | 5b | **not validating**: `hdr.first_empty_tag` ≠ 0 and 35 ≠ 5 | `validate_failed` with reason 4 and that tag (E-3; 35 included, S-R17) | new |
@@ -48,7 +48,7 @@ A step-4 or step-7 failure while `own_logout_on_the_wire_()` holds is absorbed (
 predicate is wider than the `ending_in_progress_()` that `end_session_silently_` tests today (E-14). Every Reject an IN
 row writes from steps 5 to 16 is subject to the same predicate (E-15). Step 3a's flag is set only by the identity
 arm's Logout (E-6), so 107's other waits armed from Active keep step 8 and the W-8 absorption of a wrong-identity
-Logout (S-R26 narrows nothing else).
+Logout (S-R26 and S-R31 narrow nothing else; S-R32).
 
 ## E-2. The Reject's shape (FR-005; D1)
 
@@ -135,11 +135,23 @@ holds by number assignment (S-R28, E-15): between the read that is the last stat
 leaf's `assign_outbound`, nothing yields the strand, so a Reject the arm writes is numbered before any Logout begun
 later.
 
-**The identity wait's end (S-R26; E-1 step 3a).** While the wait step 4 armed is open, the first peer Logout (35=5)
-ends it, whatever its BeginString or CompIDs and whatever its MsgSeqNum: `resolve_ending_wait_`, then Disconnected,
-with no `fromAdmin`, no reset, nothing written and NextNumIn kept (the shape of `on_inbound_ending_response_`'s
-34-missing branch, 107 R9). Any other frame failing an identity check during the wait is absorbed (step 0). The wait
-also ends at its bound.
+**The identity wait's end (S-R26, S-R31; E-1 step 3a).** While the wait step 4 armed is open, the first peer Logout
+(35=5) ends it, whatever its MsgSeqNum. Step 3a checks its identity itself, with the checks the session runs
+(BeginString always; CompIDs only with `check_comp_id` on), because steps 4 and 7 would absorb a wrong-identity reply
+(step 0) and let the wait run to its bound:
+- **identity correct**: processed exactly as `on_inbound_logout_sent_` processes LogoutSent's confirming Logout (107 R7
+  and R13): the receipt held (`pending_receipt_owner`); the frame class from MsgSeqNum(34) and PossDupFlag(43) only
+  (`classify_received_logout`): 34 missing, unparseable or 0 gets neither `fromAdmin` nor the reset, a 43=Y frame
+  below NextNumIn gets the reset and no `fromAdmin`, any other gets `fromAdmin` and the reset; `resolve_ending_wait_`;
+  `fromAdmin` before Disconnected; a veto writes no Reject (`own_logout_on_the_wire_()` holds) and withholds the reset;
+  a throw returns `app_callback_threw` with no reset; a late parse failure closes the session (092 C-6) with no reset;
+  then Disconnected and the reset point under `reset_on_logout`. NextNumIn is not advanced, and no SendingTime or
+  OrigSendingTime(122) check is made. This is not step 8's `on_inbound_ending_response_`, whose in-sequence route
+  advances NextNumIn.
+- **identity wrong**: `resolve_ending_wait_`, then Disconnected, with no `fromAdmin`, no reset, nothing written and
+  NextNumIn kept (TC 2(i) and 2(k)'s note).
+
+Any other frame failing an identity check during the wait is absorbed (step 0). The wait also ends at its bound.
 
 ## E-7. The inbound Reject and the GapFill (FR-008, FR-009, FR-014; D9; D-9, D-19, D-20)
 
@@ -248,7 +260,8 @@ helper does not do names the variant here instead of assuming it.
 | `end_session_silently_` | absorbs on `ending_in_progress_()`; else Disconnected, the owed claim dropped | no longer called by Guard (2) in Active (E-6 replaces it) |
 | `inbound_reject_best_effort_leaf_` | writes 373=3, no 371, no 58 | takes a `reason` with no default (research D3) |
 | `own_logout_on_the_wire_()` | an ending wait armed from Active, or LogoutSent, or the Logout owner held (`logout_in_flight_`) | S-R18's predicate (E-6, E-15) |
-| `ending_wait_state` | records the wait's phase, kind, entry state, cut and deadline; nothing records which ending armed it | the identity flag (E-6), so step 3a ends only the identity Logout's wait (S-R26) |
+| `ending_wait_state` | records the wait's phase, kind, entry state, cut and deadline; nothing records which ending armed it | the identity flag (E-6), so step 3a ends only the identity Logout's wait (S-R26, S-R31; S-R32) |
+| `on_inbound_logout_sent_`'s 35=5 branch (inline, not a callable helper) | the receipt; `classify_received_logout`'s frame class; `fromAdmin` by class; `record_state_transition_(Disconnected)`; the reset point under `reset_on_logout`; then `end_logout_wait()`, which sets `logout_confirmed_` and wakes `close()`'s phase 1 | step 3a's correct-identity branch (E-6, S-R31) repeats the branch's steps with `resolve_ending_wait_` in place of `end_logout_wait()` (the identity wait is `ending_wait_`, not phase 1's) and `record_disconnected_unless_already_` as `on_inbound_ending_response_` records it; whether the class logic is shared or duplicated is the implementer's choice, its outcome per frame class is not |
 | `ArgValue::from_inline` | keeps the first 15 bytes of a string, silently | the record adds Text's length (E-7, D-20) |
 | `parse_and_dispatch_` | parses over the inbound buffer and runs the callback; a `parse_failed` outcome does not run it, and each late inbound caller closes on it (092 C-6) | the inbound Reject's site closes only when a callback was owed (E-7 step 3) |
 

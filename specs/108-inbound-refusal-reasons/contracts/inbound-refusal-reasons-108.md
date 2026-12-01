@@ -43,7 +43,7 @@ empty MsgType(35) included: 371=35 and no 372, S-R17),
 consumed (not for 35=4 or 35=A, S-R27), not processed (no `fromAdmin`, no `fromApp`, no admin action). Format and
 enumeration are not checked (only the empty value changes). A Logout (35=5) is exempt (S-R4).
 
-C-2.3. **Order** (FR-012): the garble and fault tests, the identity wait's end (C-4.3), BeginString (C-4.1), C-2.1/C-2.2, SendingTime (Guard (3)),
+C-2.3. **Order** (FR-012): the garble and fault tests, the identity wait's end (C-4.3; S-R26, S-R31), BeginString (C-4.1), C-2.1/C-2.2, SendingTime (Guard (3)),
 CompID (C-4.2), 105's ending-response test, the sequence checks. A frame with several faults draws the first.
 
 C-2.4. **Edges.** An empty value in 8, 9 or 10: the framer's, never 4. An empty MsgType(35) as the third field is not garbled
@@ -120,10 +120,19 @@ included), a frame failing an identity check is absorbed: NextNumIn kept, no Rej
 arm reads the predicate at its entry, after each of its own suspensions (the persist of its advance), and as the last
 statement before its Reject leaf's call and before `send_ending_logout_`; once it holds, the arm writes nothing
 further (C-3.7: no Reject is numbered after the Logout owner is taken). **The identity Logout's wait** (S-R26) ends at
-the first peer Logout (35=5) that arrives, whatever its BeginString or CompIDs, without processing it: no `fromAdmin`,
-no reset, nothing written, NextNumIn kept; or at its bound (B-105-2); then the disconnect. TC 2(i) and 2(k) note that
-the peer's reply "likely will have incorrect" BeginString or CompIDs. 107's other waits armed from Active and
-LogoutSent keep their rules (LogoutSent: `on_inbound_logout_sent_`, no identity check, 104 DQ-14 and 107 R13). A Logout
+the first peer Logout (35=5) that arrives, whatever its MsgSeqNum, or at its bound (B-105-2); then the disconnect. The
+end test checks the peer Logout's identity itself, ahead of C-4.1 and C-4.2, with the checks the session runs
+(BeginString always; CompIDs only with `check_comp_id` on) (S-R31):
+- identity correct: processed exactly as LogoutSent's confirming Logout is (`on_inbound_logout_sent_`; 107 R7 and
+  R13): the frame class from MsgSeqNum(34) and PossDupFlag(43) only (34 missing, unparseable or 0: no `fromAdmin`, no
+  reset; 43=Y below NextNumIn: the reset, no `fromAdmin`; otherwise `fromAdmin` once and the reset), `fromAdmin`
+  before Disconnected, the `reset_on_logout` reset unless `fromAdmin` vetoes it (a veto writes no Reject), NextNumIn
+  not advanced, no SendingTime or OrigSendingTime(122) check;
+- identity wrong: not processed: no `fromAdmin`, no reset, nothing written, NextNumIn kept. TC 2(i) and 2(k) note that
+  the peer's reply "likely will have incorrect" BeginString or CompIDs.
+
+107's other waits armed from Active and
+LogoutSent keep their rules (S-R32; LogoutSent: `on_inbound_logout_sent_`, no identity check, 104 DQ-14 and 107 R13). A Logout
 that cannot be built or written: the session still ends Disconnected.
 
 C-4.4. LogonReceived keeps today's silent ending (FR-010 and FR-011 are Active rows).
@@ -209,7 +218,8 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | 6 | IN | `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`, `Refusal108.Tc2k_BothWrong_371Is49`, `Refusal108.IdentityLogout_ClaimsPendingMark` (FR-013) | RED-first (base: silent Disconnected) |
 | | | `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed` (S-R19; spurious-hit arm M-27) | RED-first (base: silent Disconnected) |
 | | | `Refusal108.Tc2k_SequenceResetAndLogon_NotConsumed` (TEST_P over a GapFill, a Reset-mode SequenceReset and a 35=A at N with a wrong 56: Reject 9, the Logout, NextNumIn kept; S-R27) | RED-first (base: silent Disconnected) |
-| 5, 6 (the identity wait, S-R26) | IN | `Refusal108.IdentityWait_EndsAtAnyPeerLogout_Unprocessed` (TEST_P: after the identity Logout, a peer Logout with the wrong BeginString, with a wrong CompID, with matching identity, off NextNumIn, and with 34=0; each ends the wait at once, with no `fromAdmin`, no reset, nothing written and NextNumIn kept; its budget is derived from `logout_disconnect_timeout_ms`, M-33) | RED-first (base: no identity wait; the identity failure ended the session silently) |
+| 5, 6 (the identity wait, S-R26, S-R31) | IN | `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (TEST_P over waits armed by a BeginString and by a CompID failure: after the identity Logout, a peer Logout with the wrong BeginString, with a wrong CompID, each also off NextNumIn and with 34=0; each ends the wait at once, with `fromAdmin` not called, no reset with `reset_on_logout` on, nothing written and NextNumIn kept; its budget is derived from `logout_disconnect_timeout_ms`; teeth M-33, M-37) | RED-first (base: no identity wait; the identity failure ended the session silently) |
+| | | `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over waits armed by a BeginString and by a CompID failure, `reset_on_logout` on and off, and the frame classes: a correctly identified peer Logout at NextNumIn ends the wait at once with `fromAdmin` called once and the reset only with `reset_on_logout` on, and NextNumIn not advanced, which step 8's in-sequence route would advance; 34=0: no `fromAdmin`, no reset; 43=Y below NextNumIn: the reset, no `fromAdmin`; a `fromAdmin` veto: no reset, no Reject; teeth M-33, M-36) | RED-first (base: no identity wait; the identity failure ended the session silently, with no `fromAdmin` and no reset) |
 | | | `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed` (107's wait after Guard (3)'s Logout: a wrong-CompID peer Logout is absorbed and the wait runs to its bound, as today) | pin (base: absorbed through `end_session_silently_`) |
 | | | `Refusal108.LogoutSent_WrongCompIdConfirmingLogout_Processed` (LogoutSent: a wrong-CompID Logout confirms `close()`'s Logout, gets `fromAdmin` and the reset under the knob; 104 DQ-14, 107 R13) | pin (base: processed) |
 | | | `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a pending too-high mark whose number the identity advance passes, with a store whose persist suspends: one Reject 9, one Logout, the bound acknowledges nothing; D-14) | RED-first (base: silent Disconnected) |
@@ -291,11 +301,14 @@ a 35=5 frame, which never reaches that step. `U:M4`: a 35=4 frame — stage 1 ex
 step 11. `U:M3`: the check refuses only a 35=3 frame, which returns at step 15. `U:K`: the two empty-value checks run
 on different session kinds. `U:P`: stage 1 runs only for a 43=Y frame, and 10d is the branch without it. `U:G3`:
 only a Logout reaches stage 1 with an unusable 52 (Guard (3) refuses it first on every other MsgType, FR-009 and
-FR-020), and a Logout leaves at step 12. `O:S-R26`: the identity-wait cell
-`Refusal108.IdentityWait_EndsAtAnyPeerLogout_Unprocessed` (the base has no identity wait). Step 6's clock condition
+FR-020), and a Logout leaves at step 12. `O:S-R26`: the identity-wait cells
+`Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` and
+`Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (the base has no identity wait; S-R31: step 3a
+answers every peer Logout during that wait, a correctly identified one processed there as LogoutSent's is, so no
+later step sees it). Step 6's clock condition
 is not a column cell: after FR-020 no session runs without a clock.
 
-| Later step | 3a S-R26 | 4 BeginString | 5a gate | 5b empty | 6 SendingTime | 7 CompID | 10c stage 1 | 11 GapFill veto | 13 Reject veto |
+| Later step | 3a S-R26, S-R31 | 4 BeginString | 5a gate | 5b empty | 6 SendingTime | 7 CompID | 10c stage 1 | 11 GapFill veto | 13 Reject veto |
 |---|---|---|---|---|---|---|---|---|---|
 | *NextNumIn when the check refuses* | kept | +1, every MsgType | C | C | C | C | C | +1 kept (FR-014) | +1 kept (FR-008) |
 | 4 BeginString | O:S-R26 | · | · | · | · | · | · | · | · |

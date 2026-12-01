@@ -165,13 +165,21 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-32** Codex round 2's counter-proposal: a re-read of `own_logout_on_the_wire_()` after the leaf's
   `assign_outbound` that drops the frame → `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (the Reject is
   missing, or the Logout's store fails its order check).
-- **M-33** E-1 step 3a removed → `Refusal108.IdentityWait_EndsAtAnyPeerLogout_Unprocessed` (its wrong-identity
-  instances run to the bound; its budget is derived from `logout_disconnect_timeout_ms`); step 3a not keyed on the
-  identity flag → `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`.
+- **M-33** E-1 step 3a removed → `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its instances run to
+  the bound; its budget is derived from `logout_disconnect_timeout_ms`) and
+  `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (the reply reaches step 8's in-sequence route,
+  which advances NextNumIn; `fromAdmin` and the reset alone would not tell the two apart); step 3a not keyed on the
+  identity flag → `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed` (S-R32).
 - **M-34** stage 1 keyed on `first_empty_tag` instead of the presence bits →
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4` and `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4`.
 - **M-35** the record's Text length dropped → `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength`; the record-only
   parse removed (no Application) → `Refusal108.InboundReject_NoApplication_Logged`.
+- **M-36** step 3a's correct-identity branch processes nothing (S-R26's literal reading: `resolve_ending_wait_` and
+  Disconnected only) → `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and
+  its reset under `reset_on_logout`).
+- **M-37** step 3a's identity test removed, so every peer Logout during the wait is processed as LogoutSent's →
+  `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset under
+  `reset_on_logout`).
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the
