@@ -588,35 +588,37 @@ TEST(IdentityFirst106, Admitted_StayInArmReject_NextLogonActive) {
 // the validate-first Reject that keeps the session in its arm. The expectation: the Reject is the
 // one frame written, numbered from the store's next outbound number, and the manager and the store
 // both read the number after it. The acceptor cell is the reading #727 asks for; the initiator,
-// which hydrates at open(), is its control.
+// which hydrates at open(), is its control. The initiator's own Logon, written at open(), takes
+// the store's kOut727, so its Reject's number from the store is the one after it.
 namespace {
 constexpr seqnum_t kOut727 = 8;
 
-void run_numbers_from_store_727(session_role role, fsm_state arm) {
+void run_numbers_from_store_727(session_role role, fsm_state arm, std::string_view reject_seq,
+                                seqnum_t next_out) {
     Cell c{Spec{.role = role, .input = "Logon undeclared 5999", .out = kOut727}};
     ASSERT_TRUE(c.open()) << "setup";
     auto const before = c.read();
     c.feed();
     auto const written = c.written_since(before.writes);
-    ASSERT_EQ(written.size(), 1U) << "frames written for the Logon";
+    ASSERT_EQ(written.size(), 1U) << "frames written for the Logon; the rig's error: " << c.err;
     auto const& f = c.rig->out[before.writes];
     EXPECT_EQ(t99::tag_value(f, 35), "3") << written.front();
-    EXPECT_EQ(t99::tag_value(f, 34), "8") << written.front();
+    EXPECT_EQ(t99::tag_value(f, 34), reject_seq) << written.front();
     EXPECT_EQ(t99::tag_value(f, 45), "5") << written.front();
     EXPECT_EQ(t99::tag_value(f, 371), "5999") << written.front();
     auto const after = c.read();
-    EXPECT_EQ(after.mgr.out, 9U) << "next outbound in memory";
+    EXPECT_EQ(after.mgr.out, next_out) << "next outbound in memory";
     ASSERT_TRUE(after.store.has_value()) << "the store was not read";
-    EXPECT_EQ(after.store->out, 9U) << "next outbound in the store";
+    EXPECT_EQ(after.store->out, next_out) << "next outbound in the store";
     EXPECT_EQ(after.state, arm) << t99::state_name(after.state);
 }
 }  // namespace
 
 TEST(IdentityFirst106, ValidateFirst_Acceptor_NumbersFromStore_727) {
-    run_numbers_from_store_727(session_role::acceptor, fsm_state::NotConnected);
+    run_numbers_from_store_727(session_role::acceptor, fsm_state::NotConnected, "8", 9);
 }
 TEST(IdentityFirst106, ValidateFirst_Initiator_NumbersFromStore_727) {
-    run_numbers_from_store_727(session_role::initiator, fsm_state::LogonSent);
+    run_numbers_from_store_727(session_role::initiator, fsm_state::LogonSent, "9", 10);
 }
 
 // [guard: M1c] A non-mTLS acceptor with the validate gate on and no logon validator installed:
