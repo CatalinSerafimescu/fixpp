@@ -14,10 +14,15 @@ two-argument `emit_session_reject_` calls and `inbound_reject_best_effort_leaf_`
 Every C-3 recipe below names one hit it must find on the base (its known positive); a recipe that does not find it
 is broken, and its zero proves nothing.
 
-**C-2, the refusal arms (the class table; spec "re-derive").**
+**C-2, the refusal arms (the class table; spec "re-derive"), two passes.**
+(1) The helper census:
 `git grep -nE 'emit_session_reject_|inbound_reject_leaf_|inbound_reject_best_effort_leaf_|inbound_business_reject_leaf_|end_session_silently_|send_ending_logout_' -- src/session/session.cpp`,
-each hit read in its function and kept when reached from `on_inbound_active_`. A new arm found here is checked
-against the spec's table, not added to scope.
+each hit read in its function and kept when reached from `on_inbound_active_`.
+(2) The control-flow audit, because an arm need not call a helper: list the sub-arms with
+`git grep -nE 'Session::on_inbound_active_[a-z_]*\(' -- src/session/session.cpp`, then read every `co_return` and every
+`slow.k =` in `on_inbound_active_` and in each of them, and keep those that leave a frame unprocessed. Known positive:
+the 103 acknowledgement drain in `on_inbound_active_` (class row 1b), which pass (1) cannot see. A new arm found here is
+checked against the spec's table, not added to scope. Then derive the precedence pairs (contract C-9a's recipe).
 
 **C-3, the cells that pin today's behaviour of an IN row and must move.** Each hit is read; a cell that asserts the
 old answer is re-pinned in the commit before the code, and named in tasks.
@@ -51,8 +56,16 @@ old answer is re-pinned in the commit before the code, and named in tasks.
   `git grep -nE 'FIX\.4\.[0-3]' -- tests/session tests/capi tests/interop | grep -iE 'reject|373|371|372'`.
   Known positive: `tests/session/conformance/tc_reject_test.cpp` (its configuration defaults to FIX.4.2, so its 13,
   14 and 99 Rejects lose their 373).
-- An empty MsgType (spec D-13): `git grep -nE '35=\\x01' -- tests/session tests/capi`; each hit read for an Active
-  frame that expected a Reject or a dispatch.
+- An empty MsgType (S-R17: 11 kept when validating; 4 with 371=35 without a validator):
+  `git grep -nE '35=\\x01' -- tests/session tests/capi`; each hit read for an Active frame on a session without a
+  validator that expected a dispatch.
+- Row 24b (373=3 → 99 with no Application): `git grep -n DupLogon -- tests`. Known positive:
+  `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (it counts the Reject and passes unmodified).
+- The precedence pairs (contract C-9a): an empty 52 on an established session
+  (`git grep -nE '52=\\x01|Empty(Sending|52)' -- tests/session tests/capi`) and an empty field on a frame below or above
+  NextNumIn; each hit read for an assertion of the later arm's old answer.
+- FIXT11's 1409 values (research D12): `git grep -nE 'FIXT11' -- tests/dictionary tests/wire tools`, each hit read for a
+  per-file count or an enumeration pin. Known positive: `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row.
 - The C ABI error map: `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
   `tests/capi/error_surface_test.cpp` (one new `core::error` slot).
 - SC-009's own recipe (spec): `git grep -nE 'I-5|NoRejectLoop|InboundReject|wire_field_value_out_of_range|FallsThrough' -- tests`.
@@ -71,9 +84,10 @@ Logout write.
 1. **#727 first** (S-R9): `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` and its initiator control in
    `session_106_tests`. Reproduced → FR-021's fix is in scope. Refuted → no production change; #727 closes with the
    cell's output as evidence.
-2. Every RED-first cell of the contract's C-9 is written against the base and run there; each must fail for the
-   reason its row names (a cell that passes on the base is redesigned, never kept). Record lane, binary, cell and the
-   failing assertion.
+2. Every cell of the contract's C-9 and C-9a is run on the base and checked against its labelled kind. A **RED-first**
+   cell must fail for the reason its row names (one that passes on the base is redesigned, never kept). A **pin** must
+   pass on the base. A **control** must pass on the base, and its named mutant (§4) must turn it RED; a control whose
+   mutant leaves it GREEN is redesigned. Record lane, binary, cell, kind and the failing assertion.
 3. The scan's reading of a Length/Data pair (D-7): `Refusal108.Row2_PairFaultKeepsReason5` and a scan cell on
    `95=<SOH>96=<SOH>` confirm F-5 before D-7's code relies on it.
 4. The FIXT.1.1-against-FIX.4.4 frame (F-12): the 2(i) cell's first assertion is that the garbled-frame count did not
@@ -84,6 +98,7 @@ Logout write.
 | Step | Binary | Run |
 |---|---|---|
 | Validator (E-4) | `wire_dict_tests`, `wire_pure_tests` | `ctest -L 108` plus `wire_dict_tests` and `wire_pure_tests` |
+| Dictionary (FIXT11's 1409) | the `dictionary` label's binaries | `ctest -L dictionary` |
 | Session (E-1 to E-9) | `session_108_tests` (new, labels `session;108`, in the 105 bucket shape) | `ctest -L 108 --no-tests=error` |
 | Re-pinned | `session_pure_tests`, `session_inbound_poss_dup_validation`, `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`, `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`, and every binary C-3 names | by binary |
 | Allocation (D16) | `test_544_run_thread_windows` (Release) | its ctest entries |
@@ -116,7 +131,22 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 - **M-18** the validate gate's and Guard (3)'s 35=5 exemptions removed with 35=3's →
   `Refusal108.Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout` and
   `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10`.
-- **M-19** the garble test's empty-35 clause removed → `Refusal108.EmptyMsgType_Garbled_NoReject`.
+- **M-19** the scan's empty test excludes 35 again → `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35`.
+- **M-16b** Arm C reads an empty 122 as absent again → `Refusal108.PossDup_Empty122_Reason4`; **M-16c** an absent 52
+  answered 6 → `Refusal108.PossDupLogout_Absent52_Reason1`.
+- **M-21** `decimal_overflow` mapped with `decimal_invalid_input` to 6 → `ValueChecks108.DecimalOverflow_Reason5`.
+- **M-22** FR-004's 35=5 exemption dropped → `Refusal108.Row4b_LogoutExempt`.
+- **M-23** the identity arm's entry test narrowed to `ending_in_progress_()` → `Refusal108.Identity_CloseLogoutInFlight_Absorbed`
+  (and the give-up twin).
+- **M-24** the identity arm claims the mark after its advance, with a store whose persist suspends long enough for the
+  bound to run → `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout`.
+- **M-25** E-15's test removed from every site → `Refusal108.OwnLogoutOnWire_NoReject` (its control sub-cases included).
+- **M-26** the public `build_reject_with_text` routed through the shaping step → `Refusal108.PublicBuildRejectWithText_ByteIdentical`.
+- **M-27** a 35=5 identity failure answered with the R-2 kind (a wait) → `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed`
+  and `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed`; each asserts the disconnect before the wait's bound
+  (`logout_disconnect_timeout_ms`) with no peer Logout sent, its budget derived from that bound.
+- **M-28** FR-004's test moved behind the sequence checks → the C-9a cells `Refusal108.Precedence_TooLowEmptyField_Reject4_StaysActive`
+  and `Refusal108.Precedence_TooHighEmptyField_Reject4_NoResendRequest`.
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the
@@ -135,7 +165,7 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
   `fixpp_capi`, `session_108_tests`, `wire_dict_tests`, `wire_pure_tests`, `session_pure_tests`,
   `session_inbound_poss_dup_validation`, `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`,
   `application_business_reject_019_test`, `capi_pure_tests`, `capi_inbound_frame_dispositions_test`,
-  `error_101_completeness`, `config_044_tests`, `scan_frame_header_bench`, `on_inbound_frame_bench`, and the codegen
+  `error_101_completeness`, `config_044_tests`, `scan_frame_header_bench`, `on_inbound_frame_bench`, `validator_bench`, and the codegen
   targets that regenerate from `dictionaries/FIXT11.xml` (re-derive: `git grep -lnE 'FIXT11' -- '*CMakeLists.txt' cmake`).
   A `<windows.h>` macro name (`near`, `far`, `min`, `max`, `small`, `ERROR`, `IN`, `OUT`) is never used as an identifier.
 - **One full `ctest` on `linux-clang-debug`** (§XVII.7), last, after the targeted runs are green.
@@ -144,10 +174,13 @@ Each turns at least one named cell RED; a mutant whose reconfigure or build fail
 
 ## 6. Benchmarks (§VIII.2; D6)
 
-Paired base-against-candidate on one machine, A-B-A-B, min-per-tree, both trees built `linux-clang-release` at
-equal-length paths (pad the base path): `scan_frame_header_bench` and `on_inbound_frame_bench`. Report each
+The set is derived, not listed: `grep -nE 'valid|scan_frame|on_inbound' bench/ci-suite.txt`, each row read for its tier-2
+column. Known positive: `bench/wire/validator_bench`, `paired` (CI times it on the labelled push, so its local run must
+come first). Every row found is run paired base-against-candidate on one machine, A-B-A-B, min-per-tree, both trees
+built `linux-clang-release` at equal-length paths (pad the base path), before the first labelled push. Report each
 benchmark's delta in the PR body; a slowdown over +5 % needs §VIII.2's recorded approval by someone other than the
-author. `bench/ci-suite.txt` is unchanged (both rows stay `no`; no new bench binary).
+author. After W2 rebases over 108, W2 re-runs `validate_group_bench` (its file). `bench/ci-suite.txt` is unchanged
+(no new bench binary).
 
 ## 7. Close-out checks
 
@@ -156,7 +189,7 @@ author. `bench/ci-suite.txt` is unchanged (both rows stay `no`; no new bench bin
 - `include/fix/c_api/version.h`'s 1.20 entry, the observers' 1.20 clauses in `session.h`, `tools/capi_freeze.sha256`
   regenerated, `FIXPP_C_ABI_VERSION_MINOR` = 20 (re-read `version.h` after merging `origin/main`: if W2 merged first,
   take the next minor).
-- FR-024: follow-ups F-1 to F-6 filed as labelled issues, folded into existing batches.
+- FR-024: follow-ups F-1 to F-7 filed as labelled issues, folded into existing batches.
 - Catalogue: TC-005, TC-010, the 2(i)/2(k) rows; `spec/coverage-index.md`.
 - #727 closed by the PR (fix) or by its refuted cell; #612, #684, #694, #734, #738, #745 by the PR. Check
   `closingIssuesReferences` before merging (a closing keyword fires inside a negation).

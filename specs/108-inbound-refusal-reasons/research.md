@@ -64,6 +64,8 @@ Inputs: [spec.md](spec.md) (its Clarifications, three sessions of 2026-12-01), t
   lists every BeginString fixpp speaks, and the framer is session-agnostic; the BeginString mismatch is Guard (2)'s.
   So SC-004's FIXT.1.1-against-FIX.4.4 cell reaches Guard (2), not the garble path (read, not run: the cell's first
   assertion is that the frame is not counted as garbled).
+- **F-13. `fromAdmin`'s parse is the inbound parse buffer** (`parse_and_dispatch_`, 093), the one the Heartbeat and
+  TestRequest dispatch already use on the per-message path (544's windows witness them).
 - **F-14. On a FIXT session the session dictionary may not define the admin messages.** `open()` sets
   `inbound_tv_` (and the session route) from `cfg_.dictionary`, which on FIXT may be an application dictionary
   (`FIX50SP2.xml` defines no Reject); `bind_fixt_routes_` then points `transport_route_` at the registry's transport
@@ -72,9 +74,8 @@ Inputs: [spec.md](spec.md) (its Clarifications, three sessions of 2026-12-01), t
   transport route's, not `inbound_tv_`.
 - **F-15. An empty MsgType is not garbled today.** `scan_frame_header` sets `msg_type_is_third` from the tag alone and
   the framer tests no 35 value, so `35=<SOH>` as the third field passes the garble test: a validating session answers
-  it through the validator (11), a session without one dispatches it by an empty MsgType. Spec D-13 settles it.
-- **F-13. `fromAdmin`'s parse is the inbound parse buffer** (`parse_and_dispatch_`, 093), the one the Heartbeat and
-  TestRequest dispatch already use on the per-message path (544's windows witness them).
+  it through the validator (11), a session without one dispatches it by an empty MsgType. Spec D-13, as amended by
+  S-R17, settles it: not garbled; 11 when validating (kept), 4 with 371=35 without a validator (FR-004).
 
 ## The documents (what each changed row answers to)
 
@@ -138,10 +139,15 @@ SC-010 requires. Two narrow residual differences, both kept and recorded: C++ wr
 literal (fixpp keeps 371 where the table declares it), and C++ writes 371 for reason 0 with field 0 (fixpp never
 writes 371=0).
 
-**Where it lives.** In `Session::build_inbound_reject_` (before the build, so the over-ceiling retry without 372
-keeps working on the shaped fields) and at `apply_inbound_sequence_reset`'s direct `build_reject` call, which is
-routed through the same step. `build_reject` and `build_reject_with_text` stay "dumb" (their header contract): a
-public C++ builder's output does not change. The composed Text needs a bounded stack buffer in the shaping step,
+**Where it lives.** The shaping step runs in `Session::build_inbound_reject_` (before the build, so the over-ceiling
+retry without 372 keeps working on the shaped fields) and at `apply_inbound_sequence_reset`'s direct `build_reject`
+call, which is routed through the same step. **The encoder is session-internal** (Gate A round 1, Codex #1):
+`build_reject_with_text` writes 373 on every call and renders a negative reason as 0 (read its "373=SessionRejectReason"
+block), so no argument to it can omit 373. A new encoder, proposed `detail::build_shaped_reject`, declared in an
+internal header under `src/session/` and defined in `src/session/admin_messages.cpp`, takes explicit presence for
+371, 372, 373 and 58 and writes the same field order otherwise. `build_reject` and `build_reject_with_text` stay
+"dumb" (their header contract) and keep their output byte for byte; a cell pins that (contract C-9,
+`Refusal108.PublicBuildRejectWithText_ByteIdentical`). The composed Text needs a bounded stack buffer in the shaping step,
 sized from the longest literal plus a rendered tag; a text that does not fit is cut at the buffer, never allocated.
 
 **Reach beyond the class (disclosed).** The establishment Rejects (rows 30, 32–34, 38: the validate-first gate,
@@ -151,8 +157,8 @@ to FIX.4.3 although S-R7 leaves their routing out of scope. Their pinning cells 
 
 **Alternatives.** (a) A static table keyed on BeginString (C++'s rule as written): rejected, because it reproduces
 the FIX.4.3 99 exposure and ignores a custom session dictionary. (b) Map 99 to a defined neighbour on FIX.4.3:
-rejected, because it states a reason the application did not give. (c) Change `build_reject_with_text`: rejected
-(public builder contract; F-1).
+rejected, because it states a reason the application did not give. (c) Change `build_reject_with_text`'s public
+symbol or output: rejected (public builder contract; F-1); the internal encoder above is the route.
 
 ## D2 — The veto's reason, RefTagID and Text (S-R1; FR-005, FR-006)
 
@@ -191,12 +197,13 @@ members), recorded in B&L as 107 recorded its own.
   wire order; the first field with any fault decides.
 - **Has-value**: an empty value of any type returns a new `core::error` slot **`wire_field_value_empty`** → 373=4,
   RefTagID = the tag. The framing tags 8, 9 and 10 cannot be empty here (the framer refuses the frame); 35 empty is
-  the MsgType check's (`wire_invalid_msg_type`, 11), as today. `validate_field` (the single-field virtual) takes the
+  the MsgType check's (`wire_invalid_msg_type`, 11), as today, which runs before the walk (S-R17). `validate_field` (the single-field virtual) takes the
   same order.
 - **Format** (S-R11): Int (and SeqNum, NumInGroup), Length (and DayOfMonth), Char, Float (and its decimal kinds) as
   today but returning **`wire_invalid_field_format`** (the existing slot, → 6) instead of
-  `wire_field_value_out_of_range`; Boolean gains a syntax check (exactly `Y` or `N`). Float: every
-  `decimal_t::parse` failure other than precision loss → `wire_invalid_field_format`; precision loss keeps
+  `wire_field_value_out_of_range`; Boolean gains a syntax check (exactly `Y` or `N`). Float:
+  `decimal_invalid_input` → `wire_invalid_field_format` (6); `decimal_overflow`, a syntactically valid value outside
+  the range fixpp represents, → `wire_field_value_out_of_range` (5, TC 14e; spec D-18); precision loss keeps
   `wire_field_value_truncated` (6). String, Data and the String-folded types: no syntax check (F-6).
 - **Enumeration**: unchanged (`wire_field_value_out_of_range` → 5), now after format, so `43=X` gets 6 (owner Q3).
 - `table_view::enum_valid` Floor 2 (the type-structural floor F-6 cites) is read for whether it duplicates a format
@@ -221,8 +228,9 @@ order): rejected by D-8 (C++'s order; owner rule).
 ## D6 — FR-004's detection point: the header scan (S-R6)
 
 **Decision.** `scan_frame_header` records, in `FrameHeader`, the tag of the **first field in wire order whose value
-is empty**, excluding 8, 9, 10, 35 and 34 (FR-004: 34 is row 8's; 8, 9 and 10 stay the framer's; an empty 35 is made
-garbled by spec D-13, F-15). It costs one comparison per field in a loop that already slices every value, and one `std::uint16_t` member.
+is empty**, excluding 8, 9, 10 and 34 (FR-004: 34 is row 8's; 8, 9 and 10 stay the framer's). An empty 35 is recorded like any
+field (S-R17, F-15): on a session without a validator it draws 4 with 371=35; on a validating session the scan's
+member is not read, and the MsgType check answers 11. It costs one comparison per field in a loop that already slices every value, and one `std::uint16_t` member.
 `on_inbound_active_` consults it **only when no validator runs** (`!(cfg_.validate_inbound_messages &&
 session_route_.validator)`), after the BeginString check (FR-012), and not for 35=5 (S-R4): it builds an
 `InboundValidation` with `validate_outcome::reject`, reason 4 and the tag, and takes the existing
@@ -230,12 +238,15 @@ session_route_.validator)`), after the BeginString check (FR-012), and not for 3
 expected one, persisted) and the Reject are the validate gate's. On a validating session the validator's walk decides
 (D5), which keeps C++'s per-field order for a frame with several faults.
 
-**Cost (§VIII.2).** The scan runs on every inbound frame of every session, in every state, so this is a parse-path
-change: a paired base-against-candidate run of `scan_frame_header_bench` and `on_inbound_frame_bench`, A-B-A-B
-min-per-tree on one machine (quickstart §6). Both rows are `no` in `bench/ci-suite.txt`'s tier-2 column, so CI
-checks execution and schema only; the local paired run is the evidence, recorded in the PR. `ci-suite.txt` is not
-changed (no new bench binary; promotion to `paired` is §2a's irreversible step and needs §6a's evidence). Budget:
-+5 %; a breach needs §VIII.2's recorded approval.
+**Cost (§VIII.2).** Two per-message paths change, so the bench set is derived, not chosen: run
+`grep -nE 'valid|scan_frame|on_inbound' bench/ci-suite.txt` and read each row's tier-2 column. At the base it names
+`bench/wire/validator_bench` as `paired` (D5's `check_fields` changes run on every validating session's message, so
+the CI paired gate times it whatever this plan says) and `scan_frame_header_bench` and `on_inbound_frame_bench` as
+`no` (the scan change; CI checks execution and schema only, so the local run is their evidence). Every row the recipe
+finds is run locally A-B-A-B, min-per-tree, on one machine before the first labelled push (quickstart §6), so an
+over-band `paired` row is seen before CI times it. `validate_group_bench` (W2's file) is re-run after W2 rebases over
+108. `ci-suite.txt` is not changed (no new bench binary; promotion to `paired` is §2a's irreversible step and needs
+§6a's evidence). Budget: +5 %; a breach needs §VIII.2's recorded approval.
 
 **Fuzz (§VII.7).** `scan_frame_header` is reached by `tests/fuzz/fuzz_session_recovery_admin_parse.cpp` (re-derive:
 `git grep -l scan_frame_header -- tests/fuzz`); its corpus gains frames with empty values in and out of the excluded
@@ -252,8 +263,8 @@ and it is W2's file. (c) The framer: rejected — session-agnostic, shared with 
 
 ## D7 — The guard order (FR-012; S-R8; D-5)
 
-**Decision.** `on_inbound_active_`'s order becomes: the garble test (widened by spec D-13 to an empty third-field
-MsgType), the fault disposition (rows 1–2), the liveness
+**Decision.** `on_inbound_active_`'s order becomes: the garble test (unchanged: an empty third-field MsgType is not
+garbled, S-R17), the fault disposition (rows 1–2), the liveness
 refresh, **BeginString** (FR-010), **the empty value and the validate gate** (FR-001/FR-004; 35=3 now validated,
 35=5 still exempt), **SendingTime** (Guard (3): 35=3 checked; no clock condition, FR-020), **CompID** (FR-011),
 105's ending-response test, the Reset-mode bypass, the sequence checks. Guard (2) is split in two: BeginString moves
@@ -267,19 +278,37 @@ relative to Guard (3) is unobservable.
 **Decision.** A new private sub-arm, proposed name `on_inbound_active_identity_refused_`, with the failure kind
 (BeginString, SenderCompID, TargetCompID) and the received value; it replaces the two `end_session_silently_` calls
 of Guard (2) in Active.
-1. **An ending already in progress** (the condition `end_session_silently_` tests for W-8's absorption, any armed
-   wait, or a Logout of fixpp's in flight): the frame is absorbed as today; no Reject, no Logout, the wait goes on
-   (FR-013).
+1. **Stand-down test (S-R18).** At entry, and again after every suspension before its Reject and before its Logout,
+   the arm reads `own_logout_on_the_wire_()` (an ending wait armed from Active, LogoutSent, or the Logout owner held:
+   `close()`'s phase-1 Logout takes the owner without entering an ending write, so the narrower `ending_in_progress_()`
+   that `end_session_silently_` and `send_ending_logout_`'s entry test does not see it; re-derive the owner's writers
+   with `git grep -n 'logout_in_flight_ = true' -- src/session`).
+   Holding at entry: the frame is absorbed, NextNumIn kept, nothing written, the wait (if any) goes on (FR-013).
+   Holding later: the arm writes nothing further; what it already consumed stays consumed.
+   **The claim (spec D-14).** Then, synchronously, before the first suspension, the arm claims a pending too-high mark
+   (`claim_peer_logout_none_`, `record_owed_claim_`), so the advance below cannot wake 103's bound into acknowledging
+   between the arm's suspensions; the owed outcome rides with the identity Logout, or, if the arm stands down, with the
+   Logout in flight (107 R27/R28's hand-off). With the claim, under `reset_on_logout` and an unvetoed moved claim, the
+   arm takes the pending receipt owner (`pending_receipt_owner`), which `send_ending_logout_` takes only for a claim of
+   its own, so a `close()` begun during the arm's suspensions waits for the reset (B-104-2). On any exit before its
+   Logout (a stand-down, an overflow), the arm releases the receipt and drops the owed record
+   (`drop_owed_claim_unless_in_flight_`, as `end_session_silently_` does): a bare `record_state_transition_` would leave
+   the record set.
 2. **BeginString**: NextNumIn advanced by one whatever the frame's MsgSeqNum (C++'s unconditional increment), through
    the manager's in-sequence path at the expected number (`check_inbound(next_inbound_unsafe())`, then
-   `note_inbound_advance_` and `persist_inbound_advance_`), so overflow keeps 092 FR-019's silent ending; then
+   `note_inbound_advance_` and `persist_inbound_advance_`), so overflow keeps 092 FR-019's silent ending (Disconnected, with step 1's receipt released and owed record
+   dropped); then
    `send_ending_logout_` with Text "Incorrect BeginString: received <received>, expected <session's>" (QuickFIX/J's
    form, which names both; C++'s literal names neither). No Reject.
 3. **CompID**: `consume_rejected_seqnum_` (the expected number only); the Reject with 373=9, 371 = 49 or 56 (49 when
    both mismatch, D-3), 372, Text "CompID problem" (QuickFIX's literal); then `send_ending_logout_` with Text
    "Incorrect <SenderCompID|TargetCompID>: received <value>".
-4. `send_ending_logout_` is 107's ending entry: it claims a pending too-high mark (its reset, its owed Reject with
-   D4's reason) once the Logout has its MsgSeqNum, and arms the ending wait (B-105-2's bound); if the Logout cannot be
+4. `send_ending_logout_` is 107's ending entry. It gains a parameter carrying the arm's claim (proposed: the
+   `mark_claim` and the receipt owner, moved in), used in place of its own `claim_peer_logout_none_` when given, so its
+   receipt and owed-outcome logic run on the arm's claim; the owed outcome recorded at step 1 is acted on once the Logout has its MsgSeqNum (its reset, its owed Reject with D4's
+   reason, after the Logout as 107 R27/R28 route it; spec D-16). It picks the Logout's kind from the frame: for a 35=5
+   frame the reply kind, which arms no wait, and the disconnect follows (S-R19; B-105-2's exception); otherwise R-2,
+   which arms the ending wait (B-105-2's bound); if the Logout cannot be
    built (a Text over the site's buffer: the framer bounds a BeginString's length, nothing bounds a peer's CompID) or written, the session still ends
    Disconnected (its existing contract).
 5. **LogonReceived** keeps the silent ending: FR-010 and FR-011 are Active rows, and `inbound_logout_leaf_` writes
@@ -339,13 +368,21 @@ Logout, no `fromAdmin`, no reset. The comment "only 35=3/5 reach here since Guar
   (`on_inbound_active_too_low_logout_`), and the too-low Logon Logout of B-104-6 (the NotConnected and LogonSent arms).
   Re-derive: `git grep -nE 'MsgSeqNum too low' -- src/session`, each hit followed to its Logout write.
 - **Builder**: `build_logout` gains a trailing defaulted SessionStatus parameter (0 = absent), so the public
-  C++ function stays source-compatible; `inbound_logout_leaf_` and the other too-low writers pass it.
+  C++ function stays source-compatible; its mangled symbol changes, and `SessionConfig` grows by one member, so a
+  pre-release C++ consumer rebuilds (disclosed in B&L; §X.7's compatibility rules cover the C ABI only); `inbound_logout_leaf_` and the other too-low writers pass it.
 - **Fit**: `1409=9<SOH>` is a fixed addition; tasks compute whether the too-low Logout's largest Text plus 1409 can
   overflow its site's buffer at the CompID lengths the config admits, and B&L discloses it if so (the spec's edge
   case); a build that fails keeps today's "not sent, the session still ends".
 - **FIXT11.xml**: 1409 gains 9 and 10 (SL §11.12); generated code and goldens are regenerated, never hand-edited.
-  Re-derive what moves: regenerate, then `git status --porcelain` over the generated and golden trees, and
-  `git grep -lE 'SessionStatus|1409' -- tests/codegen`.
+  Re-derive what moves: regenerate, then `git status --porcelain` over the generated and golden trees,
+  `git grep -lE 'SessionStatus|1409' -- tests/codegen`, and, for the count and enum pins that live outside the
+  codegen trees, `git grep -nE 'FIXT11' -- tests/dictionary tests/wire tools`, each hit read for a per-file count or an
+  enumeration pin. Known positive: `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row (its code total moves);
+  a recipe that does not find it is broken. `ctest -L dictionary` joins the targeted set.
+- **Vendoring record (Gate A round 1, N-6).** `dictionaries/README.md` states FIXT11.xml's exceptions to its upstream
+  copy and re-applies them in its Refresh recipe; 1409's values 9 and 10 are a second exception beside 099's
+  MsgTypeGrp, so the README gains the exception's text and its step in the Refresh recipe (099 FR-032's precedent),
+  or the next pinned refresh drops them silently.
 
 ## D13 — #745: `Session::open()` refuses a null clock (FR-020)
 
@@ -418,8 +455,11 @@ merge (W2 note §11 item 3 already plans the re-run).
 
 ## D18 — Test design (FR-022, SC-001 to SC-010)
 
-Every IN row has one RED-first witness cell (RED on the base, GREEN on the branch, RED again under its mutant); every
-CONFORMS and OUT row has one pinning cell, existing or new, that passes unmodified. The table is the contract's
+Every IN row has at least one RED-first witness cell (RED on the base, GREEN on the branch, RED again under its
+mutant); every CONFORMS and OUT row has one pinning cell, existing or new, that passes unmodified. Each C-9 cell is
+labelled with its kind and its base reading (Gate A round 1, Codex #5): **RED-first** (fails on the base for the
+row's reason), **pin** (passes on the base and must keep passing unmodified) or **control** (passes on the base;
+its teeth come from a named mutant or a paired RED-first cell). Only RED-first cells must fail on the base. The table is the contract's
 [C-9](contracts/inbound-refusal-reasons-108.md#c-9-the-class-table-with-its-cells); the new files are
 `tests/session/test_108_inbound_refusal_reasons.cpp` (Session cells, the 105 rig shape, `session_108_tests`, labels
 `session;108`) and `tests/wire/test_108_validator_value_checks.cpp` (validator cells, in the existing wire validator
@@ -429,6 +469,43 @@ target). Cells that pin today's behaviour and must move are found by recipe (qui
 
 See the plan's "B&L and brain" section; every row named there exists in the live `spec/behaviors-and-limitations.md`
 (checked by grepping each id in the live file only).
+
+## The authority each informed default rests on (Gate A round 1, root cause 1)
+
+A default is only as good as the clause it was read against. Each entry quotes the clause or the function body that
+decides it, read in the local PDFs (`pdftotext -layout`, page = the PDF's page footer) or in the reference engines'
+checkouts the spec cites. Re-read the source before relying on a line here.
+- **D-13 / S-R17 (an empty MsgType).** SL §4.5.2 (p. 26) lists the garbled conditions; its MsgType bullet reads
+  "MsgType(35) is not the third tag in a message" (position only; no value condition), and p. 27 adds "The receiving
+  FIX session processor must disregard the garbled message and not increment NextNumIn" and warns of "the possible
+  infinite retransmission loop". TC 2(q) (p. 10): "MsgType(35) value received is not valid … Send Reject(35=3) message
+  with SessionRejectReason(373) set to 11 (Invalid MsgType) … Increment NextNumIn." TC 14d (p. 15): "field identifier
+  (tag number) specified but no value … SessionRejectReason(373) set to 4". QuickFIX C++ `DataDictionary::validate`
+  (`src/C++/DataDictionary.cpp`): `if (pAppDD != 0 && pAppDD->m_hasVersion) { pAppDD->checkMsgType(msgType);
+  pAppDD->checkHasRequired(…); }` runs before `pSessionDD->iterate(…)` and `pAppDD->iterate(message, msgType)`; with
+  no dictionary version, only `iterate`'s `checkHasValue(field)` judges the empty 35.
+- **D-8 and D-17 (the validator's order).** C++ `DataDictionary::iterate`, per field: `checkHasValue(field)`; then,
+  `if (m_hasVersion)`, `checkValidFormat(field)` and `checkValue(field)`; then `checkValidTagNumber(field)` and, for
+  a body field, `checkIsInMessage(field, msgType)`. `validate` calls `iterate` on the header, then the trailer, then
+  the body, after `checkMsgType` and `checkHasRequired`. D-8 adopts the per-field order; D-17 records the rest.
+- **D-18 (a decimal that overflows).** TC 14e (p. 15): "incorrect value (out of range or not part of valid list of
+  enumerated values) … 5"; 14f: "a value in an incorrect data format (syntax) … 6". fixpp's validator today folds every
+  decimal parse error into 5 (`check_field_type`'s Float arm, its "T009a" remap) and only precision loss into 6.
+- **D-7 (Length/Data).** `length_data_carry::read_value` (`include/fixpp/wire/length_data_carry.hpp`, the carry the header scan uses): read for
+  where it faults (F-5); TV §4.3.2 (p. 9): "All fields present in an encoded message must have a value." Read, not
+  run; the first cell pins the scan's reading (quickstart §2.3).
+- **D-9 (the record has no rate gate).** SL §4.5.4 (p. 27): "Rejected messages must be logged"; the inbound Reject is
+  sequenced and consumes NextNumIn, unlike a garbled frame (SL §4.5.2's "should log each encountered garbled message").
+- **D-10 (99 on FIX.4.3).** `dictionaries/FIX43.xml`'s field 373 enumeration (recipe in "The documents") and C++
+  `Session::generateReject`'s version test (above, "The engines").
+- **D-11 (stage 1's 1 / 4 / 6).** TC 2(g) (p. 9) for an absent 122, TC 14d for an empty value, TC 14f for a malformed
+  one; C++'s catch list (above) maps RequiredTagMissing to 1, NoTagValue to 4, IncorrectDataFormat to 6.
+- **D-12 (35=A with no Application).** SL §11.11's 99 (Other) and FR-006's ban on 3; TC 2(r) names a BusinessMessageReject
+  only for an application MsgType, and 35=A is a session message.
+- **D-14 to D-16 (the identity arm's order, S-R18's placement, the owed-claim Reject).** No FIX clause orders an engine's
+  internal steps; FIX 4.4 Vol. 2, Logout (p. 25) is the "nothing after the first Logout" rule S-R18 applies, and 107's
+  R27/R28 route the owed outcome. The deciding source is fixpp's own: `send_ending_logout_` (entry test, claim, kind,
+  owed-outcome tail) and `note_inbound_advance_` (wakes the bound once NextNumIn passes a pending mark).
 
 ## Supersession (each named in the code comment that changes it)
 
@@ -442,7 +519,9 @@ See the plan's "B&L and brain" section; every row named there exists in the live
 - 103's `answer_resend_request_` comment ("a present 7 that is empty … is answered as 7=1"): an empty 7 is now refused
   before the arm, with 4, on every session (FR-001 validating, FR-004 otherwise); a non-numeric 7 is still answered as
   7=1 without a validator.
-- 093 contract C-2 step 1 (the garble test): widened to an empty MsgType in Active (spec D-13).
+- `on_inbound_active_`'s "T056 (US5) guard-precedence ordering" comment, whose order lists the CompID/BeginString gate
+  before SendingTime: superseded by D7's order (S-R8, FR-012).
+- Guard (3)'s comment "No-reject-loop guard: Reject(35=3) and Logout(35=5) are exempt per I-5": 35=5 only (FR-009).
 - Each superseding code comment names "108" and the decision id here; no `.specify/` design note is superseded.
 
 ## Risks
@@ -453,6 +532,8 @@ See the plan's "B&L and brain" section; every row named there exists in the live
 - **R3 — #745's blast radius** is measured, not listed: the suite run with the refusal in place is the census
   (SC-007).
 - **R4 — the identity Logout's Text with very long CompIDs** may not fit; the session still ends (FR-013); disclosed.
-- **R5 — a Reject-of-Reject exchange between two vetoing applications**: bounded to one Reject per inbound frame,
-  never amplified (spec edge case); a cell asserts one Reject per frame.
+- **R5 — a Reject-of-Reject exchange between two vetoing applications**: non-amplifying (one Reject per inbound
+  frame) and unbounded while both applications veto every Reject, as between two QuickFIX engines (spec edge case);
+  each exchange costs a sequence number and a store slot per side. Disclosed in B&L; a cell asserts one Reject per
+  frame. A chain cap would be a new owner decision (plan "## Gate A", disagreements).
 - **R6 — W2 lands first after all**: then 108 rebases over W2 instead, and takes 1.21.

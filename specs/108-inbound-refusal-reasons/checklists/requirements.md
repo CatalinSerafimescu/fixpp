@@ -19,7 +19,7 @@
 - [x] Success criteria are technology-agnostic (no implementation details) — SC-005 and SC-009 give re-derivation recipes, which name code
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
-- [x] Scope is clearly bounded — the class table, S-R7, Out of scope F-1 to F-6
+- [x] Scope is clearly bounded — the class table (rows 1a, 1b, 13a, 13b, 24a/24b added at Gate A round 1), S-R7, Out of scope F-1 to F-7
 - [x] Dependencies and assumptions identified — W2/B106 order, C ABI and Python, Appendix A, #745's blast radius, the informed defaults under Assumptions (D-1 and D-2 accepted by S-R13 and S-R12)
 
 ## Feature Readiness
@@ -34,3 +34,4 @@
 - Every "today" cell of the class table is read, not run, at `43b56978`; the plan's RED cells are the measurement.
 - The owner rulings and S-R1 to S-R13 are encoded, not reopened; the remaining informed defaults under Assumptions are flagged for review at merge.
 - `/speckit-clarify` applied S-R10 to S-R13 (2026-12-01); the next step is `/speckit-plan`.
+- Gate A round 1 (2026-12-01) applied S-R17 to S-R19 and added defaults D-14 to D-18 (requested as S-R20 to S-R24); see the plan's "## Gate A".

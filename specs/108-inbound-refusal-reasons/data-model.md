@@ -1,21 +1,23 @@
 # Data model: 108 — Inbound refusal reasons
 
-Entities, their fields and the order of steps. Research decisions D1–D18 ([research.md](research.md)) give the
+Entities, their fields and the order of steps. Research decisions D1–D19 ([research.md](research.md)) give the
 reasons; the contract ([contracts/inbound-refusal-reasons-108.md](contracts/inbound-refusal-reasons-108.md)) gives what
 is observed. Names marked "proposed" are the implementer's to confirm; behaviour is not.
 
 ## E-1. The Active arm's order (FR-012; D7)
 
-`Session::on_inbound_active_` (Active and LogonReceived), after the route and `scan_frame_header`:
+`Session::on_inbound_active_` (Active and LogonReceived). Ahead of the state test, unchanged: `fixt_routes_unbound_()`
+(class row 1a, invariant) and the 103 acknowledgement drain (row 1b) return with the frame disregarded. After the route
+and `scan_frame_header`:
 
 | Step | Test | Answer (slow kind / sub-arm) | Change |
 |---|---|---|---|
-| 1 | third field not 35, or 35 empty | garble record, return | the empty 35 is new (spec D-13) |
+| 1 | third field not 35 | garble record, return | — (an empty 35 is not garbled, S-R17) |
 | 2 | header-scan fault | `dispose_unparseable_` | — |
 | 3 | liveness refresh | — | its no-clock comment corrected (FR-020) |
 | 4 | **BeginString** ≠ the session's | Active: `identity_refused` (E-6); LogonReceived: silent ending | moved ahead of step 5; was silent |
 | 5a | **validating**: `refuse_active_frame_`, then `validate_inbound_` unless 35=5 | `validate_failed` | 35=3 no longer skipped; the validator's order is E-4's |
-| 5b | **not validating**: `hdr.first_empty_tag` ≠ 0 and 35 ≠ 5 | `validate_failed` with reason 4 and that tag (E-3) | new |
+| 5b | **not validating**: `hdr.first_empty_tag` ≠ 0 and 35 ≠ 5 | `validate_failed` with reason 4 and that tag (E-3; 35 included, S-R17) | new |
 | 6 | **SendingTime** (Guard (3)), unless 35=5 | `sending_time_reject` | 35=3 checked; the clock condition removed |
 | 7 | **CompID** (`check_comp_id`) | Active: `identity_refused`; LogonReceived: silent ending | moved behind step 6; was silent |
 | 8 | 105's ending-response test (armed wait, 35=5) | `ending_response` | — |
@@ -28,13 +30,16 @@ is observed. Names marked "proposed" are the implementer's to confirm; behaviour
 | 15 | 35=3: the persist | return | — |
 | 16 | Heartbeat, TestRequest, ResendRequest, unsupported (E-9), `fromApp` | as today | unsupported's answer per E-9 |
 
-An ending already in progress absorbs a step-4 or step-7 failure (W-8), as `end_session_silently_` does today.
+A step-4 or step-7 failure while `own_logout_on_the_wire_()` holds is absorbed (W-8; S-R18), NextNumIn kept; that
+predicate is wider than the `ending_in_progress_()` that `end_session_silently_` tests today (E-14). Every Reject an IN
+row writes from steps 5 to 16 is subject to the same predicate (E-15).
 
 ## E-2. The Reject's shape (FR-005; D1)
 
 **Inputs**: the judging table — on a FIXT session the transport route's owner (`transport_route_`), else
 `inbound_tv_` (research F-14); when it does not define MsgType 3, today's shape is kept — and the site's `ref_tag_id`, `ref_msg_type`, `reason` and `text`.
-**Output**: the fields handed to `build_reject_with_text`.
+**Output**: the fields handed to a session-internal encoder (proposed `detail::build_shaped_reject`, research D1)
+that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_text`: it writes 373 on every call (E-14).
 
 | Field | Written when | Value |
 |---|---|---|
@@ -52,7 +57,7 @@ An ending already in progress absorbs a step-4 or step-7 failure (W-8), as `end_
 - **Field** (proposed name): `std::uint16_t first_empty_tag = 0` in `fixpp::session::detail::FrameHeader`
   (`src/session/scan_frame_header.hpp`, an internal header: no public layout).
 - **Set** by `scan_frame_header` once, at the first field read without a fault whose value is empty and whose tag is
-  none of 8, 9, 10, 34, 35. A later fault leaves it as set (the fault path runs first in E-1 anyway).
+  none of 8, 9, 10, 34 (35 is recorded: S-R17). A later fault leaves it as set (the fault path runs first in E-1 anyway).
 - **Read** only by E-1 step 5b.
 - **Invariant**: when set, the frame holds a field with that tag and an empty value, before any later empty field.
 
@@ -65,6 +70,7 @@ An ending already in progress absorbs a step-4 or step-7 failure (W-8), as `end_
 | 1 | value empty | `wire_field_value_empty` (new slot) | 4 |
 | 2 | format (`check_field_type`): Int, Length, Char, Float, Boolean | `wire_invalid_field_format` (existing slot) | 6 |
 | 2 | Float precision loss | `wire_field_value_truncated` | 6 |
+| 2 | Float overflow (`decimal_overflow`: valid syntax, outside fixpp's range; spec D-18) | `wire_field_value_out_of_range` | 5 |
 | 3 | enumeration (`enum_valid`) | `wire_field_value_out_of_range` | 5 |
 | 4 | membership | `wire_unexpected_tag` / `wire_undefined_tag` | 2 / 0 |
 
@@ -89,11 +95,13 @@ Sub-arm (proposed `on_inbound_active_identity_refused_`), inputs: the kind (`beg
 
 | Step | BeginString | CompID |
 |---|---|---|
-| 0 | an ending in progress → absorb, return | same |
-| 1 | NextNumIn + 1 at the expected number whatever 34 says (`check_inbound` of the expected number, `note_inbound_advance_`, persist); overflow → silent ending | `consume_rejected_seqnum_` (expected number only) |
-| 2 | — | Reject 9, 371 = 49 or 56, 372, Text "CompID problem" (E-2's shape) |
-| 3 | `send_ending_logout_`, Text "Incorrect BeginString: received <x>, expected <y>" | `send_ending_logout_`, Text "Incorrect <field>: received <value>" |
-| 4 | the wait (B-105-2), the disconnect; the mark claimed at the Logout's number (107) | same |
+| 0 | `own_logout_on_the_wire_()` (S-R18) → absorb, NextNumIn kept, return | same |
+| 0a | claim a pending too-high mark, synchronously (`claim_peer_logout_none_`, `record_owed_claim_`; spec D-14); an unvetoed moved claim under `reset_on_logout` takes the `pending_receipt_owner` here; any later exit before step 3 releases it and drops the owed record (`drop_owed_claim_unless_in_flight_`) | same |
+| 1 | NextNumIn + 1 at the expected number whatever 34 says (`check_inbound` of the expected number, `note_inbound_advance_`, persist); overflow → silent ending (0a's exit rule) | `consume_rejected_seqnum_` (expected number only); its overflow error → 0a's exit rule |
+| 1b | re-read `own_logout_on_the_wire_()`: holding → stop, nothing written | same |
+| 2 | — | Reject 9, 371 = 49 or 56, 372, Text "CompID problem" (E-2's shape); then re-read as 1b |
+| 3 | `send_ending_logout_` given 0a's claim and receipt (it does not re-claim), Text "Incorrect BeginString: received <x>, expected <y>" | `send_ending_logout_`, Text "Incorrect <field>: received <value>" |
+| 4 | not 35=5: the R-2 Logout arms the wait (B-105-2), then the disconnect; 35=5: the reply Logout, no wait, the disconnect (S-R19). The owed outcome of step 0a rides with this Logout (107 R27/R28; spec D-16) | same |
 
 The frame is never processed: no `fromAdmin`, no `fromApp`, no reset.
 
@@ -171,3 +179,30 @@ when `fromAdmin` vetoes it; at most one Reject answers any inbound frame, and fi
 - `SessionConfig` (public): one `bool` (E-10). Re-derive the size pins before and after:
   `git grep -nE 'sizeof\((fixpp::session::)?(SessionConfig|Session|FrameHeader)\)' -- include src tests bench`, then a
   full `-k 0` build.
+
+## E-14. The reused helpers' contracts (Gate A round 1, root cause 2)
+
+What each helper 108 reuses writes, arms or claims, read in source at `43b56978`. A 108 site that needs something a
+helper does not do names the variant here instead of assuming it.
+
+| Helper | Inputs → effect | What 108 needs instead, where it differs |
+|---|---|---|
+| `build_reject_with_text` (`src/session/admin_messages.cpp`) | 45 always; 371 when the tag > 0; 372 when non-empty; **373 always** (a negative reason rendered as 0); 58 when non-empty | 373 omitted by S-R10's shape → the internal encoder (E-2) |
+| `consume_rejected_seqnum_` | skips 35=A and 35=4; `check_inbound` at the expected number only; then `note_inbound_advance_` and the persist (a suspension); overflow → Disconnected and the error | used as is; the persist is a suspension the S-R18 re-read follows |
+| `note_inbound_advance_` | closes a filled resend gap; **wakes 103's bound** when NextNumIn passes a pending mark's number | the identity arm claims the mark before calling it (E-6 step 0a) |
+| `send_ending_logout_` | absorbs at entry on `ending_in_progress_()` (narrower than `own_logout_on_the_wire_()`); **35=5 → the reply kind, no wait**, else R-2 with the wait; claims a pending mark; after its Logout acts on the owed outcome (reset, or the owed Reject through `inbound_reject_best_effort_leaf_`) | the identity arm tests `own_logout_on_the_wire_()` itself first (E-6 step 0); the 35=5 kind is S-R19's answer; it takes the pending receipt owner only for a claim it moved itself, so it gains a parameter carrying the identity arm's claim and receipt (E-6 step 0a) |
+| `end_session_silently_` | absorbs on `ending_in_progress_()`; else Disconnected, the owed claim dropped | no longer called by Guard (2) in Active (E-6 replaces it) |
+| `inbound_reject_best_effort_leaf_` | writes 373=3, no 371, no 58 | takes a `reason` with no default (research D3) |
+| `own_logout_on_the_wire_()` | an ending wait armed from Active, or LogoutSent, or the Logout owner held (`logout_in_flight_`) | S-R18's predicate (E-6, E-15) |
+
+## E-15. S-R18's test sites (FR-025; spec D-15)
+
+Each IN arm reads `own_logout_on_the_wire_()` at its own site, at entry and again after every suspension before its
+write, and writes no Reject (nor BusinessMessageReject) while it holds; the arm's other effects stand (the frame is not
+processed; a number it consumes at the expected number stays consumed). The sites: the validate gate's slow path
+(`on_inbound_active_validate_failed_`: FR-001 to FR-004, FR-009, and row 3's `refuse_active_frame_` refusals, which take
+the same path), Guard (3)'s (`on_inbound_active_sending_time_reject_`: Reject 10 for every MsgType it checks, row 7), the veto sites (`on_inbound_active_from_admin_failed_`, the GapFill
+veto in `on_inbound_active_gap_fill_`, the Reset-mode veto in `on_inbound_active_sequence_reset_`), the unsupported arm
+(`on_inbound_active_unsupported_`, rows 23 and 24b), stage 1 (`on_inbound_active_poss_dup_`, FR-016, FR-017) and the
+identity sub-arm (E-6). Not the shared leaves: CONFORMS rows 2, 20 and 22 keep their behaviour (F-7), and 107's
+owed-claim Rejects keep 107's routing (spec D-16). Re-derive the sites with the class table's two-pass recipe.
