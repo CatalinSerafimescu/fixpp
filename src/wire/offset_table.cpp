@@ -1190,7 +1190,9 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
             continue;
         }
         if (row.table != nullptr && row.table->build_status().has_value() &&
-            !detail::same_group_context(row.table->stored_group_context(), ctx)) {
+            !detail::same_group_context(row.table->group_ctx_msg_type_,
+                                        row.table->group_ctx_parent_path_,
+                                        row.table->group_ctx_depth_, ctx)) {
             continue;
         }
         if (row.nested_no_tag == nested_no_tag) {

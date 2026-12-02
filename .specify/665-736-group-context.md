@@ -1538,8 +1538,12 @@ this recipe: the C-ABI control is what keeps `message.h` row 2's remaining leg p
 ### 7.3 D-668-1 — the shape, and its interaction with D-736-1
 
 - Equality is `msg_type` by content, `depth`, and the first `depth` path elements: one helper,
-  `fixpp::wire::detail::same_group_context(a, b)`, beside `group_context`. **Namespace (v0.7; analyze F1):** a test
-  helper of that name and signature exists in `tests/support/copy_site_fixtures.hpp` (`fixpp::test_support`), brought
+  `fixpp::wire::detail::same_group_context`, beside `group_context`. *(R-W2-41 (4):)* it takes the stored side as
+  fields (`msg_type`, the path array, `depth`) and the call's `ctx`, so `nested_group_slices` compares the sub-table's
+  stored fields without copying a `group_context` out of it. It compares `depth`, then the path, then `msg_type`: the
+  sizes first, then the bytes, which are skipped when both views have one address. The predicate is a conjunction, so
+  its order decides nothing, and one address with one size is equal content. **Namespace (v0.7; analyze F1):** a test
+  helper of that name (signature `(a, b)`, the library helper's own before R-W2-41) exists in `tests/support/copy_site_fixtures.hpp` (`fixpp::test_support`), brought
   in by `using` in `tests/capi/message_write_test.cpp` and called qualified in `tests/dictionary/reify_dispatch_test.cpp`.
   A library function in `fixpp::wire` would be found by argument-dependent lookup for `wire::group_context` arguments and
   make the unqualified call ambiguous; ADL searches `fixpp::wire` only, not its `detail`, so the library helper lives
@@ -1560,7 +1564,7 @@ this recipe: the C-ABI control is what keeps `message.h` row 2's remaining leg p
   - **a non-null row whose build failed** (`!table->build_status()`) serves every `no_tag` and every context on
     its `(slice, bundle)`, on both branches: the failure is a property of indexing that slice, not of the tag or
     context asked about;
-  - **a healthy row** serves a call only when `same_group_context(table->stored_group_context(), ctx)`, on both the
+  - **a healthy row** serves a call only when `same_group_context` of the sub-table's stored context and `ctx`, on both the
     exact-hit and the reuse branch; otherwise the scan continues, and a miss builds a sub-table for this context and
     pushes its row.
 - **Why the failed row must ignore the context.** D-736-1 stops `set_group_context` writing an empty table, so a

@@ -79,22 +79,28 @@ static_assert(std::is_trivially_copyable_v<group_context>,
 
 namespace detail {
 
-// W2 D-668-1 (fixpp#668): two contexts name the same key when their `msg_type` is equal by
-// content, their `depth` is equal and their first `depth` path elements are equal. In `detail`,
+// W2 D-668-1 (fixpp#668): whether the context whose fields are `msg_type`, `parent_path` and
+// `depth` names the same key as `ctx`: equal `depth`, equal first `depth` path elements and
+// `msg_type` equal by content. The first side is fields, not a `group_context`, so that
+// `OffsetTable` compares the context it stores without copying it (R-W2-41). The byte compare runs
+// last, and not at all when both `msg_type` views have one address and one length. In `detail`,
 // not `fixpp::wire`: argument-dependent lookup for `group_context` arguments searches
 // `fixpp::wire` only, so an unqualified call to a same-named helper elsewhere (a test-support
 // one, for example) is not made ambiguous by this one.
-[[nodiscard]] constexpr bool same_group_context(group_context const& a,
-                                                group_context const& b) noexcept {
-    if (a.msg_type != b.msg_type || a.depth != b.depth) {
+[[nodiscard]] constexpr bool same_group_context(std::string_view msg_type,
+                                                std::array<std::uint16_t, 16> const& parent_path,
+                                                std::uint8_t depth,
+                                                group_context const& ctx) noexcept {
+    if (depth != ctx.depth) {
         return false;
     }
-    for (std::size_t i = 0; i < a.depth && i < a.parent_path.size(); ++i) {
-        if (a.parent_path[i] != b.parent_path[i]) {
+    for (std::size_t i = 0; i < depth && i < parent_path.size(); ++i) {
+        if (parent_path[i] != ctx.parent_path[i]) {
             return false;
         }
     }
-    return true;
+    return msg_type.size() == ctx.msg_type.size() &&
+           (msg_type.data() == ctx.msg_type.data() || msg_type == ctx.msg_type);
 }
 
 }  // namespace detail
