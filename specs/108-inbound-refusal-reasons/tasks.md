@@ -757,7 +757,7 @@ record and the advance only.
 - [X] T069 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T066 GREEN. Comment-claim check. Commit
   `H6`; `codegraph sync`.
 
-- [ ] T069a [US2] `tests/support/validation_test_dictionary.hpp`, `tests/session/test_validate_gate_logon_arm.cpp`,
+- [X] T069a [US2] `tests/support/validation_test_dictionary.hpp`, `tests/session/test_validate_gate_logon_arm.cpp`,
   `tests/session/unparseable_frame_disposition_test.cpp`, `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R54 (2);
   Phase 6's close-out; research D1): both XMLs of the validation test dictionary gain MsgType 3, FIX.4.2's Reject
   (RefSeqNum(45) required; RefTagID(371), RefMsgType(372), SessionRejectReason(373) with no enumeration, so D1 keeps 373
