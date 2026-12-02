@@ -486,9 +486,12 @@ re-checks `logon_arm_superseded_`.
   C2.4); with the latch, a corrected Logon that reaches Active on the base is refused.
 - **Why not hydrate at the minimum and restore the latch**: under a forced re-read it would overwrite a hydrated session's
   NextNumIn, and it saves and restores a latch.
-- **`refresh_on_logon`**: the number is re-read at each connection. QuickFIX C++ refreshes in `Session::setResponder`, before
-  `next()` validates, so its Reject takes the store's number; QuickFIX/J's acceptor refreshes only in `nextLogon` and
-  `generateLogon`. C++ is the drop-in target. The read runs at every validate-first Reject, with or without the knob.
+- **Authority**: fixpp's own outbound numbering. A Reject fixpp sends must take the store's next outbound number, or it
+  goes out at a wrong one. No QuickFIX C++ precedent applies (S-R67 (1), correcting S-R64 (2)): C++ never sends a
+  validate-first Reject on a Logon, because `Session::generateReject` (`Session.cpp`) throws "Tried to send a reject while
+  not logged on" before `sendRaw` while `receivedLogon()` is false. T145a records that answer.
+- **`refresh_on_logon`**: the number is re-read at each connection, because another process may have moved a shared store's
+  number in between. The read runs at every validate-first Reject, with or without the knob.
 - **Why the gate tests neither `hydrated_` nor the knob (S-R66 (2))**, as the arm's own `ensure_hydrated_` call does: no
   cell can witness either half here. Condition: `hydrated_` is written by `ensure_hydrated_` alone, whose success in this
   arm leads out of NotConnected, and no transition writes NotConnected (re-derive:

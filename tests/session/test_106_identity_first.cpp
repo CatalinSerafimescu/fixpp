@@ -675,9 +675,9 @@ TEST(IdentityFirst106, ValidateFirst_Acceptor_RefusedLogonResets_727) {
 
 // 108 (T127b; D14): refresh_on_logon. A refused Logon, then a second connection of the same
 // Session whose store's next outbound number moved in between, as another process of a shared
-// store moves it. Each validate-first Reject takes the store's number at its own connection, as
-// QuickFIX C++'s Session::setResponder refreshes before next() validates. The first connection
-// starts at the number an unhydrated manager holds, so only the second tells the two apart.
+// store moves it. Each validate-first Reject takes the store's number at its own connection. The
+// first connection starts at the number an unhydrated manager holds, so only the second tells the
+// two apart.
 TEST(IdentityFirst106, ValidateFirst_Acceptor_RefreshOnLogon_SecondConnection_727) {
     constexpr seqnum_t kMoved = 20;
     Cell c{Spec{.input = "Logon undeclared 5999", .refresh = true}};
