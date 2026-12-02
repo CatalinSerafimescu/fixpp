@@ -992,16 +992,31 @@ INSTANTIATE_TEST_SUITE_P(Versions, Refusal108Tc14, ::testing::ValuesIn(kTc14Vers
 
 // ── tasks.md T045, T046: Refusal108Precedence.Precedence_EmptyValue (contract C-9a "Pairs") ────────
 //
-// One TEST_P; its parameter is the pair row and the session kind. This file instantiates the
-// validating kind: a FIX.4.2 session on the stock dictionary, the empty field SenderSubID(50), a
+// One TEST_P; its parameter is the pair row and the session kind. The validating kind (T045,
+// T046): a FIX.4.2 session on the stock dictionary, the empty field SenderSubID(50), a
 // String header field every MsgType of that dictionary admits, so the base's gate passes the
-// frame and the frame reaches the leaf the row names. A row's frame otherwise passes that
+// frame and the frame reaches the leaf the row names. The non-validating kind (T055): the same
+// session with validate_inbound_messages off, the same rows, and the rows only it reaches. A row's frame otherwise passes that
 // dictionary (each MsgType's required fields present). Each row asserts its pair's "After" and
 // "NextNumIn after" cells and that its "Today" reading does not occur.
 
 namespace {
 
-enum class SessionKind108 : std::uint8_t { validating };
+enum class SessionKind108 : std::uint8_t { validating, non_validating };
+
+// The kind the running instance builds its Scenes for; set by the TEST_P for its body only.
+SessionKind108 g_prec_kind = SessionKind108::validating;
+struct PrecKindScope {
+    explicit PrecKindScope(SessionKind108 k) { g_prec_kind = k; }
+    ~PrecKindScope() { g_prec_kind = SessionKind108::validating; }
+    PrecKindScope(PrecKindScope const&) = delete;
+    PrecKindScope& operator=(PrecKindScope const&) = delete;
+};
+
+// The configuration edit the running kind makes: none, or validation off.
+void prec_kind_tweak(fixpp::session::SessionConfig& c) {
+    if (g_prec_kind == SessionKind108::non_validating) c.validate_inbound_messages = false;
+}
 
 struct PrecRow {
     const char* name;  // the instance name, before the kind
@@ -1029,7 +1044,7 @@ std::unique_ptr<rg::Scene> prec_scene(PrecOpts const& o) {
                     .recording_store = o.recording_store,
                     .recording_store_persistent = o.recording_store,
                     .test_request_threshold = std::chrono::milliseconds{rg::kHeartBtInt}};
-    return version_scene(prec_version(), {}, opt, /*with_app=*/o.app != nullptr);
+    return version_scene(prec_version(), prec_kind_tweak, opt, /*with_app=*/o.app != nullptr);
 }
 
 std::unique_ptr<rg::Scene> prec_active(PrecOpts const& o) {
@@ -1095,7 +1110,7 @@ public:
 std::unique_ptr<rg::Scene> prec_logon_received() {
     auto app = std::make_shared<StopOnReplyLogon>();
     rg::Options opt{.role = fixpp::session::session_role::acceptor, .validate = true, .app = app};
-    auto s = version_scene(prec_version(), {}, opt);
+    auto s = version_scene(prec_version(), prec_kind_tweak, opt);
     app->session = s->session.get();
     auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
                               s->session->open(), asio::use_future);
@@ -1712,6 +1727,69 @@ void row_e18(SessionKind108) {
     EXPECT_EQ(s->state(), fsm_state::Disconnected);
 }
 
+// ── T055: the rows only the non-validating kind reaches ──────────────────────────────────────────
+
+// E2 × 5c: check_comp_id on, a Heartbeat at N with TargetCompID(56) absent and the empty field.
+// Today: Guard (2)'s silent ending. After: Reject 4 naming the empty field (step 5b runs before
+// step 5c).
+void row_e2_absent56(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    ASSERT_TRUE(s->cfg.check_comp_id);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(pframe(prec_version(), "0", std::to_string(n), kEmpty, s->sending_time(), "-"));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "0");
+    EXPECT_EQ(s->next_in(), n + 1) << "consumed";
+}
+
+// E5b, E9b and E13 at 10b2r, 10gr and 16cr: a ResendRequest with BeginSeqNo(7) absent and
+// EndSeqNo(16) empty. Today: Reject 1 naming 7 (at 10b2r and 16cr after the request's own
+// handling). After: Reject 4 naming 16.
+constexpr std::string_view kNo7Empty16 = "16=\x01";
+void row_e5b_no7(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "2", n + 5, kNo7Empty16));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n + 5, "2", 16);
+    EXPECT_FALSE(s->resend_outstanding());
+    EXPECT_EQ(s->next_in(), n);
+}
+void row_e9b_no7(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    seqnum_t const at = g.n + rg::kGapWidth + 1;
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "2", at, kNo7Empty16));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, at, "2", 16);
+    EXPECT_EQ(s->next_in(), g.n);
+}
+void row_e13_no7(SessionKind108) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "2", n, kNo7Empty16));
+    EXPECT_TRUE(r.has_value());
+    expect_reject4(*s, mark, n, "2", 16);
+    EXPECT_EQ(s->next_in(), n + 1);
+}
+
+PrecRow const kNonValidatingOnlyRows[] = {
+    {"CompIdAbsent56", row_e2_absent56},
+    {"TooHighResendRequestBeginSeqNoAbsent", row_e5b_no7},
+    {"TooHighResendRequestResendOutstandingBeginSeqNoAbsent", row_e9b_no7},
+    {"ResendRequestBeginSeqNoAbsent", row_e13_no7},
+};
+
 PrecRow const kPrecRows[] = {
     {"SendingTime", row_e1},
     {"CompId", row_e2},
@@ -1770,27 +1848,35 @@ struct PrecCell {
 };
 void PrintTo(PrecCell const& c, std::ostream* os) { *os << c.row.name; }
 
-std::vector<PrecCell> validating_cells() {
+// Every row on each kind, and the non-validating kind's own rows.
+std::vector<PrecCell> prec_cells() {
     std::vector<PrecCell> out;
     for (PrecRow const& r : kPrecRows) out.push_back({r, SessionKind108::validating});
+    for (PrecRow const& r : kPrecRows) out.push_back({r, SessionKind108::non_validating});
+    for (PrecRow const& r : kNonValidatingOnlyRows) {
+        out.push_back({r, SessionKind108::non_validating});
+    }
     return out;
 }
 
 std::string prec_cell_name(::testing::TestParamInfo<PrecCell> const& i) {
-    return std::string{i.param.row.name} + "_Validating";
+    return std::string{i.param.row.name} +
+           (i.param.kind == SessionKind108::validating ? "_Validating" : "_NonValidating");
 }
 
 class Refusal108Precedence : public ::testing::TestWithParam<PrecCell> {};
 
 }  // namespace
 
-// [RED-first] tasks.md T045 and T046 (contract C-9a "Pairs", column 5a's E and K pairs): each
-// instance is one pair row on one session kind; its base reading is the pair's "Today" cell.
+// [RED-first; Overflow a pin] tasks.md T045, T046 and T055 (contract C-9a "Pairs", columns 5a and
+// 5b's E and K pairs): each instance is one pair row on one session kind; its base reading is the
+// pair's "Today" cell.
 TEST_P(Refusal108Precedence, Precedence_EmptyValue) {
+    PrecKindScope const kind{GetParam().kind};
     GetParam().row.run(GetParam().kind);
 }
 
-INSTANTIATE_TEST_SUITE_P(Rows, Refusal108Precedence, ::testing::ValuesIn(validating_cells()),
+INSTANTIATE_TEST_SUITE_P(Rows, Refusal108Precedence, ::testing::ValuesIn(prec_cells()),
                          prec_cell_name);
 
 // [RED-first] tasks.md T046a (contract C-2.4; spec Edge Cases "An empty MsgSeqNum"): a validating
