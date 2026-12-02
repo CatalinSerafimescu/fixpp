@@ -1700,16 +1700,15 @@ TEST(ResetOnLogout104, ThrowingResetTo_ReceiptUnit_ArmS_Logged) {
     expect_one_threw_record(log);
 }
 
-// Arm B: a too-high Logout on a session with no clock, so its acknowledgement is immediate and
-// its reset point is acknowledge_peer_logout_'s. With no clock close() does not wait, so the
-// close is pumped to its end rather than through close_returned_within.
+// Arm B: a too-high Logout with logout_disconnect_timeout_ms 0, so its acknowledgement is
+// immediate and its reset point is acknowledge_peer_logout_'s.
 TEST(ResetOnLogout104, ThrowingResetTo_ReceiptUnit_ArmB_ImmediateAck_Logged) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(rg::role_name(role));
         fixpp::test_support::LogCapture log;  // declared before the session it serves
         Rol104 r{Opts104{.role = role,
                          .store = store_kind::throwing_reset_to,
-                         .with_clock = false,
+                         .logout_timeout_ms = 0,
                          .logger = log.logger}};
         auto& s = r.s;
         ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
@@ -1775,19 +1774,39 @@ TEST(ResetOnLogout104, ThrowingResetTo_ReceiptUnit_ArmB_Bound_Logged) {
 
 namespace {
 
+int close_reset_wait_expired_count(fixpp::session::Session const& sess) {
+    int n = 0;
+    for (auto const& ev : sess.recent_events()) {
+        n += static_cast<int>(
+            std::holds_alternative<fixpp::session::session_event_close_reset_wait_expired>(ev));
+    }
+    return n;
+}
+
+// Starts close(terminal) and ends its wait for the pending receipt by moving the mock clock past
+// logon_timeout_ms, as R-1w StuckPending does; true when the close returned. The pumps stay inside
+// kHoldBound, so a hold in place when it is called is in place when it returns.
+bool close_past_the_reset_wait(Rol104& r) {
+    r.spawn_close(close_mode::terminal);
+    (void)r.s.pump_until([&] { return r.close_run.done; }, kHoldWindow / 2);
+    r.s.mock->advance(std::chrono::milliseconds{r.s.cfg.logon_timeout_ms} +
+                      std::chrono::milliseconds{1});
+    return r.s.pump_until([&] { return r.close_run.done; }, kHoldWindow);
+}
+
 enum class held_call : std::uint8_t { reply_store, persist };
 
-// R-1l, one arm: no clock, rol only, A in Active; HookedStore holds the reply's store or the
-// Logout's inbound persist after completing it. close(terminal) returns during the hold; no
-// reset call is made at any point; after the release the arm runs no unit. `live` attaches a
-// ScriptedReadTransport to the acceptor (its own seam), so the session writes through a live
-// transport; otherwise the Scene's config-time sink is the session's transport (the
-// transport_send twin, B-563-5).
-void close_while_pending_no_clock(held_call const held, bool const live) {
+// R-1l, one arm: rol only, logout_disconnect_timeout_ms 0, A in Active; HookedStore holds the
+// reply's store or the Logout's inbound persist after completing it. close(terminal)'s wait for
+// the receipt expires and it returns during the hold; no reset call is made at any point; after the
+// release the arm runs no unit. `live` attaches a ScriptedReadTransport to the acceptor (its own
+// seam), so the session writes through a live transport; otherwise the Scene's config-time sink is
+// the session's transport (the transport_send twin, B-563-5).
+void close_while_pending_wait_expired(held_call const held, bool const live) {
     SCOPED_TRACE(
         std::string{held == held_call::reply_store ? "HeldInReplyStore" : "HeldInPersist"} +
         (live ? "/live transport" : "/transport_send"));
-    Rol104 r{Opts104{.role = session_role::acceptor, .with_clock = false}};
+    Rol104 r{Opts104{.role = session_role::acceptor, .logout_timeout_ms = 0}};
     auto& s = r.s;
     auto const stream = std::make_shared<fixpp::session::test::ScriptedStream>();
     auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
@@ -1817,8 +1836,8 @@ void close_while_pending_no_clock(held_call const held, bool const live) {
                                                   : !r.ctl.hold_next_persist;
         },
         kHoldWindow);
-    r.spawn_close(close_mode::terminal);
-    bool const close_during_hold = s.pump_until([&] { return r.close_run.done; }, kHoldWindow);
+    bool const close_during_hold = close_past_the_reset_wait(r);
+    int const waits_expired = close_reset_wait_expired_count(*s.session);
     auto const live_at_close = stream->written.size();
     bool const reset_before_release = !r.log().calls.empty();
     r.ctl.released = true;
@@ -1827,6 +1846,7 @@ void close_while_pending_no_clock(held_call const held, bool const live) {
 
     ASSERT_TRUE(reached) << "setup: the held call was not reached";
     EXPECT_TRUE(close_during_hold) << "close() did not return during the hold";
+    EXPECT_EQ(waits_expired, 1) << "close_reset_wait_expired events";
     EXPECT_TRUE(frame_returned) << "the Logout's frame did not return";
     EXPECT_FALSE(r.log().hold_timed_out) << "the hold ended by its bound, not its release";
     EXPECT_FALSE(reset_before_release) << "a reset call before the release";
@@ -1854,13 +1874,13 @@ void close_while_pending_no_clock(held_call const held, bool const live) {
 
 }  // namespace
 
-TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_HeldInReplyStore) {
-    close_while_pending_no_clock(held_call::reply_store, /*live=*/true);
-    close_while_pending_no_clock(held_call::reply_store, /*live=*/false);
+TEST(ResetOnLogout104, CloseWhilePending_WaitExpired_NoReset_HeldInReplyStore) {
+    close_while_pending_wait_expired(held_call::reply_store, /*live=*/true);
+    close_while_pending_wait_expired(held_call::reply_store, /*live=*/false);
 }
 
-TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_HeldInPersist) {
-    close_while_pending_no_clock(held_call::persist, /*live=*/true);
+TEST(ResetOnLogout104, CloseWhilePending_WaitExpired_NoReset_HeldInPersist) {
+    close_while_pending_wait_expired(held_call::persist, /*live=*/true);
 }
 
 // R-1u: A in Active with a clock; close(terminal) is started inside the onLogout that the
@@ -1944,19 +1964,6 @@ TEST(ResetOnLogout104, TerminalEmissionAtResetPoint_ResetOnce) {
 //
 // The Storeless arm is dropped: a write held in BlockingWriteTransport does not outlast
 // close()'s close_async() (tasks.md T032's recorded reading).
-
-namespace {
-
-int close_reset_wait_expired_count(fixpp::session::Session const& sess) {
-    int n = 0;
-    for (auto const& ev : sess.recent_events()) {
-        n += static_cast<int>(
-            std::holds_alternative<fixpp::session::session_event_close_reset_wait_expired>(ev));
-    }
-    return n;
-}
-
-}  // namespace
 
 // R-1w FromAdminThrow: close(terminal) is started during A's held reply store; the hold is
 // released and fromAdmin throws. With the mock clock moved to just below logon_timeout_ms
@@ -2829,7 +2836,7 @@ TEST(ResetOnLogout104, InFlightRejectAcrossBoundUnit_RefusedBeforeToAdmin_RolOff
 
 namespace {
 
-// R-5e: A in Active, reset_on_logout and reset_on_disconnect, no clock, on the refusing double
+// R-5e: A in Active, reset_on_logout and reset_on_disconnect, T = 0, on the refusing double
 // (for its record of outbound store() calls). The reply's store completes and then holds until
 // a reset() is issued after close() began (hold_until_close_reset's condition, written as
 // release_when so that the cell's release also ends it), and fromAdmin rejects the Logout.
@@ -2840,7 +2847,7 @@ void close_out_then_from_admin_reject(session_role const role, bool const close)
     Rol104 r{Opts104{.role = role,
                      .reset_on_disconnect = true,
                      .store = store_kind::refusing,
-                     .with_clock = false}};
+                     .logout_timeout_ms = 0}};
     r.factory->hooks.hold_until_close_reset = true;
     r.factory->hooks.release_when = [c = &r.ctl, lg = r.factory->log.get()] {
         return c->released || lg->resets_issued_after_close_began != 0;
@@ -2857,8 +2864,7 @@ void close_out_then_from_admin_reject(session_role const role, bool const close)
     bool const held = s.pump_until([&] { return !r.log().store_events.empty(); }, kReachBudget);
     bool close_returned = false;
     if (close) {
-        r.spawn_close(close_mode::terminal);
-        close_returned = r.close_returned_within(kReleaseBudget);
+        close_returned = close_past_the_reset_wait(r);
     } else {
         r.ctl.released = true;
     }
@@ -2884,6 +2890,7 @@ void close_out_then_from_admin_reject(session_role const role, bool const close)
     EXPECT_EQ(s.count("3", mark), 0U) << "a Reject was written: " << s.written(mark);
     EXPECT_EQ(disconnected_entries(*s.session), 1) << "Disconnected entries in the history";
     EXPECT_TRUE(close_returned) << "close() did not return";
+    EXPECT_EQ(close_reset_wait_expired_count(*s.session), 1) << "close_reset_wait_expired events";
     EXPECT_EQ(r.log().reset_to_calls, 0) << "a reset_to call";
     EXPECT_EQ(r.log().reset_calls, 1) << "reset() calls";
     Numbers104 const mgr = r.manager_numbers();
@@ -4103,18 +4110,18 @@ TEST(ResetOnLogout104, TooHighResendRequest_CloseDuringAnswer_OneDisconnected_No
     for (auto const role : kRoles) too_high_resend_request_close_during_answer(role, false);
 }
 
-// R-1l's twin for arm B. No clock, so a too-high Logout is acknowledged at once (103 D4.2) by a
-// pump frame whose receipt is `pending`. The acknowledgement's store is held; close(terminal)
-// returns during the hold and closes the receipt out; after the release the arm's reply
-// returns success (acknowledge_peer_logout_ has no exit between its reply and its reset point),
-// finds `reached` at its reset point, and runs no unit. A unit run there would meet a drained
-// manager and write contract RT-4's record, so the cell also reads that the record is absent.
-// The cell alone cannot tell "the reset point was not reached" from "it was reached and ran no
-// unit"; its reach witness is the mutant row that forces the unit at the reset point, T108-5726
+// R-1l's twin for arm B. T = 0, so a too-high Logout is acknowledged at once (103 D4.2) by a
+// pump frame whose receipt is `pending`. The acknowledgement's store is held; close(terminal)'s
+// wait expires, so it returns during the hold and closes the receipt out; after the release the
+// arm's reply returns success (acknowledge_peer_logout_ has no exit between its reply and its reset
+// point), finds `reached` at its reset point, and runs no unit. A unit run there would meet a
+// drained manager and write contract RT-4's record, so the cell also reads that the record is
+// absent. The cell alone cannot tell "the reset point was not reached" from "it was reached and ran
+// no unit"; its reach witness is the mutant row that forces the unit at the reset point, T108-5726
 // in the 104 evidence file's table of T108's Article IX cells.
-TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_ImmediateAck) {
+TEST(ResetOnLogout104, CloseWhilePending_WaitExpired_NoReset_ImmediateAck) {
     fixpp::test_support::LogCapture log;  // declared before the session it serves
-    Rol104 r{Opts104{.role = session_role::acceptor, .with_clock = false, .logger = log.logger}};
+    Rol104 r{Opts104{.role = session_role::acceptor, .logout_timeout_ms = 0, .logger = log.logger}};
     auto& s = r.s;
     ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
     seqnum_t const n = s.next_in();
@@ -4122,8 +4129,8 @@ TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_ImmediateAck) {
     r.ctl.hold_next_store = true;
     auto fut = s.feed_spawn(s.logout(n + 3));
     bool const reached = s.pump_until([&] { return !r.log().store_events.empty(); }, kHoldWindow);
-    r.spawn_close(close_mode::terminal);
-    bool const close_during_hold = s.pump_until([&] { return r.close_run.done; }, kHoldWindow);
+    bool const close_during_hold = close_past_the_reset_wait(r);
+    int const waits_expired = close_reset_wait_expired_count(*s.session);
     bool const reset_before_release = !r.log().calls.empty();
     bool const hold_in_place = !r.log().hold_timed_out;
     r.ctl.released = true;
@@ -4133,6 +4140,7 @@ TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_ImmediateAck) {
 
     ASSERT_TRUE(reached) << "setup: the acknowledgement's store was not held";
     EXPECT_TRUE(close_during_hold) << "close() did not return during the hold";
+    EXPECT_EQ(waits_expired, 1) << "close_reset_wait_expired events";
     EXPECT_TRUE(hold_in_place) << "the hold reached its bound before the release";
     EXPECT_EQ(s.count("2", mark), 0U) << "setup: a ResendRequest, so the acknowledgement was "
                                          "not immediate: "

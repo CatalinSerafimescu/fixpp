@@ -717,17 +717,17 @@ INSTANTIATE_TEST_SUITE_P(BothRoles, TooHighLogoutState103,
 // LO-2 (tasks T083), the reverse of LO-1: close(graceful)'s phase-1 Logout is held in its
 // store; an inbound Logout emitter's frame is fed; the hold is released. Exactly one Logout,
 // phase 1's; the inbound ending's Disconnected recorded; phase 1 takes its early exit, so
-// close() returns with no wait for a confirming Logout (well inside the grace T). The
-// at-once acknowledgement's frame runs with no clock, not with T = 0: phase 1's grace is T,
-// and at T = 0 it ends phase 1 before its store call can be held.
-// 108 (B65) FR-025 and spec D-23 supersede that ending for the SendingTime frame (sending_time_fatal):
-// refused while phase 1's Logout is in flight, it draws no Reject and records no Disconnected, so
-// phase 1 goes on to LogoutSent and waits; the peer's confirming Logout ends it.
+// close() returns with no wait for a confirming Logout (well inside the grace T). The too-high
+// Logout is acknowledged at once because the session is itself ending (FR-021's crossing clause).
+// 108 (B65) FR-025 and spec D-23 supersede that ending for the SendingTime frame
+// (sending_time_fatal): refused while phase 1's Logout is in flight, it draws no Reject and records
+// no Disconnected, so phase 1 goes on to LogoutSent and waits; the peer's confirming Logout ends
+// it.
 enum class Lo2Frame : std::uint8_t {
     in_sequence_logout,
     sending_time_fatal,
     arm_d,
-    no_clock,
+    too_high,
     gap_deadline,
     too_low  // a frame below NextNumIn without 43=Y: Arm B (research D9)
 };
@@ -736,10 +736,7 @@ class Lo2 : public ::testing::TestWithParam<std::tuple<session_role, Lo2Frame>> 
 
 TEST_P(Lo2, Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s) {
     auto const [role, f] = GetParam();
-    rg::Scene s{rg::Options{.role = role,
-                            .with_clock = f != Lo2Frame::no_clock,
-                            .logout_timeout_ms = kT,
-                            .recording_store = true}};
+    rg::Scene s{rg::Options{.role = role, .logout_timeout_ms = kT, .recording_store = true}};
     ASSERT_TRUE(active_recorded(s)) << "setup";
     seqnum_t const n = s.next_in();
     // The gap deadline's frame: a gap opened and kept open past its deadline, as LO-1's.
@@ -777,7 +774,7 @@ TEST_P(Lo2, Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s) {
         case Lo2Frame::arm_d:
             frame = poss_dup_order_with_later_orig(s, n);
             break;
-        case Lo2Frame::no_clock:
+        case Lo2Frame::too_high:
             frame = s.logout(n + 3);
             break;
         case Lo2Frame::gap_deadline:
@@ -816,7 +813,7 @@ TEST_P(Lo2, Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s) {
     (void)s.pump_until([&] { return rg::Scene::ready(close_fut) && rg::Scene::ready(feed_fut); },
                        kCloseBudget);
     EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
-    if (f == Lo2Frame::no_clock) {
+    if (f == Lo2Frame::too_high) {
         // The inbound ending ran: the at-once acknowledgement, with no ResendRequest.
         EXPECT_EQ(s.count("2", mark), 0U) << s.written(mark);
     }
@@ -835,8 +832,8 @@ std::string lo2_name(::testing::TestParamInfo<std::tuple<session_role, Lo2Frame>
         case Lo2Frame::arm_d:
             e = "ArmD";
             break;
-        case Lo2Frame::no_clock:
-            e = "TooHighLogoutNoClock";
+        case Lo2Frame::too_high:
+            e = "TooHighLogout";
             break;
         case Lo2Frame::gap_deadline:
             e = "GapDeadline";
@@ -852,7 +849,7 @@ INSTANTIATE_TEST_SUITE_P(
     BothRolesEveryFrame, Lo2,
     ::testing::Combine(::testing::Values(session_role::initiator, session_role::acceptor),
                        ::testing::Values(Lo2Frame::in_sequence_logout, Lo2Frame::sending_time_fatal,
-                                         Lo2Frame::arm_d, Lo2Frame::no_clock,
+                                         Lo2Frame::arm_d, Lo2Frame::too_high,
                                          Lo2Frame::gap_deadline, Lo2Frame::too_low)),
     lo2_name);
 

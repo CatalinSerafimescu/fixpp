@@ -2855,9 +2855,8 @@ struct High107 {
     int lo_before = 0;
     t107::ResetEventMark ev;
 
-    High107(session_role role, std::uint32_t t_ms, bool knob = true, bool with_clock = true)
-        : s{rgs::Options{
-              .role = role, .with_clock = with_clock, .app = app, .logout_timeout_ms = t_ms}} {
+    High107(session_role role, std::uint32_t t_ms, bool knob = true)
+        : s{rgs::Options{.role = role, .app = app, .logout_timeout_ms = t_ms}} {
         s.cfg.reset_on_logout = knob;
         s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
         s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
@@ -3495,8 +3494,7 @@ static_assert(std::chrono::milliseconds{kWitnessGraceMs} + std::chrono::millisec
 void claimed_by_graceful_close(session_role role, bool vetoed,
                                std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
-    t104::Rol104 r{
-        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs}};
     if (vetoed) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
     auto& s = r.s;
     ASSERT_TRUE(s.open_to_active()) << "setup: Active";
@@ -3572,7 +3570,6 @@ TEST(TooHighLogout107, ClaimedByGracefulClose_ThrowingResetTo_Logged_CloseComple
         t104::Rol104 r{t104::Opts104{.role = role,
                                      .store = t104::store_kind::throwing_reset_to,
                                      .logout_timeout_ms = kWitnessGraceMs,
-                                     .with_clock = true,
                                      .logger = log.logger}};
         auto& s = r.s;
         ASSERT_TRUE(s.open_to_active()) << "setup: Active";
@@ -4012,36 +4009,6 @@ TEST(TooHighLogout107, ClaimedByInSequenceLogout_Vetoed_RejectToAdminThrows_AppC
     }
 }
 
-// ── T167 / ruling R46 (1): row D9 with no clock (claim-ok: a ruling id) ─────────────────────
-// The Session is given no clock (rgs::Options::with_clock false), so no mark is set (data-model
-// E-10) and the too-high Logout is acknowledged at once (row D9); fromAdmin rejects. The cell pins
-// what 107 adds on this route: the Reject after the reply, its RefSeqNum(45) and
-// SessionRejectReason(373), and no reset. SendingTime(52) is not read: a Session with no clock
-// writes it with an empty value on every frame, a condition the base has, which fixpp#745 owns.
-TEST(TooHighLogout107, ImmediateAck_NoClock_FromAdminRejects_RejectAfterReply_NoReset) {
-    for (auto const role : kRoles) {
-        SCOPED_TRACE(role_name(role));
-        High107 h{role, kMarkT, true, /*with_clock=*/false};
-        h.app->on_logout = t107::logout_answer::reject;
-        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
-        auto const r = h.s.feed(h.s.logout(5));
-        EXPECT_TRUE(r.has_value()) << "the frame's handling returned an error";
-        EXPECT_EQ(h.phase(), 0) << "a mark was set without a clock";
-        EXPECT_EQ(h.app->logout_rejections_returned, 1) << "fromAdmin did not return its rejection";
-        EXPECT_EQ(h.types_since_mark(), "5;3;") << "the reply, then the Reject";
-        auto const rejects = h.s.of_type("3", h.mark);
-        EXPECT_EQ(rejects.size(), 1U) << "not one Reject written after the mark";
-        if (!rejects.empty()) {
-            EXPECT_EQ(t107::field(rejects.front(), 45), "5") << "the Reject's RefSeqNum(45)";
-            // 108 D2: the veto's app_do_not_send, which the reason map does not name.
-            EXPECT_EQ(t107::field(rejects.front(), 373), "99")
-                << "the Reject's SessionRejectReason(373)";
-        }
-        EXPECT_NE(gate_out_in(*h.st), (t107::StoreReading{{1U, 1U}})) << "a reset";
-        EXPECT_EQ(h.s.state(), fsm_state::Disconnected);
-    }
-}
-
 // Rows D8b and D8a with a mark: the mark set on route (a), its bound T past the gap's deadline
 // (rgs::kGapBound after fixpp's ResendRequest), then the peer's second Logout at the deadline.
 constexpr std::uint32_t kPastTheDeadlineT = 90000;
@@ -4336,8 +4303,7 @@ void claimed_by_graceful_close_unnumbered(session_role role, phase1_stop how, bo
     SCOPED_TRACE(std::string{role_name(role)} +
                  (how == phase1_stop::to_admin_throws ? ", toAdmin throws" : ", assign fails") +
                  (vetoed ? ", vetoed" : ""));
-    t104::Rol104 r{
-        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs}};
     // The mark's receipt is the scene's only inbound Logout, so its only rejection.
     if (vetoed) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
     auto& s = r.s;
@@ -4806,8 +4772,7 @@ TEST(TooHighLogout107, SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequen
 void escalated_during_its_flush(session_role role, bool vetoed) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     bool flush_released = false;  // declared before the rig: the flush hook reads it
-    t104::Rol104 r{
-        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs}};
     r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
     struct release_on_exit {
         bool* f;
@@ -5211,8 +5176,7 @@ void escalated_with_the_writer_unnumbered(session_role role, escalation when) {
                                                      : ", in the poll-join"));
     bool flush_released = false;  // declared before the rig: the flush hook reads it
     t106::ManagerHold hold;
-    t104::Rol104 r{
-        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs}};
     if (when == escalation::during_the_flush) {
         r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
     }

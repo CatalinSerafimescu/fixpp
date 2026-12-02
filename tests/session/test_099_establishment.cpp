@@ -761,21 +761,5 @@ TEST(W5RejectCannotGoOutS3, Initiator_TheErrorReturns) {
     EXPECT_EQ(short_form(run.ending), "- | Disc | k | app=0 adm=0");
 }
 
-// S3's initiator block with no clock: Session::open() resolves the clock and does not require one,
-// so a directly constructed session can have none. `LS-e`'s ending, with an empty SendingTime.
-TEST(W5NoClock, InitiatorS3_RefusesAndStampsNothing) {
-    RigOptions o;
-    o.validate = true;
-    o.role = session_role::initiator;
-    Rig r{shape_fixture(Shape::T), std::move(o)};
-    r.engine.clock = nullptr;
-    const auto setup = r.open();
-    ASSERT_FALSE(setup.has_value()) << setup.value_or("");
-    const Ending e = r.deliver(input("Logon 1137=99").make(r.peer_ctx(1)));
-    EXPECT_EQ(short_form(e), "R 5/1137 A 45=1 | Disc | k | app=0 adm=0");
-    ASSERT_EQ(e.out.size(), 1U);
-    EXPECT_TRUE(tag_value(e.out[0], 52).empty()) << tag_value(e.out[0], 52);
-}
-
 }  // namespace
 }  // namespace fixpp::session::test099

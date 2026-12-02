@@ -936,22 +936,6 @@ TEST(GapDeadlineOff, HeartBtIntZero_FrameLongAfterTheGapOpenedIsIgnored) {
     EXPECT_TRUE(s.resend_outstanding());
 }
 
-// A Session with no clock: no deadline. The Scene's own clock moves, and the session
-// cannot read it.
-TEST(GapDeadlineOff, NoClock_FrameAboveNextNumInIsIgnored) {
-    Scene s{Options{.with_clock = false}};
-    const Gap g = open_gap(s);
-    ASSERT_NE(g.n, 0U);
-    for (int i = 1; i <= 3; ++i) {
-        s.pass(10 * kGapBound);
-        const auto mark = s.sent.size();
-        (void)s.feed(s.order(g.n + kGapWidth + i));
-        ASSERT_TRUE(still_waiting(s, g, "frame " + std::to_string(i) + " above NextNumIn"));
-        EXPECT_EQ(s.sent.size(), mark) << "the session wrote " << s.written(mark);
-    }
-    EXPECT_TRUE(s.resend_outstanding());
-}
-
 // A negative HeartBtInt: no deadline, and no assertion where assertions are compiled in.
 // It is read on the function that computes the bound, not on a session: with a negative
 // interval run_liveness_loop's deadlines are already past, so the loop ends the session

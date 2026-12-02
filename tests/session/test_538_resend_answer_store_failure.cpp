@@ -28,7 +28,7 @@
 // file reads carries MsgSeqNum(34)=0 (SC-003, test_103_support.hpp's no_frame_carries_34_zero).
 //
 // The unbuildable-replay control of D-538-4's row "class 1 controls" is an existing
-// cell, ResendAnswerReplayTest.Replay_NoClockAndNoStoredSendingTime_SlotIsGapFilled
+// cell, ResendAnswerReplayTest.Replay_StoredTagAbove65535_SlotIsGapFilled
 // (test_resend_answer_field_order.cpp); it is not copied here.
 
 #include <gtest/gtest.h>
