@@ -2,7 +2,8 @@
 // tests/wire/test_w2_validator_group_registration.cpp — W2 (fixpp#666, D-666-1): the validator's
 // Step-3 group walk asks the read's resolver, `table_view::wire_group_resolve`, for registration
 // and the definition at every level (design note .specify/665-736-group-context.md §5.3, §5.5
-// items 1, 2, 3 and 6; the cell ledger §11.2 classes each cell and names its base).
+// items 1, 2, 3 and 6; the cell ledger §11.2 classes each cell and names its base). D-666-2, the
+// wrong-level ending (§5.4): §5.5 items 4, 5 and 9.
 //
 // Each cell builds a custom table (an inline builder call, or
 // tests/support/divergent_dicts_100.hpp's dictionary text), parses one frame with that table and
@@ -12,23 +13,34 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fixpp/core/error.hpp>
 #include <fixpp/dict/dictionary.hpp>
+#include <fixpp/dict/load_any.hpp>
 #include <fixpp/dict/orchestra_loader.hpp>
 #include <fixpp/dict/table_view.hpp>
 #include <fixpp/dict/xml_loader.hpp>
 #include <fixpp/wire/offset_table.hpp>
 #include <fixpp/wire/parser.hpp>
+#include <fixpp/wire/reject_reason_map.hpp>
 #include <fixpp/wire/validator.hpp>
+#include <fstream>
+#include <iostream>
+#include <memory>
 #include <memory_resource>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <span>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -456,6 +468,780 @@ TEST(W2ValidatorGroupRegistration, RequiredFromSectionRecord_MissingMemberNamed)
                   "58=t\x01")
                   .first,
               (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 634}));
+}
+
+// ── §5.5 items 4, 5 and 9: D-666-2, the wrong-level ending ───────────────────────────────────────
+// Shipped dictionaries are read from FIXPP_DICT_DATA_DIR. Frames carry the message's required
+// fields, each with a value its type and enum domain accept, so Steps 1 and 2 pass and the verdict
+// under test is Step 3's.
+
+std::pmr::memory_resource* shipped_resource() {
+    // Never destroyed, so it outlives every cached dictionary.
+    static auto* const mr = new std::pmr::monotonic_buffer_resource;
+    return mr;
+}
+dd::Dictionary const& shipped(char const* file) {
+    static std::vector<std::pair<std::string, std::unique_ptr<dd::Dictionary const>>> cache;
+    for (auto const& [name, d] : cache) {
+        if (name == file) {
+            return *d;
+        }
+    }
+    cache.emplace_back(file,
+                       std::make_unique<dd::Dictionary const>(dd::load_any(
+                           std::filesystem::path{FIXPP_DICT_DATA_DIR} / file, shipped_resource())));
+    return *cache.back().second;
+}
+
+// Every file of dictionaries/ a loader reads (tests/dictionary/test_099_fixt_framing_table_view.cpp
+// keeps the same rows and fails when the directory gains one).
+constexpr std::array<char const*, 10> kShippedFiles{
+    "FIX40.xml", "FIX41.xml",    "FIX42.xml",    "FIX43.xml",  "FIX44.xml",
+    "FIX50.xml", "FIX50SP1.xml", "FIX50SP2.xml", "FIXT11.xml", "orchestra/OrchestraFIXLatest.xml"};
+
+// A value Step 1 accepts for 'tag' on 'tv': an enumerated field its first declared code ("0" for
+// a count tag whose domain holds it); otherwise a count tag anywhere gets 0, so that it opens no
+// instance, and any other field a value of its structural type.
+std::string value_for(dd::Dictionary const& d, dd::table_view const& tv, std::uint16_t tag) {
+    if (auto const codes = d.enum_values(tag); !codes.empty()) {
+        if (tv.count_tag_anywhere(tag) &&
+            std::ranges::any_of(codes, [](auto const& c) { return c.value == "0"; })) {
+            return "0";
+        }
+        return std::string{codes.front().value};
+    }
+    if (tv.count_tag_anywhere(tag)) {
+        return "0";
+    }
+    switch (tv.field_type_of_with_framing(tag)) {
+        case dd::field_type::Int:
+        case dd::field_type::Float:
+        case dd::field_type::Length:
+            return "1";
+        case dd::field_type::Char:
+            return "Y";
+        default:
+            return "x";
+    }
+}
+
+// The validator's verdict for a whole frame 'fields' (8, 9 and 10 added), parsed and validated
+// with 'tv' and, when non-null, 'envelope'.
+Verdict validate_fields(dictionary_driven_validator const& v, dd::table_view const* envelope,
+                        std::string const& begin_string,
+                        std::vector<std::pair<std::uint16_t, std::string>> const& fields) {
+    std::string body;
+    for (auto const& [t, v] : fields) {
+        body += std::to_string(t) + "=" + v + "\x01";
+    }
+    std::string const pre =
+        "8=" + begin_string + "\x01" + "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned sum = 0;
+    for (unsigned char const c : pre) {
+        sum += c;
+    }
+    std::string chk = std::to_string(sum % 256U);
+    chk.insert(0, 3 - chk.size(), '0');
+    std::string const full = pre + "10=" + chk + "\x01";
+    std::vector<std::byte> buf(full.size());
+    std::memcpy(buf.data(), full.data(), full.size());
+
+    static std::vector<std::byte> stack(std::size_t{1} << 16U);
+    std::pmr::monotonic_buffer_resource arena{stack.data(), stack.size(),
+                                              std::pmr::null_memory_resource()};
+    Verdict out;
+    auto fv = fixpp::wire::test::make_frame_view(buf);
+    if (!fv.has_value()) {
+        out.err = fv.error();
+        return out;
+    }
+    Parser<access_mode::Index> parser{v.table()};
+    auto mv = parser.parse(*fv, &arena);
+    if (!mv.has_value()) {
+        out.err = mv.error();
+        return out;
+    }
+    auto const r = v.validate(*mv, &arena, &out.ref_tag, envelope);
+    out.ok = r.has_value();
+    if (!r) {
+        out.err = r.error();
+    }
+    return out;
+}
+
+// The message's required fields (8, 9, 10 and 35 excluded: the frame writes them), with 35 first,
+// minus 'skip'. A Length field brings its Data field, and a Data field its Length field first.
+std::vector<std::pair<std::uint16_t, std::string>> required_skeleton(
+    dd::Dictionary const& d, dd::table_view const& tv, std::string_view mt,
+    std::vector<std::uint16_t> const& skip = {}) {
+    std::vector<std::pair<std::uint16_t, std::string>> out{{35, std::string{mt}}};
+    auto const emitted = [&out](std::uint16_t t) {
+        return std::ranges::any_of(out, [t](auto const& f) { return f.first == t; });
+    };
+    for (auto const t : tv.required_fields(mt)) {
+        if (t == 8 || t == 9 || t == 10 || t == 35 || std::ranges::find(skip, t) != skip.end() ||
+            emitted(t)) {
+            continue;
+        }
+        if (auto const len = tv.data_pair_length_tag(t); len != 0 && !emitted(len)) {
+            out.emplace_back(len, "1");
+        }
+        out.emplace_back(t, value_for(d, tv, t));
+        if (auto const data = tv.length_pair_data_tag(t); data != 0 && !emitted(data)) {
+            out.back().second = "1";
+            out.emplace_back(data, "x");
+        }
+    }
+    return out;
+}
+
+std::string begin_string_for(dd::Dictionary const& d, dd::table_view const& tv) {
+    if (auto const codes = d.enum_values(8); !codes.empty()) {
+        return std::string{codes.front().value};
+    }
+    (void)tv;
+    return "FIX.4.4";
+}
+
+// The reason the session reply carries for a verdict (wire_error_to_session_reject_reason).
+int reason_of(Verdict const& v) {
+    return v.err ? fixpp::wire::wire_error_to_session_reject_reason(*v.err) : -1;
+}
+
+// ── §5.5 item 4: the endings, FIX 4.4 D ──────────────────────────────────────────────────────────
+// D's required fields first, then the snippet. 802 (NoPartySubIDs) is registered only under 453
+// (NoPartyIDs); 457 (NoUnderlyingSecurityAltID) only inside 711 (NoUnderlyings), and is not a 453
+// member.
+Verdict fix44_d_with(std::vector<std::pair<std::uint16_t, std::string>> const& snippet) {
+    auto const& d = shipped("FIX44.xml");
+    static dd::table_view const tv = d.as_table_view();
+    static dictionary_driven_validator const v{tv};
+    auto fields = required_skeleton(d, tv, "D");
+    fields.insert(fields.end(), snippet.begin(), snippet.end());
+    return validate_fields(v, nullptr, begin_string_for(d, tv), fields);
+}
+
+TEST(W2ValidatorGroupRegistration, Item4_Control_FIX44DSkeletonValidates) {
+    EXPECT_EQ(fix44_d_with({}), kPass) << "D's required fields alone";
+}
+TEST(W2ValidatorGroupRegistration, Item4_NoPartySubIDsAtTheRoot_UnexpectedTag802) {
+    auto const v = fix44_d_with({{802, "2"}, {523, "x"}});
+    EXPECT_EQ(v, (Verdict{.ok = false, .err = error::wire_unexpected_tag, .ref_tag = 802}));
+    EXPECT_EQ(reason_of(v), 2);
+}
+TEST(W2ValidatorGroupRegistration,
+     Item4_NoUnderlyingSecurityAltIDAfterACompleteParty_Unexpected457) {
+    auto const v = fix44_d_with({{453, "1"}, {448, "a"}, {457, "1"}, {458, "x"}});
+    EXPECT_EQ(v, (Verdict{.ok = false, .err = error::wire_unexpected_tag, .ref_tag = 457}));
+    EXPECT_EQ(reason_of(v), 2);
+}
+TEST(W2ValidatorGroupRegistration, Item4_Control_CountNotMetReportsTheDelimiter) {
+    auto const v = fix44_d_with({{453, "2"}, {448, "a"}, {457, "1"}, {458, "x"}});
+    EXPECT_EQ(v, (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 448}));
+    EXPECT_EQ(reason_of(v), 1);
+}
+TEST(W2ValidatorGroupRegistration, Item4_Control_RegisteredRootGroup) {
+    EXPECT_EQ(fix44_d_with({{453, "1"}, {448, "a"}}), kPass);
+}
+TEST(W2ValidatorGroupRegistration, Item4_Control_RegisteredNestedGroup) {
+    EXPECT_EQ(fix44_d_with({{453, "1"}, {448, "a"}, {802, "1"}, {523, "x"}}), kPass);
+}
+
+// ── §5.5 item 9: a hand-built table that fills no root-scalar store ──────────────────────────────
+// 601 is registered only under (M, [600]) by context and is valid for M; at M's root it is neither
+// registered nor declared a root scalar, so it is refused.
+dd::table_view_builder context_only_count_tag_builder() {
+    std::vector<std::uint16_t> const under_600{600};
+    dd::table_view_builder b;
+    for (std::uint16_t const t : {8, 9, 10, 35, 58, 600, 601, 610, 620}) {
+        b.add_valid("M", t);
+    }
+    b.set_group_first_ctx("M", {}, 600, 610)
+        .add_group_member_ctx("M", {}, 600, 601)
+        .set_group_first_ctx("M", under_600, 601, 620);
+    return b;
+}
+TEST(W2ValidatorGroupRegistration, Item9_ContextOnlyCountTagAtAnUnregisteredRoot_FailsClosed) {
+    auto b = context_only_count_tag_builder();
+    auto const tv = std::move(b).build();
+    ASSERT_FALSE(tv.wire_group_resolve("M", {}, 601).registered) << "premise: not at M's root";
+    ASSERT_TRUE(tv.count_tag_anywhere(601)) << "premise: a count tag somewhere";
+    EXPECT_EQ(run(tv,
+                  "35=M\x01"
+                  "601=1\x01"
+                  "620=x\x01"
+                  "58=t\x01")
+                  .first,
+              (Verdict{.ok = false, .err = error::wire_unexpected_tag, .ref_tag = 601}));
+}
+
+// ── §5.5 item 5: the agreement sweep ─────────────────────────────────────────────────────────────
+// For every shipped dictionary, table form and message: every count tag the message declares (and,
+// on a form with a framing surface, every framing count tag; under an envelope, every tag the
+// envelope admits that the table knows as a count tag) is placed at the root, and every count tag
+// a registered group's definition names is placed inside one instance of that group, at every
+// level the walk reaches. The verdict D-666-2's order predicts is computed from the table's
+// resolver, bits and root-scalar store (and, under an envelope, from the envelope's header test and
+// is_route_answered_header_tag, written out here), then the frame is validated:
+//   a group: count 1 with one instance passes, count 2 with one instance reports its delimiter;
+//   a plain field: count 2 with no instance passes;
+//   step 4 (root only): wire_unexpected_tag naming the tag.
+namespace sweep {
+
+// The root-scalar probe where the table has one; a table without the store answers "not a root
+// scalar" (R-W2-14's answer for a table that states none).
+template <class Table>
+bool root_scalar(Table const& tv, std::string_view mt, std::uint16_t t) {
+    if constexpr (requires { tv.is_root_scalar(mt, t); }) {
+        return tv.is_root_scalar(mt, t);
+    } else {
+        return false;
+    }
+}
+
+enum class walk { resolver, base };
+enum class kind { group, plain, unexpected };
+
+struct def {
+    std::uint16_t delimiter = 0;
+    std::vector<std::uint16_t> members;
+    std::vector<std::uint16_t> required;
+};
+
+struct prediction {
+    kind k = kind::plain;
+    walk mode = walk::resolver;  // the walk the group's own levels take
+    def d;
+    bool step3 = false;  // decided by the root-scalar step
+};
+prediction plain_field(bool step3 = false) {
+    prediction p;
+    p.step3 = step3;
+    return p;
+}
+prediction refused() {
+    prediction p;
+    p.k = kind::unexpected;
+    return p;
+}
+
+def resolver_def(dd::table_view const& tv, std::string_view mt, std::span<std::uint16_t const> p,
+                 std::uint16_t t) {
+    auto const r = tv.wire_group_resolve(mt, p, t);
+    return {.delimiter = r.delimiter,
+            .members = {r.members.begin(), r.members.end()},
+            .required = {r.required.begin(), r.required.end()}};
+}
+def base_def(dd::table_view const& tv, std::string_view mt, std::span<std::uint16_t const> p,
+             std::uint16_t t) {
+    auto const m = tv.group_member_tags(mt, p, t);
+    auto const r = tv.group_required_members(mt, p, t);
+    return {.delimiter = tv.group_first_field(mt, p, t),
+            .members = {m.begin(), m.end()},
+            .required = {r.begin(), r.end()}};
+}
+
+// The base-verdict step: the base gate, then the base walk.
+prediction base_verdict(dd::table_view const& tv, std::string_view mt,
+                        std::span<std::uint16_t const> p, std::uint16_t t) {
+    if (tv.group_first_field(mt, p, t) == 0) {
+        return plain_field();
+    }
+    return {.k = kind::group, .mode = walk::base, .d = base_def(tv, mt, p, t)};
+}
+
+prediction predict_root(dd::table_view const& tv, dd::table_view const* envelope,
+                        std::string_view mt, std::uint16_t t) {
+    std::span<std::uint16_t const> const root{};
+    if (tv.wire_group_resolve(mt, root, t).registered) {  // step 1
+        auto d = resolver_def(tv, mt, root, t);
+        if (d.members.empty()) {
+            return plain_field();  // consumed as "present, zero instances"
+        }
+        return {.k = kind::group, .mode = walk::resolver, .d = std::move(d)};
+    }
+    if (tv.is_fixt_framing_tag(t) && dd::table_view_test_access::group_bit(tv, t)) {  // 1b
+        return base_verdict(tv, mt, root, t);
+    }
+    if (!tv.count_tag_anywhere(t)) {  // step 2
+        return plain_field();
+    }
+    if (envelope != nullptr && envelope->is_header_tag(t) &&
+        !(t == 35 || t == 1128 || t == 1129 || t == 1156)) {  // 2b
+        return base_verdict(tv, mt, root, t);
+    }
+    if (root_scalar(tv, mt, t)) {  // step 3
+        return plain_field(true);
+    }
+    return refused();  // step 4
+}
+
+prediction predict_member(dd::table_view const& tv, walk mode, std::string_view mt,
+                          std::span<std::uint16_t const> child_path, std::uint16_t t) {
+    if (mode == walk::base) {
+        return base_verdict(tv, mt, child_path, t);
+    }
+    if (!tv.wire_group_resolve(mt, child_path, t).registered) {
+        return plain_field();
+    }
+    auto d = resolver_def(tv, mt, child_path, t);
+    if (d.members.empty()) {
+        return plain_field();
+    }
+    return {.k = kind::group, .mode = walk::resolver, .d = std::move(d)};
+}
+
+using field_list = std::vector<std::pair<std::uint16_t, std::string>>;
+
+// Builds a frame and marks one in which the walk would take a field into an instance it was not
+// written in: a field written at depth e must not be a member of a group at depth >= e whose
+// instance is still open.
+class frame_writer {
+public:
+    frame_writer(dd::Dictionary const& d, dd::table_view const& tv, std::string_view mt)
+        : d_{d}, tv_{tv}, mt_{mt} {}
+
+    void scalar(std::uint16_t t, std::string v, std::size_t depth) {
+        close_to(t, depth);
+        fields_.emplace_back(t, std::move(v));
+    }
+    // A Length field brings its Data field, a Data field its Length field first.
+    void value(std::uint16_t t, std::size_t depth) {
+        if (auto const len = tv_.data_pair_length_tag(t); len != 0) {
+            scalar(len, "1", depth);
+        }
+        if (auto const data = tv_.length_pair_data_tag(t); data != 0) {
+            scalar(t, "1", depth);
+            scalar(data, "x", depth);
+            return;
+        }
+        auto v = value_for(d_, tv_, t);
+        if (v != "0" && tv_.count_tag_anywhere(t)) {
+            // A count tag whose domain has no 0 (NoSides): one instance per the count, if the
+            // level registers it.
+            std::span<std::uint16_t const> const path{path_.data(), std::min(depth, path_.size())};
+            if (auto const r = tv_.wire_group_resolve(mt_, path, t);
+                r.registered && !r.members.empty()) {
+                def const gd{.delimiter = r.delimiter,
+                             .members = {r.members.begin(), r.members.end()},
+                             .required = {r.required.begin(), r.required.end()}};
+                if (v != "1") {
+                    ambiguous_ = true;  // more than one instance: not written
+                }
+                open_group(t, std::move(v), gd, 0, depth, false);
+                return;
+            }
+        }
+        scalar(t, std::move(v), depth);
+    }
+    // One instance of the group 't' at 'depth': its count, its delimiter and its required members
+    // other than 'inner', which the caller writes next. When 'inner' takes the delimiter's place,
+    // the required members wait for finish(), so they follow everything written inside 'inner'.
+    void open_group(std::uint16_t t, std::string count, def const& d, std::uint16_t inner,
+                    std::size_t depth, bool inner_at_delimiter) {
+        scalar(t, std::move(count), depth);
+        open_.push_back({.depth = depth, .members = d.members});
+        path_.resize(std::min(depth, path_.size()));
+        path_.push_back(t);
+        std::vector<std::uint16_t> req;
+        for (auto const m : d.required) {
+            if (m != d.delimiter && m != inner) {
+                req.push_back(m);
+            }
+        }
+        if (inner_at_delimiter) {
+            deferred_.push_back({.depth = depth + 1, .members = std::move(req)});
+            return;
+        }
+        value(d.delimiter, depth + 1);
+        for (auto const m : req) {
+            value(m, depth + 1);
+        }
+    }
+    // The deferred required members, innermost group first.
+    void finish() {
+        while (!deferred_.empty()) {
+            auto const level = std::move(deferred_.back());
+            deferred_.pop_back();
+            for (auto const m : level.members) {
+                value(m, level.depth);
+            }
+        }
+    }
+    [[nodiscard]] bool ambiguous() const { return ambiguous_; }
+    [[nodiscard]] field_list const& fields() const { return fields_; }
+
+private:
+    struct level_t {
+        std::size_t depth;
+        std::vector<std::uint16_t> members;
+    };
+    void close_to(std::uint16_t t, std::size_t depth) {
+        while (!open_.empty() && open_.back().depth >= depth) {
+            if (std::ranges::find(open_.back().members, t) != open_.back().members.end()) {
+                ambiguous_ = true;
+            }
+            open_.pop_back();
+        }
+    }
+    dd::Dictionary const& d_;
+    dd::table_view const& tv_;
+    std::string_view mt_;
+    field_list fields_;
+    std::vector<level_t> open_;
+    std::vector<std::uint16_t> path_;
+    std::vector<level_t> deferred_;
+    bool ambiguous_ = false;
+};
+
+// The message's required fields other than 8, 9, 10, 35 and 'skip', each once (35 is written
+// first by the caller).
+void write_required(frame_writer& w, dd::table_view const& tv, std::string_view mt,
+                    std::vector<std::uint16_t> const& skip) {
+    std::set<std::uint16_t> seen{8, 9, 10, 35};
+    seen.insert(skip.begin(), skip.end());
+    for (auto const t : tv.required_fields(mt)) {
+        if (!seen.insert(t).second) {
+            continue;
+        }
+        if (auto const partner = tv.length_pair_data_tag(t); partner != 0) {
+            seen.insert(partner);
+        }
+        if (auto const partner = tv.data_pair_length_tag(t); partner != 0) {
+            seen.insert(partner);
+        }
+        w.value(t, 0);
+    }
+}
+
+// One enclosing group of the level under test.
+struct link {
+    std::uint16_t no_tag;
+    def d;
+};
+
+struct result_counts {
+    std::size_t examined = 0;
+    std::size_t step3 = 0;
+    std::size_t unexpected = 0;
+    std::size_t base_walks = 0;
+    std::size_t ambiguous = 0;
+    std::size_t skeleton_failures = 0;
+    std::vector<std::string> mismatches;
+};
+
+struct context {
+    dd::Dictionary const& d;
+    dd::table_view const& tv;
+    dictionary_driven_validator const& v;
+    dd::table_view const* envelope;
+    std::string begin_string;
+    std::string label;
+    result_counts& counts;
+};
+
+// Writes the frame for 't' under 'chain' with count 'count', then validates it.
+Verdict write_and_validate(context const& c, std::string_view mt, std::vector<link> const& chain,
+                           std::uint16_t t, prediction const& p, std::string const& count,
+                           bool& ambiguous) {
+    std::vector<std::uint16_t> skip{t};
+    if (!chain.empty()) {
+        skip.push_back(chain.front().no_tag);
+    }
+    // The required root fields first; where the walk would take the subject into one of their
+    // instances, after the subject instead.
+    for (bool const required_first : {true, false}) {
+        frame_writer w{c.d, c.tv, mt};
+        w.scalar(35, std::string{mt}, 0);
+        if (required_first) {
+            write_required(w, c.tv, mt, skip);
+        }
+        for (std::size_t i = 0; i < chain.size(); ++i) {
+            std::uint16_t const inner = i + 1 < chain.size() ? chain[i + 1].no_tag : t;
+            w.open_group(chain[i].no_tag, "1", chain[i].d, inner, i, chain[i].d.delimiter == inner);
+        }
+        if (p.k == kind::group) {
+            w.open_group(t, count, p.d, 0, chain.size(), false);
+        } else {
+            w.scalar(t, count, chain.size());
+        }
+        w.finish();
+        if (!required_first) {
+            write_required(w, c.tv, mt, skip);
+            w.finish();
+        }
+        if (!w.ambiguous()) {
+            ambiguous = false;
+            return validate_fields(c.v, c.envelope, c.begin_string, w.fields());
+        }
+    }
+    ambiguous = true;
+    return {};
+}
+
+std::string describe(context const& c, std::string_view mt, std::vector<link> const& chain,
+                     std::uint16_t t) {
+    std::string s = c.label + " " + std::string{mt} + " [";
+    for (auto const& l : chain) {
+        s += std::to_string(l.no_tag) + ".";
+    }
+    return s + "] " + std::to_string(t);
+}
+
+void check(context const& c, std::string_view mt, std::vector<link> const& chain, std::uint16_t t,
+           prediction const& p) {
+    ++c.counts.examined;
+    c.counts.step3 += p.step3 ? 1U : 0U;
+    c.counts.unexpected += p.k == kind::unexpected ? 1U : 0U;
+    c.counts.base_walks += p.k == kind::group && p.mode == walk::base ? 1U : 0U;
+    auto const fail = [&](char const* what, Verdict const& got, Verdict const& want) {
+        std::ostringstream os;
+        os << describe(c, mt, chain, t) << " " << what << ": got " << got << ", predicted " << want;
+        c.counts.mismatches.push_back(os.str());
+    };
+    bool amb = false;
+    switch (p.k) {
+        case kind::group: {
+            auto const one = write_and_validate(c, mt, chain, t, p, "1", amb);
+            if (amb) {
+                ++c.counts.ambiguous;
+                return;
+            }
+            if (!(one == kPass)) {
+                fail("group, count 1", one, kPass);
+            }
+            Verdict const want{
+                .ok = false, .err = error::wire_required_field_missing, .ref_tag = p.d.delimiter};
+            auto const two = write_and_validate(c, mt, chain, t, p, "2", amb);
+            if (!(two == want)) {
+                fail("group, count 2", two, want);
+            }
+            break;
+        }
+        case kind::plain: {
+            auto const got = write_and_validate(c, mt, chain, t, p, "2", amb);
+            if (amb) {
+                ++c.counts.ambiguous;
+                return;
+            }
+            if (!(got == kPass)) {
+                fail("plain field", got, kPass);
+            }
+            break;
+        }
+        case kind::unexpected: {
+            Verdict const want{.ok = false, .err = error::wire_unexpected_tag, .ref_tag = t};
+            auto const got = write_and_validate(c, mt, chain, t, p, "1", amb);
+            if (amb) {
+                ++c.counts.ambiguous;
+                return;
+            }
+            if (!(got == want)) {
+                fail("step 4", got, want);
+            }
+            break;
+        }
+    }
+}
+
+// The members of a group's definition that are count tags somewhere, each checked at the level
+// below 'chain', and each group among them walked one level further.
+void descend(context const& c, std::string_view mt, std::vector<link>& chain, walk mode) {
+    if (chain.size() >= dd::kMaxGroupContextDepth) {
+        return;
+    }
+    std::vector<std::uint16_t> path;
+    for (auto const& l : chain) {
+        path.push_back(l.no_tag);
+    }
+    auto const members = chain.back().d.members;
+    for (auto const m : members) {
+        if (!c.tv.count_tag_anywhere(m) || m == 8 || m == 9 || m == 10 || m == 35) {
+            continue;
+        }
+        auto const p = predict_member(c.tv, mode, mt, path, m);
+        check(c, mt, chain, m, p);
+        if (p.k == kind::group &&
+            std::ranges::none_of(chain, [m](auto const& l) { return l.no_tag == m; })) {
+            chain.push_back({.no_tag = m, .d = p.d});
+            descend(c, mt, chain, p.mode);
+            chain.pop_back();
+        }
+    }
+}
+
+// The root population of 'mt' on 'c'.
+std::vector<std::uint16_t> root_population(context const& c, std::string_view mt) {
+    std::set<std::uint16_t> tags;
+    for (auto const& fr : c.d.message_fields(mt)) {
+        if (fr.rule != dd::field_presence::NotDeclared && c.tv.count_tag_anywhere(fr.tag)) {
+            tags.insert(fr.tag);
+        }
+    }
+    for (auto const t : dd::table_view_test_access::fixt_framing_tags(c.tv)) {
+        if (dd::table_view_test_access::group_bit(c.tv, t)) {
+            tags.insert(t);
+        }
+    }
+    if (c.envelope != nullptr) {
+        auto const& words = dd::table_view_test_access::header_bits(*c.envelope);
+        for (std::size_t w = 0; w < words.size(); ++w) {
+            for (std::size_t b = 0; b < 64; ++b) {
+                auto const t = static_cast<std::uint16_t>(w * 64 + b);
+                if (((words[w] >> b) & 1U) != 0U && c.envelope->is_header_tag(t) &&
+                    !(t == 35 || t == 1128 || t == 1129 || t == 1156) &&
+                    c.tv.count_tag_anywhere(t)) {
+                    tags.insert(t);
+                }
+            }
+        }
+    }
+    for (auto const t : {8, 9, 10, 35}) {
+        tags.erase(static_cast<std::uint16_t>(t));
+    }
+    return {tags.begin(), tags.end()};
+}
+
+void sweep_table(context const& c) {
+    for (auto const& msg : c.d.messages()) {
+        std::string_view const mt = msg.msg_type;
+        // The skeleton alone must validate, or every reading below is about Steps 1 and 2.
+        frame_writer w{c.d, c.tv, mt};
+        w.scalar(35, std::string{mt}, 0);
+        write_required(w, c.tv, mt, {});
+        w.finish();
+        auto const skeleton = validate_fields(c.v, c.envelope, c.begin_string, w.fields());
+        if (w.ambiguous() || !(skeleton == kPass)) {
+            ++c.counts.skeleton_failures;
+            std::ostringstream os;
+            os << c.label << " " << mt << " skeleton: " << skeleton;
+            c.counts.mismatches.push_back(os.str());
+            continue;
+        }
+        for (auto const t : root_population(c, mt)) {
+            auto const p = predict_root(c.tv, c.envelope, mt, t);
+            std::vector<link> chain;
+            check(c, mt, chain, t, p);
+            if (p.k == kind::group) {
+                chain.push_back({.no_tag = t, .d = p.d});
+                descend(c, mt, chain, p.mode);
+            }
+        }
+    }
+}
+
+// Reports every (dictionary, form) count and the first mismatches; fails on any mismatch, on a
+// run that examined nothing, and when the known positive was not examined.
+void report(char const* arm, std::vector<std::pair<std::string, result_counts>> const& runs) {
+    std::size_t total = 0;
+    std::size_t mismatches = 0;
+    std::size_t shown = 0;
+    for (auto const& [label, r] : runs) {
+        std::cout << "[sweep " << arm << "] " << label << ": examined=" << r.examined
+                  << " step3=" << r.step3 << " step4=" << r.unexpected
+                  << " base_walks=" << r.base_walks << " ambiguous_skipped=" << r.ambiguous
+                  << " skeleton_failures=" << r.skeleton_failures
+                  << " mismatches=" << r.mismatches.size() << "\n";
+        EXPECT_GT(r.examined, 0U) << arm << " " << label << " examined nothing";
+        total += r.examined;
+        mismatches += r.mismatches.size();
+        for (auto const& m : r.mismatches) {
+            if (shown++ < 40) {
+                std::cout << "[sweep " << arm << "] MISMATCH " << m << "\n";
+            }
+        }
+    }
+    std::cout << "[sweep " << arm << "] total examined=" << total << " mismatches=" << mismatches
+              << "\n";
+    // FIXPP_W2_SWEEP_DUMP=<dir>: every mismatch of the arm, one per line, in <dir>/<arm>.txt.
+    if (char const* dir = std::getenv("FIXPP_W2_SWEEP_DUMP")) {
+        std::ofstream out{std::filesystem::path{dir} / (std::string{arm} + ".txt")};
+        for (auto const& [label, r] : runs) {
+            for (auto const& m : r.mismatches) {
+                out << m << "\n";
+            }
+        }
+    }
+    EXPECT_EQ(mismatches, 0U) << arm << ": see the [sweep] lines";
+}
+
+}  // namespace sweep
+
+// The plain form of every shipped dictionary. Known positive: FIX 4.4 D, NoPartySubIDs (802) at the
+// root is a step-4 case.
+TEST(W2ValidatorGroupRegistration, Item5_AgreementSweep_PlainForm) {
+    auto const& d44 = shipped("FIX44.xml");
+    auto const tv44 = d44.as_table_view();
+    ASSERT_EQ(sweep::predict_root(tv44, nullptr, "D", 802).k, sweep::kind::unexpected)
+        << "known positive: 802 at D's root is predicted refused";
+    std::vector<std::pair<std::string, sweep::result_counts>> runs;
+    for (auto const* file : kShippedFiles) {
+        auto const& d = shipped(file);
+        auto const tv = d.as_table_view();
+        dictionary_driven_validator const v{tv};
+        runs.emplace_back(std::string{file} + " as_table_view()", sweep::result_counts{});
+        sweep::sweep_table({.d = d,
+                            .tv = tv,
+                            .v = v,
+                            .envelope = nullptr,
+                            .begin_string = begin_string_for(d, tv),
+                            .label = runs.back().first,
+                            .counts = runs.back().second});
+    }
+    sweep::report("plain", runs);
+}
+
+// The two route forms of every shipped dictionary (§0 recipe 6's other forms).
+TEST(W2ValidatorGroupRegistration, Item5_AgreementSweep_RouteForms) {
+    auto const pairs = dd::header_length_pairs(shipped("FIXT11.xml"));
+    std::vector<std::pair<std::string, sweep::result_counts>> runs;
+    for (auto const* file : kShippedFiles) {
+        auto const& d = shipped(file);
+        for (bool const with_pairs : {false, true}) {
+            auto const tv = with_pairs ? d.as_table_view(dd::fixt_framing, pairs)
+                                       : d.as_table_view(dd::fixt_framing);
+            dictionary_driven_validator const v{tv};
+            runs.emplace_back(
+                std::string{file} + (with_pairs ? " as_table_view(fixt_framing, pairs)"
+                                                : " as_table_view(fixt_framing)"),
+                sweep::result_counts{});
+            sweep::sweep_table({.d = d,
+                                .tv = tv,
+                                .v = v,
+                                .envelope = nullptr,
+                                .begin_string = begin_string_for(d, tv),
+                                .label = runs.back().first,
+                                .counts = runs.back().second});
+        }
+    }
+    sweep::report("route", runs);
+}
+
+// The route form of every shipped application dictionary, validated with the shipped FIXT11 table
+// as the envelope, as a FIXT session validates an application frame.
+TEST(W2ValidatorGroupRegistration, Item5_AgreementSweep_Enveloped) {
+    auto const& fixt = shipped("FIXT11.xml");
+    auto const envelope = fixt.as_table_view();
+    auto const pairs = dd::header_length_pairs(fixt);
+    std::vector<std::pair<std::string, sweep::result_counts>> runs;
+    for (auto const* file : kShippedFiles) {
+        if (std::string_view{file} == "FIXT11.xml") {
+            continue;
+        }
+        auto const& d = shipped(file);
+        auto const tv = d.as_table_view(dd::fixt_framing, pairs);
+        dictionary_driven_validator const v{tv};
+        runs.emplace_back(std::string{file} + " route form, FIXT11 envelope",
+                          sweep::result_counts{});
+        sweep::sweep_table({.d = d,
+                            .tv = tv,
+                            .v = v,
+                            .envelope = &envelope,
+                            .begin_string = begin_string_for(fixt, envelope),
+                            .label = runs.back().first,
+                            .counts = runs.back().second});
+    }
+    sweep::report("enveloped", runs);
 }
 
 }  // namespace

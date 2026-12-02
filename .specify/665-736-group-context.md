@@ -1885,6 +1885,7 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §5.5 item 3 as first written (`Item3_Control_DivergentAHeaderGroupAtDeclaredMessageXml`, `…Orchestra`: research D9's (A) at its declared message; P5's D-665-1 registers M's key in `group_ctx_`, which the base reads first) | control | P9's fix | — |
 | §5.5 item 4's 802-at-root and `457` cells | RED | P10a's fix (108 merged at P8) | the verdicts its text names as the base's (before 108) |
 | §5.5 item 4's count-not-met and registered-group cells | control | P10a's fix | the same verdicts |
+| §5.5 item 4's skeleton (`Item4_Control_FIX44DSkeletonValidates`: D's required fields alone, the frame every item-4 cell extends; added at P10a) | control | P10a's fix | passes |
 | §5.5 item 5's main sweep and every-form runs | RED (FIX 4.4 `D` / 802) | P10a's fix (D-666-1, P9, already in: it predicts both decisions' verdicts) | RED at FIX 4.4 `D` / 802 |
 | §5.5 item 5's enveloped arm, FIX 5.0* half | RED | P10a's fix | — |
 | §5.5 item 5's enveloped arm, 627 half | pin (for step 2b's removal; item 10 is the witness) | P10b's fix | — |
