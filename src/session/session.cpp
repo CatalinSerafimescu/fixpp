@@ -7511,6 +7511,29 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_gap_fi
         auto p_r = co_await persist_inbound_advance_();
         if (!p_r) co_return std::unexpected(p_r.error());
     }
+    // 108 (B65) FR-014 (data-model E-7 "GapFill"; contract C-3.4): with an Application, fromAdmin
+    // once before NewSeqNo(36) is applied; a late parse failure or a throw ends as on the
+    // validation-off branch above. A veto writes the Reject (45 = the GapFill's 34, 372=4, the
+    // veto's mapped reason) and returns: NewSeqNo not applied, the resend state untouched, and
+    // NextNumIn left at the +1 persisted above, where QuickFIX C++ leaves it at the GapFill's own
+    // number (a recorded departure).
+    if (engine_.application != nullptr) {
+        auto cb_r = parse_and_dispatch_(
+            frame, inbound_parse_buffer, route,
+            [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+        if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+            co_return co_await close_on_late_parse_failure_();
+        }
+        if (!cb_r) {
+            if (cb_r.error() == fixpp::core::error::app_callback_threw) {
+                (void)co_await close(close_mode::terminal);
+                co_return std::unexpected(cb_r.error());
+            }
+            co_return co_await emit_session_reject_(
+                parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
+                fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
+        }
+    }
     co_return co_await apply_inbound_sequence_reset(parse_seqnum(hdr.new_seqno),
                                                     parse_seqnum(hdr.msg_seq_num));
 }
