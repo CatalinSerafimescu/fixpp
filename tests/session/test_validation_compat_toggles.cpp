@@ -608,7 +608,8 @@ TEST(ValidationCompatToggles, CompID_KnobOff_AuthzAllowListStillEnforced) {
                       << "CompID_KnobOff_AuthzAllowListStillEnforced/open";
         return;
     }
-    (void)open_fut.get();
+    auto const open_r = open_fut.get();
+    ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
 
     // Inject a peer identity that is NOT on the allow-list.
     fixpp::tls::peer_identity bad_pid;
@@ -692,7 +693,8 @@ TEST(ValidationCompatToggles, CompID_KnobOff_LogonTimeMismatchStillRefused) {
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
         << fixpp::test_support::kWindowMiss << "CompID_KnobOff_LogonTimeMismatchStillRefused";
-    (void)open_fut.get();
+    auto const open_r = open_fut.get();
+    ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
 
     ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::NotConnected)
         << "Precondition: acceptor starts NotConnected before any Logon";
@@ -751,7 +753,7 @@ std::unique_ptr<Fixture> make_acceptor_seqval_off(
         // honest limits.
         return fix;
     }
-    (void)open_fut.get();
+    EXPECT_TRUE(open_fut.get().has_value()) << "make_acceptor_seqval_off: open() failed";
 
     fix->feed(make_logon("FIX.4.4", 1, "CLI", "SRV"));
 
@@ -1045,7 +1047,8 @@ TEST(ValidationCompatToggles, Seq_KnobOff_LogonTimeTooHighStillRefused) {
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
         << fixpp::test_support::kWindowMiss << "Seq_KnobOff_LogonTimeTooHighStillRefused";
-    (void)open_fut.get();
+    auto const open_r = open_fut.get();
+    ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
 
     ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::NotConnected)
         << "Precondition: acceptor starts NotConnected";
@@ -1559,7 +1562,8 @@ TEST(ValidationCompatToggles, SeqnumMax_PreActive_AcceptorLogon_Disconnects) {
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
         << fixpp::test_support::kWindowMiss << "SeqnumMax_PreActive_AcceptorLogon_Disconnects";
-    (void)open_fut.get();
+    auto const open_r = open_fut.get();
+    ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
     ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::NotConnected);
 
     auto& smgr = fixpp::session::session_test_access::seqnum_mgr(*fix->session);

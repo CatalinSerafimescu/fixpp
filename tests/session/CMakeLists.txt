@@ -1631,6 +1631,7 @@ add_executable(live_identity_binding
   test_live_identity_binding.cpp)
 target_link_libraries(live_identity_binding PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   fixpp_tls
   "${FIXPP_TRANSPORT_OPENSSL_SSL_LIB}"

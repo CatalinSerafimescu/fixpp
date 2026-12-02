@@ -441,7 +441,7 @@ std::unique_ptr<Fixture> make_acceptor(std::shared_ptr<MessageStoreFactory> stor
         // then fails loudly on its own state assertion instead.
         return fix;
     }
-    (void)open_fut.get();
+    EXPECT_TRUE(open_fut.get().has_value()) << "make_acceptor: open() failed";
 
     // Feed peer Logon to reach Active.
     fix->feed(make_logon("FIX.4.4", peer_logon_seq, "CLI", "SRV"));
@@ -1167,7 +1167,9 @@ TEST(BehindSide, KnobOn_AdmitsPeerResend_NoFatalDisconnect_Acceptor) {
     ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
         << fixpp::test_support::kWindowMiss
         << "BehindSide.KnobOn_AdmitsPeerResend_NoFatalDisconnect_Acceptor";
-    (void)open_fut.get();
+    auto const open_fut_r = open_fut.get();
+    ASSERT_TRUE(open_fut_r.has_value())
+        << "open() failed: " << static_cast<int>(open_fut_r.error());
 
     // Seed inbound counter to X=2 (simulates: we have seen seq 1, expect 2 next).
     // next_outbound=1 (reply Logon will go at seq=1).
@@ -1481,7 +1483,9 @@ TEST(Suppression, KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh) {
         ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
             << fixpp::test_support::kWindowMiss
             << "Suppression.KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh";
-        (void)open_fut.get();
+        auto const open_fut_r = open_fut.get();
+        ASSERT_TRUE(open_fut_r.has_value())
+            << "open() failed: " << static_cast<int>(open_fut_r.error());
 
         // next_inbound_=2; peer Logon arrives at seq=4 (too-high).
         fixpp::session::seqnum_manager_test_access::set_counters(
@@ -1526,7 +1530,9 @@ TEST(Suppression, KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh) {
         ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix2->ioc, open_fut2, 1s))
             << fixpp::test_support::kWindowMiss
             << "Suppression.KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh";
-        (void)open_fut2.get();
+        auto const open_fut2_r = open_fut2.get();
+        ASSERT_TRUE(open_fut2_r.has_value())
+            << "open() failed: " << static_cast<int>(open_fut2_r.error());
 
         // next_inbound_=2; peer Logon at seq=4 (too-high).
         fixpp::session::seqnum_manager_test_access::set_counters(
