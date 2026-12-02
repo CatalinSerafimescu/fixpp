@@ -215,7 +215,7 @@ assert over. Each census first shows its known positive. **Blocks every later ph
     positives `ValidatorEnumDomain.EmptyValueStringAcceptsViaBypassedEnumCheck` and
     `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm` (renamed at H4a to `ValidatorEnumDomain.EmptyValueStringRejectedAsEmpty_Reason4` and `ValidatorEnumDomain.EmptyValueCharRejectedAsEmpty_Reason4`, S-R52; the old names hold on `$B`);
   - row 4b on ResendRequest (`7=\\x01`): known positive
-    `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne`;
+    `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (renamed at H5a to `ResendAnswerBeginSeqNo580.SevenEmptyRejected_NonNumericValidatingRejects_OtherwiseAnsweredAsSevenOne`, S-R53; the old name holds on `$B`);
   - rows 5, 6 (silent identity ending): known positive `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`'s
     BeginString-mismatch comment;
   - rows 7, 18 (35=3 exempt; I-5): known positive `CapiC7Witness.Row6_InboundRejectTrafficKeepsTheSessionUp`;
@@ -534,7 +534,7 @@ RED: the branch is unpushed, and no labelled push happens between Phase 4a and P
 - [X] T048a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The session half, committed before
   T049 because T049 moves it (the re-pins-before-the-code rule): the remaining validating-session hits of T012's "rows 4,
   4b" sub-list, the validating arm of
-  `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (`7=` → 4, `7=X` → 6;
+  `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (renamed at H5a to `ResendAnswerBeginSeqNo580.SevenEmptyRejected_NonNumericValidatingRejects_OtherwiseAnsweredAsSevenOne`, S-R53; the old name holds on `$B`) (`7=` → 4, `7=X` → 6;
   B-103-5), and the validating hits of T012's "an empty value" precedence sub-list (S-R45: the base answers an Active empty 52
   with Guard (3)'s Reject 10 and the Logout on a validating session too, since the gate passes it; such a cell now
   expects Reject 4 and the session up; T012 found none at `13917459`, and the sub-list's backstop is the full ctest). S-R51: also the validate gate's cells on an establishment Logon (NotConnected and LogonSent) that T012 did not list,
@@ -625,10 +625,28 @@ labelled push happens between Phase 5a and Phase 5b (S-R38).
 - [ ] T057 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012 found that move on a
   session without a validator through the scan and the gate: the "rows 4, 4b" sub-list's non-validating hits
   (`tests/capi` included: a C session is non-validating by default); the non-validating empty arm of
-  `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (`7=` → 4; `7=X` still
+  `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (renamed at H5a to `ResendAnswerBeginSeqNo580.SevenEmptyRejected_NonNumericValidatingRejects_OtherwiseAnsweredAsSevenOne`, S-R53; the old name holds on `$B`) (`7=` → 4; `7=X` still
   answered as 7=1, B-103-5); the non-validating hits of T012's "an empty value" precedence sub-list (S-R45: base,
   Reject 10 and the Logout for an empty 52; after, Reject 4; T012 found none at `13917459`); and the "empty MsgType"
-  sub-list's hits. Each re-pin is listed with its binary and filter.
+  sub-list's hits. S-R53: also the cells T059 moves whose subject is not the empty value, which T012 did not list
+  (found by running the binaries with T059 applied). (1) The seven empty-1128 cells on a validation-off session:
+  re-pinned to Reject 4 (`R 4/1128 D 45=2`, not delivered) and renamed, since no session delivers an empty 1128 now:
+  `W10Unresolved.EmptyValue_AccessorUnknown_HandleAsItsSource` → `W10Unresolved.EmptyValue_Reject4_NotDelivered`
+  (`session_099_version_tests`; T, A, L), `W10COfShape.Unresolved_EmptyValue_ValidationOff` →
+  `W10COfShape.Unresolved_EmptyValue_ValidationOff_Reject4_NotDelivered` (`capi_pure_tests`; T, A, L) and
+  `W6Splits.EmptyApplVerId_AccessorUnknown_ReifyTheProfilesDefault` → `W6Splits.EmptyApplVerId_Reject4_NotDelivered`
+  (`session_099_establishment_tests`). Their accessor, `reify` and getter checks move to cells over a view parsed
+  directly, both **pins**: `W10DictFree.EmptyValue_AccessorUnknown_ReifyTheProfilesDefault` (`session_099_version_tests`)
+  and `W10CDictFree.EmptyValue_ApplicationUnresolved` (`capi_pure_tests`). (2) The nine dense-frame and headroom cells
+  (093's parse capacity), whose filler was empty fields: in Active their filler becomes the minimal non-empty
+  `<tag>=x<SOH>` (the new worst case there; `msg_of_size`'s dense value, `Pad::dense_nonempty`), each a **pin**:
+  `InboundFrameDispositionsQ11.DenseFrameOfExactlyThe{Default,Floor,Ceiling}LimitIsDelivered` and
+  `InboundFrameDispositionsQ33.{GroupSlices,UnknownFields}AtHeadroomExhaustion` (`session_inbound_frame_dispositions`),
+  `CapiInboundFrameDispositionsQ33.{MsgGetGroup,NestedGroup}AtHeadroomExhaustion` and
+  `CapiC7Witness.Row4_ADenseFrameOfL{,InAnAcceptorsActive}IsDelivered` (`capi_inbound_frame_dispositions_test`); the
+  empty filler is kept on a path still exempt by `InboundFrameDispositionsQ11.DenseLogoutOfExactlyTheDefaultLimitIsParsed`
+  (a Logout of L: every field indexed, nothing spilled, B(L); a **pin**). Each re-pin is listed with its binary and
+  filter.
 - [X] T057a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The non-validating side of the
   "precedence pairs' later steps" sub-list, committed before T059 because T059 moves it (the re-pins-before-the-code
   rule). Each re-pin is listed with its binary and filter.
@@ -708,7 +726,8 @@ record and the advance only.
   one row per pair: R1 (`…/MsgSeqNumZero`), R2 (`…/TooHigh`), R3 (`…/PossDupStage1`, an instance per base reading, the resend gap deadline's at 10c1d among them, S-R45), R4
   (`…/TooLow`), R5 (`…/TooLowPossDup`), R6 (`…/TooHighResendOutstanding`), R7 (`…/LogonReceived`), R8 (`…/Overflow`), R9
   (`…/GapDeadline`), RK (`…/KnobOff`), RKn (`…/KnobOffNoApplication`). Each sends a 35=3 with a stale 52 in its pair's
-  shape and asserts the pair's "After" and "NextNumIn after". **RED-first** (base: each pair's "Today" cell).
+  shape and asserts the pair's "After" and "NextNumIn after". **RED-first** (base: each pair's "Today" cell), except R8,
+  a **pin** (S-R53: its corrected "Today" equals its "After", `store_seqnum_overflow`, Disconnected, as E18).
 - [ ] T065 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C5`). Read T061 to T064 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
@@ -1026,7 +1045,8 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
 - [ ] T107 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (as T105): `Refusal108.Precedence_PossDupLogoutUnparseable52` (TEST_P; teeth M-16's
   second arm), one row per pair: S1 (`…/TooLow`, validation on and off), S2 (`…/TooHighResendOutstanding`, a mark, a
   T = 0 and a mark-pending instance, S-R45), S3 (`…/Overflow`), S4 (`…/GapDeadlineAbove`), S5 (`…/KnobOffAbove`); each asserts its pair's "After" and
-  "NextNumIn after". **RED-first** (base: each pair's "Today" cell).
+  "NextNumIn after". **RED-first** (base: each pair's "Today" cell), except S3, a **pin** (S-R53: its corrected
+  "Today" equals its "After", `store_seqnum_overflow`, Disconnected, as E18).
 - [ ] T108 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C10`). Read T104 to T107 on `$B` (the pins in
   `session_inbound_poss_dup_validation` with their filter); record kinds, reasons, counts.
 

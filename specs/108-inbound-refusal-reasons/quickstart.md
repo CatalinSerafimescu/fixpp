@@ -36,7 +36,7 @@ old answer is re-pinned in the commit before the code, and named in tasks.
 - Row 4b on ResendRequest (an empty 7 answered as 7=1 without a validator):
   `git grep -nE '7=\\x01' -- tests/session`. Known positive:
   `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne`
-  (`tests/session/test_538_resend_answer_store_failure.cpp`): its empty arm moves to 4 on both sessions.
+  (`tests/session/test_538_resend_answer_store_failure.cpp`) (renamed at H5a to `ResendAnswerBeginSeqNo580.SevenEmptyRejected_NonNumericValidatingRejects_OtherwiseAnsweredAsSevenOne`, S-R53; the old name holds on `$B`): its empty arm moves to 4 on both sessions.
 - Rows 5, 6 (silent identity ending):
   `git grep -nE 'BeginString.{0,30}[Mm]ismatch|CompI[dD].{0,30}[Mm]ismatch|check_comp_id|end_session_silently' -- tests`.
   Known positive: `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp` (its BeginString-mismatch comment).
