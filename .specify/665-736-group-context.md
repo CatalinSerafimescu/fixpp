@@ -1,6 +1,9 @@
 # fixpp#665, #666, #667, #668, #685, #686, #736 — group context after 100: one definition per key, the validator's bare fallback, nested caps and cache keys, the first-seen survivor, the delimiter guard, and the shared empty view (lane W2 = B96)
 
-> **Status: v0.8 — scoped review fixes (R-W2-22..24); scoped Codex re-review pending.** v0.8 (2026-12-01) applies the
+> **Status: Gate A converged (round 7, 2026-12-01: P1=0, P2=0, P3=1, applied); implemented (phases P0 to P15); PR
+> pending.** Rounds 6 and 7 are the scoped Codex reviews of v0.7 and of v0.8; "## Gate A" records both. The paragraphs
+> below are each version's own status, kept as it was written.
+> **v0.8 — scoped review fixes (R-W2-22..24).** v0.8 (2026-12-01) applies the
 > scoped Codex review of the v0.7 delta (parent
 > `research/reviews/codex_665_666_667_668_685_686_736_6_group_context_review.md`, P1=3) under R-W2-22, R-W2-23 and
 > R-W2-24; "### v0.8 delta" below lists every section v0.8 changes, so the scoped re-review can read the delta alone.
@@ -9,7 +12,7 @@
 > `research/reviews/analyze_665_666_667_668_685_686_736_group_context.md`) under R-W2-20 and R-W2-21; "### v0.7 delta"
 > below lists every section v0.7 changes, so the scoped review R-W2-21 asks for can read the delta alone.
 > **v0.6 — Gate A CONVERGED (loop 2 round 2, 2026-12-01: Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=0 P3=7, P3s applied). Loop 1 exhausted at round 3 (owner chose hand-edit + one targeted round). Owner-delegated sign-off (2026-12-01, parent decisions/speckit/pr-w2-665-736-group-context-owner-rulings.md).** Issue-mode design note. Branch
-> `wire-665-736-group-context`, cut from `origin/main` at `43b56978`. Nothing is implemented.
+> `wire-665-736-group-context`, cut from `origin/main` at `43b56978`. Nothing was implemented at v0.6.
 > Loop 2 round 2 (Gate A round 5) applied 2026-12-01: Codex P1=0 P2=0 P3=0; Opus post-judging P1=0 P2=0 P3=7;
 > v0.6 applies the seven P3s (N-1..N-7: step 2b's over-reach witness and the cell for its place, the enveloped
 > instantiation timed and `kEnvelope` kept off `consume_group`, step 2b's reach recipe and `B-666-1`'s read split, one
@@ -1415,8 +1418,9 @@ seeds may omit: the loaders refuse or skip an undeclared tag.
 8. **The FIXT NoHops pin (R-W2-13, Opus r2 N-1).** A copy of `FIX50SP2.xml` in which one message (`A`) references
    `HopGrp`; the validator built from `as_table_view(fixt_framing)`, and from the plain `as_table_view()`, validates
    another message (`B`) carrying `627=1|628=x` at its root: accepted, with the hop group consumed as a group (a
-   `627=2|628=x` frame reports the count, `wire_required_field_missing`, ref 628, as on the base). Green on the base,
-   so a pin; its Gate B mutant removes step 1b and must go RED (`wire_unexpected_tag`, ref 627). The cell first
+   `627=2|628=x` frame reports the count, `wire_required_field_missing`, ref 628, as at `43b56978`). Green at
+   `43b56978`, so a pin against it (R-W2-35 (1)); RED on P10b's ledger base, which has no step 1b: the pin's known
+   positive, never counted as a RED. Its Gate B mutant removes step 1b and must go RED (`wire_unexpected_tag`, ref 627). The cell first
    asserts its premise on the loaded table: `ctx_key_bit(627)` set and `wire_group_resolve(B, {}, 627).registered`
    false; a premise that does not hold means the fixture is not the shape, and the cell is re-designed. **Controls,
    unchanged:** 099's `W17Overload.NoHopsMetadata_ExactlyOnFilesWhoseHeaderDoesNotDeclareIt` and
@@ -1444,7 +1448,8 @@ seeds may omit: the loaders refuse or skip an undeclared tag.
       `group_first_field(Y, {h}, k)` is non-zero; for `Y2`, `(Y2, s)` is in the root-scalar store (so step 3 would
       take `s` as a plain field), `wire_group_resolve(Y2, {}, s)` is not registered and `group_first_field(Y2, {}, s)`
       is non-zero.
-    - **Frames, each with the verdict the base gives, on the base and after** (a labelled pin, §12 item 1):
+    - **Frames, each with the verdict `43b56978` gives, there and after P10b's fix** (a pin against `43b56978`,
+      R-W2-35 (1), §12 item 1; RED on P10b's ledger base, as item 8):
       (i) `h=1|h1=a`: accepted; (ii) `h=1|h1=a|k=1|k1=b`: accepted; (iii) `h=1|h1=a|k=2|k1=b`:
       `wire_required_field_missing`, ref `k1` (the nested count, read by the base walk); (iv) `s` with a non-numeric
       value, and `s=0`: accepted; (v) `s=2`: `wire_required_field_missing`, ref the application's bare delimiter
@@ -1592,9 +1597,11 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
    under `(M1, [P])` and not under `(M2, [P])`), the six-argument overload called with the `M1` context and
    then the `M2` one: the second answers not a group. RED on the base.
 2. **Reuse branch RED:** the same, with the second call on another `no_tag` of the same slice.
-3. **The failed-row witness (Codex C-4):** a non-null sub-table whose build failed on its entry cap, then a read
-   with a second `no_tag` and a second context on the same slice: the same failure, and no second placement
-   (`offset_table_test_access::resolve` returns the same sub-table; a counting resource sees no new allocation).
+3. **The failed-row witness (Codex C-4; as built under R-W2-27):** a non-null sub-table whose build failed on its entry
+   cap, then a read with a second `no_tag` and a second context on the same slice: the same failure, and no second
+   placement (`offset_table_test_access::resolve` returns the same sub-table; the resource sees no
+   `OffsetTable`-sized request, and every request is a multiple of the cache row size, since the reuse branch pushes a
+   row). The sub-build fails through the Data-split construction: D7 (i)'s stops failing once D-667-1 is in.
    Under a context-checked rule for failed rows it would rebuild, so this cell is what pins the third branch.
 4. **Controls:** the same context twice builds once (`offset_table_test_access::resolve` returns the same
    sub-table); a null row is served to its exact key and not reused for another `no_tag` (today's behaviour).
@@ -1619,11 +1626,12 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
 - **Closed → `behaviors-and-limitations-closed.md`:**
   - `L-100-1` — bullets 1 and 2 by D-665-1 (bullet 1's nested shape also needs the FR-023 narrowing, §2.4), bullet 3
     (N5-1) and the section-key bullet refused by D-665-2, bullet 4 by D-666-1 / D-666-2. Closed only if every bullet
-    is disposed of at Gate B; a bullet left open keeps the row live, narrowed to it.
+    is disposed of at Gate B; a bullet left open keeps the row live, narrowed to it. *(P11 moved the row to the closed
+    file before Gate B, with each bullet's disposition; a bullet Gate B finds open moves it back, narrowed.)*
   - `L-100-2` by D-668-1; `L-100-3` by D-667-1; `L-077-2` by D-685-1 (its XML half recorded in the closing line).
 - **Amended:** `L-063-4` — leg 1's load-path residual (072 FR-005b, "a collision only in a non-first-seen context
   … is unguarded") is closed by D-686-1, now at ancestor width; the hand-built `table_view` residual (FR-005a) stays
-  (R-W2-3), so the row stays live, narrowed, with an "Amended (W2)" line.
+  (R-W2-3; fixpp#763), so the row stays live, narrowed, with an "Amended (W2)" line.
 - **Amended:** `B-688-1`'s threading bullet: "A null reify handle's shared empty view is never written by
   `unknown_fields()`" becomes "… is never written by any `const` member (D-736-1)".
 - **Amended:** `B-100-1` / `B-100-5` where they state the nested entry-cap ending (D-667-1). v0.7 (analyze F2): the
@@ -1655,13 +1663,13 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
     method restores the plain-field verdict. A table built through only the record methods, with no `group_bit` for
     the tag, validates its count field as the read reads it (present, zero instances).
   - `B-685-1` — a tag repeated in one message keeps its first occurrence's attributes, on every standard
-    library; on shipped `FIX50.xml` this fixes the legs messages' `component_index`. Residual (§0 C13): codegen
+    library; on shipped `FIX50.xml` this fixes the legs messages' `component_index`. Residual (§0 C13; fixpp#764): codegen
     places a tag declared at two levels of one custom message once, at its first occurrence's level
     (`collect_top_fields`, `gmm`).
   - `B-686-1` — **BREAKING for custom dictionaries (a load that succeeded now fails, and one that failed now
     loads):** the delimiter guard covers every occurrence against every ancestor, so a grandparent collision is
     refused too (a further deviation from QuickFIX, which has no load guard); a dictionary only the old first-seen
-    guard refused (parent and child delimiter from different occurrences) now loads. Residual: a non-delimiter
+    guard refused (parent and child delimiter from different occurrences) now loads. Residual (fixpp#763): a non-delimiter
     descendant member equal to an ancestor's delimiter still mis-splits (L-062-3's census-only residual).
   - `B-666-1` — **BREAKING (verdicts on shipped dictionaries):** the validator decides group-ness as the read does.
     At the root, a count tag a message declares only at another level is rejected with `wire_unexpected_tag`,
@@ -1683,8 +1691,9 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
     where the application message declares it as a root scalar, where R-W2-1 makes it a plain field on other routes
     (R-W2-19). Custom-only. The session dictionary as the
     authority is filed as a labelled lead, fixpp#750 (R-W2-16's option (a)).
-  - `B-667-1` — **BREAKING by `[const §X.7]`:** nested reads run under the root's caps; the nested getter's
-    entry-cap ending is gone.
+  - `B-667-1` — **BREAKING by `[const §X.7]`:** nested reads run under the root's caps, in both directions
+    (R-W2-26): a nested read the root's caps do not admit answers `limit_exceeded`, and one that exceeded only the
+    default caps now reads its instances.
   - `B-668-1` — the six-argument `nested_group_slices` answers each context by its own registration; a sub-table
     whose build failed answers every context with its failure, without a rebuild. Condition stated for the per-tag
     `group_index_` row cache: it stays keyed without context, which is exact only while `set_group_context` is
@@ -1765,7 +1774,7 @@ R-W2-1..24); `/analyze` by the spec-analyzer over the converged note (run on v0.
 under R-W2-20 and R-W2-21); the owner's `/plan` sign-off is the 2026-12-01 delegation. R-W2-21 changes a loader
 mechanism under the codegen-layout trigger, so the v0.7 delta gets one scoped Codex Gate A review before
 implementation (R-W1-6 precedent). That review (P1=3) is applied in v0.8 under R-W2-22..24, and the v0.8 delta gets a
-scoped Codex re-review before implementation.
+scoped Codex re-review before implementation (round 7: converged).
 
 **Layout and ABI** (R-W2-2 applied: the change is unconditional).
 - No decision adds a member to `OffsetTable`, `MessageView`, `owning_message_handle`, `nested_cache_row` or
@@ -1805,7 +1814,8 @@ v0.7 (analyze F4) calls the peer lane by one name, **108** (lane S3, batch B106)
 
 - 108 edits `include/fixpp/wire/validator.hpp` (`check_field_type`, `validate_field`, `check_fields`),
   `include/fixpp/dict/table_view.hpp` (`enum_valid`), `reject_reason_map.hpp`, `core/error.hpp`,
-  `wire/errors.hpp` and `src/capi/error.cpp`, and is expected to merge first. W2 edits `validator.hpp`'s Step-3
+  `wire/errors.hpp` and `src/capi/error.cpp`. v0.8 expected it to merge first; R-W2-33 reversed that: W2 does not wait
+  for it and merges first, and 108 then merges `origin/main` and re-runs its cells. W2 edits `validator.hpp`'s Step-3
   walk (`validate_group_level`, `consume_group`) and `table_view.hpp`'s group records, resolver and the two new
   stores. Different functions; a textual merge is expected to be clean.
 - **One shared function (R-W2-16).** Step 2b factors Step 1's envelope predicate out of `check_fields`, which 108
@@ -1818,7 +1828,8 @@ v0.7 (analyze F4) calls the peer lane by one name, **108** (lane S3, batch B106)
   R-W2-33 lets W2 go first, and P11 took 1.20, the next one after `origin/main`'s 1.19. Whichever of 108
   and W2 merges second takes the next number, so `include/fix/c_api/version.h` is re-read after every
   `git merge origin/main`.
-- **If 108 has not merged** when P9 is ready, P9–P10b wait for it rather than the reverse.
+- **If 108 has not merged** when P9 is ready, W2 does not wait (R-W2-33; v0.8 said P9–P10b wait for it): P9 to P11 ran,
+  and P8 is the last step before the PR, done only if `origin/main` has moved.
 
 ### 11.1 Phases P0–P12 (v0.7: the analyzer's list, R-W2-20, adjusted for R-W2-21; replaces v0.6's plan)
 
@@ -1881,12 +1892,15 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
   runs and CI's paired rows against +5 % (§12 item 4), after the last `git merge origin/main`. Fuzz smoke (§12
   item 13), the census re-run, abidiff, pytest, buildless Tier 1. Then `/simplify` and `/speckit-verify`.
 
+- **P13 to P15, added by the rulings:** P13 is `/simplify` (R-W2-43, R-W2-44); P14a to P14c are the benches and the
+  final-head lanes (R-W2-42, R-W2-45 to R-W2-54); P15 is the completeness audit's list (R-W2-55).
+
 ### 11.2 The cell ledger (v0.8; R-W2-23, analyze B2)
 
 **Definitions.**
 - **A cell's base** is the parent of the commit that carries its fix. Each phase commits its RED cells first and its fix
-  second, so that parent is the phase's cell commit, except where the ledger names another. No SHA exists yet: the
-  ledger names the commit ("P5's fix"), and the verify record fills in the SHA (P0).
+  second, so that parent is the phase's cell commit, except where the ledger names another. The ledger names
+  the commit ("P5's fix"); the verify record's "RED first" table gives each SHA (P0).
 - **A cross-decision cell** is one whose base reading depends on another decision's commit. It also gets a reading at
   `43b56978`, recorded beside the base reading.
 - **Classes:**
@@ -1934,7 +1948,7 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §5.5 item 2's read half (P15, R-W2-55 (5)): `Item2_NestedScalarReuse_PassesXml` and `…Orchestra` ask the read for the count tag inside the instance and compare it with the verdict | pin (the mutant whose read-side resolver hook, `dict_hooks::for_table_view`, answers from the bare store on a context miss; the validator asks the table itself, so the verdict half does not move) | none: added after P9's fix; read on the commit that adds it | — |
 | §5.5 item 3, re-designed at P9 (`W2ValidatorGroupRegistration.Item3_OccurrenceRecordDefinition_AcceptedAsTheReadSplitsIt`, `Item3_SectionRecordDefinition_AcceptedAsTheReadSplitsIt`: hand-built tables whose record holds the key `group_ctx_` does not) | RED | P9's fix | — |
 | §5.5 item 3 as first written (`Item3_Control_DivergentAHeaderGroupAtDeclaredMessageXml`, `…Orchestra`: research D9's (A) at its declared message; P5's D-665-1 registers M's key in `group_ctx_`, which the base reads first) | control | P9's fix | — |
-| §5.5 item 4's 802-at-root and `457` cells | RED | P10a's fix (108 merged at P8) | the verdicts its text names as the base's (before 108) |
+| §5.5 item 4's 802-at-root and `457` cells | RED | P10a's fix (108 had not merged, R-W2-33) | the verdicts its text names as the base's (before 108) |
 | §5.5 item 4's count-not-met and registered-group cells | control | P10a's fix | the same verdicts |
 | §5.5 item 4's skeleton (`Item4_Control_FIX44DSkeletonValidates`: D's required fields alone, the frame every item-4 cell extends; added at P10a) | control | P10a's fix | passes |
 | §5.5 item 5's main sweep and every-form runs | RED (FIX 4.4 `D` / 802) | P10a's fix (D-666-1, P9, already in: it predicts both decisions' verdicts) | RED at FIX 4.4 `D` / 802 |
@@ -1946,11 +1960,11 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | P9's `W2ValidatorGroupRegistration.DelimiterProbe_UnregisteredCountTagOpensTheInstanceAsAPlainField` (D-666-1's delimiter-position nested probe) | pin (the mutant that restores the context-overload probe at the delimiter position) | none: added after P9's fix; read on the commit that adds it | — |
 | P9's `W2ValidatorGroupRegistration.RequiredFromOccurrenceRecord_MissingMemberNamed`, `RequiredFromSectionRecord_MissingMemberNamed` (R-W2-2's `required` span from each record store) | pin (each: the mutant that drops `.required` on that store's branch of `wire_group_resolve`) | none: added after P9's fix; read on the commit that adds them | — |
 | §5.5 item 6, `validate()` and the read, and the loader twin | pin (the early-return mutant); the twin is dropped if unreachable (its own text) | P9's fix | — |
-| §5.5 item 8 | pin (the step-1b mutant) | P10b's fix | — |
+| §5.5 item 8 | pin against `43b56978` (R-W2-35 (1); the step-1b mutant). RED on P10b's base, which is P10a's commit without steps 1b and 2b: that reading is the pin's known positive, never counted as a RED | P10b's fix | the same verdicts as after P10b's fix |
 | §5.5 item 8's `W17Overload.NoHopsMetadata_ExactlyOnFilesWhoseHeaderDoesNotDeclareIt` and `W5PerShape.MalformedNoHops*` | control | P10b's fix | — |
 | §5.5 item 9, the fail-closed half | RED | P10a's fix | — |
 | §5.5 item 9, the root-scalar-method half | new-API | P10a's fix | — |
-| §5.5 item 10 | pin (its three mutants) | P10b's fix | — |
+| §5.5 item 10 | pin against `43b56978` (R-W2-35 (1); its three mutants). RED on P10b's base, as item 8 | P10b's fix | the same verdicts as after P10b's fix |
 | §6.3 item 1 (the flipped `D7i_` cells) | RED | P2's fix | — |
 | §6.3 item 2 (`D7ii_` cells) | control | P2's fix | — |
 | R-W2-28's five re-targeted D7 cells (`GroupGetters100.US2_5_NestedPresentScalarD7_TypeMismatch`; `GroupReadStatus100.D11_NestedAbsentD7_NotFailed`, `_NestedPresentScalarD7_NotFailed`, `T039_D11_Control_NestedAbsentD7_OkNotAGroup`, `_NestedPresentScalarD7_OkNotAGroup`) | pin (the mutant that drops `resolve_nested_result`'s not-registered-or-absent return) | none: re-targeted at the start of P4, no fix; read on the commit that re-targets them | — |
@@ -2011,7 +2025,9 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
    `dictionary_reify_shared_empty_view_concurrency_test`. Re-derive the set from the diff (`git diff --name-only origin/main..HEAD -- tests`
    mapped through `compile_commands.json` and `ctest --show-only=json-v1`, the recipe in
    `tests/dictionary/CMakeLists.txt`' 103 note). Select by label (`-L w2`, `-L 736`, plus the buckets'
-   labels), never `-R`; the W2 selector is `-L '^w2$'` (§2.6 header, v0.7). Then one full `ctest` on `linux-clang-debug`
+   labels), never `-R`; the W2 selector is `-L '^w2$'` (§2.6 header, v0.7). Since P15 (R-W2-55 (6)) the label
+   equals the entries this recipe derives from the diff; the final-head lanes before it added the five unlabelled
+   dictionary entries by an anchored `-R`. Then one full `ctest` on `linux-clang-debug`
    (owner, the delegation's test scope), and the whole pytest suite and every buildless Tier-1 step before the first
    labelled push (memory rule). **The session, conformance, interop and config entries §5.5 item 7 must run**
    (`W5PerShape.MalformedNoHops*` in `tests/session/test_099_establishment.cpp` among them; v0.7, analyze E6) are run
@@ -2107,7 +2123,8 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
    `tests/` source, three session targets (`session_099_establishment_tests`, `session_099_routing_tests`,
    `session_101_tests`) and the two benches. The remaining targets that include a touched public header are not built
    locally; the CI MSVC jobs build them, and the verify record and the PR body say so. (iii)
-   `alloc_guard_validate_gate` skips its cells under MSVC debug: that entry is recorded as unmeasured there.
+   `alloc_guard_validate_gate` and `dictionary_100_record_store_oom_test` skip their cells under MSVC debug: both entries
+   are recorded as unmeasured there.
 8. **Census re-run at Gate B:** §A's v3 scripts over the ten shipped dictionaries and the seeds, extracted from this
    note (§A.2's extraction recipe), seeds first in the same invocation; every seed must report non-zero on its axis
    (§A.2's table) before a zero is believed.
@@ -2178,14 +2195,15 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
     that reach the touched code: `fuzz_wire_validator` (its enveloped route included), `fuzz_wire_nested_slice`,
     `fuzz_wire_parser`, `fuzz_dict_xml_loader`, `fuzz_orchestra_loader` and `fuzz_dict_overlay` (re-derive:
     `grep -n -o -E 'add_executable\(fuzz_[a-z_]+' tests/fuzz/CMakeLists.txt`). W2 adds corpus seeds for the new
-    refusal shapes (§2.6 items 4–6b; §4.5 items 1–3b) and for the 802-at-root and 457 endings (§5.5 item 4). No new
+    refusal shapes (§2.6 items 4–6b; §4.5 items 1–3b) and for the 802-at-root ending (§5.5 item 4). The 457
+    seed is dropped (R-W2-38): the harness's FIX 4.2 test dictionary cannot build that frame. No new
     harness: no new parser surface lacks one.
 
 ---
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..54, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a, P14b and P14b's report; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..54, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a, P14b and P14b's report; R-W2-55, 2026-12-03, on P14c, the verify run and the completeness audit; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -2243,6 +2261,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-52 — the live records that cite the renamed C-ABI version cell name the 1.20 one; `CA-004` gains its W2 clause; `brain/components/c-api.md`'s 1.20 section gains its gate files | P14b-F2 | `B-103-1`, `B-105-7`, `B-106-6`; `CA-004`; the brain page |
 | R-W2-53 — the two `clang-format` hunks in `tests/dictionary/test_100_registration_records.cpp` applied as one formatting-only commit; `dictionary_100_tests` rebuilt on clang-debug and run whole; the full `ctest` at a97791c6 stays the reading of record | P14b-F3 | that test file; the PR body names the commits after a97791c6 and what was re-run |
 | R-W2-54 — P14b accepted; the rename credit in `B-103-1`, `B-105-7` and `B-106-6` stays on `B-666-1`, which names `CapiVersion.CApiVersionIsExactly_1_20_0` as a witness; then MSVC on the touched targets | P14b report | `B-666-1`; P14c |
+| R-W2-55 — P14c accepted; #763 to #767 filed; the verify run; **P15 before the PR**: the stale FR-023 comments, the owed mutant arms, the generated headers at the head, the required-vector bytes, item 2's cells compared with the read, the `w2` label on five more dictionary entries, the records (G-3, G-5, G-7, G-13), and the static tools on the changed `src/` TUs with a seeded known positive each; no QuickFIX counterparty cell, disclosed in the PR body | the verify run; the completeness audit | P15; §5.5 item 2; §11.2; §12 item 2; `B-685-1`, `B-686-1`, `L-063-4`, `L-062-3`; `CA-011`, `D-011`, `W-014`; the verify record |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 
@@ -2337,6 +2356,29 @@ class fixed by construction), and ruled as recommended (the rulings record, 2026
 ## Gate A
 
 Each round's applied findings and disagreements are recorded here, newest first.
+
+### Round 7 (2026-12-01; the scoped Codex re-review of the v0.8 delta: CONVERGED)
+
+- Codex P1=0 P2=0 P3=1. It confirms round 6's three P1s closed. A scoped review by R-W2-22..24; no Opus triage was made
+  for it. Review: parent `research/reviews/codex_665_666_667_668_685_686_736_7_group_context_review.md`. P0 started after
+  it.
+
+| Finding | Where it is applied |
+|---|---|
+| P3: §2.6 item 6d.3's XML empty arm was described as impossible to isolate; a dictionary with `<messages/>` and no message isolates it | §2.6 item 6d.3's XML message-free twin and its §11.2 row; the same premise in §4.5 items 3 and 3b at P7 (R-W2-32) |
+
+### Round 6 (2026-12-01; the scoped Codex review of the v0.7 delta: BLOCK)
+
+- Codex P1=3 P2=0 P3=0. No Opus triage was made for it; the orchestrator ruled on each finding. Review: parent
+  `research/reviews/codex_665_666_667_668_685_686_736_6_group_context_review.md`. Status v0.8.
+
+| Finding | Ruling | Where v0.8 applies it |
+|---|---|---|
+| P1 1: R-W2-22 left open in the note though ruled | R-W2-22 | §2.5's component replay; §2.6 item 6e and item 8's overwrite arm; §11.1 P6b |
+| P1 2: R-W2-23 (analyze B2) contradicted, not applied | R-W2-23 | §11.2, the cell ledger; §12 items 1 and 11 |
+| P1 3: the section walk's `(definition, path)` dedup drops a component's members when a second group definition meets it at one path | R-W2-24 | §0 C16 and recipe 8; §2.5's replay; §2.6 item 6d; §A's `665S_COMPACC` axis and seeds |
+
+"### v0.8 delta" lists every section the three rulings changed.
 
 ### Round 5 (2026-12-01; loop instance 2, round 2: CONVERGED)
 
