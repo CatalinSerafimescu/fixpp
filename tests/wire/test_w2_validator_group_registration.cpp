@@ -768,8 +768,8 @@ TEST(W2ValidatorGroupRegistration, Item8_FixtNoHopsAtAnUnregisteredRoot_PlainFor
 // §5.5 item 10: a copy of FIXT11.xml whose header declares the group NoH (9001; delimiter H1 9002;
 // nested NoK 9003, delimiter K1 9004) and the scalar S9 (9005, a string); a copy of FIX50SP2.xml
 // whose message ZW2X nests NoH in its group NoX (9010) and uses 9005 as the count tag of a nested
-// group (delimiter S1 9006). ZW2Y declares none of the three; ZW2Z declares 9005 at its root.
-// MsgType's domain gains the three message types.
+// group (delimiter S1 9006). ZW2Y declares none of 9001, 9003 and 9005; ZW2Z declares 9005 at its
+// root. MsgType's domain gains the three message types.
 struct Item10 {
     dd::Dictionary session;
     dd::Dictionary app;

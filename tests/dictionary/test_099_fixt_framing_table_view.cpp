@@ -212,7 +212,7 @@ std::vector<std::string> record_lines(Store const& store) {
 }
 
 // The canonical dump of a table: every store `table_view_test_access` reads, one call each. Add a
-// store here when that header gains one.
+// store here when that header gains one, unless it is W2's (`canonical_dump_w2` below).
 std::string canonical_dump(dd::table_view const& tv) {
     std::string out;
     emit(out, "valid", msg_set_lines(access::valid(tv)));
@@ -250,24 +250,61 @@ std::string canonical_dump(dd::table_view const& tv) {
     return out;
 }
 
+// W2 (.specify/665-736-group-context.md §2.6 item 9.3): what W2 adds to the stores, which
+// canonical_dump leaves out so its literal stays the pre-W2 projection: each record's required
+// set (stored order), the "has a record key" bits and the root-scalar store.
+template <class Store>
+std::vector<std::string> record_required_lines(Store const& store) {
+    std::vector<std::string> lines;
+    lines.reserve(store.size());
+    for (auto const& [key, record] : store) {
+        std::string s = key.msg_type + "/depth=" + std::to_string(key.depth) + "/path=";
+        for (std::size_t i = 0; i < key.depth; ++i) {
+            s += std::to_string(key.parent_path[i]);
+            s += '.';
+        }
+        s += "/no=" + std::to_string(key.no_tag) + " required=" + join_in_order(record.required);
+        lines.push_back(std::move(s));
+    }
+    return lines;
+}
+
+std::string canonical_dump_w2(dd::table_view const& tv) {
+    std::string out;
+    emit(out, "occurrence_required", record_required_lines(access::occurrence_records(tv)));
+    emit(out, "section_required", record_required_lines(access::section_records(tv)));
+    emit(out, "record_key_bits", word_lines(access::record_key_bits(tv)));
+    {
+        std::vector<std::string> lines;
+        for (auto const& key : access::root_scalars(tv)) {
+            lines.push_back(key.msg_type + ":" + std::to_string(key.no_tag));
+        }
+        emit(out, "root_scalars", std::move(lines));
+    }
+    return out;
+}
+
 struct VendoredHash {
     const char* file;
     std::uint64_t literal;
+    std::uint64_t literal_w2;  // canonical_dump_w2's (§2.6 item 9.3)
 };
 
 // One row per file of dictionaries/, every file a loader reads. A literal is its file's
 // canonical dump's FNV-1a 64, recorded by tasks.md T006.
 const VendoredHash kVendored[] = {
-    {.file = "FIX40.xml", .literal = 0x8469e46ba1f7f2d1ULL},
-    {.file = "FIX41.xml", .literal = 0xcb00e466de3877afULL},
-    {.file = "FIX42.xml", .literal = 0xcbf154f05f4e76eaULL},
-    {.file = "FIX43.xml", .literal = 0x72ab7f01e6d13908ULL},
-    {.file = "FIX44.xml", .literal = 0x585ab61ee004589eULL},
-    {.file = "FIX50.xml", .literal = 0xdd2fbc226a2dada4ULL},
-    {.file = "FIX50SP1.xml", .literal = 0xa2de91ba671ed5e9ULL},
-    {.file = "FIX50SP2.xml", .literal = 0xbc40d962f3b01251ULL},
-    {.file = "FIXT11.xml", .literal = 0xf894e1d4f4f0598dULL},
-    {.file = "orchestra/OrchestraFIXLatest.xml", .literal = 0x436cfc12ef6b42d8ULL},
+    {.file = "FIX40.xml", .literal = 0x8469e46ba1f7f2d1ULL, .literal_w2 = 0x57663801097ac453ULL},
+    {.file = "FIX41.xml", .literal = 0xcb00e466de3877afULL, .literal_w2 = 0x1754602edc26a9d3ULL},
+    {.file = "FIX42.xml", .literal = 0xcbf154f05f4e76eaULL, .literal_w2 = 0xe8692408f7c869d5ULL},
+    {.file = "FIX43.xml", .literal = 0x72ab7f01e6d13908ULL, .literal_w2 = 0x09be3b967cae64dcULL},
+    {.file = "FIX44.xml", .literal = 0x585ab61ee004589eULL, .literal_w2 = 0x600ad817c05fa684ULL},
+    {.file = "FIX50.xml", .literal = 0xdd2fbc226a2dada4ULL, .literal_w2 = 0x876f00354ed7c077ULL},
+    {.file = "FIX50SP1.xml", .literal = 0xa2de91ba671ed5e9ULL, .literal_w2 = 0xc5b54368bc357dcaULL},
+    {.file = "FIX50SP2.xml", .literal = 0xbc40d962f3b01251ULL, .literal_w2 = 0x97b308092fd6631cULL},
+    {.file = "FIXT11.xml", .literal = 0xf894e1d4f4f0598dULL, .literal_w2 = 0xceb3e109d9ff4589ULL},
+    {.file = "orchestra/OrchestraFIXLatest.xml",
+     .literal = 0x436cfc12ef6b42d8ULL,
+     .literal_w2 = 0x73d47757003f62efULL},
 };
 
 class W17NoArgument : public testing::TestWithParam<VendoredHash> {};
@@ -285,6 +322,23 @@ TEST_P(W17NoArgument, CanonicalDumpHash) {
         std::ofstream{p, std::ios::binary} << dump;
     }
     EXPECT_EQ(hex64(fnv1a64(dump)), hex64(c.literal)) << c.file;
+}
+
+// W2 (.specify/665-736-group-context.md §2.6 item 9.3): canonical_dump_w2's hash. Re-derive a
+// literal with FIXPP_099_PRINT_DUMP=<dir> (each file's W2 dump lands there as <file>.w2).
+TEST_P(W17NoArgument, CanonicalDumpW2Hash) {
+    const VendoredHash& c = GetParam();
+    std::pmr::monotonic_buffer_resource mr;
+    const dd::Dictionary d = dd::load_any(std::filesystem::path{FIXPP_DICT_DATA_DIR} / c.file, &mr);
+    const dd::table_view tv = d.as_table_view();
+    const std::string dump = canonical_dump_w2(tv);
+    ASSERT_GT(dump.size(), 100U) << "the dump read nothing, so its hash would say nothing";
+    if (const char* dir = std::getenv("FIXPP_099_PRINT_DUMP")) {
+        const std::filesystem::path p = std::filesystem::path{dir} /
+                                        (std::filesystem::path{c.file}.filename().string() + ".w2");
+        std::ofstream{p, std::ios::binary} << dump;
+    }
+    EXPECT_EQ(hex64(fnv1a64(dump)), hex64(c.literal_w2)) << c.file;
 }
 
 // W2 (.specify/665-736-group-context.md §2.6 item 9.4; R-W2-6): at every message key, the

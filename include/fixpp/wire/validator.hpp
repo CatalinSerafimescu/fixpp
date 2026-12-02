@@ -291,8 +291,11 @@ public:
         // on depth-≥2 membership.
         auto const ents = msg.offsets().entries();
         group_context const root_ctx{.msg_type = msg_type};  // depth 0, empty parent path
-        auto const grp =
-            validate_group_level(ents, root_ctx, msg.bytes().data(), 0, ents.size(), ref_tag_out);
+        auto const grp = envelope == nullptr
+                             ? validate_group_level<false>(ents, root_ctx, msg.bytes().data(), 0,
+                                                           ents.size(), ref_tag_out, nullptr)
+                             : validate_group_level<true>(ents, root_ctx, msg.bytes().data(), 0,
+                                                          ents.size(), ref_tag_out, envelope);
         if (!grp) {
             return core::expected_t<void>{std::unexpect, grp.error()};
         }
@@ -300,6 +303,12 @@ public:
         return {};
     }
 
+private:
+    // W2 D-666-2 (§5.4): the two walks `consume_group` runs: the resolver walk (D-666-1) and the
+    // base walk the base-verdict step starts (R-W2-17).
+    enum class group_walk : std::uint8_t { resolver, base };
+
+public:
     // 072 FR-010 (L-063-3), Gate B r2 fix: consumes EXACTLY ONE group occurrence
     // — the group whose count field sits at `ents[pos]` — validating its
     // declared instances and recursing into nested children via `consume_group`
@@ -330,19 +339,27 @@ public:
     // `table_view::wire_group_resolve` call under `ctx`, the resolver the read asks,
     // and both nested probes below ask the same resolver under the child path, so
     // the validator registers and defines a group wherever the read does.
+    // W2 D-666-2 (§5.4, R-W2-17): `kWalk == group_walk::base` is the base walk the root
+    // scanner's base-verdict step starts: the definition and both nested probes come from the
+    // three-argument context overloads (`group_first_field`, `group_member_tags`,
+    // `group_required_members`), at every level of that group.
+    template <group_walk kWalk>
     [[nodiscard]] core::expected_t<std::size_t> consume_group(
         std::span<OffsetTable::entry const> ents, group_context const& ctx,
         std::byte const* frame_base, std::size_t pos, std::size_t end,
         std::uint16_t* ref_tag_out) const noexcept {
         std::span<std::uint16_t const> const parent_path{ctx.parent_path.data(), ctx.depth};
         std::uint16_t const no_tag = ents[pos].tag;
-        auto const def = dict_.wire_group_resolve(ctx.msg_type, parent_path, no_tag);
+        auto const def = group_definition<kWalk>(ctx.msg_type, parent_path, no_tag);
         // A registered answer that names no members is consumed as the read consumes
         // it: OffsetTable::group_resolved's step 5 finds no member after the count and
         // answers "present, zero instances", whatever the count. So only the count
-        // field is consumed, before the count is parsed.
-        if (def.members.empty()) {
-            return pos + 1;
+        // field is consumed, before the count is parsed. The base walk keeps the base's
+        // reading of its definition.
+        if constexpr (kWalk == group_walk::resolver) {
+            if (def.members.empty()) {
+                return pos + 1;
+            }
         }
         std::uint16_t const delim_tag = def.delimiter;
         // Saturate at UINT32_MAX (W-P3-1) so an over-declared count cannot
@@ -430,7 +447,7 @@ public:
         // new probe simply had not been given the same treatment, which is the
         // half-restructure shape: one symmetric site fixed, its twin missed.
         bool const delim_opens_nested_group =
-            can_descend && dict_.wire_group_resolve(ctx.msg_type, child_path, delim_tag).registered;
+            can_descend && opens_group<kWalk>(ctx.msg_type, child_path, delim_tag);
 
         std::uint32_t actual_count = 0;
         while (i < end && ents[i].tag == delim_tag) {
@@ -453,7 +470,8 @@ public:
             // builds an independent mask from the nested group's own
             // `req_members`, so the two never interact.
             if (delim_opens_nested_group) {
-                auto const nested = consume_group(ents, child, frame_base, i, end, ref_tag_out);
+                auto const nested =
+                    consume_group<kWalk>(ents, child, frame_base, i, end, ref_tag_out);
                 if (!nested) {
                     return nested;  // propagate the nested failure slot
                 }
@@ -474,12 +492,12 @@ public:
                 }
                 // Query-before-push: is `t` itself a nested group under the
                 // pushed child path? (depth-bounded by K=16.)
-                if (can_descend &&
-                    dict_.wire_group_resolve(ctx.msg_type, child_path, t).registered) {
+                if (can_descend && opens_group<kWalk>(ctx.msg_type, child_path, t)) {
                     // Consume EXACTLY this ONE nested-group occurrence (never a
                     // level scan) so the return index lands one-past ITS
                     // extent, not the whole remaining range.
-                    auto const nested = consume_group(ents, child, frame_base, i, end, ref_tag_out);
+                    auto const nested =
+                        consume_group<kWalk>(ents, child, frame_base, i, end, ref_tag_out);
                     if (!nested) {
                         return nested;  // propagate the nested failure slot
                     }
@@ -518,33 +536,65 @@ public:
     // never called recursively to "consume a nested group" — that is
     // `consume_group`'s job — so there is no double-duty and no over-run.
     // W2 D-666-2 (fixpp#666, .specify/665-736-group-context.md §5.4): as the root scanner it also
-    // ends a count tag at the wrong level. A tag the resolver does not register at the root is a
-    // plain field when it is a count tag nowhere in the table (step 2) or when the message declares
-    // it at its root (step 3, the root-scalar store); any other is refused with
-    // `wire_unexpected_tag` naming it (step 4, R-W2-1). Inside an instance `consume_group`'s member
-    // loop keeps its own rule, so these steps apply only here.
+    // ends a count tag at the wrong level, in the order the note's steps give for a tag the
+    // resolver does not register at the root:
+    //   2. a count tag nowhere in the table: a plain field;
+    //   1b. a FIXT framing tag the group stores hold (R-W2-13): the base-verdict step;
+    //   2b. on the walk with an envelope, a tag Step 1 admitted through the envelope (R-W2-16;
+    //       the same `envelope_admits` test): the base-verdict step;
+    //   3. a tag the message declares at its root (the root-scalar store): a plain field;
+    //   4. any other: `wire_unexpected_tag` naming it (R-W2-1).
+    // Step 2 is tested before 1b: a step-1b tag has its group bit, so step 2 never takes one.
+    // The base-verdict step (R-W2-18) asks the base gate, the three-argument
+    // `group_first_field` with its bare fallback: non-zero walks the group with the base walk
+    // (R-W2-17), zero is a plain field. Inside an instance `consume_group`'s member loop keeps its
+    // own rule, so these steps apply only here. `kEnvelope` selects the walk at compile time, as
+    // it does for `check_fields`.
+    template <bool kEnvelope>
     [[nodiscard]] core::expected_t<std::size_t> validate_group_level(
         std::span<OffsetTable::entry const> ents, group_context const& ctx,
-        std::byte const* frame_base, std::size_t begin, std::size_t end,
-        std::uint16_t* ref_tag_out) const noexcept {
+        std::byte const* frame_base, std::size_t begin, std::size_t end, std::uint16_t* ref_tag_out,
+        fixpp::dict::table_view const* envelope) const noexcept {
         std::span<std::uint16_t const> const parent_path{ctx.parent_path.data(), ctx.depth};
         std::size_t i = begin;
         while (i < end) {
             std::uint16_t const tag = ents[i].tag;
-            if (!dict_.wire_group_resolve(ctx.msg_type, parent_path, tag).registered) {
-                if (!dict_.count_tag_anywhere(tag) || dict_.is_root_scalar(ctx.msg_type, tag)) {
-                    ++i;
-                    continue;  // steps 2 and 3: a plain field at this level
+            if (dict_.wire_group_resolve(ctx.msg_type, parent_path, tag).registered) {
+                auto const consumed =
+                    consume_group<group_walk::resolver>(ents, ctx, frame_base, i, end, ref_tag_out);
+                if (!consumed) {
+                    return consumed;
                 }
-                set_ref_tag(ref_tag_out, tag);  // step 4: a count tag at the wrong level
-                return core::expected_t<std::size_t>{std::unexpect,
-                                                     core::error::wire_unexpected_tag};
+                i = *consumed;
+                continue;
             }
-            auto const consumed = consume_group(ents, ctx, frame_base, i, end, ref_tag_out);
-            if (!consumed) {
-                return consumed;
+            if (!dict_.count_tag_anywhere(tag)) {
+                ++i;
+                continue;  // step 2
             }
-            i = *consumed;
+            bool base_step = dict_.is_fixt_framing_tag(tag) && dict_.group_store_bit(tag);  // 1b
+            if constexpr (kEnvelope) {
+                base_step = base_step || envelope_admits(*envelope, tag);  // 2b
+            }
+            if (base_step) {
+                if (dict_.group_first_field(ctx.msg_type, parent_path, tag) == 0) {
+                    ++i;
+                    continue;  // the base gate answers 0: a plain field
+                }
+                auto const consumed =
+                    consume_group<group_walk::base>(ents, ctx, frame_base, i, end, ref_tag_out);
+                if (!consumed) {
+                    return consumed;
+                }
+                i = *consumed;
+                continue;
+            }
+            if (dict_.is_root_scalar(ctx.msg_type, tag)) {
+                ++i;
+                continue;  // step 3
+            }
+            set_ref_tag(ref_tag_out, tag);  // step 4
+            return core::expected_t<std::size_t>{std::unexpect, core::error::wire_unexpected_tag};
         }
         return i;
     }
@@ -582,6 +632,41 @@ public:
 private:
     fixpp::dict::table_view dict_;  // held BY VALUE (SC-007: no virtual edge)
 
+    // A group's definition at `(msg_type, path, no_tag)` as the walk reads it: the resolver's, or
+    // the three-argument context overloads' (with their bare fallback).
+    template <group_walk kWalk>
+    [[nodiscard]] fixpp::dict::table_view::wire_group_resolution group_definition(
+        std::string_view msg_type, std::span<std::uint16_t const> path,
+        std::uint16_t no_tag) const noexcept {
+        if constexpr (kWalk == group_walk::resolver) {
+            return dict_.wire_group_resolve(msg_type, path, no_tag);
+        } else {
+            return {.registered = true,
+                    .delimiter = dict_.group_first_field(msg_type, path, no_tag),
+                    .members = dict_.group_member_tags(msg_type, path, no_tag),
+                    .required = dict_.group_required_members(msg_type, path, no_tag)};
+        }
+    }
+
+    // The walk's nested probe: does `tag` open a group at `(msg_type, path)`?
+    template <group_walk kWalk>
+    [[nodiscard]] bool opens_group(std::string_view msg_type, std::span<std::uint16_t const> path,
+                                   std::uint16_t tag) const noexcept {
+        if constexpr (kWalk == group_walk::resolver) {
+            return dict_.wire_group_resolve(msg_type, path, tag).registered;
+        } else {
+            return dict_.group_first_field(msg_type, path, tag) != 0;
+        }
+    }
+
+    // Step 1's envelope test (099, data-model E-4), shared by `check_fields<true>` and the root
+    // scanner's step 2b (W2 D-666-2, R-W2-16) so the two cannot drift: a header tag the envelope
+    // declares, other than the tags the route answers.
+    [[nodiscard]] static bool envelope_admits(fixpp::dict::table_view const& envelope,
+                                              std::uint16_t tag) noexcept {
+        return envelope.is_header_tag(tag) && !fixpp::dict::is_route_answered_header_tag(tag);
+    }
+
     // Step 1. kEnvelope selects the walk at compile time, so that the walk with no envelope holds
     // no envelope code at all.
     template <bool kEnvelope>
@@ -603,8 +688,7 @@ private:
             auto const& fld = *it;
 
             if constexpr (kEnvelope) {
-                if (envelope->is_header_tag(fld.tag) &&
-                    !fixpp::dict::is_route_answered_header_tag(fld.tag)) {
+                if (envelope_admits(*envelope, fld.tag)) {
                     if (!envelope->enum_valid(fld.tag, fld.value)) {
                         set_ref_tag(ref_tag_out, fld.tag);
                         return core::expected_t<void>{std::unexpect,

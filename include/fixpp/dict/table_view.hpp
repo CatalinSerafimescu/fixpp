@@ -724,6 +724,13 @@ public:
         return group_bit(no_tag) || ctx_key_bit(no_tag) || record_key_bit(no_tag);
     }
 
+    // W2 D-666-2 (fixpp#666, R-W2-13): the pre-filter bit of the bare and context group stores,
+    // which every bare and context group setter sets (`group_first_field`'s first test). The
+    // validator's step 1b reads it for a FIXT framing tag. One bit test, no allocation.
+    [[nodiscard]] bool group_store_bit(std::uint16_t no_tag) const noexcept {
+        return group_bit(no_tag);
+    }
+
     // W2 D-666-2 (fixpp#666, R-W2-10, R-W2-15): whether `msg_type` declares `tag` at its root
     // level (header, body or trailer), as the root-scalar store records it. The validator asks it
     // at the root for a count tag the resolver does not register there: a declared root tag is a
