@@ -1275,7 +1275,7 @@ ending (D-23). The windows are Phase 12a's.
 
 ### Re-pins (before the code)
 
-- [ ] T122r [US2] The cells T122 moves (S-R59 (1), S-R60 (1) to (4)), committed before T122's code and read at H12a's:
+- [X] T122r [US2] The cells T122 moves (S-R59 (1), S-R60 (1) to (4)), committed before T122's code and read at H12a's:
   - `tests/session/test_105_logout_wait.cpp`, `LogoutWait105.Absorbed_SecondSendingTimeReject_ThenAppMessageAndPeerLogout`
     (both roles): the second refusal writes no Reject (was 1); 107's plan row D14 (iii) is superseded for this cell.
   - `tests/session/test_103_too_high_logout_state.cpp`, `Lo2.Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s/{Initiator,Acceptor}SendingTimeFatal`:
@@ -1289,10 +1289,10 @@ ending (D-23). The windows are Phase 12a's.
 
 ### Implementation
 
-- [ ] T122 [US2] `src/session/session.cpp`: `on_inbound_active_sending_time_reject_` (Guard (3), every MsgType it checks) reads the
+- [X] T122 [US2] `src/session/session.cpp`: `on_inbound_active_sending_time_reject_` (Guard (3), every MsgType it checks) reads the
   predicate the same way; holding, it writes no Reject 10 and calls no `send_ending_logout_`, the frame consumed (spec
   D-23).
-- [ ] T122a [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
+- [X] T122a [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` GREEN. Comment-claim check. Commit `H12b`; `codegraph sync`.
 
 ---
@@ -1306,15 +1306,15 @@ are Phase 12a's.
 
 ### RED cells (write first)
 
-- [ ] T112a [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the veto and unsupported
+- [X] T112a [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the veto and unsupported
   sub-cases: the admin veto of a TestRequest and the Reset-mode veto (base: Reject 3 written); the unsupported MsgType,
   undefined and defined, and row 24b's 35=A with no Application (S-R60 (7)) (base: Reject 3 written) — **RED-first**.
   The Reset-mode veto has no terminal-close instance: no suspension precedes its Reject.
-- [ ] T113a [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P: an inbound Reject's veto
+- [X] T113a [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P: an inbound Reject's veto
   (base: 35=3 exempt, no `fromAdmin`) — **control** (teeth M-25).
-- [ ] T115 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P: the GapFill veto (base: no
+- [X] T115 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P: the GapFill veto (base: no
   `fromAdmin`) — **control** (teeth M-25).
-- [ ] T120b [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11c`). Read T112a, T113a and
+- [X] T120b [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11c`). Read T112a, T113a and
   T115 on `$B`; record each sub-case with its window, kind and base reading.
 
 ### Implementation
