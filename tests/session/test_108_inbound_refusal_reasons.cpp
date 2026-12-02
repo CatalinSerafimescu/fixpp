@@ -5251,6 +5251,7 @@ INSTANTIATE_TEST_SUITE_P(Pairs, Refusal108PrecedencePossDup52,
 //        and the R-2 Logout first;
 //   B2   the liveness give-up's Logout held in its store call;
 //   B3   close(graceful)'s phase-1 Logout held in its store call;
+//   B3LogonReceived  B3 with the session in LogonReceived;
 //   Post timing (ii): the frame first, its own consume persist held, close(graceful) begun and its
 //        Logout written there, then the persist's release.
 // The rig is the precedence rig (FIX.4.2) over a GateStore: a hold there is a timer, so feed() and
@@ -5259,11 +5260,12 @@ INSTANTIATE_TEST_SUITE_P(Pairs, Refusal108PrecedencePossDup52,
 
 namespace {
 
-enum class Window : std::uint8_t { b1, b2, b3, post };
+enum class Window : std::uint8_t { b1, b2, b3, b3_logon_received, post };
 constexpr unsigned kB1 = 1U;
 constexpr unsigned kB2 = 2U;
 constexpr unsigned kB3 = 4U;
 constexpr unsigned kPost = 8U;
+constexpr unsigned kB3LogonReceived = 16U;
 constexpr unsigned kValidating = 1U;
 constexpr unsigned kNonValidating = 2U;
 constexpr unsigned kBothKinds = kValidating | kNonValidating;
@@ -5276,6 +5278,8 @@ const char* window_name(Window w) {
             return "B2";
         case Window::b3:
             return "B3";
+        case Window::b3_logon_received:
+            return "B3LogonReceived";
         case Window::post:
             return "B3Post";
     }
@@ -5298,7 +5302,8 @@ enum class WSetup : std::uint8_t {
     gap,             // a resend outstanding
     gap_tr_pending,  // both
     knob_off,        // sequence validation off
-    knob_off_tr_pending
+    knob_off_tr_pending,
+    gap_past_deadline  // a resend outstanding past its bound
 };
 
 // The window's session. A cell that ends early leaves its holds to the destructor, which releases
@@ -5310,7 +5315,8 @@ struct WindowScene {
     fixpp::core::steady_time_point gap_at{};  // when the resend was asked for
     std::optional<std::future<fixpp::core::expected_t<void>>> close_fut;
 
-    WindowScene(bool validating, bool check_comp_id, WSetup setup) : setup_{setup} {
+    WindowScene(bool validating, bool check_comp_id, WSetup setup, bool logon_received = false)
+        : setup_{setup} {
         AbsentOpts const o{
             .validating = validating,
             .check_comp_id = check_comp_id,
@@ -5323,7 +5329,7 @@ struct WindowScene {
             // two thresholds after it: kept short of the gap's bound (kGapBound).
             .test_request_threshold = setup == WSetup::gap ? kGapThreshold
                                                            : std::chrono::milliseconds{rg::kHeartBtInt}};
-        s = absent_active(o);
+        s = logon_received ? absent_logon_received(o) : absent_active(o);
     }
     WindowScene(WindowScene const&) = delete;
     WindowScene& operator=(WindowScene const&) = delete;
@@ -5332,6 +5338,7 @@ struct WindowScene {
         st->release_all();
     }
 
+    // The Application of an Active session (absent_logon_received has its own).
     [[nodiscard]] FromAdminCounter& app() const { return static_cast<FromAdminCounter&>(*s->app); }
     [[nodiscard]] seqnum_t store_in() const {
         return gate_next(*st, fixpp::session::direction_t::inbound);
@@ -5357,6 +5364,11 @@ struct WindowScene {
                 return false;
             }
         }
+        if (setup_ == WSetup::gap_past_deadline) {
+            gap_at = s->mock->steady_now();
+            rg::Gap const g = prec_gap(*s);
+            return g.n != 0U && past_gap_deadline(*s, g);
+        }
         return true;
     }
 
@@ -5365,7 +5377,7 @@ struct WindowScene {
                                    s->session->close(mode), asio::use_future);
     }
     void hold_logout_store() {
-        st->hold_when = [a = &app()](store_call k, seqnum_t) {
+        st->hold_when = [a = s->app.get()](store_call k, seqnum_t) {
             return k == store_call::store_outbound && a->to_admin_count("5") >= 1;
         };
     }
@@ -5391,6 +5403,7 @@ struct WindowScene {
                 for (int i = 0; i < 60 && st->parked == 0U; ++i) s->pass(std::chrono::seconds{1});
                 break;
             case Window::b3:
+            case Window::b3_logon_received:
                 hold_logout_store();
                 spawn_close(fixpp::session::close_mode::graceful);
                 (void)s->pump_until([this] { return st->parked == 1U; }, kWindowPump);
@@ -5467,6 +5480,8 @@ struct Site {
     const char* name;
     bool validating;
     WFrame make;  // at NextNumIn
+    // Guard (3)'s site: the refusal's ending (spec D-23).
+    bool ends = false;
 };
 const Site kSites[] = {
     // The validate gate (5a): BeginSeqNo(7), an Int field, empty.
@@ -5491,8 +5506,23 @@ const Site kSites[] = {
      [](rg::Scene const& s, seqnum_t at) {
          return absent_frame("0", std::to_string(at), "", s.sending_time(), AbsentTag::target);
      }},
+    // Guard (3): a SendingTime outside the bound on a Heartbeat, and on an inbound Reject.
+    {"Stale52", false,
+     [](rg::Scene const& s, seqnum_t at) {
+         return pframe(prec_version(), "0", std::to_string(at), "", s.sending_time(kStale));
+     },
+     /*ends=*/true},
+    {"InboundRejectStale52", false,
+     [](rg::Scene const& s, seqnum_t at) { return rj_frame(s, at, "45=1\x01", kStale); }},
 };
-enum class SiteWindow : std::uint8_t { b1, b2, b3, terminal_close };
+enum class SiteWindow : std::uint8_t {
+    b1,
+    b2,
+    b3,
+    b3_logon_received,
+    reject_store,
+    terminal_close
+};
 struct SiteCell {
     Site site;
     SiteWindow window;
@@ -5506,6 +5536,10 @@ std::string site_cell_name(::testing::TestParamInfo<SiteCell> const& i) {
             return out + "_B2";
         case SiteWindow::b3:
             return out + "_B3";
+        case SiteWindow::b3_logon_received:
+            return out + "_B3LogonReceived";
+        case SiteWindow::reject_store:
+            return out + "_CloseDuringRejectStore";
         case SiteWindow::terminal_close:
             return out + "_TerminalClose";
     }
@@ -5519,6 +5553,10 @@ std::vector<SiteCell> site_cells() {
     for (Site const& site : kSites) {
         for (auto w : {SiteWindow::b1, SiteWindow::b2, SiteWindow::b3, SiteWindow::terminal_close}) {
             out.push_back({site, w});
+        }
+        if (site.ends) {
+            out.push_back({site, SiteWindow::b3_logon_received});
+            out.push_back({site, SiteWindow::reject_store});
         }
     }
     return out;
@@ -5537,9 +5575,16 @@ class Refusal108OwnLogoutOnWire : public ::testing::TestWithParam<SiteCell> {};
 // T096d): the site's own persist held, close(terminal) begun, the hold released inside onLogout, the
 // edge on which the close records Disconnected, so the site resumes after it: nothing is written and
 // no outbound number is assigned.
+// tasks.md T113 (spec D-23; teeth M-25, M-42): Guard (3)'s site. [RED-first] Stale52 (base: Reject 10),
+// which also asserts no Disconnected at the frame, and runs in LogonReceived (B3) too; [control]
+// InboundRejectStale52 (base: 35=3 exempt). CloseDuringRejectStore [RED-first]: Reject 10 numbered
+// and its store call held, close(graceful)'s Logout store call held behind it, both released in
+// order: the Reject, then the Logout, and the site's ending is not called (base: it records
+// Disconnected at the frame).
 TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
     SiteCell const& c = GetParam();
-    WindowScene w{c.site.validating, /*check_comp_id=*/true, WSetup::none};
+    WindowScene w{c.site.validating, /*check_comp_id=*/true, WSetup::none,
+                  c.window == SiteWindow::b3_logon_received};
     ASSERT_TRUE(w.s) << "setup";
     rg::Scene& s = *w.s;
     if (c.window == SiteWindow::terminal_close) {
@@ -5573,9 +5618,28 @@ TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
         EXPECT_EQ(s.state(), fsm_state::Disconnected);
         return;
     }
+    if (c.window == SiteWindow::reject_store) {
+        auto const mark = s.sent.size();
+        w.st->hold_when = [](store_call k, seqnum_t) { return k == store_call::store_outbound; };
+        auto fut = s.feed_spawn(c.site.make(s, s.next_in()));
+        bool const reject_held = s.pump_until([&] { return w.st->parked == 1U; }, kWindowPump);
+        w.spawn_close(fixpp::session::close_mode::graceful);
+        bool const logout_held = s.pump_until([&] { return w.st->parked == 2U; }, kWindowPump);
+        w.st->hold_when = nullptr;
+        w.st->release_all();
+        bool const done = s.pump_until([&] { return rg::Scene::ready(fut); }, kWindowPump);
+        EXPECT_TRUE(reject_held) << "setup: the Reject's store call was not held";
+        EXPECT_TRUE(logout_held) << "setup: close()'s Logout did not reach its store call";
+        EXPECT_TRUE(done) << "the frame's delivery did not return";
+        EXPECT_NE(s.state(), fsm_state::Disconnected) << "Disconnected at the frame";
+        w.expect_own_ending(Window::b3, mark);
+        EXPECT_EQ(types_since(s, mark), "3;5;") << "the transport read " << s.written(mark);
+        return;
+    }
     Window const win = c.window == SiteWindow::b1   ? Window::b1
                        : c.window == SiteWindow::b2 ? Window::b2
-                                                    : Window::b3;
+                       : c.window == SiteWindow::b3 ? Window::b3
+                                                    : Window::b3_logon_received;
     ASSERT_TRUE(w.prepare(win));
     ASSERT_TRUE(w.open(win));
     auto const mark = s.sent.size();
@@ -5585,6 +5649,9 @@ TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
         << "a Reject on the transport: " << s.written(mark);
     EXPECT_EQ(gate_calls(*w.st, store_call::store_outbound, calls), 0U)
         << "a frame reached the store while the window's Logout was held";
+    if (c.site.ends) {
+        EXPECT_NE(s.state(), fsm_state::Disconnected) << "Disconnected at the frame";
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Sites, Refusal108OwnLogoutOnWire, ::testing::ValuesIn(site_cells()),
@@ -5756,6 +5823,40 @@ const WRow kWRows[] = {
     {"AbsentCompIdCheckOff", "HeartbeatMismatchedTestReqId", WSetup::tr_pending, "0", ASeq::at_n,
      false, kNonValidating, kB1 | kB2 | kB3 | kPost,
      [](rg::Scene const& s, seqnum_t at) { return absent56(s, "0", at, "112=XYZ\x01"); }},
+
+    // W2, W11 to W14: 6 × 7, 10a, 10c2, 10p, 10e1 and 10c1d (Guard (3)'s site, Phase 12b).
+    {"StaleSendingTimeWrongCompId", "", WSetup::none, "0", ASeq::at_n, true, kBothKinds,
+     kB1 | kB2 | kB3 | kB3LogonReceived | kPost,
+     [](rg::Scene const& s, seqnum_t at) {
+         return pframe(prec_version(), "0", std::to_string(at), "", s.sending_time(kStale),
+                       "OTHER");
+     }},
+    {"InboundRejectStale52MsgSeqNumZero", "", WSetup::none, "3", ASeq::zero, true, kBothKinds, kB3,
+     [](rg::Scene const& s, seqnum_t at) { return rj_frame(s, at, "45=1\x01", kStale); }},
+    {"InboundRejectStale52PossDupArmD", "", WSetup::none, "3", ASeq::at_n, true, kBothKinds,
+     kB1 | kB2 | kB3 | kPost,
+     [](rg::Scene const& s, seqnum_t at) {
+         return rj_frame(s, at,
+                         "43=Y\x01"
+                         "122=" +
+                             s.sending_time(kStale + std::chrono::seconds{100}) +
+                             "\x01"
+                             "45=1\x01",
+                         kStale);
+     }},
+    {"InboundRejectStale52TooLow", "", WSetup::none, "3", ASeq::below, true, kBothKinds, kB3,
+     [](rg::Scene const& s, seqnum_t at) { return rj_frame(s, at, "45=1\x01", kStale); }},
+    {"InboundRejectStale52GapDeadline", "OutOfSequence", WSetup::gap_past_deadline, "3", ASeq::above,
+     true, kBothKinds, kB3,
+     [](rg::Scene const& s, seqnum_t at) { return rj_frame(s, at, "45=1\x01", kStale); }},
+    {"InboundRejectStale52GapDeadline", "PossDupStage1", WSetup::gap_past_deadline, "3",
+     ASeq::above, true, kBothKinds, kB3,
+     [](rg::Scene const& s, seqnum_t at) {
+         return rj_frame(s, at,
+                         "43=Y\x01"
+                         "45=1\x01",
+                         kStale);
+     }},
 };
 
 struct WCell {
@@ -5779,6 +5880,9 @@ std::vector<WCell> w_cells() {
             if ((r.windows & kB1) != 0U) out.push_back({r, validating, Window::b1});
             if ((r.windows & kB2) != 0U) out.push_back({r, validating, Window::b2});
             if ((r.windows & kB3) != 0U) out.push_back({r, validating, Window::b3});
+            if ((r.windows & kB3LogonReceived) != 0U) {
+                out.push_back({r, validating, Window::b3_logon_received});
+            }
             if ((r.windows & kPost) != 0U) out.push_back({r, validating, Window::post});
         }
     }
@@ -5788,32 +5892,37 @@ class Refusal108PrecedenceOwnLogoutOnWire : public ::testing::TestWithParam<WCel
 
 }  // namespace
 
-// tasks.md T116 and T118 (contract C-9a "Dimension (b)'s witnesses", pairs W1, W3 to W9): each instance
+// tasks.md T116, T117 and T118 (contract C-9a "Dimension (b)'s witnesses", pairs W1 to W9, W11 to W14): each instance
 // is one row of its pair in one window. Read while the window's Logout is held (B1: before the
 // wait's bound; B3Post: after the frame's persist is released, close()'s Logout on the wire): no
 // Reject and no BusinessMessageReject on the store or the transport, no Disconnected at the frame,
 // no fromAdmin, no fromApp and no reset, and NextNumIn and its persisted value by rule C: consumed at
 // the expected number, kept off it and for a SequenceReset. Then the window's own ending.
 // [RED-first] B1, B2 and B3 (base: the pair's "Today" cell); [control] B3Post (teeth: the branch's
-// post-suspension mutant arm, M-41a to M-41c).
+// post-suspension mutant arm, M-41a to M-41c, M-42).
 TEST_P(Refusal108PrecedenceOwnLogoutOnWire, Precedence_OwnLogoutOnWire) {
     WCell const& c = GetParam();
-    WindowScene w{c.validating, c.row.check_comp_id, c.row.setup};
+    WindowScene w{c.validating, c.row.check_comp_id, c.row.setup,
+                  c.window == Window::b3_logon_received};
     ASSERT_TRUE(w.s) << "setup";
     rg::Scene& s = *w.s;
     ASSERT_TRUE(w.prepare(c.window));
     ASSERT_TRUE(w.open(c.window));
-    bool const gap = c.row.setup == WSetup::gap || c.row.setup == WSetup::gap_tr_pending;
+    bool const gap = c.row.setup == WSetup::gap || c.row.setup == WSetup::gap_tr_pending ||
+                     c.row.setup == WSetup::gap_past_deadline;
     seqnum_t const n = s.next_in();
     seqnum_t at = n;
-    if (c.row.seq == ASeq::above) at = gap ? n + rg::kGapWidth + 1 : n + 5;
+    // Past the gap's deadline, setup has sent one more frame above it (past_gap_deadline).
+    if (c.row.seq == ASeq::above) at = gap ? n + rg::kGapWidth + 2 : n + 5;
     if (c.row.seq == ASeq::below) at = n - 1;
     if (c.row.seq == ASeq::zero) at = 0;
     // At a resend-outstanding leaf (10fm, 10hb), not at the gap deadline's (10e1, 10e2) or at a
     // pending mark's (10hc).
     ASSERT_EQ(s.resend_outstanding(), gap) << "setup: the resend state";
     if (gap) {
-        ASSERT_LT(s.mock->steady_now() - w.gap_at, rg::kGapBound) << "setup: the gap's bound is due";
+        ASSERT_EQ(s.mock->steady_now() - w.gap_at >= rg::kGapBound,
+                  c.row.setup == WSetup::gap_past_deadline)
+            << "setup: the gap's bound, due or not";
     }
     ASSERT_EQ(session_test_access::peer_logout_phase(*s.session), t104::kNone)
         << "setup: 103's mark is set";
@@ -5821,7 +5930,11 @@ TEST_P(Refusal108PrecedenceOwnLogoutOnWire, Precedence_OwnLogoutOnWire) {
         c.row.setup == WSetup::knob_off_tr_pending) {
         ASSERT_TRUE(s.test_request_pending()) << "setup: no TestRequest pending";
     }
-    ASSERT_EQ(w.store_in(), n) << "setup: the store's NextNumIn";
+    // absent_logon_received leaves its Logon arm before that arm's persist, so the store is behind.
+    seqnum_t const stored = w.store_in();
+    if (c.window != Window::b3_logon_received) {
+        ASSERT_EQ(stored, n) << "setup: the store's NextNumIn";
+    }
     AppCalls const before = app_calls(s);
     auto const mark = s.sent.size();
     auto const calls = w.st->calls.size();
@@ -5845,7 +5958,7 @@ TEST_P(Refusal108PrecedenceOwnLogoutOnWire, Precedence_OwnLogoutOnWire) {
     EXPECT_EQ(gate_calls(*w.st, store_call::reset_to, calls), 0U) << "a reset at the frame";
     bool const consumed = c.row.seq == ASeq::at_n && std::string_view{c.row.type} != "4";
     EXPECT_EQ(s.next_in(), consumed ? n + 1 : n) << "NextNumIn";
-    EXPECT_EQ(w.store_in(), consumed ? n + 1 : n) << "the store's NextNumIn";
+    EXPECT_EQ(w.store_in(), consumed ? stored + 1 : stored) << "the store's NextNumIn";
     w.expect_own_ending(c.window, mark);
 }
 
