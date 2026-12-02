@@ -2996,13 +2996,20 @@ private:
     // when that also runs out of room and the MsgType is not empty, rebuilt once more without
     // 372. An error means nothing is sent. Non-coroutines: they neither suspend nor call back.
     //
-    // 108 (B65/B106) D1 supersedes 101's B-101-4 (371, 372 and 373 on every BeginString): every
-    // session Reject is shaped (data-model E-2, contract C-1) before it is built, here and at
-    // apply_inbound_sequence_reset's build, against reject_judging_table_().
+    // 108 (B65/B106) D1 supersedes 101's B-101-4 (371, 372 and 373 on every BeginString): each
+    // build is encode_session_reject_'s.
     [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_inbound_reject_(
         std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
         int ref_tag_id, std::string_view ref_msg_type, int reason, std::string_view sending_time,
         std::string_view text) noexcept;
+    // 108 research D1 (data-model E-2, contract C-1): shapes one session Reject against
+    // reject_judging_table_() and encodes it into `out`. The one caller of the shaping step and of
+    // detail::build_shaped_reject in this class. A non-coroutine: it neither suspends nor calls
+    // back.
+    [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> encode_session_reject_(
+        std::span<std::byte> out, seqnum_t seq, seqnum_t ref_seq, int ref_tag_id,
+        std::string_view ref_msg_type, int reason, std::string_view sending_time,
+        std::string_view text) const noexcept;
     // 108 research D1: the table a receiving session's validate gate uses for MsgType 3, as this
     // session holds it: the transport route's on FIXT, else the session dictionary's. Null while
     // none is bound, and a Reject built then keeps today's shape.

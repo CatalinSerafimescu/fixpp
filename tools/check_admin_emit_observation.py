@@ -16,8 +16,8 @@ hook, belong to the helper's caller, and the gate checks every caller instead.
 The exemption holds only while that is true, so the gate refuses a listed
 helper whose definition contains store_then_emit( or does not close. The hook
 a helper is listed with is checked against its definition: the gate refuses a
-listed helper unless the raw builders its definition calls all need the listed
-hook, and it calls at least one. Only a definition qualified exactly as
+listed helper unless the builders its definition calls, raw or another listed
+helper, all need the listed hook, and it calls at least one. Only a definition qualified exactly as
 Session::<name>( is a listed helper's; a raw builder call anywhere else,
 including in a helper not listed, stays a site.
 
@@ -116,6 +116,7 @@ APP_BUILDERS: dict[str, tuple[str, str]] = {
 # returns it without emitting. Each maps to the hook its builder requires, the
 # declaration _helper_spans checks each definition's builders against.
 HELPERS: dict[str, tuple[str, str]] = {
+    "encode_session_reject_": ("fire_to_admin_(", "fire_to_admin_"),
     "build_inbound_reject_": ("fire_to_admin_(", "fire_to_admin_"),
     "build_inbound_business_reject_": ("->toApp(", "->toApp"),
 }
@@ -153,9 +154,9 @@ def _helper_spans(
     `Session::` to the brace that closes that `{`, counted on comment-stripped
     lines with the inside of string and character literals blanked.
 
-    A definition is exempted only when the set of hooks its raw builders need
-    (ADMIN_BUILDERS and APP_BUILDERS keys found in the span, on the same
-    stripped and blanked text) is exactly the hook HELPERS lists for it. So a
+    A definition is exempted only when the set of hooks its builders need
+    (ALL_BUILDERS keys but its own name found in the span, on the same stripped
+    and blanked text) is exactly the hook HELPERS lists for it. So a
     definition calling no builder, builders of both families, or a builder of
     the other family is refused, and its builders stay sites.
     """
@@ -208,7 +209,8 @@ def _helper_spans(
                     continue
                 needs = {
                     hook
-                    for key, (hook, _) in {**ADMIN_BUILDERS, **APP_BUILDERS}.items()
+                    for key, (hook, _) in ALL_BUILDERS.items()
+                    if key != f"{name}("
                     for r in range(start[0], end[0] + 1)
                     for c in re.finditer(re.escape(key), masked[r])
                     if start <= (r, c.start()) <= end
