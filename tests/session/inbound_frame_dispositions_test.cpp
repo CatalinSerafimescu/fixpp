@@ -1452,10 +1452,18 @@ TEST(InboundFrameDispositionsQ10, WithinCapMismatchInActive_IdentityLogoutAndThe
     auto const after = c.rig.peer.received.substr(before);
     auto const state = c.rig.state();
     auto const o = c.observe();
+    // The wait's bound on the mock clock: past it the session ends, and entering Disconnected
+    // owes the connection's close (105 FR-001, fixpp#534), which the pump makes.
+    c.rig.clock->advance(std::chrono::milliseconds{PumpOptions{}.logout_disconnect_timeout_ms} +
+                         std::chrono::milliseconds{1});
+    bool const ended = answered && c.rig.run_until([&] {
+        return c.rig.state() == fsm_state::Disconnected && c.rig.peer.read_ended;
+    });
     c.rig.stop();
 
     ASSERT_TRUE(active && d) << "setup";
     EXPECT_TRUE(answered) << "a well-framed BeginString mismatch draws the identity Logout";
+    EXPECT_TRUE(ended) << "past the wait's bound the session did not end and close the connection";
     EXPECT_EQ(plain_rig::frames_of_type(after, "5").size(), 1U) << "one Logout: " << after;
     EXPECT_TRUE(plain_rig::frames_of_type(after, "3").empty()) << "no Reject: " << after;
     EXPECT_EQ(state, fsm_state::Active) << "the session waits for the peer's Logout";
