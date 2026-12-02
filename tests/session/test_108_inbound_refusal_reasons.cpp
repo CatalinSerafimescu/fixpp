@@ -5246,7 +5246,7 @@ INSTANTIATE_TEST_SUITE_P(Pairs, Refusal108PrecedencePossDup52,
                                            S52::knob_off_above),
                          s52_name);
 
-// ── Phases 12a to 12c: no Reject once fixpp's own Logout is on the wire (FR-025; contract C-3.7,
+// ── Phases 12a to 12d: no Reject once fixpp's own Logout is on the wire (FR-025; contract C-3.7,
 // C-9a dimension (b); data-model E-15; spec D-15, D-23) ─────────────────────────────────────────
 //
 // The windows (C-9a recipe step 5(b); re-derive them with
@@ -5483,7 +5483,7 @@ private:
 
 using WFrame = std::vector<std::byte> (*)(rg::Scene const&, seqnum_t at);
 
-// ── T112 to T115: E-15's sites ──
+// ── T112 to T115a: E-15's sites ──
 struct Site {
     const char* name;
     bool validating;
@@ -5495,6 +5495,8 @@ struct Site {
     bool with_app = true;
     // The site suspends before its Reject (the Reset-mode veto does not, E-15).
     bool suspends = true;
+    // In B1 step 8 takes a Logout first.
+    bool in_b1 = true;
 };
 const Site kSites[] = {
     // The validate gate (5a): BeginSeqNo(7), an Int field, empty.
@@ -5573,6 +5575,20 @@ const Site kSites[] = {
                        "108=30\x01");
          },
      .with_app = false},
+    // Stage 1: an OrigSendingTime(122) that is not a time, and an empty one on a Logout.
+    {.name = "PossDupMalformed122",
+     .validating = false,
+     .make =
+         [](rg::Scene const& s, seqnum_t at) {
+             return pd_frame(prec_version(), "0", at, s.sending_time(), "NOT-A-TIME");
+         }},
+    {.name = "PossDupLogoutEmpty122",
+     .validating = false,
+     .make =
+         [](rg::Scene const& s, seqnum_t at) {
+             return pd_frame(prec_version(), "5", at, s.sending_time(), "");
+         },
+     .in_b1 = false},
 };
 enum class SiteWindow : std::uint8_t {
     b1,
@@ -5610,7 +5626,8 @@ void PrintTo(SiteCell const& c, std::ostream* os) {
 std::vector<SiteCell> site_cells() {
     std::vector<SiteCell> out;
     for (Site const& site : kSites) {
-        for (auto w : {SiteWindow::b1, SiteWindow::b2, SiteWindow::b3}) out.push_back({site, w});
+        if (site.in_b1) out.push_back({site, SiteWindow::b1});
+        for (auto w : {SiteWindow::b2, SiteWindow::b3}) out.push_back({site, w});
         if (site.suspends) out.push_back({site, SiteWindow::terminal_close});
         if (site.ends) {
             out.push_back({site, SiteWindow::b3_logon_received});
@@ -5645,6 +5662,8 @@ class Refusal108OwnLogoutOnWire : public ::testing::TestWithParam<SiteCell> {};
 // VetoGapFill (base: no fromAdmin for those frames). With no Application no onLogout runs, so
 // TerminalClose queues the release behind close(terminal)'s first step: that step records
 // Disconnected before it can suspend, and the site resumes next.
+// tasks.md T115a (teeth M-25): stage 1. [RED-first] PossDupMalformed122 and PossDupLogoutEmpty122
+// (base: Reject 1; B1 not run for the Logout, which step 8 takes first on the base and here).
 TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
     SiteCell const& c = GetParam();
     WindowScene w{c.site.validating, /*check_comp_id=*/true, WSetup::none,
@@ -5758,7 +5777,7 @@ TEST(Refusal108, RejectNumberedBeforeLogout_CloseDuringStore) {
     w.expect_own_ending(Window::b3, mark);
 }
 
-// ── T116, T118: the W pairs ──
+// ── T116 to T119: the W pairs ──
 
 namespace {
 
@@ -5784,6 +5803,21 @@ std::string later_122(rg::Scene const& s) {
     return "43=Y\x01"
            "122=" +
            s.sending_time(std::chrono::seconds{10}) + "\x01";
+}
+
+// W10's frame: a PossDup Logout with a parseable 122 and SendingTime(52) as given.
+std::vector<std::byte> pd_logout_52(rg::Scene const& s, seqnum_t at,
+                                    std::optional<std::string> const& f52) {
+    return pd_frame(prec_version(), "5", at, f52, s.sending_time());
+}
+std::vector<std::byte> pd_logout_absent_52(rg::Scene const& s, seqnum_t at) {
+    return pd_logout_52(s, at, std::nullopt);
+}
+std::vector<std::byte> pd_logout_empty_52(rg::Scene const& s, seqnum_t at) {
+    return pd_logout_52(s, at, std::string{});
+}
+std::vector<std::byte> pd_logout_bad_52(rg::Scene const& s, seqnum_t at) {
+    return pd_logout_52(s, at, std::string{kBad52});
 }
 
 const WRow kWRows[] = {
@@ -5926,6 +5960,26 @@ const WRow kWRows[] = {
                          "45=1\x01",
                          kStale);
      }},
+
+    // W10: stage 1's 52 leg × 12, 10hb and 10i (Phase 12d). (b1): step 8 takes the Logout first.
+    {"PossDupLogoutUnusable52", "Absent52", WSetup::none, "5", ASeq::at_n, true, kBothKinds,
+     kB2 | kB3 | kPost, pd_logout_absent_52},
+    {"PossDupLogoutUnusable52", "Empty52", WSetup::none, "5", ASeq::at_n, true, kBothKinds,
+     kB2 | kB3 | kPost, pd_logout_empty_52},
+    {"PossDupLogoutUnusable52", "Unparseable52", WSetup::none, "5", ASeq::at_n, true, kBothKinds,
+     kB2 | kB3 | kPost, pd_logout_bad_52},
+    {"PossDupLogoutUnusable52", "Absent52AboveResendOutstanding", WSetup::gap, "5", ASeq::above, true,
+     kBothKinds, kB2 | kB3, pd_logout_absent_52},
+    {"PossDupLogoutUnusable52", "Empty52AboveResendOutstanding", WSetup::gap, "5", ASeq::above, true,
+     kBothKinds, kB2 | kB3, pd_logout_empty_52},
+    {"PossDupLogoutUnusable52", "Unparseable52AboveResendOutstanding", WSetup::gap, "5", ASeq::above,
+     true, kBothKinds, kB2 | kB3, pd_logout_bad_52},
+    {"PossDupLogoutUnusable52", "Absent52KnobOffAbove", WSetup::knob_off, "5", ASeq::above, true,
+     kBothKinds, kB2 | kB3, pd_logout_absent_52},
+    {"PossDupLogoutUnusable52", "Empty52KnobOffAbove", WSetup::knob_off, "5", ASeq::above, true,
+     kBothKinds, kB2 | kB3, pd_logout_empty_52},
+    {"PossDupLogoutUnusable52", "Unparseable52KnobOffAbove", WSetup::knob_off, "5", ASeq::above, true,
+     kBothKinds, kB2 | kB3, pd_logout_bad_52},
 };
 
 struct WCell {
@@ -5961,14 +6015,14 @@ class Refusal108PrecedenceOwnLogoutOnWire : public ::testing::TestWithParam<WCel
 
 }  // namespace
 
-// tasks.md T116, T117 and T118 (contract C-9a "Dimension (b)'s witnesses", pairs W1 to W9, W11 to W14): each instance
+// tasks.md T116 to T119 (contract C-9a "Dimension (b)'s witnesses", pairs W1 to W14): each instance
 // is one row of its pair in one window. Read while the window's Logout is held (B1: before the
 // wait's bound; B3Post: after the frame's persist is released, close()'s Logout on the wire): no
 // Reject and no BusinessMessageReject on the store or the transport, no Disconnected at the frame,
 // no fromAdmin, no fromApp and no reset, and NextNumIn and its persisted value by rule C: consumed at
 // the expected number, kept off it and for a SequenceReset. Then the window's own ending.
 // [RED-first] B1, B2 and B3 (base: the pair's "Today" cell); [control] B3Post (teeth: the branch's
-// post-suspension mutant arm, M-41a to M-41c, M-42).
+// post-suspension mutant arm, M-41a to M-41c, M-42, M-43a to M-43c).
 TEST_P(Refusal108PrecedenceOwnLogoutOnWire, Precedence_OwnLogoutOnWire) {
     WCell const& c = GetParam();
     WindowScene w{c.validating, c.row.check_comp_id, c.row.setup,
@@ -6033,3 +6087,33 @@ TEST_P(Refusal108PrecedenceOwnLogoutOnWire, Precedence_OwnLogoutOnWire) {
 
 INSTANTIATE_TEST_SUITE_P(Rows, Refusal108PrecedenceOwnLogoutOnWire, ::testing::ValuesIn(w_cells()),
                          w_cell_name);
+
+// [control] tasks.md T115a (class rows 9 and 11, CONFORMS; teeth M-45): stage 1's other two answers,
+// each on a Heartbeat at NextNumIn with 43=Y in window B3, ARE written while close()'s Logout is in
+// flight: an absent 122 draws Arm C's Reject 1 naming 122 and the session goes on to close()'s own
+// ending; a 122 later than its 52 draws Arm D's Reject 10 naming 122, then Disconnected at the frame. The
+// Logout's store call is held after the store has it, so that the store takes the Reject's number.
+TEST(Refusal108, OwnLogoutOnWire_Stage1ConformsControls) {
+    for (bool const arm_d : {false, true}) {
+        SCOPED_TRACE(arm_d ? "Arm D" : "Arm C");
+        WindowScene w{/*validating=*/false, /*check_comp_id=*/true, WSetup::none};
+        ASSERT_TRUE(w.s) << "setup";
+        rg::Scene& s = *w.s;
+        w.st->hold_after_inner = true;
+        ASSERT_TRUE(w.open(Window::b3));
+        auto const mark = s.sent.size();
+        seqnum_t const n = s.next_in();
+        (void)s.feed(pf(s, "0", n, arm_d ? later_122(s) : std::string{"43=Y\x01"}));
+        EXPECT_TRUE(only_reject(s, mark, std::to_string(n), 122, "0", arm_d ? 10 : 1, {}));
+        EXPECT_EQ(s.next_in(), n + 1) << "NextNumIn";
+        if (!arm_d) {
+            EXPECT_NE(s.state(), fsm_state::Disconnected) << "Disconnected at the frame";
+            w.expect_own_ending(Window::b3, mark);
+            continue;
+        }
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << "the frame did not end the session";
+        w.st->release_all();
+        EXPECT_TRUE(s.pump_until([&] { return rg::Scene::ready(*w.close_fut); }, kWindowPump))
+            << "close() did not return";
+    }
+}
