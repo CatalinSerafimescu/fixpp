@@ -171,6 +171,51 @@ TEST(W2ValidatorGroupRegistration, Item1_RootScalarReuse_PassesAsTheReadAnswers)
     EXPECT_FALSE(read.is_group) << "the read answers 600 at V2's root as not a group";
 }
 
+// R-W2-43 (g), R-W2-44 (3): the loader-built store holds no tag its own message registers as a root
+// group, since the validator asks the resolver first. V1 declares 600 as a root group; V2 as a root
+// scalar; V3 as a root scalar and as a group nested in 601, whose record is not at the root, so 600
+// stays a root scalar of V3 and is a plain field at V3's root.
+TEST(W2ValidatorGroupRegistration, Item1_RootScalarStore_OmitsTheMessagesOwnRootGroups) {
+    auto const d = load_xml(div::xml_dict(
+        {{600, "NoGood", "NUMINGROUP"},
+         {601, "NoP", "NUMINGROUP"},
+         {610, "FieldA", "STRING"},
+         {611, "FieldP", "STRING"}},
+        kXmlFramingHeader, kXmlFramingTrailer,
+        div::xmsg("V1", div::xgroup("NoGood", div::xfield("FieldA"))) +
+            div::xmsg("V2", div::xfield("NoGood")) +
+            div::xmsg("V3",
+                      div::xfield("NoGood") +
+                          div::xgroup("NoP", div::xfield("FieldP") +
+                                                 div::xgroup("NoGood", div::xfield("FieldA"))))));
+    auto const tv = d.as_table_view();
+    ASSERT_TRUE(tv.wire_group_resolve("V1", {}, 600).registered) << "premise: V1's root group";
+    EXPECT_FALSE(tv.is_root_scalar("V1", 600)) << "V1's own root group";
+    EXPECT_FALSE(tv.is_root_scalar("V3", 601)) << "V3's own root group";
+    EXPECT_TRUE(tv.is_root_scalar("V2", 600)) << "a root scalar of V2";
+    std::vector<std::uint16_t> const under_601{601};
+    ASSERT_TRUE(tv.wire_group_resolve("V3", under_601, 600).registered)
+        << "premise: V3 nests the group 600 in 601";
+    EXPECT_TRUE(tv.is_root_scalar("V3", 600)) << "a root scalar of V3 beside the nested group";
+    EXPECT_EQ(run(tv,
+                  "35=V1\x01"
+                  "600=1\x01"
+                  "610=x\x01")
+                  .first,
+              kPass)
+        << "V1's root group is walked as a group";
+    EXPECT_EQ(run(tv,
+                  "35=V3\x01"
+                  "600=2\x01"
+                  "601=1\x01"
+                  "611=x\x01"
+                  "600=1\x01"
+                  "610=x\x01")
+                  .first,
+              kPass)
+        << "600 at V3's root is a plain field; inside 601 it is a group";
+}
+
 // ── §5.5 item 2: nested scalar reuse (census seed seed_lvl.xml's message B; its Orchestra twin
 // seed_orch_lvl.xml) ─────────────────────────────────────────────────────────────────────────────
 // A declares NoG(600) as a group {G1(610)}; B declares 600 as a root scalar and group NoH(601)

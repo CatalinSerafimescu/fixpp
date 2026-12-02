@@ -671,11 +671,19 @@ table_view Dictionary::build_table_view(
     // filtered on `group_no_tag == 0`: that run keeps one FieldRef per tag, so for a tag declared
     // both at the root and in a group the survivor would decide. After every population step
     // above has set its group bits, so the filter sees each tag's final answer; the filter keeps
-    // only count tags somewhere in this table, the only tags the validator asks the store about.
+    // only the tags the validator asks the store about: count tags somewhere in this table, less
+    // the message's own root groups (R-W2-43 (g)), which a delimiter record at depth 0 makes a
+    // `group_ctx_` key, so the resolver answers them first.
     for (auto const& msg_entry : msgs) {
-        for (auto const tag : handle_->msg_root_tags_impl(msg_entry.msg_type)) {
-            if (b.count_tag_anywhere(tag)) {
-                b.add_root_scalar(msg_entry.msg_type, tag);
+        auto const mt = msg_entry.msg_type;
+        auto const run = handle_->msg_group_ctx_delim_run(mt);
+        std::span<detail::GroupCtxDelim const> const records{
+            handle_->group_ctx_delim_pool_.data() + run.start, run.count};
+        for (auto const tag : handle_->msg_root_tags_impl(mt)) {
+            bool const root_group = std::ranges::binary_search(
+                records, detail::make_group_ctx_delim({}, tag, 0), detail::group_ctx_delim_less);
+            if (b.count_tag_anywhere(tag) && !root_group) {
+                b.add_root_scalar(mt, tag);
             }
         }
     }

@@ -732,12 +732,13 @@ public:
     }
 
     // W2 D-666-2 (fixpp#666, R-W2-10, R-W2-15): whether `msg_type` declares `tag` at its root
-    // level (header, body or trailer), as the root-scalar store records it. The validator asks it
-    // at the root for a count tag the resolver does not register there: a declared root tag is a
-    // plain field, any other is refused. `Dictionary::as_table_view()` fills the store with the
-    // count tags among each message's root-level tags; a table that never fills it answers false
-    // for every tag (R-W2-14), and `table_view_builder::add_root_scalar` fills it by hand. One
-    // transparent hash probe with a depth-0 query, no allocation.
+    // level (header, body or trailer) as a scalar, as the root-scalar store records it. The
+    // validator asks it at the root for a count tag the resolver does not register there: a
+    // declared root tag is a plain field, any other is refused. `Dictionary::as_table_view()` fills
+    // the store with the count tags among each message's root-level tags, less the message's own
+    // root groups (R-W2-43 (g)), for which it answers false; a table that never fills it answers
+    // false for every tag (R-W2-14), and `table_view_builder::add_root_scalar` fills it by hand.
+    // One transparent hash probe with a depth-0 query, no allocation.
     [[nodiscard]] bool is_root_scalar(std::string_view msg_type, std::uint16_t tag) const noexcept {
         return root_scalars_.contains(make_ctx_query(msg_type, {}, tag));
     }

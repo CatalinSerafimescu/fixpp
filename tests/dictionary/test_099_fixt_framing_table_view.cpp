@@ -293,18 +293,18 @@ struct VendoredHash {
 // One row per file of dictionaries/, every file a loader reads. A literal is its file's
 // canonical dump's FNV-1a 64, recorded by tasks.md T006.
 const VendoredHash kVendored[] = {
-    {.file = "FIX40.xml", .literal = 0x8469e46ba1f7f2d1ULL, .literal_w2 = 0x57663801097ac453ULL},
-    {.file = "FIX41.xml", .literal = 0xcb00e466de3877afULL, .literal_w2 = 0x1754602edc26a9d3ULL},
-    {.file = "FIX42.xml", .literal = 0xcbf154f05f4e76eaULL, .literal_w2 = 0xe8692408f7c869d5ULL},
-    {.file = "FIX43.xml", .literal = 0x72ab7f01e6d13908ULL, .literal_w2 = 0x09be3b967cae64dcULL},
-    {.file = "FIX44.xml", .literal = 0x585ab61ee004589eULL, .literal_w2 = 0x600ad817c05fa684ULL},
-    {.file = "FIX50.xml", .literal = 0xdd2fbc226a2dada4ULL, .literal_w2 = 0x876f00354ed7c077ULL},
-    {.file = "FIX50SP1.xml", .literal = 0xa2de91ba671ed5e9ULL, .literal_w2 = 0xc5b54368bc357dcaULL},
-    {.file = "FIX50SP2.xml", .literal = 0xbc40d962f3b01251ULL, .literal_w2 = 0x97b308092fd6631cULL},
-    {.file = "FIXT11.xml", .literal = 0xf894e1d4f4f0598dULL, .literal_w2 = 0xceb3e109d9ff4589ULL},
+    {.file = "FIX40.xml", .literal = 0x8469e46ba1f7f2d1ULL, .literal_w2 = 0x7026ebdd169e1bdbULL},
+    {.file = "FIX41.xml", .literal = 0xcb00e466de3877afULL, .literal_w2 = 0xe7cbe4d09be66d59ULL},
+    {.file = "FIX42.xml", .literal = 0xcbf154f05f4e76eaULL, .literal_w2 = 0x4c2271f44b347c56ULL},
+    {.file = "FIX43.xml", .literal = 0x72ab7f01e6d13908ULL, .literal_w2 = 0x8a4ef26366d009b8ULL},
+    {.file = "FIX44.xml", .literal = 0x585ab61ee004589eULL, .literal_w2 = 0xa892d18fa5180c1dULL},
+    {.file = "FIX50.xml", .literal = 0xdd2fbc226a2dada4ULL, .literal_w2 = 0x1b596d9ccbf6b2b1ULL},
+    {.file = "FIX50SP1.xml", .literal = 0xa2de91ba671ed5e9ULL, .literal_w2 = 0x3ccc1d9a69560ec4ULL},
+    {.file = "FIX50SP2.xml", .literal = 0xbc40d962f3b01251ULL, .literal_w2 = 0x1dd5fc702d457ca3ULL},
+    {.file = "FIXT11.xml", .literal = 0xf894e1d4f4f0598dULL, .literal_w2 = 0xc195f256ca878904ULL},
     {.file = "orchestra/OrchestraFIXLatest.xml",
      .literal = 0x436cfc12ef6b42d8ULL,
-     .literal_w2 = 0x73d47757003f62efULL},
+     .literal_w2 = 0x996dc618c21f4e43ULL},
 };
 
 class W17NoArgument : public testing::TestWithParam<VendoredHash> {};
@@ -654,6 +654,41 @@ TEST_P(W17Overload, EveryFormIsOneWalk) {
     EXPECT_EQ(dt::as_table_view_call_count(), 3U);
     (void)dd::header_length_pairs(d);
     EXPECT_EQ(dt::as_table_view_call_count(), 3U);
+}
+
+// W2 (R-W2-43 (g), R-W2-44 (3)): the root-scalar entries whose tag the table's own resolver
+// registers as a group at that message's root, the entries the validator never reads: it asks the
+// store only after a "not registered" answer. The resolver decides, not the capture records
+// `build_table_view` filters on.
+std::vector<std::string> root_scalars_registered_as_groups(const dd::table_view& tv) {
+    std::vector<std::string> out;
+    for (const auto& key : access::root_scalars(tv)) {
+        if (tv.wire_group_resolve(key.msg_type, {}, key.no_tag).registered) {
+            out.push_back(key.msg_type + ":" + std::to_string(key.no_tag));
+        }
+    }
+    return out;
+}
+
+TEST_P(W17Overload, NoRootScalarIsARegisteredRootGroup) {
+    const dd::Dictionary& d = vendored(GetParam().file);
+    const std::array<fixpp::core::detail::length_data_pair, 1> extra{
+        {{.length_tag = 5030, .data_tag = 5031}}};
+    EXPECT_EQ(root_scalars_registered_as_groups(d.as_table_view()).size(), 0U)
+        << GetParam().file << ": as_table_view()";
+    EXPECT_EQ(root_scalars_registered_as_groups(d.as_table_view(dd::fixt_framing)).size(), 0U)
+        << GetParam().file << ": as_table_view(fixt_framing)";
+    EXPECT_EQ(root_scalars_registered_as_groups(d.as_table_view(dd::fixt_framing, extra)).size(),
+              0U)
+        << GetParam().file << ": as_table_view(fixt_framing, extra)";
+}
+
+// The census above, on a table that holds one such entry and one that it must not report.
+TEST(W17Overload, RootScalarCensusReportsARegisteredRootGroup) {
+    dd::table_view_builder b;
+    b.set_group_first_ctx("M", {}, 600, 610).add_root_scalar("M", 600).add_root_scalar("N", 600);
+    const dd::table_view tv = std::move(b).build();
+    EXPECT_EQ(root_scalars_registered_as_groups(tv), (std::vector<std::string>{"M:600"}));
 }
 
 // No vendored file declares a pair outside the standard table, so none pays for a route's table.
