@@ -2183,7 +2183,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..44, 2026-12-02, on escalations from P5 to P12d, the benches and `/simplify`)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..47, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope (R-W2-45 is the owner's) and P14a)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -2231,6 +2231,9 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-42 — (2) and (3) not done; the lanes owed on the final head | P12d | §12; the quiet-window run after P8 |
 | R-W2-43 — the `/simplify` triage: items (a) to (k) accepted | `/simplify` | P13: D-736-1, §1.4, §2.4 to §2.6, §5.4, §10, §11.2; `B-384-2`, `B-665-3`, `B-666-1`, `B-685-1` |
 | R-W2-44 — P13's clarifications of R-W2-43 | P13 escalation | (g)'s RED cell and census; the forwarder's root-context-only rule; (h)'s guard ahead of both cache writes |
+| R-W2-45 — the owner's test scope: one full `ctest` per lane, on `linux-clang-debug`, on the final head; every other lane targeted (the feature's label plus the binaries the diff touches) | owner | §12 items 2, 3, 6, 7: P14b's lanes; pytest, buildless Tier 1, the paired benches and abidiff are kept |
+| R-W2-46 — P13 accepted; the order of what is left: the bench trees, the quiet-window run, R-W2-42's lanes; the four binaries without a ctest entry run whole beside the full `ctest` | P13 report | P14a; P14b |
+| R-W2-47 — the bench state of §12 item 4 after P14a: `validator_bench` has no row over the band; `BM_TypedReadGroup_Flat2` is over; `BM_TableView_CopyFix50SP2` is not settled and is treated as over; `BM_TableView_CopyFix44` is treated the same way. All three await the owner, and nothing here accepts them | P14a benches | §12 item 4 (an over-band row); the PR thread; supersedes R-W2-40's list of rows |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 
