@@ -530,8 +530,10 @@ add_session_105_bucket(session_108_tests "session;108"
   test_108_inbound_refusal_reasons.cpp                                  # 108 T007
 )
 # The TOML cell of 108's SessionStatus(1409) option drives the SessionConfig load_toml_config
-# returns.
+# returns, from toml_106_bundle.hpp's bundle over the config suite's fixtures.
 target_link_libraries(session_108_tests PRIVATE fixpp::config_toml)
+target_compile_definitions(session_108_tests PRIVATE
+  FIXPP_CONFIG_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/config/fixtures")
 # MSVC C1128: a TU whose section count exceeds the default COFF object-format limit under the
 # debug configuration needs /bigobj, as session_107_tests does.
 target_compile_options(session_108_tests PRIVATE

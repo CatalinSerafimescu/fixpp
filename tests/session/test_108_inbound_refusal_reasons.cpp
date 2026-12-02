@@ -21,6 +21,7 @@
 #include <fixpp/dict/dictionary.hpp>
 #include <fixpp/dict/version_registry.hpp>
 #include <fixpp/dict/xml_loader.hpp>
+#include <fixpp/log/record.hpp>
 #include <fixpp/session/admin_messages.hpp>
 #include <fixpp/session/application.hpp>
 #include <fixpp/session/direction.hpp>
@@ -28,7 +29,6 @@
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
 #include <fixpp/session/session_fsm.hpp>
-#include <fixpp/log/record.hpp>
 #include <fixpp/wire/offset_table.hpp>
 #include <functional>
 #include <limits>
@@ -55,6 +55,7 @@
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
 #include "support/session_test_access.hpp"
+#include "support/toml_106_bundle.hpp"
 #include "support/validation_test_dictionary.hpp"
 
 namespace {
@@ -6115,5 +6116,256 @@ TEST(Refusal108, OwnLogoutOnWire_Stage1ConformsControls) {
         w.st->release_all();
         EXPECT_TRUE(s.pump_until([&] { return rg::Scene::ready(*w.close_fut); }, kWindowPump))
             << "close() did not return";
+    }
+}
+
+// ── Phase 14: SessionStatus(1409)=9 on a too-low Logout (#734; FR-018, FR-019; contract C-7) ────
+//
+// The RED-first cells read the option through its TOML key: option_from_toml loads a one-session
+// bundle that sets `session_status_on_too_low_logout`, and adopt_option copies the loaded member
+// into a Scene's configuration. The controls set the member itself (option_on). The member is named
+// in a dependent context, so these cells also compile where SessionConfig has no such member; there
+// the RED-first ones fail by the load's refusal and the missing field, and the controls pass.
+
+namespace {
+
+namespace toml106 = fixpp::test_support::toml106;
+
+template <class Config>
+void adopt_option(Config& to, Config const& from) {
+    if constexpr (requires { to.session_status_on_too_low_logout; }) {
+        to.session_status_on_too_low_logout = from.session_status_on_too_low_logout;
+    }
+}
+template <class Config>
+[[nodiscard]] bool option_of(Config const& c) {
+    if constexpr (requires { c.session_status_on_too_low_logout; }) {
+        return c.session_status_on_too_low_logout;
+    }
+    return false;
+}
+
+template <class Config = fixpp::session::SessionConfig>
+[[nodiscard]] Config option_on() {
+    Config c{};
+    if constexpr (requires { c.session_status_on_too_low_logout; }) {
+        c.session_status_on_too_low_logout = true;
+    }
+    return c;
+}
+
+// The configuration load_toml_config resolves from the key set to `value` in a [[session]]; a
+// refused load is reported, and the default configuration returned.
+[[nodiscard]] fixpp::session::SessionConfig option_from_toml(std::string_view value = "true") {
+    auto const r = toml106::load_text(toml106::bundle(
+        toml106::in_session("session_status_on_too_low_logout = " + std::string{value})));
+    if (!r.has_value() || r->sessions.empty()) {
+        ADD_FAILURE() << "the key was refused:" << toml106::seen(r);
+        return {};
+    }
+    return r->sessions[0].config;
+}
+
+// The whole Logout as the peer reads it, spelled here and not built by a production builder: 35,
+// 34, 49, 52, 56, then `tail` (SessionStatus(1409) before Text(58), FIXT11.xml's order for 35=5).
+[[nodiscard]] std::string logout_bytes(std::string_view begin_string, seqnum_t seq,
+                                       std::string const& sending_time, std::string const& tail) {
+    std::string const body =
+        "35=5\x01"
+        "34=" +
+        std::to_string(seq) +
+        "\x01"
+        "49=ISLD\x01"
+        "52=" +
+        sending_time +
+        "\x01"
+        "56=TW\x01" +
+        tail;
+    std::string full = "8=" + std::string{begin_string} +
+                       "\x01"
+                       "9=" +
+                       std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    return full + "10=" + csbuf.data() + "\x01";
+}
+
+[[nodiscard]] std::string too_low_58(seqnum_t expected, seqnum_t received) {
+    return "58=MsgSeqNum too low, expecting " + std::to_string(expected) + " but received " +
+           std::to_string(received) + "\x01";
+}
+
+// The entries of the too-low Logout site manifest (tasks.md T014; re-derive with quickstart C-6),
+// each with the frame that reaches its write.
+enum class TooLowSite : std::uint8_t {
+    acceptor_logon,   // refuse_too_low_logon_ from on_inbound_not_connected_
+    initiator_logon,  // refuse_too_low_logon_ from on_inbound_logon_sent_
+    peer_logout,      // on_inbound_active_out_of_sequence_ → on_inbound_active_too_low_logout_
+    other_frame,      // on_inbound_active_out_of_sequence_ → send_ending_logout_
+};
+struct TooLowCase {
+    const char* name;
+    TooLowSite site;
+    fsm_state after;  // right after the frame: the R-2 wait keeps Active
+};
+const TooLowCase kTooLowCases[] = {
+    {"AcceptorLogon", TooLowSite::acceptor_logon, fsm_state::Disconnected},
+    {"InitiatorLogon", TooLowSite::initiator_logon, fsm_state::Disconnected},
+    {"PeerLogout", TooLowSite::peer_logout, fsm_state::Disconnected},
+    {"OtherFrame", TooLowSite::other_frame, fsm_state::Active},
+};
+std::string too_low_case_name(::testing::TestParamInfo<TooLowCase> const& i) {
+    return i.param.name;
+}
+void PrintTo(TooLowCase const& c, std::ostream* os) { *os << c.name; }
+class Refusal108TooLowLogout : public ::testing::TestWithParam<TooLowCase> {};
+
+// Feeds the site's frame to a session of `v` with `option` adopted, and compares the one frame it
+// writes, whole: `status` before the too-low Text when not empty.
+void run_too_low_site(Version const& v, TooLowCase const& c,
+                      fixpp::session::SessionConfig const& option, std::string const& status) {
+    bool const acceptor = c.site == TooLowSite::acceptor_logon;
+    bool const logon = acceptor || c.site == TooLowSite::initiator_logon;
+    auto s = version_scene(
+        v, [&option](fixpp::session::SessionConfig& cfg) { adopt_option(cfg, option); },
+        rg::Options{.role = acceptor ? fixpp::session::session_role::acceptor
+                                     : fixpp::session::session_role::initiator,
+                    .validate = true});
+    auto& mgr = session_test_access::seqnum_mgr(*s->session);
+    if (logon) {
+        auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
+                                  s->session->open(), asio::use_future);
+        ASSERT_TRUE(s->pump_until([&] { return rg::Scene::ready(fut); }) && fut.get().has_value())
+            << "setup: open()";
+        ASSERT_EQ(s->state(), acceptor ? fsm_state::NotConnected : fsm_state::LogonSent) << "setup";
+        fixpp::session::seqnum_manager_test_access::set_counters(mgr, 5, mgr.peek_outbound());
+    } else {
+        ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    }
+    seqnum_t const n = s->next_in();
+    seqnum_t const out = mgr.peek_outbound();
+    seqnum_t const m = n - 1;
+    ASSERT_GE(m, 1U) << "setup: no number below NextNumIn";
+    auto const mark = s->sent.size();
+    std::string_view const type = logon ? "A" : c.site == TooLowSite::peer_logout ? "5" : "0";
+    std::string const fields = !logon ? std::string{}
+                               : v.fixt
+                                   ? std::string{"98=0\x01" "108=30\x01" "1137=9\x01"}
+                                   : std::string{"98=0\x01" "108=30\x01"};
+    (void)s->feed(vframe(v, *s, type, static_cast<std::uint32_t>(m), fields));
+    ASSERT_EQ(s->sent.size(), mark + 1) << "the frame drew " << s->written(mark);
+    EXPECT_EQ(s->sent[mark],
+              logout_bytes(v.begin_string, out, s->sending_time(), status + too_low_58(n, m)));
+    EXPECT_EQ(s->next_in(), n) << "NextNumIn";
+    EXPECT_EQ(s->state(), c.after) << rg::state_name(s->state());
+}
+
+}  // namespace
+
+// [RED-first] tasks.md T129 (class row 13; User Story 5 scenario 1; contract C-7.2): the option on,
+// set through its TOML key, every too-low Logout of a FIXT.1.1 session carries 1409=9 next to its
+// Text; the rest of the frame is the frame without it.
+TEST_P(Refusal108TooLowLogout, SessionStatus1409_OnFixt_TooLowLogouts) {
+    run_too_low_site(version_named("FIXT11"), GetParam(), option_from_toml(), "1409=9\x01");
+}
+
+// [pin] tasks.md T130 (contract C-7.1; SC-006): the option off, the default, each of those Logouts
+// is the frame without 1409, byte for byte.
+TEST_P(Refusal108TooLowLogout, SessionStatus1409_Off_ByteIdentical) {
+    run_too_low_site(version_named("FIXT11"), GetParam(), {}, {});
+}
+
+// [control] tasks.md T130 (User Story 5 scenario 3; contract C-7.3): the option on, a FIX.4.4
+// session's Logouts are the frames without 1409, byte for byte.
+TEST_P(Refusal108TooLowLogout, SessionStatus1409_Fix44_Absent) {
+    run_too_low_site(version_named("FIX44"), GetParam(), option_on(), {});
+}
+
+INSTANTIATE_TEST_SUITE_P(Manifest, Refusal108TooLowLogout, ::testing::ValuesIn(kTooLowCases),
+                         too_low_case_name);
+
+// [RED-first] tasks.md T129 (contract C-7.4): the key loads into the config, its false and its
+// absence leave the option off, and SessionConfig's own default is off.
+TEST(Refusal108, SessionStatus1409_TomlKey) {
+    EXPECT_TRUE(option_of(option_from_toml("true"))) << "true";
+    EXPECT_FALSE(option_of(option_from_toml("false"))) << "false";
+    EXPECT_FALSE(option_of(fixpp::session::SessionConfig{})) << "the default";
+    EXPECT_TRUE(option_of(option_on())) << "SessionConfig has no such member";
+    auto const absent = toml106::load_text(toml106::bundle({}));
+    ASSERT_TRUE(absent.has_value() && !absent->sessions.empty()) << toml106::seen(absent);
+    EXPECT_FALSE(option_of(absent->sessions[0].config)) << "the key absent";
+}
+
+// [control] tasks.md T130 (contract C-7.2's last sentence): the option on, a FIXT.1.1 session's
+// Logouts with another Text, or none, carry no 1409: the resend gap deadline's, and the reply to
+// the peer's Logout at NextNumIn.
+TEST(Refusal108, SessionStatus1409_OtherLogouts_Absent) {
+    Version const& v = version_named("FIXT11");
+    auto const option = option_on();
+    auto const scene = [&] {
+        return version_scene(
+            v, [&option](fixpp::session::SessionConfig& cfg) { adopt_option(cfg, option); },
+            rg::Options{.validate = true,
+                        .test_request_threshold = std::chrono::milliseconds{rg::kHeartBtInt}});
+    };
+    {
+        SCOPED_TRACE("the resend gap deadline");
+        auto s = scene();
+        ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+        auto const n = static_cast<std::uint32_t>(s->next_in());
+        (void)s->feed(vframe(v, *s, "0", n + rg::kGapWidth));
+        ASSERT_TRUE(s->resend_outstanding()) << "setup: no gap opened: " << s->written();
+        auto const e = s->mock->steady_now();
+        std::string const id = pending_test_request(*s);
+        ASSERT_FALSE(id.empty());
+        (void)s->feed(vframe(v, *s, "0", n + rg::kGapWidth + 1, "112=" + id + "\x01"));
+        ASSERT_FALSE(s->test_request_pending()) << "setup: the Heartbeat did not answer";
+        s->pass(rg::kHeartBtInt + std::chrono::seconds{1});
+        ASSERT_GE(s->mock->steady_now() - e, rg::kGapBound) << "setup: not past the bound";
+        ASSERT_EQ(s->state(), fsm_state::Active) << "setup: " << s->written();
+        auto const mark = s->sent.size();
+        seqnum_t const out = session_test_access::seqnum_mgr(*s->session).peek_outbound();
+        (void)s->feed(vframe(v, *s, "0", n + rg::kGapWidth + 2));
+        ASSERT_EQ(s->sent.size(), mark + 1) << "the frame drew " << s->written(mark);
+        EXPECT_EQ(s->sent[mark], logout_bytes(v.begin_string, out, s->sending_time(),
+                                              "58=ResendRequest unanswered, expecting MsgSeqNum " +
+                                                  std::to_string(n) + "\x01"));
+    }
+    {
+        SCOPED_TRACE("the reply to a Logout at NextNumIn");
+        auto s = scene();
+        ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+        auto const mark = s->sent.size();
+        seqnum_t const out = session_test_access::seqnum_mgr(*s->session).peek_outbound();
+        (void)s->feed(vframe(v, *s, "5", static_cast<std::uint32_t>(s->next_in())));
+        ASSERT_EQ(s->sent.size(), mark + 1) << "the frame drew " << s->written(mark);
+        EXPECT_EQ(s->sent[mark], logout_bytes(v.begin_string, out, s->sending_time(), {}));
+    }
+}
+
+// [RED-first] tasks.md T131 (User Story 5; contract C-7.5; FR-019): a validating FIXT.1.1 acceptor
+// accepts an inbound Logon whose SessionStatus(1409) is 9 or 10 (base: Reject 5 naming 1409).
+TEST(Refusal108, InboundLogon1409Is9_ValidatingFixt_Accepted) {
+    Version const& v = version_named("FIXT11");
+    for (std::string const status : {"9", "10"}) {
+        SCOPED_TRACE("1409=" + status);
+        auto s = version_scene(
+            v, {}, rg::Options{.role = fixpp::session::session_role::acceptor, .validate = true});
+        auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
+                                  s->session->open(), asio::use_future);
+        ASSERT_TRUE(s->pump_until([&] { return rg::Scene::ready(fut); }) && fut.get().has_value())
+            << "setup: open()";
+        (void)s->feed(vframe(v, *s, "A", 1,
+                             "98=0\x01"
+                             "108=30\x01"
+                             "1137=9\x01"
+                             "1409=" +
+                                 status + "\x01"));
+        EXPECT_EQ(s->count("3"), 0U) << "a Reject: " << ::testing::PrintToString(s->of_type("3"));
+        EXPECT_EQ(s->count("A"), 1U) << "the reply Logon: " << s->written();
+        EXPECT_EQ(s->state(), fsm_state::Active) << rg::state_name(s->state());
+        EXPECT_EQ(s->next_in(), 2U) << "NextNumIn";
     }
 }
