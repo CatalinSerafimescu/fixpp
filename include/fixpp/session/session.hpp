@@ -1515,6 +1515,8 @@ private:
     // The Active arm's synchronous SendingTime(52) MaxLatency check.
     [[nodiscard]] bool inbound_sending_time_ok_(
         fixpp::session::detail::FrameHeader const& hdr) const noexcept;
+    // 108 (data-model E-6): which identity check an Active frame failed.
+    enum class identity_refusal : std::uint8_t { begin_string };
     // The sub-arm a rarely-taken Active branch selects, with the arm locals it takes by value.
     struct inbound_slow_t {
         enum class kind : std::uint8_t {
@@ -1532,9 +1534,11 @@ private:
             resend_request,
             unsupported,
             from_app_failed,
+            identity_refused,
         };
         kind k = kind::none;
         InboundValidation v{};
+        identity_refusal identity{};
         seqnum_t next_expected = 0;
         seqnum_t seq = 0;
         fixpp::core::error chk_error{};
@@ -1618,6 +1622,13 @@ private:
     [[nodiscard]] inbound_result_t on_inbound_active_from_app_failed_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr,
         fixpp::core::expected_t<dispatch_outcome> cb_r) noexcept;
+    // 108 (B106, #738) D8 (data-model E-6; contract C-4.1): an Active frame whose identity check
+    // failed. It advances NextNumIn at the expected number whatever the frame's MsgSeqNum and
+    // MsgType say (persisted), then writes the identity Logout through send_ending_logout_ with
+    // the identity flag: the R-2 wait, or for a 35=5 frame the reply with no wait. The frame is
+    // not processed.
+    [[nodiscard]] inbound_result_t on_inbound_active_identity_refused_(
+        bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept;
     // fixpp#537 (D-537-5; §4.7 of the same note): the deadline of an unfilled resend gap,
     // twice HeartBtInt after NextNumIn last advanced. Called at each exit a frame above
     // NextNumIn can take while a resend is outstanding without ending the session. nullopt:
@@ -2332,6 +2343,10 @@ private:
         fsm_state entered_from = fsm_state::NotConnected;
         bool cut = false;                         // the bound closed the transport during the write
         fixpp::core::steady_time_point deadline;  // one budget for the write and the wait
+        // 108 (data-model E-6, E-14): the identity arm's Logout armed this wait. Set where that
+        // Logout arms it; every new write (enter_ending_write_) starts false, and it is read only
+        // while the phase is armed, so a wait that has left armed carries no identity.
+        bool identity = false;
         // Entered while the session was Active.
         [[nodiscard]] bool from_active() const noexcept {
             return entered_from == fsm_state::Active;
@@ -2416,10 +2431,11 @@ private:
     // ending is in progress. `hdr` is the inbound frame that drew the ending, which every caller
     // has in hand: when it is the peer's Logout, MsgType(35) 5, the Logout is the leaf's reply
     // kind, its write limited and no wait armed (T143c, contract C-2 "Which Logouts"). Its
-    // callers: `git grep -n 'send_ending_logout_(' -- src`.
+    // callers: `git grep -n 'send_ending_logout_(' -- src`. `identity` set: the Logout is the
+    // identity arm's (108 data-model E-6), and a wait it arms carries ending_wait_state::identity.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> send_ending_logout_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
-        std::string_view text) noexcept;
+        std::string_view text, bool identity = false) noexcept;
     // The peer-frame silent endings (research D2 item 4): Disconnected unless an ending is in
     // progress after Active.
     void end_session_silently_() noexcept {
