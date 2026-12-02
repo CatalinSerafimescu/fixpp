@@ -5487,6 +5487,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 last_inbound_steady_ = effective_clock_->steady_now();
             }
 
+            // 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end"; contract C-4.3):
+            // while the identity Logout's wait is armed, the peer's Logout ends it, whatever its
+            // MsgSeqNum, ahead of every check below: its identity decides whether it is processed.
+            // The flag is read only with the wait armed after Active (a later write resets it).
+            if (hdr.msg_type == "5" && ending_wait_.phase == ending_wait_state::phase_t::armed &&
+                ending_wait_.from_active() && ending_wait_.identity) {
+                slow.k = inbound_slow_t::kind::identity_wait_end;
+                break;
+            }
+
             // 108 (B106, #738) D7 supersedes T056's guard-precedence ordering (data-model E-1 step 4):
             // BeginString(8) is checked first, ahead of the validate gate and the empty value, as
             // QuickFIX C++'s Session::verify does. In Active a mismatch goes to the identity sub-arm
@@ -5969,6 +5979,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_slow_(
             return on_inbound_active_from_app_failed_(tic, hdr, slow.cb_r);
         case kind::identity_refused:
             return on_inbound_active_identity_refused_(tic, hdr, slow.identity);
+        case kind::identity_wait_end:
+            return on_inbound_identity_wait_end_(tic, frame, hdr, route);
         case kind::none:
             break;
     }
@@ -8056,10 +8068,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identity_refused_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
-    // E-6 step 0, read with the predicate end_session_silently_ tests (ending_in_progress_()), as
-    // Guard (2)'s silent ending absorbed this frame before 108: a further ending during an ending
-    // in progress is absorbed, NextNumIn kept (105 C-2 W-8).
-    if (ending_in_progress_()) {
+    // E-6 step 0 (contract C-4.3; FR-025): while fixpp's own Logout is on the wire or about to be
+    // (an ending wait armed from Active, LogoutSent, or the Logout owner held, close()'s phase-1
+    // Logout among them), a frame failing an identity check is absorbed: NextNumIn kept, nothing
+    // written, nothing claimed. It supersedes Phase 8a's read of ending_in_progress_(), the
+    // narrower predicate end_session_silently_ tests.
+    if (own_logout_on_the_wire_()) {
         co_return fixpp::core::expected_t<void>{};
     }
     // Step 0a (FR-013; spec D-14, D-16): the arm claims a pending too-high mark here, before its
@@ -8108,6 +8122,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
             }
         }
     }
+    // Step 1b (contract C-4.3): the persist above is this arm's own suspension; once fixpp's own
+    // Logout is on the wire or about to be, the arm writes nothing further (C-3.7: no Reject or
+    // Logout is numbered after the Logout owner is taken). This is also step 2's read, the last
+    // statement before the Reject leaf's call. The exit rule: the claim's record is dropped unless
+    // the Logout in flight takes it, and the receipt's owner releases it.
+    if (own_logout_on_the_wire_()) {
+        drop_owed_claim_unless_in_flight_();
+        co_return fixpp::core::expected_t<void>{};
+    }
     // Step 2, a CompID: Reject 9 naming the field (contract C-4.2), with the Text C++ writes.
     if (comp_id) {
         int const tag = kind == identity_refusal::sender_comp_id ? 49 : 56;
@@ -8148,6 +8171,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
     const auto st52 = effective_clock_
                           ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                           : SendingTimeStamp{};
+    // Step 3's read, the last statement before send_ending_logout_ (after Reject 9's write, the
+    // arm's second suspension, for a CompID), with step 1b's rule.
+    if (own_logout_on_the_wire_()) {
+        drop_owed_claim_unless_in_flight_();
+        co_return fixpp::core::expected_t<void>{};
+    }
     // Step 4: send_ending_logout_ decides the kind from the frame (a 35=5 frame: the reply, no
     // wait; else the R-2 wait), marks the wait it arms as the identity Logout's, and acts on step
     // 0a's record after its Logout.
@@ -8156,6 +8185,61 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
                                                   std::string_view{text_buf.data(), n},
                                                   /*identity=*/true, claim));
     co_return r;
+}
+
+// 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end", E-14; contract C-4.3): see
+// session.hpp. The correct-identity branch repeats on_inbound_logout_sent_'s 35=5 branch, with
+// resolve_ending_wait_ in place of its end of phase 1's wait and Disconnected recorded unless
+// already, as on_inbound_ending_response_ records it. NextNumIn is not advanced, and no SendingTime
+// or OrigSendingTime(122) check is made.
+asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_identity_wait_end_(
+    bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+    inbound_route const& route) noexcept {
+    FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // The checks the session runs, on the received views: an absent 49 or 56 reads as empty, so
+    // with check_comp_id on it is a wrong identity, and with it off it is not judged.
+    bool const identity_correct =
+        hdr.begin_string == cfg_.begin_string &&
+        (!cfg_.check_comp_id || (hdr.sender_comp_id == cfg_.target_comp_id &&
+                                 hdr.target_comp_id == cfg_.sender_comp_id));
+    if (!identity_correct) {
+        // TC 2(i) and 2(k)'s note: the peer's reply likely carries the identity fixpp refused, so
+        // it ends the wait unprocessed: no fromAdmin, no reset, nothing written, NextNumIn kept.
+        resolve_ending_wait_();
+        record_disconnected_unless_already_();
+        co_return fixpp::core::expected_t<void>{};
+    }
+    // 104 (contract RR-2 items 1 and 2): with reset_on_logout set, the peer's Logout is a receipt,
+    // `pending` and owned by this frame until its reset point or its exit.
+    pending_receipt_owner const receipt_owner{*this};
+    // 107 (data-model E-8): the frame class from MsgSeqNum(34) and PossDupFlag(43) only.
+    auto const frame_class = classify_received_logout(hdr, seqnum_mgr_.next_inbound_unsafe());
+    bool resets = frame_class.valid_seq;
+    resolve_ending_wait_();
+    // fromAdmin before Disconnected. A reject writes no Reject (own_logout_on_the_wire_ held at
+    // the frame's entry: the wait was armed) and makes no reset; a throw returns app_callback_threw
+    // with no reset; a late parse failure closes the session with no reset.
+    if (engine_.application != nullptr && frame_class.from_admin) {
+        auto cb_r = parse_and_dispatch_(
+            frame, inbound_parse_buffer, route,
+            [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+        // 092 contract C-6: a late parse failure closes the session. The receipt ends first, so
+        // that close() does not wait for its own caller.
+        if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+            release_pending_receipt_();
+            co_return co_await close_on_late_parse_failure_();
+        }
+        if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
+            record_state_transition_(fsm_state::Disconnected);
+            co_return std::unexpected(cb_r.error());
+        }
+        resets = resets && cb_r.has_value();
+    }
+    record_disconnected_unless_already_();
+    if (resets && cfg_.reset_on_logout) {
+        FIXPP_RECEIVED_LOGOUT_RESET_POINT();
+    }
+    co_return fixpp::core::expected_t<void>{};
 }
 
 // LogoutSent arm.
