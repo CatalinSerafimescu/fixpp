@@ -494,8 +494,8 @@ dd::Dictionary const& shipped(char const* file) {
     return *cache.back().second;
 }
 
-// Every file of dictionaries/ a loader reads (tests/dictionary/test_099_fixt_framing_table_view.cpp
-// keeps the same rows and fails when the directory gains one).
+// The shipped dictionaries the sweep loads: every .xml file under FIXPP_DICT_DATA_DIR
+// (Item5_SweepCoversEveryShippedDictionary checks the list against the directory).
 constexpr std::array<char const*, 10> kShippedFiles{
     "FIX40.xml", "FIX41.xml",    "FIX42.xml",    "FIX43.xml",  "FIX44.xml",
     "FIX50.xml", "FIX50SP1.xml", "FIX50SP2.xml", "FIXT11.xml", "orchestra/OrchestraFIXLatest.xml"};
@@ -1349,6 +1349,19 @@ void report(char const* arm, std::vector<std::pair<std::string, result_counts>> 
 }
 
 }  // namespace sweep
+
+// The sweep's dictionary list is the directory's .xml files, walked recursively.
+TEST(W2ValidatorGroupRegistration, Item5_SweepCoversEveryShippedDictionary) {
+    std::set<std::string> on_disk;
+    std::filesystem::path const root{FIXPP_DICT_DATA_DIR};
+    for (auto const& e : std::filesystem::recursive_directory_iterator(root)) {
+        if (e.path().extension() == ".xml") {
+            on_disk.insert(std::filesystem::relative(e.path(), root).generic_string());
+        }
+    }
+    std::set<std::string> const listed{kShippedFiles.begin(), kShippedFiles.end()};
+    EXPECT_EQ(on_disk, listed);
+}
 
 // The plain form of every shipped dictionary. Known positive: the order refuses NoPartySubIDs
 // (802) at FIX 4.4 D's root (asserted first).

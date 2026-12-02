@@ -1889,6 +1889,7 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §5.5 item 5's main sweep and every-form runs | RED (FIX 4.4 `D` / 802) | P10a's fix (D-666-1, P9, already in: it predicts both decisions' verdicts) | RED at FIX 4.4 `D` / 802 |
 | §5.5 item 5's enveloped arm, FIX 5.0* half | RED | P10a's fix | — |
 | §5.5 item 5's enveloped arm, 627 half | pin (for step 2b's removal; item 10 is the witness) | P10b's fix | — |
+| §5.5 item 5's dictionary-list check (`Item5_SweepCoversEveryShippedDictionary`: the sweep's list equals the `.xml` files under `FIXPP_DICT_DATA_DIR`, walked recursively; added after P10b's fix) | pin (the mutant that drops one row from the list) | none: added after P10b's fix; read on the commit that adds it | — |
 | §5.5 item 6's 100 comparison cells (`test_100_registration_records.cpp`) | control | P9's fix | — |
 | §5.5 item 6, the resolver's empty definition | pin (the record-key-bit mutant) | P9's fix | — |
 | P9's `W2ValidatorGroupRegistration.DelimiterProbe_UnregisteredCountTagOpensTheInstanceAsAPlainField` (D-666-1's delimiter-position nested probe) | pin (the mutant that restores the context-overload probe at the delimiter position) | none: added after P9's fix; read on the commit that adds it | — |
