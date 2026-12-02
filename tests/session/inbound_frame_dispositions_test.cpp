@@ -1585,12 +1585,14 @@ public:
     int from_app = 0;
     int from_admin = 0;
     std::size_t last_fields = 0;
+    std::size_t last_admin_fields = 0;
     std::function<void(fixpp::wire::MessageView<fixpp::wire::access_mode::Index> const&)> on_app;
 
     fixpp::core::expected_t<void> fromAdmin(
-        const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& /*msg*/,
+        const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
         const SessionId& /*id*/) override {
         ++from_admin;
+        last_admin_fields = msg.offsets().size();
         return {};
     }
     fixpp::core::expected_t<void> fromApp(
@@ -1633,16 +1635,21 @@ struct LargeCell {
 
 // ── Q-11 (T054): a dense frame of exactly L parses, is delivered, and fits B(L) ──
 //
-// The densest layout, "1=<SOH>" fields, filling a NewOrderSingle to exactly L bytes,
-// at the unset default and at a configured 383 at each end of its range. The frame is
-// delivered to fromApp with every field indexed, nothing spilled past the parse buffer
-// (the spill witness, contract C-3 I-2), and the buffer is B(L). A spill would be a
-// parse failure where the witness's upstream is null and a recorded spill where it is
-// not, so "delivered and not spilled" is "the parse's peak fits B(L)" on every lane.
-// Base RED: the parse fails at the 16 KiB stack arena or the entry cap (T007).
+// A NewOrderSingle filled to exactly L bytes with "1=x<SOH>" fields, at the unset default
+// and at a configured 383 at each end of its range. The filler is not empty: 108 (B106) FR-004
+// supersedes 093's empty filler here: in Active a session without a validator answers a frame's
+// first empty value with Reject 4 before any parse, so these are the densest frames that reach
+// fromApp there. The densest layout, "1=<SOH>" fields, still reaches a parse through a Logout,
+// which that test exempts: DenseLogoutOfExactlyTheDefaultLimitIsParsed. The frame is delivered to
+// fromApp with every field indexed, nothing spilled past the parse buffer (the spill witness,
+// contract C-3 I-2), and the buffer is B(L). A spill would be a parse failure where the witness's
+// upstream is null and a recorded spill where it is not, so "delivered and not spilled" is "the
+// parse's peak fits B(L)" on every lane. Base RED: the parse fails at the 16 KiB stack arena or the
+// entry cap (T007).
 void run_q11(std::optional<std::uint32_t> advertised, std::uint32_t limit) {
     LargeCell c{advertised};
-    std::string const f = c.up ? c.rig.msg_of_size("D", 2, {}, limit, "1", true) : std::string{};
+    std::string const f =
+        c.up ? c.rig.msg_of_size("D", 2, {}, limit, "1", true, "x") : std::string{};
     bool const built = !f.empty();
     bool const d = built && c.rig.deliver(f);
     bool const delivered = d && c.rig.run_until([&] { return c.app->from_app == 1; });
@@ -1672,6 +1679,33 @@ TEST(InboundFrameDispositionsQ11, DenseFrameOfExactlyTheFloorLimitIsDelivered) {
 }
 TEST(InboundFrameDispositionsQ11, DenseFrameOfExactlyTheCeilingLimitIsDelivered) {
     run_q11(262144U, 262144U);
+}
+
+// The densest layout, "1=<SOH>" fields, filling a Logout to exactly the default L: a session
+// without a validator does not answer a Logout's empty value, so the frame reaches fromAdmin
+// with every field indexed, nothing spilled past the parse buffer, and the buffer is B(L).
+TEST(InboundFrameDispositionsQ11, DenseLogoutOfExactlyTheDefaultLimitIsParsed) {
+    constexpr std::uint32_t kLimit = 65536U;
+    LargeCell c{std::nullopt};
+    int const admin_before = c.app->from_admin;
+    std::string const f = c.up ? c.rig.msg_of_size("5", 2, {}, kLimit, "1", true) : std::string{};
+    bool const built = !f.empty();
+    bool const d = built && c.rig.deliver(f);
+    bool const delivered =
+        d && c.rig.run_until([&] { return c.app->from_admin == admin_before + 1; });
+    auto const s = c.rig.session();
+    std::size_t const buffer = s ? session_test_access::parse_buffer_bytes(*s) : 0U;
+    std::uint64_t const spills = s ? session_test_access::parse_spills(*s) : ~std::uint64_t{0};
+    std::size_t const fields = c.app->last_admin_fields;
+    int const from_app = c.app->from_app;
+    c.rig.stop();
+
+    ASSERT_TRUE(c.up && built && d) << "setup";
+    EXPECT_TRUE(delivered) << "the dense Logout of exactly L reaches fromAdmin";
+    EXPECT_EQ(fields, soh_count(f)) << "every field is indexed";
+    EXPECT_EQ(from_app, 0);
+    EXPECT_EQ(spills, 0U) << "nothing spilled past the parse buffer";
+    EXPECT_EQ(buffer, expected_parse_buffer(kLimit)) << "the parse buffer is B(L)";
 }
 
 // B(L)'s overlay term equals what the offset table assigns for N(L) entries: the table's
@@ -2822,11 +2856,13 @@ TEST(InboundFrameDispositionsQ6, Control_FrameOfExactlyLIsDelivered) {
 // A FIX 4.4 NewOrderSingle of exactly L = 65536 bytes: the fields whose tags FIX44.xml does
 // not define (kQ33UnknownTags; re-check with `grep -c "number='5000'" dictionaries/FIX44.xml`,
 // which must print 0), a NoPartyIDs(453) group whose slices outgrow the callback headroom, then
-// "2=<SOH>" fields to fill the frame and the overlay. Tag 2 (AdvId) is defined by FIX44.xml, so
-// since W1 (`.specify/688-707-559-wire-headroom-token.md` D-688-1, ruling R-W1-3) the fillers are
-// not unknown fields: only kQ33UnknownTags are. Inside fromApp the callback reads
-// group_slices(453), then unknown_fields(). The assertions branch at runtime on the library's own
-// condition, the parse arena's upstream (fixpp::detail::arena_upstream()); no arm is skipped:
+// "2=x<SOH>" fields to fill the frame and the overlay (not empty: 108 (B106) FR-004 supersedes
+// 093's empty filler here: in Active a session without a validator answers a frame's first empty
+// value with Reject 4 before any parse). Tag 2 (AdvId) is defined by FIX44.xml, so since W1
+// (`.specify/688-707-559-wire-headroom-token.md` D-688-1, ruling R-W1-3) the fillers are not
+// unknown fields: only kQ33UnknownTags are. Inside fromApp the callback reads group_slices(453),
+// then unknown_fields(). The assertions branch at runtime on the library's own condition, the parse
+// arena's upstream (fixpp::detail::arena_upstream()); no arm is skipped:
 //   - null upstream: group_slices() reports its exhaustion (an empty span);
 //   - forwarding upstream (MSVC debug): group_slices() succeeds and the spill is recorded.
 // unknown_fields() allocates nothing, so on both lanes it yields exactly kQ33UnknownTags, in
@@ -2863,7 +2899,7 @@ std::string q33_frame(plain_rig::Rig const& rig, std::uint32_t seq, std::size_t 
                            "5001=U1\x01"
                            "5002=U2\x01" +
                                q33_party_group(),
-                           size, "2", true);
+                           size, "2", true, "x");
 }
 
 bool q33_null_upstream() {

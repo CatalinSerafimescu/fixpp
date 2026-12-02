@@ -234,14 +234,15 @@ TEST(CapiC7Witness, Row3_AFrameOfLSplitAtTheCarryEdgeIsAdmitted) {
 
 // ── Row 4: a dense frame of L parses ────────────────────────────────────────
 //
-// An order of exactly L bytes whose padding is "2=<SOH>" fields (tag 2 is not a
-// NewOrderSingle field, so each is an unknown field): the densest layout. It is
-// written alone, so the carry holds nothing past it.
-// `c` is established with `peer`.
+// An order of exactly L bytes whose padding is "2=x<SOH>" fields (tag 2 is not a
+// NewOrderSingle field, so each is an unknown field): the densest layout a session
+// without a validator delivers in Active (108 (B106) FR-004 supersedes 093's empty filler here: in
+// Active a session without a validator answers a frame's first empty value with Reject 4 before any
+// parse). It is written alone, so the carry holds nothing past it. `c` is established with `peer`.
 void row4_dense_cell(CInitiator& c, RawAcceptor& peer, std::string_view row_id) {
     constexpr std::size_t kL = kDefaultLimit;
-    std::string const f =
-        frame44_of_size("35=D\x01" + peer_header(2) + order_fields(row_id), kL, "2", Pad::dense);
+    std::string const f = frame44_of_size("35=D\x01" + peer_header(2) + order_fields(row_id), kL,
+                                          "2", Pad::dense_nonempty);
     ASSERT_EQ(f.size(), kL);
     bool const written = peer.write(f);
     std::this_thread::sleep_for(200ms);

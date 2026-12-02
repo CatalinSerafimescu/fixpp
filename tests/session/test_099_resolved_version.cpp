@@ -380,8 +380,11 @@ TEST_P(W10Unresolved, UnknownValue_AccessorUnknown_ReifyRefuses) {
     EXPECT_EQ(*a.reify_error, fixpp::core::error::dict_unknown_appl_ver_id);
 }
 
-// E-5's split: `reify` passes the empty value to the resolver, whose rule means "use the default".
-TEST_P(W10Unresolved, EmptyValue_AccessorUnknown_HandleAsItsSource) {
+// 108 (B106) FR-004 supersedes this cell's delivery: a session without a validator answers an empty
+// value with Reject 4 naming it, so no session delivers an empty 1128 and no callback reads a view
+// of it. E-5's split on an empty 1128 (the accessor `Unknown`, `reify` the profile's default) is
+// read on a view parsed directly: W10DictFree.EmptyValue_AccessorUnknown_ReifyTheProfilesDefault.
+TEST_P(W10Unresolved, EmptyValue_Reject4_NotDelivered) {
     RigOptions o;
     o.validate = false;
     CellRun run = enter_arm(shape_fixture(GetParam()), Arm::Active, std::move(o));
@@ -389,12 +392,8 @@ TEST_P(W10Unresolved, EmptyValue_AccessorUnknown_HandleAsItsSource) {
     ViewAnswers a;
     watch(*run.rig, a, kVt11At50);
     run.ending = run.rig->deliver(frame_35("D", run.rig->peer_ctx(2), kNos(), "1128=\x01"));
-    expect_ending(run, "- | stays | c | app=1 adm=0");
-    EXPECT_EQ(a.calls, 1);
-    EXPECT_EQ(a.accessor, Version::Unknown);
-    ASSERT_TRUE(a.reified.has_value());
-    EXPECT_EQ(a.reified->application, Version::v50sp2);
-    EXPECT_EQ(a.handle_accessor, Version::Unknown);
+    expect_ending(run, "R 4/1128 D 45=2 | stays | c | app=0 adm=0");
+    EXPECT_EQ(a.calls, 0);
 }
 
 INSTANTIATE_TEST_SUITE_P(W10, W10Unresolved, testing::Values(Shape::T, Shape::A, Shape::L),
@@ -469,11 +468,12 @@ INSTANTIATE_TEST_SUITE_P(W10, W10Profile, testing::Values(Shape::T, Shape::A, Sh
 
 // ── The copy's dict-free branch: a view parsed dict-free, its byte written by the test ──
 
-// Holds a dict-free parse of a NOS whose 1128 says 9, and hands its view to `use`.
+// Holds a dict-free parse of a NOS whose header carries `before_34` (1128=9 unless the cell names
+// another), and hands its view to `use`.
 template <class Use>
-void with_dict_free_view(const Use& use) {
+void with_dict_free_view(const Use& use, const char* before_34 = "1128=9\x01") {
     const std::string frame =
-        frame_35("D", Ctx{.snd = "TW", .tgt = "ISLD", .seq = 2}, kNos(), "1128=9\x01");
+        frame_35("D", Ctx{.snd = "TW", .tgt = "ISLD", .seq = 2}, kNos(), before_34);
     std::pmr::monotonic_buffer_resource carry_arena;
     std::pmr::monotonic_buffer_resource parse_arena;
     fixpp::wire::pmr_carry_buffer carry{0, &carry_arena};
@@ -514,6 +514,29 @@ TEST(W10DictFree, ByteUnknown_ReifyReads1128_HandleAnswersUnknown) {
         EXPECT_FALSE(a.handle_dict_backed);
         EXPECT_EQ(a.handle_accessor, Version::Unknown);
     });
+}
+
+// E-5's split on an empty 1128, on a view no session dispatched: the accessor is `Unknown`, and
+// `reify` passes the empty value to the resolver, whose rule means "use the profile's default", so
+// a second profile with another default gives that other version.
+TEST(W10DictFree, EmptyValue_AccessorUnknown_ReifyTheProfilesDefault) {
+    with_dict_free_view(
+        [](IndexView& view) {
+            const ViewAnswers a = read_view(view, kVt11At50);
+            EXPECT_EQ(a.accessor, Version::Unknown);
+            ASSERT_TRUE(a.reified.has_value()) << "reify returned no handle";
+            EXPECT_EQ(a.reified->k, Resolved::kind::application);
+            EXPECT_EQ(a.reified->application, Version::v50sp2);
+            EXPECT_EQ(a.handle_accessor, Version::Unknown);
+            const dd::version_profile at_latest{.session = dd::session_version::vt11,
+                                                .default_appl = Version::vlatest,
+                                                .has_per_message_override = true,
+                                                ._reserved = 0};
+            const ViewAnswers b = read_view(view, at_latest);
+            ASSERT_TRUE(b.reified.has_value()) << "reify returned no handle";
+            EXPECT_EQ(b.reified->application, Version::vlatest);
+        },
+        "1128=\x01");
 }
 
 // ── Non-FIXT: E-8's two non-FIXT rows on a FIX.4.4 session ──────────────────────────────
