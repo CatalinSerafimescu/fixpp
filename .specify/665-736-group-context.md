@@ -2183,7 +2183,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..52, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a and P14b; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..54, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a, P14b and P14b's report; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -2239,6 +2239,8 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-50 — the owner ratifies those two rows over the +5 % band on R-W2-49's reading at 758ec9f1; a later `src/` or `include/` change on either path measures its row again, and the ratification does not carry to a worse figure | owner | §12 item 4's merge condition: written into the PR thread when the PR opens |
 | R-W2-51 — `tools/capi_freeze.sha256` refreshed for the four C headers C-ABI 1.20 changes; the uncovered added lines of `SectionWalk` accepted as unreachable behind fixpp#650 | P14b-F1 | `tools/capi_freeze.sha256`; §12 item 6; the PR body names the edit |
 | R-W2-52 — the live records that cite the renamed C-ABI version cell name the 1.20 one; `CA-004` gains its W2 clause; `brain/components/c-api.md`'s 1.20 section gains its gate files | P14b-F2 | `B-103-1`, `B-105-7`, `B-106-6`; `CA-004`; the brain page |
+| R-W2-53 — the two `clang-format` hunks in `tests/dictionary/test_100_registration_records.cpp` applied as one formatting-only commit; `dictionary_100_tests` rebuilt on clang-debug and run whole; the full `ctest` at a97791c6 stays the reading of record | P14b-F3 | that test file; the PR body names the commits after a97791c6 and what was re-run |
+| R-W2-54 — P14b accepted; the rename credit in `B-103-1`, `B-105-7` and `B-106-6` stays on `B-666-1`, which names `CapiVersion.CApiVersionIsExactly_1_20_0` as a witness; then MSVC on the touched targets | P14b report | `B-666-1`; P14c |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 
