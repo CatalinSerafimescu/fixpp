@@ -6190,17 +6190,28 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
 }
 
 // The SendingTime(52) guard fired: Reject(reason=10, refTag=52) → Logout → Disconnect.
+// 108 (B65) FR-025 and spec D-23 (data-model E-15; contract C-3.7): once fixpp's own Logout is on the
+// wire or about to be, or the session has recorded Disconnected, the frame's number is consumed, and
+// neither its Reject nor its ending follows. D-23 supersedes the ending made here during
+// close()'s phase 1, where send_ending_logout_ (which tests ending_in_progress_()) recorded
+// Disconnected at the frame.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sending_time_reject_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // Q3 established-session path: Reject(reason=10, refTag=52) → Logout →
     // Disconnect. fixpp#423: an in-sequence message still consumes its
     // MsgSeqNum, so a reconnect does not ask for it again.
+    // FR-025's entry read, kept as on_inbound_active_validate_failed_ keeps it.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     const seqnum_t ref_seq = parse_seqnum(hdr.msg_seq_num);
     if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
         co_return c;
     }
     const auto st52 = stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);
+    // The read after the consume's persist, and the last statement before the Reject leaf's call.
+    if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+        co_return fixpp::core::expected_t<void>{};
+    }
     // Step 1: emit Reject(35=3, RefTagID=52, reason=10).
     {
         FIXPP_INBOUND_SPLIT_AWAIT(
@@ -6213,6 +6224,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sendin
         if (!r) {
             co_return r;
         }
+    }
+    // The read after the Reject's write, this site's second suspension: the ending of a Logout
+    // begun during it governs (spec D-23).
+    if (own_logout_on_the_wire_() || disconnected_recorded_()) {
+        co_return fixpp::core::expected_t<void>{};
     }
     // Step 2: the Logout, and Step 3 the ending: 105 (research D2 item 1), an R-2 ending
     // through send_ending_logout_, which records Disconnected unless the wait was armed.
