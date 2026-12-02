@@ -33,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeinfo>
 #include <vector>
 
 // Gate B r1 F1 (fixpp#216 P1-1): the direct `find_incomplete_group_context()`
@@ -2321,4 +2322,334 @@ TEST(LoaderDisposition, W2SectionComponentTwiceRequiredFirstRequiredSet) {
 
 TEST(LoaderDisposition, W2SectionComponentTwiceRequiredFirstRequiredSetOrchestra) {
     expect_replayed_required_orchestra(/*optional_first=*/false);
+}
+
+// ── W2 D-686-1 (fixpp#686; .specify/665-736-group-context.md §4.5): the delimiter guard over
+// every occurrence and every ancestor. Tags: NoQ(603) < NoN(604) < NoP(605) < NoM(606), which
+// §4.5 item 4's pool order rests on; NoH(607), NoS1(608), NoS2(609) for the sibling controls;
+// X1(610), Y(611), W(612), P1(613), Z(614), H1(615).
+namespace {
+
+constexpr std::string_view kW2DelimXmlFields =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+    R"(<field number='8' name='BeginString' type='STRING'/>)"
+    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='603' name='NoQ' type='NUMINGROUP'/>)"
+    R"(<field number='604' name='NoN' type='NUMINGROUP'/>)"
+    R"(<field number='605' name='NoP' type='NUMINGROUP'/>)"
+    R"(<field number='606' name='NoM' type='NUMINGROUP'/>)"
+    R"(<field number='607' name='NoH' type='NUMINGROUP'/>)"
+    R"(<field number='608' name='NoS1' type='NUMINGROUP'/>)"
+    R"(<field number='609' name='NoS2' type='NUMINGROUP'/>)"
+    R"(<field number='610' name='X1' type='STRING'/>)"
+    R"(<field number='611' name='Y' type='STRING'/>)"
+    R"(<field number='612' name='W' type='STRING'/>)"
+    R"(<field number='613' name='P1' type='STRING'/>)"
+    R"(<field number='614' name='Z' type='STRING'/>)"
+    R"(<field number='615' name='H1' type='STRING'/></fields>)";
+
+constexpr std::string_view kW2DelimOrchFields =
+    R"(<fixr:field id='603' name='NoQ' type='NumInGroup'/>)"
+    R"(<fixr:field id='604' name='NoN' type='NumInGroup'/>)"
+    R"(<fixr:field id='605' name='NoP' type='NumInGroup'/>)"
+    R"(<fixr:field id='606' name='NoM' type='NumInGroup'/>)"
+    R"(<fixr:field id='607' name='NoH' type='NumInGroup'/>)"
+    R"(<fixr:field id='608' name='NoS1' type='NumInGroup'/>)"
+    R"(<fixr:field id='609' name='NoS2' type='NumInGroup'/>)"
+    R"(<fixr:field id='610' name='X1' type='String'/>)"
+    R"(<fixr:field id='611' name='Y' type='String'/>)"
+    R"(<fixr:field id='612' name='W' type='String'/>)"
+    R"(<fixr:field id='613' name='P1' type='String'/>)"
+    R"(<fixr:field id='614' name='Z' type='String'/>)"
+    R"(<fixr:field id='615' name='H1' type='String'/>)";
+
+// 1024 = {BeginString} plus `header_groups`; 1025 = {CheckSum}.
+[[nodiscard]] std::string w2_delim_orch_components(std::string_view header_groups) {
+    return R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)" +
+           std::string{header_groups} +
+           R"(</fixr:component><fixr:component id='1025' name='StandardTrailer'>)"
+           R"(<fixr:fieldRef id='10'/></fixr:component>)";
+}
+
+// A message `msg_type` whose structure is the header, MsgType, `body` and the trailer.
+[[nodiscard]] std::string w2_delim_orch_msg(std::string_view id, std::string_view msg_type,
+                                            std::string_view body) {
+    return "<fixr:message id='" + std::string{id} + "' name='Msg" + std::string{msg_type} +
+           "' msgType='" + std::string{msg_type} +
+           "'><fixr:structure><fixr:componentRef id='1024'/><fixr:fieldRef id='35'/>" +
+           std::string{body} +
+           "<fixr:componentRef id='1025'/></fixr:structure></fixr:message>";
+}
+
+// A message-free XML dictionary whose header holds `header_groups`.
+[[nodiscard]] std::string w2_delim_no_message_xml(std::string_view header_groups) {
+    return std::string{kW2DelimXmlFields} +
+           R"(<header><field name='BeginString' required='Y'/>)" + std::string{header_groups} +
+           R"(</header><messages/><trailer><field name='CheckSum' required='Y'/></trailer>)"
+           R"(<components/></fix>)";
+}
+
+// §4.5 item 1 (seed_686.xml): A holds NoP{P1, NoN{X1}}, B holds NoQ{X1, NoN{X1}}.
+[[nodiscard]] std::string w2_delim_parent_xml() {
+    return std::string{kW2DelimXmlFields} +
+           R"(<messages><message name='MsgA' msgtype='A' msgcat='app'>)"
+           R"(<field name='MsgType' required='N'/><group name='NoP' required='N'>)"
+           R"(<field name='P1' required='N'/><group name='NoN' required='N'>)"
+           R"(<field name='X1' required='N'/></group></group></message>)"
+           R"(<message name='MsgB' msgtype='B' msgcat='app'>)"
+           R"(<field name='MsgType' required='N'/><group name='NoQ' required='N'>)"
+           R"(<field name='X1' required='N'/><group name='NoN' required='N'>)"
+           R"(<field name='X1' required='N'/></group></group></message></messages></fix>)";
+}
+
+[[nodiscard]] std::string w2_delim_parent_orchestra() {
+    return w2_orchestra(
+        kW2DelimOrchFields, w2_delim_orch_components(""),
+        R"(<fixr:group id='5001' name='PGrp'><fixr:numInGroup id='605'/><fixr:fieldRef id='613'/>)"
+        R"(<fixr:groupRef id='5003'/></fixr:group>)"
+        R"(<fixr:group id='5002' name='QGrp'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/>)"
+        R"(<fixr:groupRef id='5003'/></fixr:group>)"
+        R"(<fixr:group id='5003' name='NGrp'><fixr:numInGroup id='604'/><fixr:fieldRef id='610'/>)"
+        R"(</fixr:group>)",
+        w2_delim_orch_msg("1", "A", R"(<fixr:groupRef id='5001'/>)") +
+            w2_delim_orch_msg("2", "B", R"(<fixr:groupRef id='5002'/>)"));
+}
+
+// §4.5 item 2 (seed_686anc.xml): NoP{X1, NoN{Y, NoM{X1}}} in message A.
+[[nodiscard]] std::string w2_delim_ancestor_xml() {
+    return std::string{kW2DelimXmlFields} +
+           R"(<messages><message name='MsgA' msgtype='A' msgcat='app'>)"
+           R"(<field name='MsgType' required='N'/><group name='NoP' required='N'>)"
+           R"(<field name='X1' required='N'/><group name='NoN' required='N'>)"
+           R"(<field name='Y' required='N'/><group name='NoM' required='N'>)"
+           R"(<field name='X1' required='N'/></group></group></group></message></messages></fix>)";
+}
+
+// The ancestor chain NoP{X1, NoN{Y, NoM{X1}}} as Orchestra groups 5001..5003.
+constexpr std::string_view kW2DelimOrchAncestorGroups =
+    R"(<fixr:group id='5001' name='PGrp'><fixr:numInGroup id='605'/><fixr:fieldRef id='610'/>)"
+    R"(<fixr:groupRef id='5002'/></fixr:group>)"
+    R"(<fixr:group id='5002' name='NGrp'><fixr:numInGroup id='604'/><fixr:fieldRef id='611'/>)"
+    R"(<fixr:groupRef id='5003'/></fixr:group>)"
+    R"(<fixr:group id='5003' name='MGrp'><fixr:numInGroup id='606'/><fixr:fieldRef id='610'/>)"
+    R"(</fixr:group>)";
+
+// §4.5 item 2's Orchestra twin (seed_orch_686.xml's message A).
+[[nodiscard]] std::string w2_delim_ancestor_orchestra() {
+    return w2_orchestra(kW2DelimOrchFields, w2_delim_orch_components(""),
+                        kW2DelimOrchAncestorGroups,
+                        w2_delim_orch_msg("1", "A", R"(<fixr:groupRef id='5001'/>)"));
+}
+
+// §4.5 item 3: the header holds NoP{X1, NoN{X1}}; M references neither 1024 nor 1025.
+[[nodiscard]] std::string w2_delim_section_parent_orchestra() {
+    return w2_orchestra(
+        kW2DelimOrchFields, w2_delim_orch_components(R"(<fixr:groupRef id='5001'/>)"),
+        R"(<fixr:group id='5001' name='PGrp'><fixr:numInGroup id='605'/><fixr:fieldRef id='610'/>)"
+        R"(<fixr:groupRef id='5002'/></fixr:group>)"
+        R"(<fixr:group id='5002' name='NGrp'><fixr:numInGroup id='604'/><fixr:fieldRef id='610'/>)"
+        R"(</fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
+// §4.5 item 3b (seed_orch_686sec_anc.xml): the header holds the ancestor chain; M references
+// neither 1024 nor 1025.
+[[nodiscard]] std::string w2_delim_section_ancestor_orchestra() {
+    return w2_orchestra(kW2DelimOrchFields,
+                        w2_delim_orch_components(R"(<fixr:groupRef id='5001'/>)"),
+                        kW2DelimOrchAncestorGroups, w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
+// §4.5 item 4 (seed_686pool.xml): M holds NoP(605){X1, NoN{Z}} then NoQ(603){W, NoN{X1}}.
+[[nodiscard]] std::string w2_delim_pool_order_xml() {
+    return std::string{kW2DelimXmlFields} +
+           R"(<messages><message name='MsgM' msgtype='M' msgcat='app'>)"
+           R"(<field name='MsgType' required='N'/><group name='NoP' required='N'>)"
+           R"(<field name='X1' required='N'/><group name='NoN' required='N'>)"
+           R"(<field name='Z' required='N'/></group></group><group name='NoQ' required='N'>)"
+           R"(<field name='W' required='N'/><group name='NoN' required='N'>)"
+           R"(<field name='X1' required='N'/></group></group></message></messages></fix>)";
+}
+
+// §4.5 item 4's Orchestra twin (seed_orch_686.xml's message M).
+[[nodiscard]] std::string w2_delim_pool_order_orchestra() {
+    return w2_orchestra(
+        kW2DelimOrchFields, w2_delim_orch_components(""),
+        R"(<fixr:group id='5001' name='PGrp'><fixr:numInGroup id='605'/><fixr:fieldRef id='610'/>)"
+        R"(<fixr:groupRef id='5002'/></fixr:group>)"
+        R"(<fixr:group id='5002' name='NUnderP'><fixr:numInGroup id='604'/><fixr:fieldRef id='614'/>)"
+        R"(</fixr:group>)"
+        R"(<fixr:group id='5003' name='QGrp'><fixr:numInGroup id='603'/><fixr:fieldRef id='612'/>)"
+        R"(<fixr:groupRef id='5004'/></fixr:group>)"
+        R"(<fixr:group id='5004' name='NUnderQ'><fixr:numInGroup id='604'/><fixr:fieldRef id='610'/>)"
+        R"(</fixr:group>)",
+        w2_delim_orch_msg("1", "M", R"(<fixr:groupRef id='5001'/><fixr:groupRef id='5003'/>)"));
+}
+
+// §4.5 item 5: siblings sharing a delimiter, in the header (NoH{H1, NoS1{X1}, NoS2{X1}}) and in
+// M's body (NoP{P1, NoN{Y}, NoM{Y}}).
+[[nodiscard]] std::string w2_delim_siblings_xml() {
+    return std::string{kW2DelimXmlFields} +
+           R"(<header><field name='BeginString' required='Y'/><group name='NoH' required='N'>)"
+           R"(<field name='H1' required='N'/><group name='NoS1' required='N'>)"
+           R"(<field name='X1' required='N'/></group><group name='NoS2' required='N'>)"
+           R"(<field name='X1' required='N'/></group></group></header>)"
+           R"(<messages><message name='MsgM' msgtype='M' msgcat='app'>)"
+           R"(<field name='MsgType' required='N'/><group name='NoP' required='N'>)"
+           R"(<field name='P1' required='N'/><group name='NoN' required='N'>)"
+           R"(<field name='Y' required='N'/></group><group name='NoM' required='N'>)"
+           R"(<field name='Y' required='N'/></group></group></message></messages>)"
+           R"(<trailer><field name='CheckSum' required='Y'/></trailer><components/></fix>)";
+}
+
+[[nodiscard]] std::string w2_delim_siblings_orchestra() {
+    return w2_orchestra(
+        kW2DelimOrchFields, w2_delim_orch_components(R"(<fixr:groupRef id='5001'/>)"),
+        R"(<fixr:group id='5001' name='HGrp'><fixr:numInGroup id='607'/><fixr:fieldRef id='615'/>)"
+        R"(<fixr:groupRef id='5002'/><fixr:groupRef id='5003'/></fixr:group>)"
+        R"(<fixr:group id='5002' name='S1Grp'><fixr:numInGroup id='608'/><fixr:fieldRef id='610'/>)"
+        R"(</fixr:group>)"
+        R"(<fixr:group id='5003' name='S2Grp'><fixr:numInGroup id='609'/><fixr:fieldRef id='610'/>)"
+        R"(</fixr:group>)"
+        R"(<fixr:group id='5004' name='PGrp'><fixr:numInGroup id='605'/><fixr:fieldRef id='613'/>)"
+        R"(<fixr:groupRef id='5005'/><fixr:groupRef id='5006'/></fixr:group>)"
+        R"(<fixr:group id='5005' name='NGrp'><fixr:numInGroup id='604'/><fixr:fieldRef id='611'/>)"
+        R"(</fixr:group>)"
+        R"(<fixr:group id='5006' name='MGrp'><fixr:numInGroup id='606'/><fixr:fieldRef id='611'/>)"
+        R"(</fixr:group>)",
+        w2_delim_orch_msg("1", "M", R"(<fixr:groupRef id='5004'/>)"));
+}
+
+// Loads `text` with `Loader` and asserts the load is refused with exactly
+// `group_delimiter_collision_error` (for both loaders, as the 072 guard threw), its message
+// holding each of `needles`.
+template <class Loader>
+void expect_delimiter_collision(std::string_view text, std::vector<std::string> const& needles,
+                                std::string_view what) {
+    std::vector<std::byte> buf(2U * 1024U * 1024U);
+    std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
+    try {
+        auto const d = Loader{}.load_from_string(text, &mr);
+        (void)d;
+    } catch (group_delimiter_collision_error const& e) {
+        EXPECT_TRUE(typeid(e) == typeid(group_delimiter_collision_error))
+            << what << ": a type derived from group_delimiter_collision_error: " << e.what();
+        std::string const message = e.what();
+        for (auto const& n : needles) {
+            EXPECT_NE(message.find(n), std::string::npos)
+                << what << ": the message lacks \"" << n << "\"; got: " << message;
+        }
+        return;
+    } catch (xml_parse_error const& e) {
+        ADD_FAILURE() << what << ": refused by another check: " << e.what();
+        return;
+    }
+    ADD_FAILURE() << what << ": the dictionary loaded; it must be refused";
+}
+
+}  // namespace
+
+// §4.5 item 1: NoN's delimiter equals its parent's in B only.
+TEST(LoaderDisposition, W2DelimiterCollisionWithParentInAnotherMessage) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_parent_xml(),
+        {"nested group 604 has delimiter (first_field_tag) 610", "group 603's delimiter"},
+        "NoN under NoQ in B; A's NoN under NoP is clean");
+}
+
+TEST(LoaderDisposition, W2DelimiterCollisionWithParentInAnotherMessageOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        w2_delim_parent_orchestra(),
+        {"nested group 604 has delimiter (first_field_tag) 610", "group 603's delimiter"},
+        "group 5003 under 5002 in B; under 5001 in A it is clean");
+}
+
+// §4.5 item 2: NoM's delimiter equals its grandparent's, not its parent's.
+TEST(LoaderDisposition, W2DelimiterCollisionWithGrandparent) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_ancestor_xml(),
+        {"nested group 606 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        "NoM under NoN under NoP in A");
+}
+
+TEST(LoaderDisposition, W2DelimiterCollisionWithGrandparentOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        w2_delim_ancestor_orchestra(),
+        {"nested group 606 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        "group 5003 under 5002 under 5001 in A");
+}
+
+// §4.5 item 3: a header chain no message capture holds; parent collision.
+TEST(LoaderDisposition, W2SectionDelimiterCollisionWithParentOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        w2_delim_section_parent_orchestra(),
+        {"nested group 604 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        "1024's group 5002 under 5001; M references neither 1024 nor 1025");
+}
+
+// §4.5 item 3's XML twin (R-W2-32): no message.
+TEST(LoaderDisposition, W2SectionDelimiterCollisionWithParentNoMessageXml) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(R"(<group name='NoP' required='N'><field name='X1' required='N'/>)"
+                                R"(<group name='NoN' required='N'><field name='X1' required='N'/>)"
+                                R"(</group></group>)"),
+        {"nested group 604 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        "a message-free dictionary whose header holds NoP{X1, NoN{X1}}");
+}
+
+// §4.5 item 3b: a header chain no message capture holds; grandparent collision only.
+TEST(LoaderDisposition, W2SectionDelimiterCollisionWithGrandparentOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        w2_delim_section_ancestor_orchestra(),
+        {"nested group 606 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        "1024's group 5003 under 5002 under 5001; M references neither 1024 nor 1025");
+}
+
+// §4.5 item 3b's XML twin (R-W2-32): no message.
+TEST(LoaderDisposition, W2SectionDelimiterCollisionWithGrandparentNoMessageXml) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(R"(<group name='NoP' required='N'><field name='X1' required='N'/>)"
+                                R"(<group name='NoN' required='N'><field name='Y' required='N'/>)"
+                                R"(<group name='NoM' required='N'><field name='X1' required='N'/>)"
+                                R"(</group></group></group>)"),
+        {"nested group 606 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        "a message-free dictionary whose header holds NoP{X1, NoN{Y, NoM{X1}}}");
+}
+
+// §4.5 item 4 (R-W2-4): no co-occurring pair collides, so the dictionary loads, with NoN's
+// delimiter per context.
+TEST(LoaderDisposition, W2PoolOrderShapeLoads) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_delim_pool_order_xml());
+    ASSERT_TRUE(tv.has_value());
+    std::array<std::uint16_t, 1> const under_p{605};
+    std::array<std::uint16_t, 1> const under_q{603};
+    expect_ctx_record(*tv, "M", under_p, 604, 614, {614}, "NoN under NoP");
+    expect_ctx_record(*tv, "M", under_q, 604, 610, {610}, "NoN under NoQ");
+}
+
+TEST(LoaderDisposition, W2PoolOrderShapeLoadsOrchestra) {
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(w2_delim_pool_order_orchestra());
+    ASSERT_TRUE(tv.has_value());
+    std::array<std::uint16_t, 1> const under_p{605};
+    std::array<std::uint16_t, 1> const under_q{603};
+    expect_ctx_record(*tv, "M", under_p, 604, 614, {614}, "group 5002 under 5001");
+    expect_ctx_record(*tv, "M", under_q, 604, 610, {610}, "group 5004 under 5003");
+}
+
+// §4.5 item 5: a delimiter shared by siblings is not a collision, in a section and in a body.
+TEST(LoaderDisposition, W2SiblingDelimitersLoad) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_delim_siblings_xml());
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 607);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoH at ([], 607)";
+    EXPECT_EQ(rec->delimiter, 615);
+}
+
+TEST(LoaderDisposition, W2SiblingDelimitersLoadOrchestra) {
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(w2_delim_siblings_orchestra());
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 607);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5001 at ([], 607)";
+    EXPECT_EQ(rec->delimiter, 615);
 }
