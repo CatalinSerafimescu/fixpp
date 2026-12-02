@@ -4981,8 +4981,10 @@ std::unique_ptr<rg::Scene> pd_active(AbsentOpts o = {}) {
 // NextNumIn back), the session Active.
 void expect_stage1_refusal(rg::Scene const& s, std::size_t mark, seqnum_t n,
                            std::string_view msg_type, std::uint16_t tag, int reason,
-                           std::string_view text, int from_admin_before) {
-    EXPECT_TRUE(only_reject(s, mark, std::to_string(n), tag, msg_type, reason, text));
+                           int from_admin_before) {
+    // Contract C-1.2: stage 1's site has no text, and FIX.4.2 declares every field it gives.
+    EXPECT_TRUE(only_reject(s, mark, std::to_string(n), tag, msg_type, reason, {}));
+    EXPECT_FALSE(has_field(s.sent.back(), 58)) << "Text(58): " << s.sent.back();
     EXPECT_EQ(s.next_in(), n + 1) << "NextNumIn: consumed, and not reset";
     EXPECT_EQ(static_cast<int>(counter(s).from_admin_types.size()), from_admin_before)
         << "fromAdmin reached";
@@ -5001,7 +5003,7 @@ TEST(Refusal108, PossDup_Malformed122_Reason6) {
     auto const mark = s->sent.size();
     auto const r = s->feed(pd_frame(prec_version(), "0", n, s->sending_time(), "NOT-A-TIME"));
     EXPECT_TRUE(r.has_value());
-    expect_stage1_refusal(*s, mark, n, "0", 122, 6, kText6, fa);
+    expect_stage1_refusal(*s, mark, n, "0", 122, 6, fa);
 }
 
 // [RED-first] tasks.md T104: a PossDup Logout at N with 122 present and empty: Reject 4 naming
@@ -5014,7 +5016,7 @@ TEST(Refusal108, PossDup_Empty122_Reason4) {
     auto const mark = s->sent.size();
     auto const r = s->feed(pd_frame(prec_version(), "5", n, s->sending_time(), ""));
     EXPECT_TRUE(r.has_value());
-    expect_stage1_refusal(*s, mark, n, "5", 122, 4, kText4, fa);
+    expect_stage1_refusal(*s, mark, n, "5", 122, 4, fa);
 }
 
 // [RED-first; teeth M-34] tasks.md T104: the same Logout with Text(58) present and empty ahead of
@@ -5027,7 +5029,7 @@ TEST(Refusal108, PossDupLogout_EarlierEmptyField_Empty122_Reason4) {
     auto const mark = s->sent.size();
     auto const r = s->feed(pd_frame(prec_version(), "5", n, s->sending_time(), "", "58=\x01"));
     EXPECT_TRUE(r.has_value());
-    expect_stage1_refusal(*s, mark, n, "5", 122, 4, kText4, fa);
+    expect_stage1_refusal(*s, mark, n, "5", 122, 4, fa);
 }
 
 // [RED-first] tasks.md T105 (class row 12; contract C-6.2): a PossDup Logout at N with a valid
@@ -5042,7 +5044,7 @@ TEST(Refusal108, PossDupLogout_Unparseable52_Reject6_StaysActive) {
     auto const r =
         s->feed(pd_frame(prec_version(), "5", n, std::string{kBad52}, s->sending_time()));
     EXPECT_TRUE(r.has_value());
-    expect_stage1_refusal(*s, mark, n, "5", 52, 6, kText6, fa);
+    expect_stage1_refusal(*s, mark, n, "5", 52, 6, fa);
 }
 
 // [RED-first] tasks.md T105: the same with 52 present and empty: Reject 4 naming 52.
@@ -5054,7 +5056,7 @@ TEST(Refusal108, PossDupLogout_Empty52_Reject4) {
     auto const mark = s->sent.size();
     auto const r = s->feed(pd_frame(prec_version(), "5", n, std::string{}, s->sending_time()));
     EXPECT_TRUE(r.has_value());
-    expect_stage1_refusal(*s, mark, n, "5", 52, 4, kText4, fa);
+    expect_stage1_refusal(*s, mark, n, "5", 52, 4, fa);
 }
 
 // [RED-first] tasks.md T105: the same with 52 absent: Reject 1 naming 52.
@@ -5066,7 +5068,7 @@ TEST(Refusal108, PossDupLogout_Absent52_Reason1) {
     auto const mark = s->sent.size();
     auto const r = s->feed(pd_frame(prec_version(), "5", n, std::nullopt, s->sending_time()));
     EXPECT_TRUE(r.has_value());
-    expect_stage1_refusal(*s, mark, n, "5", 52, 1, kText1, fa);
+    expect_stage1_refusal(*s, mark, n, "5", 52, 1, fa);
 }
 
 // [RED-first; teeth M-34] tasks.md T105: Text(58) present and empty ahead of an empty 52:
@@ -5080,7 +5082,7 @@ TEST(Refusal108, PossDupLogout_EarlierEmptyField_Empty52_Reason4) {
     auto const r =
         s->feed(pd_frame(prec_version(), "5", n, std::string{}, s->sending_time(), "58=\x01"));
     EXPECT_TRUE(r.has_value());
-    expect_stage1_refusal(*s, mark, n, "5", 52, 4, kText4, fa);
+    expect_stage1_refusal(*s, mark, n, "5", 52, 4, fa);
 }
 
 // ── T107: pairs S1 to S5 ──
@@ -5196,7 +5198,13 @@ TEST_P(Refusal108PrecedencePossDup52, Precedence_PossDupLogoutUnparseable52) {
         return;
     }
     if (c == S52::gap_deadline_above) {
-        EXPECT_TRUE(rg::deadline_logout_written(s, mark, r));
+        // Arm C's receipt sub-arm with the deadline's Logout (107 R7): one Logout with a Text, no
+        // wait.
+        EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+        EXPECT_EQ(s.sent.size() - mark, 1U) << "the frame drew " << s.written(mark);
+        auto const logouts = s.of_type("5", mark);
+        EXPECT_EQ(logouts.size(), 1U) << "the frame drew " << s.written(mark);
+        if (!logouts.empty()) EXPECT_FALSE(rg::field(logouts.front(), 58).empty());
         EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
         EXPECT_EQ(counter(s).from_admin_types.size(), fa) << "fromAdmin reached";
         EXPECT_EQ(s.state(), fsm_state::Disconnected);
@@ -5204,7 +5212,7 @@ TEST_P(Refusal108PrecedencePossDup52, Precedence_PossDupLogoutUnparseable52) {
         return;
     }
     EXPECT_TRUE(r.has_value());
-    EXPECT_TRUE(only_reject(s, mark, std::to_string(at), 52, "5", 6, kText6));
+    EXPECT_TRUE(only_reject(s, mark, std::to_string(at), 52, "5", 6, {}));
     EXPECT_EQ(s.next_in(), keep) << "NextNumIn (kept off NextNumIn)";
     EXPECT_EQ(counter(s).from_admin_types.size(), fa) << "fromAdmin reached";
     EXPECT_EQ(session_test_access::peer_logout_phase(*s.session), phase_before)
