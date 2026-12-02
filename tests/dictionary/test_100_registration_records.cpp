@@ -695,7 +695,8 @@ TEST(RegistrationRecords100, Sweep_DivergentA_Xml) { sweep_divergent_xml("(A)", 
 // its declared message, so it is refused at load; the cell pins the refusal.
 TEST(RegistrationRecords100, DivergentB_Xml_Refused) {
     try {
-        (void)fixpp::dict::XmlLoader{}.load_from_string(div_b_xml(), std::pmr::get_default_resource());
+        (void)fixpp::dict::XmlLoader{}.load_from_string(div_b_xml(),
+                                                        std::pmr::get_default_resource());
         ADD_FAILURE() << "XML (B) loaded; one message key with two definitions must be refused";
     } catch (fixpp::dict::xml_parse_error const& e) {
         EXPECT_EQ(typeid(e), typeid(fixpp::dict::xml_parse_error)) << e.what();
@@ -928,10 +929,9 @@ TEST(RegistrationRecords100, SectionWalkXml_GroupWithoutMember_StoresNoRecord) {
 // header's record is kept, in the header's order. Two definitions there are refused (W2 D-665-2,
 // fixpp#665; R-W2-31 item 1).
 TEST(RegistrationRecords100, SectionWalkXml_SameKeyInHeaderAndTrailer_HeaderWins) {
-    auto const tv = load_xml_tv(
-        xml_dict(kDivFields, xgroup("NoT", xfield("T1") + xfield("T2") + xfield("T3")),
-                 xgroup("NoT", xfield("T1") + xfield("T3") + xfield("T2")),
-                 xmsg("M", xfield("Text"))));
+    auto const tv = load_xml_tv(xml_dict(
+        kDivFields, xgroup("NoT", xfield("T1") + xfield("T2") + xfield("T3")),
+        xgroup("NoT", xfield("T1") + xfield("T3") + xfield("T2")), xmsg("M", xfield("Text"))));
     expect_record(tv, kRoot, 630, 631, {631, 632, 633}, "XML header before trailer");
 }
 // A component referenced twice at one path is walked once. Line coverage of the
