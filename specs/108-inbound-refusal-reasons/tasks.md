@@ -1392,7 +1392,7 @@ or unparseable 52), a condition on the row's tag and reason (S-R57 (2)); Arm C's
 **Goal**: if T018 reproduced, the acceptor's validate-first Reject is numbered from the store's next outbound
 number; if it was refuted, no production change and the cell is #727's closing evidence.
 
-- [ ] T126 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-read `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` and its initiator twin at
+- [X] T126 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-read `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` and its initiator twin at
   the head (`session_106_tests`, filtered): Phase 2's shape may have moved the Reject's fields on a table that drops them (C-1.5; S-R47),
   so the cell's field assertions follow C-1.3 where they must. Record whether the verdict of T018 still holds.
 - [ ] T127 [US7] **Only if reproduced**: `src/session/session.cpp`: in `on_inbound_not_connected_`, the acceptor's
