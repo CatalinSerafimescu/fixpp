@@ -1005,8 +1005,10 @@ TEST_P(ConnectionClose105, InsideClose_NoSecondClose) {
     EXPECT_EQ(c.app->logouts, 1) << "onLogout";
 }
 
-// [guard: the latch's lifecycle term deleted] A class P ending (the BeginString guard) recorded
-// while a graceful close() is in its Logout's store call. close() owns the connection from its
+// [guard: the latch's lifecycle term deleted] A class P ending (a MsgSeqNum(34) of 0) recorded
+// while a graceful close() is in its Logout's store call. 108 (B106, #738) contract C-4.3 absorbs a
+// wrong BeginString while close()'s Logout is in flight, so the stimulus is a silent ending 108
+// keeps there (data-model E-1 step 10a). close() owns the connection from its
 // commit of closing, so the ending owes nothing and the pump does not close the session: the
 // Logout's store call runs to its end (FR-008), the Logout is written, and the close() that owns
 // the connection closes it and returns success. A second consumer of the ending would close the
@@ -1036,7 +1038,7 @@ TEST_P(ConnectionClose105, InsideClose_EndingDuringItsLogoutStore_NoSecondClose)
                                   s->close(fixpp::session::close_mode::graceful), asio::use_future);
         held = c.rig.run_until([&] { return st->parked == 1U; });
         st->hold_when = nullptr;
-        c.rig.peer.send(pr::message("FIX.4.4", "0", 2, "TW", "ISLD", c.rig.sending_time()));
+        c.rig.peer.send(c.rig.heartbeat(0));
         ended = c.rig.run_until([&] { return c.rig.state() == fsm_state::Disconnected; });
         // The pump has returned from the ending's frame. The bounded drive runs every handler that
         // is ready (it stops at the first wait in which none ran), so a consumer of a latch the
@@ -1054,7 +1056,7 @@ TEST_P(ConnectionClose105, InsideClose_EndingDuringItsLogoutStore_NoSecondClose)
     c.rig.stop();
     EXPECT_TRUE(active) << "setup";
     EXPECT_TRUE(held) << "setup: close()'s Logout was not held in its store call";
-    EXPECT_TRUE(ended) << "setup: the BeginString guard did not end the session";
+    EXPECT_TRUE(ended) << "setup: the MsgSeqNum(34) 0 frame did not end the session";
     EXPECT_EQ(pr::frames_of_type(after, "5").size(), 1U)
         << "close()'s Logout, whose store call the ending did not cut: " << after;
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF";
