@@ -325,13 +325,26 @@ public:
     // returns below — the known-missing tag is the group's own delimiter field
     // (either its first instance never opened, or a declared instance never
     // materialised).
+    // W2 D-666-1 (fixpp#666, .specify/665-736-group-context.md §5.3): the group's
+    // delimiter, members and required members come from ONE
+    // `table_view::wire_group_resolve` call under `ctx`, the resolver the read asks,
+    // and both nested probes below ask the same resolver under the child path, so
+    // the validator registers and defines a group wherever the read does.
     [[nodiscard]] core::expected_t<std::size_t> consume_group(
         std::span<OffsetTable::entry const> ents, group_context const& ctx,
         std::byte const* frame_base, std::size_t pos, std::size_t end,
         std::uint16_t* ref_tag_out) const noexcept {
         std::span<std::uint16_t const> const parent_path{ctx.parent_path.data(), ctx.depth};
         std::uint16_t const no_tag = ents[pos].tag;
-        std::uint16_t const delim_tag = dict_.group_first_field(ctx.msg_type, parent_path, no_tag);
+        auto const def = dict_.wire_group_resolve(ctx.msg_type, parent_path, no_tag);
+        // A registered answer that names no members is consumed as the read consumes
+        // it: OffsetTable::group_resolved's step 5 finds no member after the count and
+        // answers "present, zero instances", whatever the count. So only the count
+        // field is consumed, before the count is parsed.
+        if (def.members.empty()) {
+            return pos + 1;
+        }
+        std::uint16_t const delim_tag = def.delimiter;
         // Saturate at UINT32_MAX (W-P3-1) so an over-declared count cannot
         // wrap down to the real instance count and spuriously pass.
         std::span<std::byte const> const count_bytes{frame_base + ents[pos].offset,
@@ -347,7 +360,7 @@ public:
             return core::expected_t<std::size_t>{std::unexpect,
                                                  core::error::wire_required_field_missing};
         }
-        auto const member_tags = dict_.group_member_tags(ctx.msg_type, parent_path, no_tag);
+        auto const member_tags = def.members;
         auto const is_member = [&](std::uint16_t tag) noexcept {
             return std::ranges::any_of(member_tags,
                                        [tag](std::uint16_t const m) { return m == tag; });
@@ -370,7 +383,7 @@ public:
         // stack-only, no allocation. Fail-CLOSED (Article XV) above capacity:
         // a group this wide is REJECTED outright rather than silently
         // skipping the check, replacing the prior <= 64 fail-open skip.
-        auto const req_members = dict_.group_required_members(ctx.msg_type, parent_path, no_tag);
+        auto const req_members = def.required;
         static constexpr std::size_t kReqMaskWords = 4;  // 256-bit headroom
         static constexpr std::size_t kReqMaskCapacity = kReqMaskWords * 64;
         if (req_members.size() > kReqMaskCapacity) {
@@ -417,7 +430,7 @@ public:
         // new probe simply had not been given the same treatment, which is the
         // half-restructure shape: one symmetric site fixed, its twin missed.
         bool const delim_opens_nested_group =
-            can_descend && dict_.group_first_field(ctx.msg_type, child_path, delim_tag) != 0;
+            can_descend && dict_.wire_group_resolve(ctx.msg_type, child_path, delim_tag).registered;
 
         std::uint32_t actual_count = 0;
         while (i < end && ents[i].tag == delim_tag) {
@@ -461,7 +474,8 @@ public:
                 }
                 // Query-before-push: is `t` itself a nested group under the
                 // pushed child path? (depth-bounded by K=16.)
-                if (can_descend && dict_.group_first_field(ctx.msg_type, child_path, t) != 0) {
+                if (can_descend &&
+                    dict_.wire_group_resolve(ctx.msg_type, child_path, t).registered) {
                     // Consume EXACTLY this ONE nested-group occurrence (never a
                     // level scan) so the return index lands one-past ITS
                     // extent, not the whole remaining range.
@@ -510,7 +524,7 @@ public:
         std::span<std::uint16_t const> const parent_path{ctx.parent_path.data(), ctx.depth};
         std::size_t i = begin;
         while (i < end) {
-            if (dict_.group_first_field(ctx.msg_type, parent_path, ents[i].tag) == 0) {
+            if (!dict_.wire_group_resolve(ctx.msg_type, parent_path, ents[i].tag).registered) {
                 ++i;
                 continue;  // not a group count field at this nesting level
             }

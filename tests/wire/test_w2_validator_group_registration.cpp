@@ -4,10 +4,11 @@
 // and the definition at every level (design note .specify/665-736-group-context.md §5.3, §5.5
 // items 1, 2, 3 and 6; the cell ledger §11.2 classes each cell and names its base).
 //
-// Each cell builds a custom table (an inline builder call, or tests/support/divergent_dicts_100.hpp's
-// dictionary text), parses one frame with that table and validates it with a validator holding the
-// same table. A cell that also names the read asks `OffsetTable::group_slices_status` on the
-// parsed view, so the validator's verdict and the read's answer are observed on one frame.
+// Each cell builds a custom table (an inline builder call, or
+// tests/support/divergent_dicts_100.hpp's dictionary text), parses one frame with that table and
+// validates it with a validator holding the same table. A cell that also names the read asks
+// `OffsetTable::group_slices_status` on the parsed view, so the validator's verdict and the read's
+// answer come from one frame.
 
 #include <gtest/gtest.h>
 
@@ -47,7 +48,10 @@ using fixpp::wire::Parser;
 
 // A frame's own bytes, its BodyLength and CheckSum computed.
 std::vector<std::byte> wire(std::string const& body) {
-    std::string const pre = "8=FIX.4.4\x01" "9=" + std::to_string(body.size()) + "\x01" + body;
+    std::string const pre =
+        "8=FIX.4.4\x01"
+        "9=" +
+        std::to_string(body.size()) + "\x01" + body;
     unsigned sum = 0;
     for (unsigned char const c : pre) {
         sum += c;
@@ -137,13 +141,16 @@ dd::Dictionary load_orch(std::string const& xml) {
 // kScalarReuseXml's V2 (tests/dictionary/loader_disposition_test.cpp), restated: V1 declares
 // NoGood(600) as a group with FieldA(610); V2 declares 600 as a scalar at its root.
 TEST(W2ValidatorGroupRegistration, Item1_RootScalarReuse_PassesAsTheReadAnswers) {
-    auto const d = load_xml(div::xml_dict(
-        {{600, "NoGood", "NUMINGROUP"}, {610, "FieldA", "STRING"}}, kXmlFramingHeader,
-        kXmlFramingTrailer,
-        div::xmsg("V1", div::xgroup("NoGood", div::xfield("FieldA"))) +
-            div::xmsg("V2", div::xfield("NoGood"))));
+    auto const d =
+        load_xml(div::xml_dict({{600, "NoGood", "NUMINGROUP"}, {610, "FieldA", "STRING"}},
+                               kXmlFramingHeader, kXmlFramingTrailer,
+                               div::xmsg("V1", div::xgroup("NoGood", div::xfield("FieldA"))) +
+                                   div::xmsg("V2", div::xfield("NoGood"))));
     auto const tv = d.as_table_view();
-    auto const [verdict, read] = run(tv, "35=V2\x01" "600=2\x01", 600);
+    auto const [verdict, read] = run(tv,
+                                     "35=V2\x01"
+                                     "600=2\x01",
+                                     600);
     EXPECT_EQ(verdict, kPass) << "600 is a root scalar of V2";
     ASSERT_TRUE(read.parsed);
     EXPECT_EQ(read.status, group_read_status::ok);
@@ -158,7 +165,11 @@ std::vector<div::xf> const kLvlFields{{600, "NoG", "NUMINGROUP"},
                                       {601, "NoH", "NUMINGROUP"},
                                       {610, "G1", "STRING"},
                                       {611, "H1", "STRING"}};
-std::string const kLvlFrame = "35=B\x01" "601=1\x01" "611=x\x01" "600=2\x01";
+std::string const kLvlFrame =
+    "35=B\x01"
+    "601=1\x01"
+    "611=x\x01"
+    "600=2\x01";
 
 TEST(W2ValidatorGroupRegistration, Item2_NestedScalarReuse_PassesXml) {
     auto const d = load_xml(div::xml_dict(
@@ -170,12 +181,12 @@ TEST(W2ValidatorGroupRegistration, Item2_NestedScalarReuse_PassesXml) {
     EXPECT_EQ(run(tv, kLvlFrame).first, kPass) << "600 is a plain member of NoH in B";
 }
 TEST(W2ValidatorGroupRegistration, Item2_NestedScalarReuse_PassesOrchestra) {
-    auto const d = load_orch(div::orch_dict(
-        div::orch_types(kLvlFields), kOrchFramingHeader, kOrchFramingTrailer, "",
-        div::ogroup(2600, 600, div::ofield(610)) +
-            div::ogroup(2601, 601, div::ofield(611) + div::ofield(600)),
-        div::omsg("A", div::ogroupref(2600)) +
-            div::omsg("B", div::ofield(600) + div::ogroupref(2601))));
+    auto const d = load_orch(
+        div::orch_dict(div::orch_types(kLvlFields), kOrchFramingHeader, kOrchFramingTrailer, "",
+                       div::ogroup(2600, 600, div::ofield(610)) +
+                           div::ogroup(2601, 601, div::ofield(611) + div::ofield(600)),
+                       div::omsg("A", div::ogroupref(2600)) +
+                           div::omsg("B", div::ofield(600) + div::ogroupref(2601))));
     auto const tv = d.as_table_view();
     EXPECT_EQ(run(tv, kLvlFrame).first, kPass) << "600 is a plain member of NoH in B";
 }
@@ -197,7 +208,8 @@ dd::table_view hand_built_occurrence_record() {
         .set_group_first_ctx("M", under_noa, 603, 640)
         .add_group_member_ctx("M", under_noa, 603, 641)
         .add_occurrence_group(
-            "M", {}, 603, dd::group_record{.delimiter = 642, .members = {642, 643}, .required = {}});
+            "M", {}, 603,
+            dd::group_record{.delimiter = 642, .members = {642, 643}, .required = {}});
     return std::move(b).build();
 }
 dd::table_view hand_built_section_record() {
@@ -205,10 +217,8 @@ dd::table_view hand_built_section_record() {
     for (std::uint16_t const t : {8, 9, 10, 35, 58, 630, 631, 632, 633, 634}) {
         b.add_valid("M", t);
     }
-    b.set_group_first(630, 631)
-        .add_group_member(630, 632)
-        .add_section_group(
-            {}, 630, dd::group_record{.delimiter = 633, .members = {633, 634}, .required = {}});
+    b.set_group_first(630, 631).add_group_member(630, 632).add_section_group(
+        {}, 630, dd::group_record{.delimiter = 633, .members = {633, 634}, .required = {}});
     return std::move(b).build();
 }
 TEST(W2ValidatorGroupRegistration, Item3_OccurrenceRecordDefinition_AcceptedAsTheReadSplitsIt) {
@@ -217,8 +227,13 @@ TEST(W2ValidatorGroupRegistration, Item3_OccurrenceRecordDefinition_AcceptedAsTh
         << "premise: M has no group_ctx_ key for 603 at the root";
     ASSERT_EQ(tv.group_first_field(603), 640) << "premise: the bare delimiter differs";
     auto const [verdict, read] = run(tv,
-                                     "35=M\x01" "603=2\x01" "642=a\x01" "643=b\x01" "642=c\x01"
-                                     "643=d\x01" "58=t\x01",
+                                     "35=M\x01"
+                                     "603=2\x01"
+                                     "642=a\x01"
+                                     "643=b\x01"
+                                     "642=c\x01"
+                                     "643=d\x01"
+                                     "58=t\x01",
                                      603);
     EXPECT_EQ(verdict, kPass) << "a frame valid under the occurrence record's definition";
     ASSERT_TRUE(read.parsed);
@@ -230,19 +245,24 @@ TEST(W2ValidatorGroupRegistration, Item3_SectionRecordDefinition_AcceptedAsTheRe
     ASSERT_FALSE(tv.group_first_field_exact("M", {}, 630).has_value())
         << "premise: M has no group_ctx_ key for 630 at the root";
     ASSERT_EQ(tv.group_first_field(630), 631) << "premise: the bare delimiter differs";
-    auto const [verdict, read] =
-        run(tv, "35=M\x01" "630=1\x01" "633=a\x01" "634=b\x01" "58=t\x01", 630);
+    auto const [verdict, read] = run(tv,
+                                     "35=M\x01"
+                                     "630=1\x01"
+                                     "633=a\x01"
+                                     "634=b\x01"
+                                     "58=t\x01",
+                                     630);
     EXPECT_EQ(verdict, kPass) << "a frame valid under the section record's definition";
     ASSERT_TRUE(read.parsed);
     EXPECT_TRUE(read.is_group);
     EXPECT_EQ(read.instances, 1U) << "the read splits 630 by the section record's delimiter";
 }
 
-// §5.5 item 3 as the note first wrote it: research D9's (A) (tests/support/divergent_dicts_100.hpp's
-// div_a_xml / div_a_orch, restated with the framing fields), NoB(603) nested under header groups
-// NoA {X1, X2} and NoZ {Y1, Y2}, validated at its declared message M under the parent the bare
-// store does not hold. Controls (the ledger's class): M's capture registers the key, so the base's
-// context lookup already answers it.
+// §5.5 item 3 as the note first wrote it: research D9's (A)
+// (tests/support/divergent_dicts_100.hpp's div_a_xml / div_a_orch, restated with the framing
+// fields), NoB(603) nested under header groups NoA {X1, X2} and NoZ {Y1, Y2}, validated at its
+// declared message M under the parent the bare store does not hold. Controls (the ledger's class):
+// M's capture registers the key, so the base's context lookup already answers it.
 std::string div_a_xml_framed() {
     return div::xml_dict(
         div::kDivFields,
@@ -269,8 +289,16 @@ void run_div_a_at_m(dd::Dictionary const& d, char const* loader) {
     ASSERT_EQ(tv.group_first_field_exact("M", under_noz, 603), std::optional<std::uint16_t>{9120})
         << loader << ": M's group_ctx_ key for NoB under NoZ";
     ASSERT_NE(tv.group_first_field(603), 9120) << loader << ": the bare delimiter differs";
-    EXPECT_EQ(run(tv, "35=M\x01" "606=1\x01" "607=z\x01" "603=2\x01" "9120=a\x01" "9121=b\x01"
-                      "9120=c\x01" "9121=d\x01" "58=t\x01")
+    EXPECT_EQ(run(tv,
+                  "35=M\x01"
+                  "606=1\x01"
+                  "607=z\x01"
+                  "603=2\x01"
+                  "9120=a\x01"
+                  "9121=b\x01"
+                  "9120=c\x01"
+                  "9121=d\x01"
+                  "58=t\x01")
                   .first,
               kPass)
         << loader << ": NoB under NoZ at its own definition";
@@ -307,8 +335,13 @@ TEST(W2ValidatorGroupRegistration, Item6_ResolverRegistersARecordWithAnEmptyDefi
 TEST(W2ValidatorGroupRegistration, Item6_EmptyDefinitionConsumesTheCountFieldOnly) {
     auto const tv = hand_built_record_only();
     for (char const* count : {"1", "0"}) {
-        auto const [verdict, read] =
-            run(tv, std::string{"35=M\x01" "603="} + count + "\x01" "58=t\x01", 603);
+        auto const [verdict, read] = run(tv,
+                                         std::string{"35=M\x01"
+                                                     "603="} +
+                                             count +
+                                             "\x01"
+                                             "58=t\x01",
+                                         603);
         EXPECT_EQ(verdict, kPass) << "603=" << count;
         ASSERT_TRUE(read.parsed);
         EXPECT_EQ(read.status, group_read_status::ok) << "603=" << count;
@@ -322,23 +355,28 @@ TEST(W2ValidatorGroupRegistration, Item6_EmptyDefinitionConsumesTheCountFieldOnl
 // asserts the shape on the loaded table first (Step 1 admits 603 at M's root; 603 has neither
 // group_bit nor ctx_key_bit; the section record exists), then the same validate() / read pair.
 TEST(W2ValidatorGroupRegistration, Item6_LoaderTwin_SectionOnlyCountTagDeclaredAsARootScalar) {
-    auto const d = load_orch(div::orch_dict(
-        div::orch_types({{603, "NoB", "NUMINGROUP"}, {610, "X1", "STRING"}}),
-        div::ogroupref(2603), "", "", div::ogroup(2603, 603, div::ofield(610)),
-        "<fixr:message name='MM' msgType='M'><fixr:structure>" + div::ofield(8) + div::ofield(9) +
-            div::ofield(35) + div::ofield(603) + div::ofield(58) + div::ofield(10) +
-            "</fixr:structure></fixr:message>"));
+    auto const d = load_orch(
+        div::orch_dict(div::orch_types({{603, "NoB", "NUMINGROUP"}, {610, "X1", "STRING"}}),
+                       div::ogroupref(2603), "", "", div::ogroup(2603, 603, div::ofield(610)),
+                       "<fixr:message name='MM' msgType='M'><fixr:structure>" + div::ofield(8) +
+                           div::ofield(9) + div::ofield(35) + div::ofield(603) + div::ofield(58) +
+                           div::ofield(10) + "</fixr:structure></fixr:message>"));
     auto const tv = d.as_table_view();
     ASSERT_TRUE(tv.valid_tags_for("M").contains(603)) << "shape: Step 1 admits 603 at M's root";
     ASSERT_FALSE(dd::table_view_test_access::group_bit(tv, 603)) << "shape: no group_bit";
     ASSERT_FALSE(dd::table_view_test_access::ctx_key_bit(tv, 603)) << "shape: no ctx_key_bit";
     std::vector<std::uint16_t> const root{};
-    ASSERT_TRUE(dd::table_view_test_access::section_records(tv).contains(
-        dd::make_ctx_query({}, root, 603)))
+    ASSERT_TRUE(
+        dd::table_view_test_access::section_records(tv).contains(dd::make_ctx_query({}, root, 603)))
         << "shape: the section record at the root";
     for (char const* count : {"1", "0"}) {
-        auto const [verdict, read] =
-            run(tv, std::string{"35=M\x01" "603="} + count + "\x01" "58=t\x01", 603);
+        auto const [verdict, read] = run(tv,
+                                         std::string{"35=M\x01"
+                                                     "603="} +
+                                             count +
+                                             "\x01"
+                                             "58=t\x01",
+                                         603);
         EXPECT_EQ(verdict, kPass) << "603=" << count;
         ASSERT_TRUE(read.parsed);
         EXPECT_TRUE(read.is_group) << "603=" << count << ": the read answers present";

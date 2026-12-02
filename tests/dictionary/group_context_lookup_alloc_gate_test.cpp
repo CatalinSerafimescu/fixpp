@@ -189,7 +189,7 @@ TEST(GroupContextLookupAllocGate, RepeatedLookupsZeroAlloc) {
 // on the validate() path. Three keys on a hand-built table whose message type is longer than any
 // standard library's small-string buffer, so a resolver that built an owned group_ctx_key per call
 // would allocate here: a key group_ctx_ registers, a key only a per-occurrence record holds, and a
-// tag nothing registers. Each key has its own measured window, so a failure names the key.
+// tag nothing registers. Each key has its own counting window, so a failure names the key.
 namespace {
 
 constexpr std::string_view kMsgType32 = "W2-MSGTYPE-OF-32-CHARACTERS-0001";
@@ -244,10 +244,33 @@ TEST(GroupContextLookupAllocGate, WireGroupResolveZeroAlloc) {
               }),
               0)
         << "wire_group_resolve on a group_ctx_ key must not allocate";
-    EXPECT_EQ(allocations_of([&tv] { return tv.wire_group_resolve(kMsgType32, {}, 800).registered; }),
-              0)
+    EXPECT_EQ(
+        allocations_of([&tv] { return tv.wire_group_resolve(kMsgType32, {}, 800).registered; }), 0)
         << "wire_group_resolve on a record-only key must not allocate";
-    EXPECT_EQ(allocations_of([&tv] { return !tv.wire_group_resolve(kMsgType32, {}, 900).registered; }),
-              0)
+    EXPECT_EQ(
+        allocations_of([&tv] { return !tv.wire_group_resolve(kMsgType32, {}, 900).registered; }), 0)
         << "wire_group_resolve on an unregistered tag must not allocate";
+}
+
+// W2 D-666-1 (fixpp#666; §12 item 11): `table_view::count_tag_anywhere`, the three-bit test, on
+// a tag only the bare store registers, a group_ctx_ key's tag, a record-only tag and a tag nothing
+// registers.
+TEST(GroupContextLookupAllocGate, CountTagAnywhereZeroAlloc) {
+    fixpp::dict::table_view_builder b;
+    b.set_group_first(750, 751)
+        .set_group_first_ctx(kMsgType32, {}, 700, 701)
+        .add_occurrence_group(
+            kMsgType32, {}, 800,
+            fixpp::dict::group_record{.delimiter = 810, .members = {810}, .required = {}});
+    auto const tv = std::move(b).build();
+    ASSERT_TRUE(tv.count_tag_anywhere(750)) << "sanity: group_bit only";
+    ASSERT_TRUE(tv.count_tag_anywhere(700)) << "sanity: a group_ctx_ key";
+    ASSERT_TRUE(tv.count_tag_anywhere(800)) << "sanity: a record only";
+    ASSERT_FALSE(tv.count_tag_anywhere(900)) << "sanity: nothing";
+    EXPECT_EQ(allocations_of([&tv] {
+                  return tv.count_tag_anywhere(750) && tv.count_tag_anywhere(700) &&
+                         tv.count_tag_anywhere(800) && !tv.count_tag_anywhere(900);
+              }),
+              0)
+        << "count_tag_anywhere must not allocate";
 }

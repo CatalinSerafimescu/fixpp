@@ -56,6 +56,10 @@
 // the wire's membership lambda reaches the bare fallback only by a caller bug;
 // the validator's accessors (`group_member_tags`, `group_first_field`) are
 // unchanged.
+// W2 (fixpp#666, D-666-1; .specify/665-736-group-context.md §5.3) supersedes that
+// last clause for the validator: its group walk asks `wire_group_resolve`, the
+// read's resolver, for registration and the definition at every level. The
+// context overloads keep their answers.
 //
 // Minimal includes only — deliberate:
 
@@ -426,10 +430,12 @@ public:
     }
 
     // ── 063 Defect-A: context-scoped group accessors ─────────────────────
-    // `(msg_type, parent_path, no_tag)` overloads — the acceptance-gate
-    // surface `group_member_fn_t` (parser.hpp) and `Validator::validate()`
-    // call. Tries the context store FIRST; on a MISS falls back to the
-    // LEGACY bare-`no_tag` store above.
+    // `(msg_type, parent_path, no_tag)` overloads. Tries the context store
+    // FIRST; on a MISS falls back to the LEGACY bare-`no_tag` store above.
+    // The validator's group walk asks `wire_group_resolve` instead (W2
+    // D-666-1, fixpp#666). List these overloads' callers with
+    // `git grep -n -E 'group_(first_field|member_tags|required_members)[(]'`
+    // over include, src, tools and tests.
     //
     // DUAL-STORE INVARIANT (design amendment #1, orchestrator-approved —
     // commit 0caafd23; tasks.md T013/T015). `Dictionary::as_table_view()`
@@ -461,8 +467,6 @@ public:
         // perf pre-filter (exact, not heuristic — see group_bits_ doc): a
         // clear bit proves BOTH stores miss this no_tag, so skip the
         // string+path hash of the context probe AND the bare probe entirely.
-        // The validator's Step-3 walk calls this for EVERY offset-table
-        // entry; on group-free traffic every call short-circuits here.
         if (!group_bit(no_tag)) {
             return 0;
         }
@@ -611,9 +615,8 @@ public:
     // 100 (research D2 "Lookup order"): the members the wire read splits and walks
     // `no_tag` by in `(msg_type, parent_path)`. After the `group_bit` pre-filter, in
     // order: the exact `group_ctx_` key, the per-occurrence record, the section record
-    // (`wire_group_record`), then the bare store. Read only by
-    // `wire::dict_hooks::for_table_view`'s membership lambda; the validator keeps
-    // `group_member_tags` above.
+    // (`wire_group_record`), then the bare store. Read by
+    // `wire::dict_hooks::for_table_view`'s membership lambda.
     [[nodiscard]] std::span<std::uint16_t const> wire_group_member_tags(
         std::string_view msg_type, std::span<std::uint16_t const> parent_path,
         std::uint16_t no_tag) const noexcept {
@@ -638,18 +641,29 @@ public:
     // clear; the registration falls back to arm 3. Those functions stay separate
     // implementations, not callers of this walk: the cells in
     // tests/dictionary/test_100_registration_records.cpp compare the walk against them
-    // at every key of every shipped dictionary. Read only by
-    // `wire::dict_hooks::for_table_view`'s registration resolver.
+    // at every key of every shipped dictionary. Read by
+    // `wire::dict_hooks::for_table_view`'s registration resolver and, W2 D-666-1
+    // (fixpp#666, .specify/665-736-group-context.md §5.3), by
+    // `wire::dictionary_driven_validator`'s group walk, so the read and the validator
+    // resolve a group by one function. `required` is the definition's required direct
+    // members, from the same store as `members` (R-W2-2).
+    // Pre-filter (R-W2-9): with none of `group_bit`, `ctx_key_bit` and the "has a
+    // record key" bit set, no store can hold the key and arm 3 answers false, so the
+    // walk returns "not registered" before it builds a query.
     struct wire_group_resolution {
         bool registered = false;
         std::uint16_t delimiter = 0;
         std::span<std::uint16_t const> members;
+        std::span<std::uint16_t const> required;
     };
     [[nodiscard]] wire_group_resolution wire_group_resolve(
         std::string_view msg_type, std::span<std::uint16_t const> parent_path,
         std::uint16_t no_tag) const noexcept {
         bool const has_group_bit = group_bit(no_tag);
         bool const has_ctx_key_bit = ctx_key_bit(no_tag);
+        if (!has_group_bit && !has_ctx_key_bit && !record_key_bit(no_tag)) {
+            return {};
+        }
         auto const query = make_ctx_query(msg_type, parent_path, no_tag);
         bool registered = false;
         std::optional<wire_group_def> def;
@@ -658,7 +672,8 @@ public:
                 registered = has_group_bit;
                 if (has_ctx_key_bit) {
                     def = wire_group_def{.delimiter = it->second.group_first,
-                                         .members = it->second.members};
+                                         .members = it->second.members,
+                                         .required = it->second.required_members};
                 }
             }
         }
@@ -667,7 +682,8 @@ public:
                 registered = true;
                 if (!def) {
                     def = wire_group_def{.delimiter = it->second.delimiter,
-                                         .members = it->second.members};
+                                         .members = it->second.members,
+                                         .required = it->second.required};
                 }
             }
         }
@@ -677,7 +693,8 @@ public:
                 registered = true;
                 if (!def) {
                     def = wire_group_def{.delimiter = it->second.delimiter,
-                                         .members = it->second.members};
+                                         .members = it->second.members,
+                                         .required = it->second.required};
                 }
             }
         }
@@ -685,19 +702,30 @@ public:
             registered = !has_ctx_key_bit && has_group_bit;
         }
         if (!has_group_bit) {
-            return {.registered = registered, .delimiter = 0, .members = {}};
+            return {.registered = registered, .delimiter = 0, .members = {}, .required = {}};
         }
         if (def) {
-            return {.registered = registered, .delimiter = def->delimiter, .members = def->members};
+            return {.registered = registered,
+                    .delimiter = def->delimiter,
+                    .members = def->members,
+                    .required = def->required};
         }
         return {.registered = registered,
                 .delimiter = group_first_field(no_tag),
-                .members = group_member_tags(no_tag)};
+                .members = group_member_tags(no_tag),
+                .required = group_required_members(no_tag)};
+    }
+
+    // W2 D-666-1 (fixpp#666; R-W2-9): whether `no_tag` is a count tag somewhere in this
+    // table, i.e. any of `group_bit`, `ctx_key_bit` and the "has a record key" bit is
+    // set: the same three bits `wire_group_resolve`'s pre-filter reads. Three bit tests,
+    // no allocation.
+    [[nodiscard]] bool count_tag_anywhere(std::uint16_t no_tag) const noexcept {
+        return group_bit(no_tag) || ctx_key_bit(no_tag) || record_key_bit(no_tag);
     }
 
     // 100: the delimiter twin of `wire_group_member_tags`, by the same lookup order.
-    // Read only by `wire::dict_hooks::for_table_view`'s delimiter lambda; the
-    // validator keeps `group_first_field` above.
+    // Read by `wire::dict_hooks::for_table_view`'s delimiter lambda.
     [[nodiscard]] std::uint16_t wire_group_first_field(std::string_view msg_type,
                                                        std::span<std::uint16_t const> parent_path,
                                                        std::uint16_t no_tag) const noexcept {
@@ -919,8 +947,8 @@ private:
     // that only forwards to another (add_valid, add_required, set_type, set_group_first) is
     // covered by the one it calls. Re-derive the set of callers by listing the private mutators
     // `table_view_builder` forwards to: a mutator added later calls it too. The exception is 100's
-    // registration-only record stores (add_occurrence_group, add_section_group), which leave the
-    // validator's accessors unchanged (100 FR-009), tag_defined() among them; this rests on every
+    // registration-only record stores (add_occurrence_group, add_section_group), which do not call
+    // it, so tag_defined() is unchanged by them (100 FR-009); this rests on every
     // tag they are given being a field the dictionary declares, which the field-list fill marks
     // (TagDefined101's exact-set cells check it on each shipped dictionary).
     // It sets the tag's bit in `defined_bits_`, which `table_view_builder`'s constructor sized
@@ -1110,8 +1138,11 @@ private:
 
     // ── 100 (research D2): the registration-only record stores ─────────────────
     // Neither sets `group_bit` or the "has a context key" bitset, and neither
-    // creates a `group_ctx_` key, so the validator's accessors are unchanged
-    // (FR-009). A second record at a key already held keeps the first. `members` is
+    // creates a `group_ctx_` key, so the context overloads above answer as before
+    // (FR-009). Each sets the "has a record key" bit (W2 D-666-1, R-W2-9) before it
+    // stores the record, so `wire_group_resolve`'s pre-filter never hides a stored
+    // record; a bit whose record an allocation failure left unstored only costs that
+    // pre-filter its skip. A second record at a key already held keeps the first. `members` is
     // stored without repeats, in the order given; the stores are the one place that
     // drops a repeat, so a loader's record may carry them.
     //
@@ -1120,6 +1151,7 @@ private:
     // `Dictionary::as_table_view()` from the loaders' delimiter records.
     void add_occurrence_group(std::string_view msg_type, std::span<std::uint16_t const> parent_path,
                               std::uint16_t no_tag, group_record const& record) {
+        set_record_key_bit(no_tag);
         add_record(occurrence_records_, make_group_ctx_key(msg_type, parent_path, no_tag), record);
     }
 
@@ -1128,6 +1160,7 @@ private:
     // msg_type.
     void add_section_group(std::span<std::uint16_t const> parent_path, std::uint16_t no_tag,
                            group_record const& record) {
+        set_record_key_bit(no_tag);
         add_record(section_records_, make_group_ctx_key({}, parent_path, no_tag), record);
     }
 
@@ -1346,6 +1379,17 @@ private:
     }
     void set_ctx_key_bit(std::uint16_t no_tag) { set_bit(ctx_key_bits_, no_tag); }
 
+    // W2 D-666-1 (fixpp#666; R-W2-9): bit `no_tag` is set when a per-occurrence or a
+    // section record is added for `no_tag`, by `add_occurrence_group` and
+    // `add_section_group` and nowhere else. `wire_group_resolve`'s pre-filter and
+    // `count_tag_anywhere` read it. Sized like `group_bits_`.
+    std::vector<std::uint64_t> record_key_bits_;
+
+    [[nodiscard]] bool record_key_bit(std::uint16_t no_tag) const noexcept {
+        return test_bit(record_key_bits_, no_tag);
+    }
+    void set_record_key_bit(std::uint16_t no_tag) { set_bit(record_key_bits_, no_tag); }
+
     // 100 (research D2 "Lookup order"): the definition the wire read uses for `no_tag`
     // in `(msg_type, parent_path)` when a record holds one, in order: the exact
     // `group_ctx_` key, the per-occurrence record, the section record. `nullopt` when
@@ -1356,6 +1400,7 @@ private:
     struct wire_group_def {
         std::uint16_t delimiter = 0;
         std::span<std::uint16_t const> members;
+        std::span<std::uint16_t const> required;
     };
     [[nodiscard]] std::optional<wire_group_def> wire_group_record(
         std::string_view msg_type, std::span<std::uint16_t const> parent_path,
@@ -1364,15 +1409,20 @@ private:
         if (ctx_key_bit(no_tag)) {
             if (auto const it = group_ctx_.find(query); it != group_ctx_.end()) {
                 return wire_group_def{.delimiter = it->second.group_first,
-                                      .members = it->second.members};
+                                      .members = it->second.members,
+                                      .required = it->second.required_members};
             }
         }
         if (auto const it = occurrence_records_.find(query); it != occurrence_records_.end()) {
-            return wire_group_def{.delimiter = it->second.delimiter, .members = it->second.members};
+            return wire_group_def{.delimiter = it->second.delimiter,
+                                  .members = it->second.members,
+                                  .required = it->second.required};
         }
         if (auto const it = section_records_.find(make_ctx_query({}, parent_path, no_tag));
             it != section_records_.end()) {
-            return wire_group_def{.delimiter = it->second.delimiter, .members = it->second.members};
+            return wire_group_def{.delimiter = it->second.delimiter,
+                                  .members = it->second.members,
+                                  .required = it->second.required};
         }
         return std::nullopt;
     }
