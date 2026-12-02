@@ -279,7 +279,7 @@ TEST_F(PossDupValidationTest, AtExpected_UnparseableOrigSendingTime_ConsumesSeqn
     ASSERT_TRUE(any_reject()) << "RC#1: must emit Reject(35=3)";
     auto rj = find_last_reject();
     EXPECT_EQ(rj.ref_tag_id, "122") << "RC#1: Reject must carry 371=122";
-    EXPECT_EQ(rj.reason, "1") << "RC#1: Reject must carry 373=1";
+    EXPECT_EQ(rj.reason, "6") << "108 FR-017: an unparseable 122 draws 373=6";
     EXPECT_EQ(fixpp::session::session_test_access::seqnum_mgr(sess).next_inbound_unsafe(),
               static_cast<fixpp::session::seqnum_t>(3))
         << "RC#1: the at-expected rejected message must consume its seqnum (fixpp#423)";
@@ -372,7 +372,7 @@ TEST_F(PossDupValidationTest, TooHigh_EngineParity_Pin) {
         << "Engine-parity: Stage-1 Arm C must NOT fire before the too-high ResendRequest arm";
 }
 
-// ── Test 8: RC#1 — present-but-unparseable 122 → Arm C (RequiredTagMissing, survive) ──
+// ── Test 8: present-but-unparseable 122 → Reject 6, survive (108 FR-017, superseding RC#1) ──
 //
 // gate-b/r1 fix: a non-empty but malformed 122 must route to Arm C (Reject 371=122/373=1,
 // session stays Active, seqnum NOT advanced). Before the fix it fell through silently as
@@ -407,8 +407,8 @@ TEST_F(PossDupValidationTest, ArmC_MalformedOrigSendingTime) {
     auto rj = find_last_reject();
     EXPECT_EQ(rj.ref_tag_id, "122") << "RC#1: Reject must carry 371=122";
 
-    // Reject must carry 373=1 (RequiredTagMissing — unparseable = unusable = missing).
-    EXPECT_EQ(rj.reason, "1") << "RC#1: Reject must carry 373=1 (RequiredTagMissing)";
+    // Reject must carry 373=6 (108 FR-017 supersedes 021 RC#1's 373=1; 108 data-model E-8).
+    EXPECT_EQ(rj.reason, "6") << "108 FR-017: an unparseable 122 draws 373=6";
 
     // No Logout (Arm C: survive, not disconnect).
     EXPECT_FALSE(any_logout()) << "RC#1: malformed 122 Arm C must NOT emit Logout";
@@ -588,7 +588,7 @@ TEST_F(PossDupValidationTest, AtExpected_OutOfRangeOrigSendingTime_ArmC) {
     ASSERT_TRUE(any_reject()) << "out-of-range 122 must emit Reject(35=3)";
     auto rj = find_last_reject();
     EXPECT_EQ(rj.ref_tag_id, "122");
-    EXPECT_EQ(rj.reason, "1");
+    EXPECT_EQ(rj.reason, "6") << "108 FR-017: out of range reads as unparseable";
     EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Active) << "Arm C survives";
     EXPECT_FALSE(any_logout());
     EXPECT_EQ(app->from_app_calls, 0) << "a rejected possdup must not reach fromApp";

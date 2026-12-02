@@ -2449,16 +2449,19 @@ TEST(LogonSent107, KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdmi
            std::string{t105::kEarlyOrigSendingTime} + "\x01";
 }
 
-// 122 on a 43=Y Logout that stage 1 refuses with 373=1 (Arm C and RC#1): missing, unparseable.
+// 122 on a 43=Y Logout that stage 1 refuses: missing (373=1, Arm C), unparseable (373=6: 108 FR-017
+// supersedes 021 RC#1's 1; 108 data-model E-8).
 struct Refused122 {
     std::string_view name;
     std::string_view extra;
+    std::string_view reason;
 };
 constexpr std::array<Refused122, 2> kRefused122s{{
-    {"122 missing", "43=Y\x01"},
+    {"122 missing", "43=Y\x01", "1"},
     {"122 unparseable",
      "43=Y\x01"
-     "122=NOT-A-TIME\x01"},
+     "122=NOT-A-TIME\x01",
+     "6"},
 }};
 
 // The MsgType(35) of each frame in wire, in order, each followed by ';'; and the first Reject.
@@ -2669,9 +2672,9 @@ struct StaysRun {
     return pr::frames_of_type(c.wire_since(mark), "3").size() == 1U;
 }
 
-// The stage-1 Reject for a refused 122 (371=122, 373=1) naming seq, the session Active.
-void expect_refused_122(StaysRun const& o, seqnum_t seq, t107::StoreReading R, seqnum_t next_in,
-                        std::string_view site) {
+// The stage-1 Reject for a refused 122 (371=122, 373=reason) naming seq, the session Active.
+void expect_refused_122(StaysRun const& o, std::string_view reason, seqnum_t seq,
+                        t107::StoreReading R, seqnum_t next_in, std::string_view site) {
     EXPECT_TRUE(o.setup) << site << ": " << o.why;
     t107::expect_o5(o.got,
                     t107::O5{.R = R,
@@ -2685,7 +2688,8 @@ void expect_refused_122(StaysRun const& o, seqnum_t seq, t107::StoreReading R, s
                              .ev = 0},
                     site);
     EXPECT_EQ(t107::field(o.reject, 371), "122") << site << ": the Reject's RefTagID(371)";
-    EXPECT_EQ(t107::field(o.reject, 373), "1") << site << ": the Reject's SessionRejectReason(373)";
+    EXPECT_EQ(t107::field(o.reject, 373), reason)
+        << site << ": the Reject's SessionRejectReason(373)";
     EXPECT_EQ(o.next_in, next_in) << site << ": NextNumIn";
 }
 
@@ -2759,7 +2763,7 @@ TEST(Outside107, PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysA
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active with NextNumIn 5";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 5, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 5U, t107::StoreReading{{3U, 6U}}, 6U, "Outside107 D2");
+            expect_refused_122(o, v.reason, 5U, t107::StoreReading{{3U, 6U}}, 6U, "Outside107 D2");
         }
     }
 }
@@ -2803,7 +2807,8 @@ TEST(Outside107, PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive) {
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active with NextNumIn 5";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 3, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 3U, t107::StoreReading{{3U, 5U}}, 5U, "Outside107 D7 below");
+            expect_refused_122(o, v.reason, 3U, t107::StoreReading{{3U, 5U}}, 5U,
+                               "Outside107 D7 below");
         }
     }
 }
@@ -2821,7 +2826,8 @@ TEST(Outside107, PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectSt
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active, then the gap with a resend outstanding";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 6, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 6U, t107::StoreReading{{4U, 2U}}, 2U, "Outside107 D7 above");
+            expect_refused_122(o, v.reason, 6U, t107::StoreReading{{4U, 2U}}, 2U,
+                               "Outside107 D7 above");
         }
     }
 }
@@ -6108,7 +6114,7 @@ TEST(ValidationOff107, PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive) {
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active with NextNumIn 5, validation off";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 7, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 7U, t107::StoreReading{{3U, 5U}}, 5U,
+            expect_refused_122(o, v.reason, 7U, t107::StoreReading{{3U, 5U}}, 5U,
                                "ValidationOff107 D7 above");
         }
     }
