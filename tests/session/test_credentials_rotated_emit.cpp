@@ -61,6 +61,7 @@
 #include <cstdlib>
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/error.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/reconnect_fsm.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
@@ -300,9 +301,16 @@ std::array<std::byte, 32> make_sha(std::uint8_t fill) {
 class CredentialsRotatedEmitTest : public ::testing::Test {
 protected:
     asio::io_context ioc;
+    // At the frames' SendingTime(52), so Guard (3) judges it (108 D13, fixpp#745).
+    std::shared_ptr<fixpp::core::mock_clock> clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
     fixpp::core::EngineConfig engine{};
 
-    void SetUp() override { engine.executor = ioc.get_executor(); }
+    void SetUp() override {
+        engine.executor = ioc.get_executor();
+        engine.clock = clock;
+    }
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -343,7 +351,8 @@ TEST_F(CredentialsRotatedEmitTest, FirstLoadEmitsNoEvent) {
     auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                     "FirstLoadEmitsNoEvent/attempt")) {
-        fixpp::test_support::drain_or_report(ioc, "FirstLoadEmitsNoEvent/attempt");
+        fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                        "FirstLoadEmitsNoEvent/attempt");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "FirstLoadEmitsNoEvent/attempt";
         return;
     }
@@ -395,8 +404,8 @@ TEST_F(CredentialsRotatedEmitTest, RotationEmitBeforeMakeWithRealFingerprints) {
         auto fut = asio::co_spawn(ioc, fsm_init.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, fut, 500ms, "RotationEmitBeforeMakeWithRealFingerprints/init-attempt")) {
-            fixpp::test_support::drain_or_report(
-                ioc, "RotationEmitBeforeMakeWithRealFingerprints/init-attempt");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "RotationEmitBeforeMakeWithRealFingerprints/init-attempt");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "RotationEmitBeforeMakeWithRealFingerprints/init-attempt";
             return;
@@ -437,8 +446,8 @@ TEST_F(CredentialsRotatedEmitTest, RotationEmitBeforeMakeWithRealFingerprints) {
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, fut, 500ms, "RotationEmitBeforeMakeWithRealFingerprints/attempt-0")) {
-            fixpp::test_support::drain_or_report(
-                ioc, "RotationEmitBeforeMakeWithRealFingerprints/attempt-0");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "RotationEmitBeforeMakeWithRealFingerprints/attempt-0");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "RotationEmitBeforeMakeWithRealFingerprints/attempt-0";
             return;
@@ -458,8 +467,8 @@ TEST_F(CredentialsRotatedEmitTest, RotationEmitBeforeMakeWithRealFingerprints) {
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, fut, 500ms, "RotationEmitBeforeMakeWithRealFingerprints/attempt-1")) {
-            fixpp::test_support::drain_or_report(
-                ioc, "RotationEmitBeforeMakeWithRealFingerprints/attempt-1");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "RotationEmitBeforeMakeWithRealFingerprints/attempt-1");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "RotationEmitBeforeMakeWithRealFingerprints/attempt-1";
             return;
@@ -526,7 +535,8 @@ TEST_F(CredentialsRotatedEmitTest, NoOpRotationStillEmits) {
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "NoOpRotationStillEmits/attempt-0")) {
-            fixpp::test_support::drain_or_report(ioc, "NoOpRotationStillEmits/attempt-0");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "NoOpRotationStillEmits/attempt-0");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "NoOpRotationStillEmits/attempt-0";
             return;
         }
@@ -543,7 +553,8 @@ TEST_F(CredentialsRotatedEmitTest, NoOpRotationStillEmits) {
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "NoOpRotationStillEmits/attempt-1")) {
-            fixpp::test_support::drain_or_report(ioc, "NoOpRotationStillEmits/attempt-1");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "NoOpRotationStillEmits/attempt-1");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "NoOpRotationStillEmits/attempt-1";
             return;
         }
@@ -640,8 +651,8 @@ TEST_F(CredentialsRotatedEmitTest, LiveTlsRotationEmitRealFingerprint) {
             asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, fp_fut, 2s, "LiveTlsRotationEmitRealFingerprint/fingerprint")) {
-            fixpp::test_support::drain_or_report(ioc,
-                                                 "LiveTlsRotationEmitRealFingerprint/fingerprint");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "LiveTlsRotationEmitRealFingerprint/fingerprint");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveTlsRotationEmitRealFingerprint/fingerprint";
             return;
@@ -688,13 +699,15 @@ TEST_F(CredentialsRotatedEmitTest, LiveTlsRotationEmitRealFingerprint) {
     cfg.reconnect_endpoint = server_ep;
 
     fixpp::session::Session session{engine, cfg};
+    fixpp::test_support::quiesce_on_exit const teardown_guard{.ioc = ioc, .clock = *clock};
 
     // ── Open the Session (initial open — LogonSent) ───────────────────────
     {
         auto open_fut = asio::co_spawn(ioc, session.open(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, open_fut, 1s, "LiveTlsRotationEmitRealFingerprint/open")) {
-            fixpp::test_support::drain_or_report(ioc, "LiveTlsRotationEmitRealFingerprint/open");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "LiveTlsRotationEmitRealFingerprint/open");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveTlsRotationEmitRealFingerprint/open";
             return;
@@ -747,7 +760,8 @@ TEST_F(CredentialsRotatedEmitTest, LiveTlsRotationEmitRealFingerprint) {
             asio::co_spawn(ioc, reconnect_fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, prime_fut, 5s, "LiveTlsRotationEmitRealFingerprint/prime")) {
-            fixpp::test_support::drain_or_report(ioc, "LiveTlsRotationEmitRealFingerprint/prime");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "LiveTlsRotationEmitRealFingerprint/prime");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveTlsRotationEmitRealFingerprint/prime";
             return;
@@ -799,7 +813,8 @@ TEST_F(CredentialsRotatedEmitTest, LiveTlsRotationEmitRealFingerprint) {
             asio::co_spawn(ioc, reconnect_fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, client_fut, 5s, "LiveTlsRotationEmitRealFingerprint/rotate")) {
-            fixpp::test_support::drain_or_report(ioc, "LiveTlsRotationEmitRealFingerprint/rotate");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "LiveTlsRotationEmitRealFingerprint/rotate");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveTlsRotationEmitRealFingerprint/rotate";
             return;
@@ -895,7 +910,8 @@ TEST_F(CredentialsRotatedEmitTest, ThrowingCallbackContained_AttemptProceeds_Bas
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "ThrowingCallbackContained/attempt-0")) {
-            fixpp::test_support::drain_or_report(ioc, "ThrowingCallbackContained/attempt-0");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "ThrowingCallbackContained/attempt-0");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "ThrowingCallbackContained/attempt-0";
             return;
@@ -915,7 +931,8 @@ TEST_F(CredentialsRotatedEmitTest, ThrowingCallbackContained_AttemptProceeds_Bas
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "ThrowingCallbackContained/attempt-1")) {
-            fixpp::test_support::drain_or_report(ioc, "ThrowingCallbackContained/attempt-1");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "ThrowingCallbackContained/attempt-1");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "ThrowingCallbackContained/attempt-1";
             return;
@@ -947,7 +964,8 @@ TEST_F(CredentialsRotatedEmitTest, ThrowingCallbackContained_AttemptProceeds_Bas
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "ThrowingCallbackContained/attempt-2")) {
-            fixpp::test_support::drain_or_report(ioc, "ThrowingCallbackContained/attempt-2");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "ThrowingCallbackContained/attempt-2");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "ThrowingCallbackContained/attempt-2";
             return;
@@ -997,7 +1015,8 @@ TEST_F(CredentialsRotatedEmitTest, NonThrowingCallback_BehaviourUnchanged) {
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "NonThrowingCallback/attempt-0")) {
-            fixpp::test_support::drain_or_report(ioc, "NonThrowingCallback/attempt-0");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "NonThrowingCallback/attempt-0");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "NonThrowingCallback/attempt-0";
             return;
         }
@@ -1014,7 +1033,8 @@ TEST_F(CredentialsRotatedEmitTest, NonThrowingCallback_BehaviourUnchanged) {
         auto fut = asio::co_spawn(ioc, fsm.drive_reconnect_attempt(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "NonThrowingCallback/attempt-1")) {
-            fixpp::test_support::drain_or_report(ioc, "NonThrowingCallback/attempt-1");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "NonThrowingCallback/attempt-1");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "NonThrowingCallback/attempt-1";
             return;
         }

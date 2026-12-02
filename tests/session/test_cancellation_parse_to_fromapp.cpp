@@ -32,8 +32,10 @@
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/error.hpp>
 #include <fixpp/core/session_executor.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
+#include <memory>
 #include <optional>
 
 #include "support/minimal_dictionary.hpp"
@@ -131,6 +133,8 @@ TEST(SeamCancellationParseToFromApp, CloseGracefulPhase2FiresRootTotal) {
     asio::io_context ctx;
     EngineConfig engine;
     engine.executor = ctx.get_executor();
+    engine.clock = std::make_shared<fixpp::core::mock_clock>(
+        fixpp::core::utc_time_point{}, fixpp::core::steady_time_point{}, ctx.get_executor());
     SessionConfig cfg;
     cfg.dictionary = fixpp::test_support::make_minimal_dictionary();              // T050
     cfg.security_profile = fixpp::test_support::make_minimal_security_profile();  // RC#1

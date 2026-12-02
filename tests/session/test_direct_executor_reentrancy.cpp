@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <fixpp/core/engine_config.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
 #include <thread>
@@ -37,6 +38,8 @@ TEST(SeamDirectExecutorReentrancy, IsStrandWrappedDiscriminator) {
     asio::thread_pool pool{2};
     EngineConfig engine;
     engine.executor = pool.get_executor();
+    engine.clock = std::make_shared<fixpp::core::mock_clock>(
+        fixpp::core::utc_time_point{}, fixpp::core::steady_time_point{}, pool.get_executor());
 
     SessionConfig strand_cfg;      // per_session_strand default
     strand_cfg.dictionary = dict;  // T050: non-null dict required at open
@@ -69,6 +72,8 @@ TEST(SeamDirectExecutorReentrancy, CorrectAttestationDoesNotTripGuard) {
 
     EngineConfig engine;
     engine.executor = ioc.get_executor();
+    engine.clock = std::make_shared<fixpp::core::mock_clock>(
+        fixpp::core::utc_time_point{}, fixpp::core::steady_time_point{}, ioc.get_executor());
     SessionConfig cfg;
     cfg.mode = threading_mode::direct_executor;
     cfg.already_serialized_executor = true;                           // truthful attestation

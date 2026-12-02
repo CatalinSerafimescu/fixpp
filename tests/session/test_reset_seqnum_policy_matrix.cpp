@@ -1107,6 +1107,9 @@ TeardownResetOutcome run_teardown_reset_lifetimes(bool const fail_teardown_reset
         asio::io_context ioc;
         fixpp::core::EngineConfig eng;
         eng.executor = ioc.get_executor();
+        eng.clock = std::make_shared<fixpp::core::mock_clock>(
+            std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+            fixpp::core::steady_time_point{}, ioc.get_executor());
         std::vector<std::string> sent;
         fixpp::session::SessionConfig cfg;
         cfg.sender_comp_id = "TW";

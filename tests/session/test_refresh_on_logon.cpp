@@ -84,19 +84,6 @@
 // no source edit and no rebuild. It is a WEAKER witness than textual mutation and
 // does not replace it -- see the primitive.
 //
-// ⚠️ THE MISS BRANCH TAKES `drain_or_report`, AND NOT MERELY BECAUSE NO `Clock&` IS
-// IN SCOPE. `Fixture::eng` is a `fixpp::core::EngineConfig`, whose `clock` is a DATA
-// MEMBER, and NOTHING in this file ever assigns it. So
-// `cancel_and_drain_or_report(ioc, *fix.eng.clock, ...)` compiles and then
-// dereferences a null `shared_ptr` ON THE MISS PATH -- a fault inside a failure
-// handler, which is the one place it is least likely to be diagnosed correctly.
-// `drain_or_report` is required here, not just permitted.
-//   ⚠️ `make_acceptor_notconnected` SETS `heartbeat_interval = 30s`, WHICH LOOKS LIKE
-//   THE CLOCKED DRAIN'S TRIGGER AND IS NOT. A liveness loop parks in `sleep_until`
-//   only against a real Clock; with a null one that arm returns immediately, so there
-//   is no waiter for `cancel_sleeps()` to release. Derive the drain from whether a
-//   Clock is ASSIGNED, never from the heartbeat config.
-//
 // ⚠️ `Fixture::feed` DRAINS IN THE CALLEE ON PURPOSE. Its `frame` parameter binds a
 // caller expression-temporary, and a drain is what RESUMES the suspended frame, so
 // only code running BEFORE `feed` returns can do it safely. No guard the callee
@@ -326,7 +313,8 @@ TEST(RefreshOnLogon, W1_StoreAboveLive_RED) {
     auto reconnect_fut = asio::co_spawn(fix.ioc, fix.session->drive_reconnect(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, reconnect_fut, 3s,
                                                     "W1_StoreAboveLive/reconnect")) {
-        fixpp::test_support::drain_or_report(fix.ioc, "W1_StoreAboveLive/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(fix.ioc, *fix.clock,
+                                                        "W1_StoreAboveLive/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "W1_StoreAboveLive/reconnect";
         return;
     }
@@ -437,7 +425,8 @@ TEST(RefreshOnLogon, W2_StoreWinsDown_RED) {
     auto reconnect_fut = asio::co_spawn(fix.ioc, fix.session->drive_reconnect(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, reconnect_fut, 3s,
                                                     "W2_StoreWinsDown/reconnect")) {
-        fixpp::test_support::drain_or_report(fix.ioc, "W2_StoreWinsDown/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(fix.ioc, *fix.clock,
+                                                        "W2_StoreWinsDown/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "W2_StoreWinsDown/reconnect";
         return;
     }
@@ -543,7 +532,8 @@ TEST(RefreshOnLogon, W3_KnobOff_NoReread) {
     auto reconnect_fut = asio::co_spawn(fix.ioc, fix.session->drive_reconnect(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, reconnect_fut, 3s,
                                                     "W3_KnobOff_NoReread/reconnect")) {
-        fixpp::test_support::drain_or_report(fix.ioc, "W3_KnobOff_NoReread/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(fix.ioc, *fix.clock,
+                                                        "W3_KnobOff_NoReread/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "W3_KnobOff_NoReread/reconnect";
         return;
     }
@@ -643,7 +633,8 @@ TEST(RefreshOnLogon, W4_NonPersistentStore_NoReread) {
     auto reconnect_fut = asio::co_spawn(fix.ioc, fix.session->drive_reconnect(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, reconnect_fut, 3s,
                                                     "W4_NonPersistentStore/reconnect")) {
-        fixpp::test_support::drain_or_report(fix.ioc, "W4_NonPersistentStore/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(fix.ioc, *fix.clock,
+                                                        "W4_NonPersistentStore/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "W4_NonPersistentStore/reconnect";
         return;
     }
@@ -740,7 +731,8 @@ TEST(RefreshOnLogon, W5a_BilateralStrict_KnobOn_SuppressRehydrate) {
         asio::co_spawn(fix_on.ioc, fix_on.session->drive_reconnect(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix_on.ioc, reconnect_fut_on, 3s,
                                                     "W5a_KnobOn/reconnect")) {
-        fixpp::test_support::drain_or_report(fix_on.ioc, "W5a_KnobOn/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(fix_on.ioc, *fix_on.clock,
+                                                        "W5a_KnobOn/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "W5a_KnobOn/reconnect";
         return;
     }
@@ -783,7 +775,8 @@ TEST(RefreshOnLogon, W5a_BilateralStrict_KnobOn_SuppressRehydrate) {
         asio::co_spawn(fix_off.ioc, fix_off.session->drive_reconnect(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix_off.ioc, reconnect_fut_off, 3s,
                                                     "W5a_KnobOff/reconnect")) {
-        fixpp::test_support::drain_or_report(fix_off.ioc, "W5a_KnobOff/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(fix_off.ioc, *fix_off.clock,
+                                                        "W5a_KnobOff/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "W5a_KnobOff/reconnect";
         return;
     }
@@ -1078,7 +1071,8 @@ TEST(RefreshOnLogon, W7_KnobOn_StoreReadFailure_Disconnected) {
     auto reconnect_fut = asio::co_spawn(fix.ioc, fix.session->drive_reconnect(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, reconnect_fut, 3s,
                                                     "W7_StoreReadFailure/reconnect")) {
-        fixpp::test_support::drain_or_report(fix.ioc, "W7_StoreReadFailure/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(fix.ioc, *fix.clock,
+                                                        "W7_StoreReadFailure/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "W7_StoreReadFailure/reconnect";
         return;
     }
@@ -1212,6 +1206,10 @@ TEST(ResetLatchLifecycle, StaleLatchOverwrittenOnReconnect_ByPeerRequestTrue) {
     asio::io_context ioc;
     fixpp::core::EngineConfig eng;
     eng.executor = ioc.get_executor();
+    auto const clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
+    eng.clock = clock;
 
     OutboundCapture capture;
     auto transport_factory = std::make_shared<MockReconnectFactory>();
@@ -1240,7 +1238,7 @@ TEST(ResetLatchLifecycle, StaleLatchOverwrittenOnReconnect_ByPeerRequestTrue) {
     {
         auto fut = asio::co_spawn(ioc, session->open(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms, "ResetLatch/open")) {
-            fixpp::test_support::drain_or_report(ioc, "ResetLatch/open");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "ResetLatch/open");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "ResetLatch/open";
             return;
         }
@@ -1256,7 +1254,8 @@ TEST(ResetLatchLifecycle, StaleLatchOverwrittenOnReconnect_ByPeerRequestTrue) {
         auto fut = asio::co_spawn(ioc, session->on_inbound_frame(logon_no_reset), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "ResetLatch/peer_logon_no_reset")) {
-            fixpp::test_support::drain_or_report(ioc, "ResetLatch/peer_logon_no_reset");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "ResetLatch/peer_logon_no_reset");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "ResetLatch/peer_logon_no_reset";
             return;
         }
@@ -1273,7 +1272,7 @@ TEST(ResetLatchLifecycle, StaleLatchOverwrittenOnReconnect_ByPeerRequestTrue) {
     {
         auto fut = asio::co_spawn(ioc, session->drive_reconnect(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 2s, "ResetLatch/reconnect")) {
-            fixpp::test_support::drain_or_report(ioc, "ResetLatch/reconnect");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "ResetLatch/reconnect");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "ResetLatch/reconnect";
             return;
         }
@@ -1296,7 +1295,8 @@ TEST(ResetLatchLifecycle, StaleLatchOverwrittenOnReconnect_ByPeerRequestTrue) {
             asio::co_spawn(ioc, session->on_inbound_frame(logon_with_reset), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, 500ms,
                                                         "ResetLatch/peer_logon_with_reset")) {
-            fixpp::test_support::drain_or_report(ioc, "ResetLatch/peer_logon_with_reset");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "ResetLatch/peer_logon_with_reset");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "ResetLatch/peer_logon_with_reset";
             return;
         }

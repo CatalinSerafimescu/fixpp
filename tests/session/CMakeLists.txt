@@ -1563,6 +1563,7 @@ add_executable(reconnect_live_happy_path
   test_reconnect_live_happy_path.cpp)
 target_link_libraries(reconnect_live_happy_path PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   fixpp_tls
   "${FIXPP_TRANSPORT_OPENSSL_SSL_LIB}"
@@ -1588,6 +1589,7 @@ add_executable(reconnect_backoff_cap
   test_reconnect_backoff_cap.cpp)
 target_link_libraries(reconnect_backoff_cap PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   GTest::gtest
   GTest::gtest_main
@@ -1656,6 +1658,7 @@ add_executable(compid_binding_seam
   test_compid_binding_seam.cpp)
 target_link_libraries(compid_binding_seam PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   GTest::gtest
   GTest::gtest_main
@@ -1676,6 +1679,7 @@ add_executable(engine_seam_removal
   engine_seam_removal_test.cpp)
 target_link_libraries(engine_seam_removal PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   GTest::gtest
   GTest::gtest_main
@@ -1707,6 +1711,7 @@ add_executable(credentials_rotated_emit
   test_credentials_rotated_emit.cpp)
 target_link_libraries(credentials_rotated_emit PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   fixpp_tls
   "${FIXPP_TRANSPORT_OPENSSL_SSL_LIB}"

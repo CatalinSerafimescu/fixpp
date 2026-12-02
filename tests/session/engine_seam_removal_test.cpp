@@ -29,6 +29,7 @@
 #include <filesystem>
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/error.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/compid_authorization_policy.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
@@ -58,18 +59,6 @@
 // no source edit and no rebuild. It is a WEAKER witness than textual mutation and
 // does not replace it -- see the primitive.
 //
-// ⚠️ THE MISS BRANCH TAKES `drain_or_report`, AND NOT MERELY BECAUSE NO `Clock&` IS
-// IN SCOPE. The fixture's `engine` is a `fixpp::core::EngineConfig`, whose `clock` is a
-// DATA MEMBER (`include/fixpp/core/engine_config.hpp`) and is never assigned anywhere in
-// this file. So `cancel_and_drain_or_report(ioc, *engine.clock, ...)` compiles and then
-// dereferences a null `shared_ptr` ON THE MISS PATH -- a fault inside a failure handler,
-// which is the one place it is least likely to be diagnosed correctly. `drain_or_report`
-// is required here, not just permitted.
-// (`Engine::clock()` -- the accessor, not this member -- belongs to
-// `fixpp::session::Engine`, a type this file never names. Writing `engine.clock()` here
-// would be a compile error, which is the SAFE failure; the member spelling is the silent
-// one, and is why this is worth a comment at all.)
-//
 // Rationale and the teardown-shape rule live at the primitive, not duplicated here
 // (#324).
 
@@ -91,6 +80,7 @@ std::vector<std::byte> make_logon_frame(std::string_view begin_string, std::uint
     body += fix_field(35, "A");
     body += fix_field(34, std::to_string(seq));
     body += fix_field(49, sender);
+    body += fix_field(52, "20240101-00:00:00.000");
     body += fix_field(56, target);
     body += fix_field(98, "0");
     body += fix_field(108, "30");
@@ -170,6 +160,10 @@ TEST(EngineSeamRemoval, LiveIdentityDrivesAuthorization) {
     asio::io_context ioc;
     fixpp::core::EngineConfig engine{};
     engine.executor = ioc.get_executor();
+    auto const clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
+    engine.clock = clock;
 
     fixpp::session::CompIdAuthorizationPolicy policy;
     policy.add_binding("PEER-PROD-01", "ACCEPTOR");
@@ -191,6 +185,7 @@ TEST(EngineSeamRemoval, LiveIdentityDrivesAuthorization) {
     cfg.transport_send = [](std::span<const std::byte>) noexcept {};
 
     fixpp::session::Session session{engine, cfg};
+    fixpp::test_support::quiesce_on_exit const teardown_guard{.ioc = ioc, .clock = *clock};
 
     {
         auto open_fut = asio::co_spawn(ioc, session.open(), asio::use_future);
@@ -202,7 +197,8 @@ TEST(EngineSeamRemoval, LiveIdentityDrivesAuthorization) {
         // is what every migrated site gets. Normalisation, not a hazard fix.
         if (!fixpp::test_support::run_window_then_ready(ioc, open_fut, 500ms,
                                                         "LiveIdentityDrivesAuthorization/open")) {
-            fixpp::test_support::drain_or_report(ioc, "LiveIdentityDrivesAuthorization/open");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "LiveIdentityDrivesAuthorization/open");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveIdentityDrivesAuthorization/open";
             return;
@@ -222,7 +218,8 @@ TEST(EngineSeamRemoval, LiveIdentityDrivesAuthorization) {
             ioc, session.on_inbound_frame(std::span<const std::byte>{logon_ack}), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, feed_fut, 500ms, "LiveIdentityDrivesAuthorization/logon-ack")) {
-            fixpp::test_support::drain_or_report(ioc, "LiveIdentityDrivesAuthorization/logon-ack");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "LiveIdentityDrivesAuthorization/logon-ack");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveIdentityDrivesAuthorization/logon-ack";
             return;

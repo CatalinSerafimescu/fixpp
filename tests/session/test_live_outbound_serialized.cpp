@@ -362,7 +362,7 @@ static std::vector<std::byte> make_peer_logon(std::string_view begin_string, std
     body += "35=0\x01";
     body += "34=" + std::to_string(seq) + "\x01";
     body += "49=" + std::string(sender) + "\x01";
-    body += "52=20240101-00:00:00.000\x01";
+    body += "52=" + utc_now_fix_timestamp() + "\x01";
     body += "56=" + std::string(target) + "\x01";
 
     std::string msg;
@@ -394,7 +394,7 @@ static std::vector<std::byte> make_peer_test_request(std::string_view begin_stri
     body += "35=1\x01";
     body += "34=" + std::to_string(seq) + "\x01";
     body += "49=" + std::string(sender) + "\x01";
-    body += "52=20240101-00:00:00.000\x01";
+    body += "52=" + utc_now_fix_timestamp() + "\x01";
     body += "56=" + std::string(target) + "\x01";
     body += "112=" + std::string(test_req_id) + "\x01";
 
@@ -436,6 +436,7 @@ TEST(LiveOutboundSerializedTest, WriteErrorPropagatesAsFsmDisconnected) {
     asio::io_context ioc;
     fixpp::core::EngineConfig eng;
     eng.executor = ioc.get_executor();
+    eng.clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
 
     auto cfg = make_acceptor_cfg(ioc.get_executor());
 
@@ -495,10 +496,9 @@ TEST(LiveOutboundSerializedTest, TestRequestReplyWriteErrorDisconnectsSession) {
     // gate-b/r1 P1-1: declared AFTER `sess` so it destructs BEFORE it — on an
     // ASSERT_TRUE early return below, a coroutine still suspended holding
     // &sess must be forced to unwind (transport closed, drained) before sess
-    // itself is destroyed, or its frame dangles. No real clock is otherwise
-    // needed by this test (heartbeat_interval is disabled by
-    // make_acceptor_cfg); this one exists solely for the guard.
+    // itself is destroyed, or its frame dangles.
     auto teardown_clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
+    eng.clock = teardown_clock;
     fixpp::test_support::quiesce_on_exit teardown_guard{.ioc = ioc, .clock = *teardown_clock};
     auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(sess, ioc), sess.open(),
                                    asio::use_future);
@@ -560,6 +560,7 @@ TEST(LiveOutboundSerializedTest, ConcurrentWritesNotSubmittedGenuineSecondEmit) 
     asio::io_context ioc;
     fixpp::core::EngineConfig eng;
     eng.executor = ioc.get_executor();
+    eng.clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
 
     auto cfg = make_acceptor_cfg(ioc.get_executor());
 
@@ -667,6 +668,7 @@ TEST(LiveOutboundSerializedTest, ReplayTransmitErrorForcesDisconnect) {
     asio::io_context ioc;
     fixpp::core::EngineConfig eng;
     eng.executor = ioc.get_executor();
+    eng.clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
 
     auto cfg = make_acceptor_cfg(ioc.get_executor());
 
@@ -709,7 +711,7 @@ TEST(LiveOutboundSerializedTest, ReplayTransmitErrorForcesDisconnect) {
         body += "35=2\x01";
         body += "34=10\x01";
         body += "49=INITIATOR\x01";
-        body += "52=20240101-00:00:00.000\x01";
+        body += "52=" + utc_now_fix_timestamp() + "\x01";
         body += "56=ACCEPTOR\x01";
         body += "7=1\x01";   // BeginSeqNo
         body += "16=0\x01";  // EndSeqNo = 0 means "all"
@@ -815,9 +817,9 @@ TEST(LiveOutboundSerializedTest, CloseCancelsBlockedPublicSend) {
     auto cfg = make_acceptor_cfg(ioc.get_executor());
 
     fixpp::session::Session sess{eng, cfg};
-    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it). No real
-    // clock is otherwise needed by this test; this one exists for the guard.
+    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it).
     auto teardown_clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
+    eng.clock = teardown_clock;
     fixpp::test_support::quiesce_on_exit teardown_guard{.ioc = ioc, .clock = *teardown_clock};
     auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(sess, ioc), sess.open(),
                                    asio::use_future);
@@ -902,9 +904,9 @@ TEST(LiveOutboundSerializedTest, GracefulCloseCancelsBlockedPublicSend) {
     cfg.logout_disconnect_timeout_ms = 100;
 
     fixpp::session::Session sess{eng, cfg};
-    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it). No real
-    // clock is otherwise needed by this test; this one exists for the guard.
+    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it).
     auto teardown_clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
+    eng.clock = teardown_clock;
     fixpp::test_support::quiesce_on_exit teardown_guard{.ioc = ioc, .clock = *teardown_clock};
     auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(sess, ioc), sess.open(),
                                    asio::use_future);
@@ -1175,9 +1177,9 @@ TEST(LiveOutboundSerializedTest, CallerCancelledMidCloseDoesNotWedgeSecondClose)
     cfg.logout_disconnect_timeout_ms = 500;  // phase-1 suspends ~500ms (no peer ACK)
 
     fixpp::session::Session sess{eng, cfg};
-    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it). No real
-    // clock is otherwise needed by this test; this one exists for the guard.
+    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it).
     auto teardown_clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
+    eng.clock = teardown_clock;
     fixpp::test_support::quiesce_on_exit teardown_guard{.ioc = ioc, .clock = *teardown_clock};
     auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(sess, ioc), sess.open(),
                                    asio::use_future);
@@ -1265,6 +1267,7 @@ TEST(LiveOutboundSerializedTest, BudgetMissQuiescesBeforeSessionTeardown) {
             fixpp::session::Session sess{eng, cfg};
             auto teardown_clock =
                 std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
+            eng.clock = teardown_clock;
             fixpp::test_support::quiesce_on_exit teardown_guard{ioc, *teardown_clock};
             fixpp::test_support::close_before_destroy const closer_sess{sess, ioc};
 

@@ -19,6 +19,7 @@
 #include <atomic>
 #include <chrono>
 #include <fixpp/core/engine_config.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
 #include <thread>
@@ -41,8 +42,10 @@ using fixpp::testsupport::observed_callback;
 
 EngineConfig make_engine(asio::any_io_executor ex) {
     EngineConfig e;
+    e.clock = std::make_shared<fixpp::core::mock_clock>(fixpp::core::utc_time_point{},
+                                                        fixpp::core::steady_time_point{}, ex);
     e.executor = std::move(ex);
-    return e;  // clock null is fine — US1 does not resolve effective_clock
+    return e;
 }
 
 // Shared minimal dictionary for all open_session calls — T050 requires a
