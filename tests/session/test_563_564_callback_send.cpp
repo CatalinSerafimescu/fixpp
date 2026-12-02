@@ -201,7 +201,7 @@
 //                             returns. With the arms of the close cells.
 //   OnLogonStartsClose_<role>_<mode>, OnLogonStartsNoClose_<role>_FileStore,
 //   OnLogoutOfGracefulCloseStartsClose_Terminal,
-//   OnLogoutAfterAnotherBeginStringStartsClose_<mode>,
+//   OnLogoutAfterMsgSeqNumZeroStartsClose_<mode>,
 //   OnCreateStartsClose_<role>_<mode>
 //                             batch B41. A close started in a lifecycle
 //                             callback; <role> is Initiator or Acceptor, <mode>
@@ -335,7 +335,7 @@
 //                             frame to on_inbound_frame, by a co_spawn that
 //                             begins inline. Death at the parse-site assertion.
 //   OnLogoutEnteredInsideToAppDies
-//                             toApp feeds a frame under another BeginString,
+//                             toApp feeds a frame whose MsgSeqNum(34) is 0,
 //                             which disconnects the session with no parse and no
 //                             emit. Death at the onLogout site's assertion.
 //   ToAdminEnteredInsideToAppDies
@@ -517,17 +517,16 @@ std::string text_of(std::span<const std::byte> b) {
     return {reinterpret_cast<const char*>(b.data()), b.size()};
 }
 
-// An inbound frame from the peer under BeginString `begin`: MsgType, 34, 49, 52,
-// 56, then `rest`.
-std::vector<std::byte> peer_frame_with_begin(std::string_view begin, std::string_view msg_type,
-                                             std::uint32_t seq, std::string_view rest) {
+// An inbound frame from the peer: MsgType, 34, 49, 52, 56, then `rest`.
+std::vector<std::byte> peer_frame(std::string_view msg_type, std::uint32_t seq,
+                                  std::string_view rest) {
     std::string body = "35=" + std::string(msg_type) + "\x01";
     body += "34=" + std::to_string(seq) + "\x01";
     body += "49=" + std::string(kTarget) + "\x01";
     body += "52=" + std::string(kStamp52) + "\x01";
     body += "56=" + std::string(kSender) + "\x01";
     body += rest;
-    std::string full = "8=" + std::string(begin) + "\x01";
+    std::string full = "8=" + std::string(kBegin) + "\x01";
     full += "9=" + std::to_string(body.size()) + "\x01";
     full += body;
     unsigned int cs = 0;
@@ -536,12 +535,6 @@ std::vector<std::byte> peer_frame_with_begin(std::string_view begin, std::string
     std::snprintf(csbuf, sizeof(csbuf), "%03u", cs & 0xFFU);
     full += "10=" + std::string(csbuf) + "\x01";
     return bytes_of(full);
-}
-
-// The same under the session's own BeginString.
-std::vector<std::byte> peer_frame(std::string_view msg_type, std::uint32_t seq,
-                                  std::string_view rest) {
-    return peer_frame_with_begin(kBegin, msg_type, seq, rest);
 }
 
 // Value of tag `tag` in a SOH-delimited frame, matched at a field boundary.
@@ -8348,10 +8341,12 @@ enum class LifecycleArm {
     // close. toAdmin is not a lifecycle callback: the arm is here because its
     // setup and its readings are those of the arm above.
     to_admin_of_a_graceful_closes_logout,
-    // The test body delivers a frame under another BeginString, at which the
-    // Active arm writes Disconnected without a close(); that write's onLogout
-    // starts a close.
-    on_logout_after_another_begin_string,
+    // The test body delivers a frame whose MsgSeqNum(34) is 0, at which the
+    // Active arm's Guard (4) writes Disconnected without a close(); that write's
+    // onLogout starts a close. (108 (B106) D8 supersedes the stimulus this arm had,
+    // another BeginString: the session answers that one with a Logout and the ending
+    // wait, contract C-4.1, so it no longer ends silently there.)
+    on_logout_after_msg_seq_num_zero,
     // onCreate starts the close, inside open().
     on_create,
 };
@@ -8408,7 +8403,7 @@ void run_lifecycle_callback_starts_close(LifecycleArm arm, session_role role, cl
     const bool starts_a_close = arm != LifecycleArm::on_logon_no_close;
     const bool to_admin_arm = arm == LifecycleArm::to_admin_of_a_graceful_closes_logout;
     const bool on_logout_arm = arm == LifecycleArm::on_logout_of_a_graceful_close ||
-                               arm == LifecycleArm::on_logout_after_another_begin_string;
+                               arm == LifecycleArm::on_logout_after_msg_seq_num_zero;
     const char* starting = arm == LifecycleArm::on_create ? "onCreate"
                            : logon_arm                    ? "onLogon"
                            : to_admin_arm                 ? "toAdmin(Logout)"
@@ -8506,10 +8501,10 @@ void run_lifecycle_callback_starts_close(LifecycleArm arm, session_role role, cl
         if (on_logout_arm && !cell.inside.read) start_close();
     };
 
-    const auto other_begin = peer_frame_with_begin("FIX.4.4", "D", 2,
-                                                   "11=PEER-1\x01"
-                                                   "54=1\x01"
-                                                   "55=AAPL\x01");
+    const auto seq_num_zero = peer_frame("D", 0,
+                                         "11=PEER-1\x01"
+                                         "54=1\x01"
+                                         "55=AAPL\x01");
     const char* outer_name = "on_inbound_frame";
     bool setup_ok = true;
     // Real time, from before the arm's operation is started.
@@ -8534,7 +8529,7 @@ void run_lifecycle_callback_starts_close(LifecycleArm arm, session_role role, cl
                            cell.completes(cell.outer, outer_name));
         } else if (setup_ok) {
             asio::co_spawn(sess.executor().underlying(),
-                           sess.on_inbound_frame(std::span<const std::byte>{other_begin}),
+                           sess.on_inbound_frame(std::span<const std::byte>{seq_num_zero}),
                            cell.completes(cell.outer, outer_name));
         }
     }
@@ -8850,10 +8845,10 @@ void run_lifecycle_callback_starts_close(LifecycleArm arm, session_role role, cl
                 << "the arm ends well before close()'s timer on real time could end it. "
                 << reading;
             break;
-        case LifecycleArm::on_logout_after_another_begin_string:
+        case LifecycleArm::on_logout_after_msg_seq_num_zero:
             ASSERT_FALSE(validate_gate)
-                << "PATH NOT DRIVEN: the validate gate is on, so the frame does not reach the "
-                   "Active arm's BeginString test. "
+                << "PATH NOT DRIVEN: the validate gate is on, so the frame may not reach the "
+                   "Active arm's Guard (4). "
                 << reading;
             EXPECT_EQ(cell.inside.lifecycle, "open")
                 << "inside the callback after the start, the lifecycle is open. " << reading;
@@ -12053,11 +12048,11 @@ TEST(CallbackSend, OnLogoutOfTheCutLogoutStartsSend_StoreLockHeld) {
                                            TransportKind::sync_capture, StartedInOnLogout::send);
 }
 
-// A frame under another BeginString makes the Active arm write Disconnected with no close()
+// A frame whose MsgSeqNum(34) is 0 makes the Active arm write Disconnected with no close()
 // and no emit; onLogout, which that write fires, starts a close. It is the session's first.
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Terminal) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::terminal, StoreKind::memory, TransportKind::sync_capture,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12077,9 +12072,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal) {
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_LiveWrite) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Terminal_LiveWrite) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::terminal, StoreKind::memory, TransportKind::live_suspending_write,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12099,9 +12094,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_LiveWrite
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_FileStore) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Terminal_FileStore) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::terminal, StoreKind::file, TransportKind::sync_capture,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12121,9 +12116,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_FileStore
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_FileStore_LiveWrite) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Terminal_FileStore_LiveWrite) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::terminal, StoreKind::file, TransportKind::live_suspending_write,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12143,9 +12138,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_FileStore
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_NoStore) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Terminal_NoStore) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::terminal, StoreKind::none, TransportKind::sync_capture,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12165,9 +12160,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_NoStore) 
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_NoStore_LiveWrite) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Terminal_NoStore_LiveWrite) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::terminal, StoreKind::none, TransportKind::live_suspending_write,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12187,9 +12182,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Terminal_NoStore_L
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Graceful) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::graceful, StoreKind::memory, TransportKind::sync_capture,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12209,9 +12204,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful) {
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_LiveWrite) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Graceful_LiveWrite) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::graceful, StoreKind::memory, TransportKind::live_suspending_write,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12231,9 +12226,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_LiveWrite
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_FileStore) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Graceful_FileStore) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::graceful, StoreKind::file, TransportKind::sync_capture,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12253,9 +12248,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_FileStore
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_FileStore_LiveWrite) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Graceful_FileStore_LiveWrite) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::graceful, StoreKind::file, TransportKind::live_suspending_write,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12275,9 +12270,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_FileStore
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_NoStore) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Graceful_NoStore) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::graceful, StoreKind::none, TransportKind::sync_capture,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -12297,9 +12292,9 @@ TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_NoStore) 
                   .writes_refused = 0});
 }
 
-TEST(CallbackSend, OnLogoutAfterAnotherBeginStringStartsClose_Graceful_NoStore_LiveWrite) {
+TEST(CallbackSend, OnLogoutAfterMsgSeqNumZeroStartsClose_Graceful_NoStore_LiveWrite) {
     run_lifecycle_callback_starts_close(
-        LifecycleArm::on_logout_after_another_begin_string, session_role::initiator,
+        LifecycleArm::on_logout_after_msg_seq_num_zero, session_role::initiator,
         close_mode::graceful, StoreKind::none, TransportKind::live_suspending_write,
         ArmValues{.entered = "Disconnected open",
                   .order = {"transmit 35=A 34=1 [LogonSent open]", "onLogout [Disconnected open]",
@@ -13225,12 +13220,13 @@ void enter_from_a_second_thread_ordered_by_a_relaxed_flag_alone() {
 
 enum class FedFrom { to_app, to_admin, on_logon };
 enum class FedFrame {
-    // An application frame under the session's BeginString, with the inbound number
-    // the session expects when the callback feeds it: its arm reaches a parse.
+    // An application frame with the inbound number the session expects when the
+    // callback feeds it: its arm reaches a parse.
     next_expected_application,
-    // The same frame under another BeginString: the Active arm disconnects the
-    // session at its BeginString test, with no parse over the buffer and no emit.
-    other_begin_string,
+    // The same frame with MsgSeqNum(34) 0: the Active arm disconnects the session at
+    // Guard (4), with no parse over the buffer and no emit (108 (B106) D8 supersedes
+    // another BeginString here: contract C-4.1 answers that one with a Logout).
+    msg_seq_num_zero,
 };
 
 // A callback of the session feeds one frame to on_inbound_frame, by a co_spawn on
@@ -13253,12 +13249,13 @@ enum class FedFrame {
     bool fed = false;
     const auto feed = [&] {
         fed = true;
-        fed_frame = peer_frame_with_begin(
-            what == FedFrame::other_begin_string ? std::string_view{"FIX.4.4"} : kBegin, "D",
-            static_cast<std::uint32_t>(next_in(sess)),
-            "11=PEER-FED\x01"
-            "54=1\x01"
-            "55=AAPL\x01");
+        fed_frame = peer_frame("D",
+                               what == FedFrame::msg_seq_num_zero
+                                   ? 0U
+                                   : static_cast<std::uint32_t>(next_in(sess)),
+                               "11=PEER-FED\x01"
+                               "54=1\x01"
+                               "55=AAPL\x01");
         mark(kStepBeginsLine);
         asio::co_spawn(ex, sess.on_inbound_frame(std::span<const std::byte>{fed_frame}),
                        asio::detached);
@@ -13487,7 +13484,7 @@ TEST(CallbackGuard, OnLogoutEnteredInsideToAppDies) {
 #ifdef NDEBUG
     GTEST_SKIP() << "the lifecycle sites' assertion is compiled out under NDEBUG";
 #else
-    EXPECT_DEATH(feed_a_frame_from_inside_a_callback(FedFrom::to_app, FedFrame::other_begin_string),
+    EXPECT_DEATH(feed_a_frame_from_inside_a_callback(FedFrom::to_app, FedFrame::msg_seq_num_zero),
                  died_inside_the_step_at(kLifecycleEntryText));
 #endif
 }

@@ -161,11 +161,10 @@ inline std::string test_request(std::uint32_t seq, std::string_view id) {
     return frame44("35=1\x01" + peer_header(seq) + fix_fields({{112, std::string{id}}}));
 }
 
-// How frame44_of_size fills a frame: `dense`, with fields `pad_tag=<SOH>`, or
-// `dense_nonempty`, with fields `pad_tag=x<SOH>` (in each the last takes the remainder as
-// value bytes), or `one_field`, with a single `pad_tag` field whose value takes the whole
-// remainder.
-enum class Pad { dense, dense_nonempty, one_field };
+// How frame44_of_size fills a frame: `dense_nonempty`, with fields `pad_tag=x<SOH>` (the last
+// takes the remainder as value bytes), or `one_field`, with a single `pad_tag` field whose value
+// takes the whole remainder. An empty filler is refused in Active before any parse (108 FR-004).
+enum class Pad { dense_nonempty, one_field };
 
 // A FIX 4.4 frame of exactly `size` bytes: `head` (from MsgType(35) on), then fields
 // with tag `pad_tag` to fill the rest, shaped by `pad`. Empty if `size` cannot be met.
