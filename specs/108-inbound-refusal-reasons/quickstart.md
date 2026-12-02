@@ -153,8 +153,8 @@ edit), checked before the run.
   `ValueChecks108.UndefinedEmpty_Reason4`.
 - **M-6** enumeration before format → `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
 - **M-7** shape: always write 373 → `Refusal108.RejectShape_ByBeginString` and `Refusal108.FixppPair_NoRejectOfOwnReject`.
-- **M-8** BeginString back behind the validate gate → `Refusal108.Order_BeginStringBeforeValidation`.
-- **M-9** CompID back ahead of SendingTime → `Refusal108.Order_SendingTimeBeforeCompId`.
+- **M-8** BeginString back behind the validate gate → `Refusal108OrderBeginString.Order_BeginStringBeforeValidation`.
+- **M-9** CompID back ahead of SendingTime → `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId`.
 - **M-10** no unconditional advance on BeginString → `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect`.
 - **M-11** identity failure not absorbed during a wait (E-6 step 0 deleted) → `Refusal108.IdentityFailureDuringWait_Absorbed`
   and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed`, through their NextNumIn and its persisted value (the frame at

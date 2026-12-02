@@ -825,15 +825,15 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
   1, 3, 4): `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect` (an Active FIX.4.4 session, a Heartbeat at N with
   `8=FIXT.1.1`: its first assertion is that the garbled-frame count did not move (quickstart §2.4, F-12); then a Logout
   whose Text names the received and the expected BeginString, no Reject, NextNumIn N + 1 persisted, the wait, the
-  disconnect); `Refusal108.Order_BeginStringBeforeValidation` (pair B1: a validating session, a wrong 8 and a validation
-  fault: the BeginString Logout, not the gate's Reject) and its `/LogonReceived` instance (pair B2: the silent ending,
+  disconnect); `Refusal108OrderBeginString.Order_BeginStringBeforeValidation` (pair B1: a validating session, a wrong 8 and a validation
+  fault the base's gate answers too: the BeginString Logout, not the gate's Reject) and its `/LogonReceived` instance (each TEST_P of Phase 8a has its own suite, as Phase 6's; instances `/Active` and `/LogonReceived`) (pair B2: the silent ending,
   nothing written, NextNumIn kept). **RED-first** (base: silent Disconnected; the order cell's base: the validate gate's
   Reject; B2's base: the gate's Reject, LogonReceived kept).
 - [ ] T077 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R19): `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed` (a Logout
   with `8=FIXT.1.1`: the BeginString Logout as the reply, NextNumIn advanced, the disconnect before the wait's bound with
   no peer Logout sent, its budget derived from `logout_disconnect_timeout_ms`; no `fromAdmin`, no `reset_on_logout`
   reset). **RED-first** (base: silent Disconnected; spurious-hit arm M-27).
-- [ ] T080 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (pairs T1, T2; User Story 3 scenario 5): `Refusal108.Order_SendingTimeBeforeCompId` (a
+- [ ] T080 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (pairs T1, T2; User Story 3 scenario 5): `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId` (a
   stale 52 and a wrong 56, Active: Reject 10 (371=52), the Logout, the wait; consumed) and its `/LogonReceived` instance
   (Reject 10, then Disconnected with no Logout). **RED-first** (base: the silent ending).
 - [ ] T083 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7a`). Read T076, T077 and T080
@@ -1442,8 +1442,8 @@ nothing.
 - [ ] T158 `src/session/session.cpp` (the shaping step): M-7, always write 373. RED: `Refusal108.RejectShape_ByBeginString`,
   `Refusal108.FixppPair_NoRejectOfOwnReject`.
 - [ ] T159 `src/session/session.cpp`: M-8, BeginString back behind the validate gate. RED:
-  `Refusal108.Order_BeginStringBeforeValidation` (both instances).
-- [ ] T160 `src/session/session.cpp`: M-9, CompID back ahead of SendingTime. RED: `Refusal108.Order_SendingTimeBeforeCompId`
+  `Refusal108OrderBeginString.Order_BeginStringBeforeValidation` (both instances).
+- [ ] T160 `src/session/session.cpp`: M-9, CompID back ahead of SendingTime. RED: `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId`
   (both instances).
 - [ ] T161 `src/session/session.cpp`: M-10, no unconditional advance on BeginString. RED:
   `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect`.
@@ -1829,8 +1829,8 @@ One build or ctest at a time throughout.
 
 | Pairs | Witness TEST_P | Tasks |
 |---|---|---|
-| B1, B2 | `Refusal108.Order_BeginStringBeforeValidation` | T076, T085, T159 |
-| T1, T2 | `Refusal108.Order_SendingTimeBeforeCompId` | T080, T085, T160 |
+| B1, B2 | `Refusal108OrderBeginString.Order_BeginStringBeforeValidation` | T076, T085, T159 |
+| T1, T2 | `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId` | T080, T085, T160 |
 | E1, E2, E3, KS, E10, KG, E11, E12, E12m, E13, E14, E15, E16, E17 | `Refusal108Precedence.Precedence_EmptyValue` | T045, T055, T049, T059, T182, T155 |
 | E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a, E9b, E9m, E9n, K1, K1m, K1n, K2, K2n, E18 | `Refusal108Precedence.Precedence_EmptyValue` | T046, T055, T049, T059, T155, T181, T182 |
 | R1 to R9, RK, RKn | `Refusal108Stale52.Precedence_InboundRejectStale52` | T064, T067, T183 |
