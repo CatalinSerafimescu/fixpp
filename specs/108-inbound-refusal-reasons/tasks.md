@@ -1046,7 +1046,7 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
 
 ### Phase 9's close-out (S-R56)
 
-- [ ] T096a [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R56 (1); contract C-4.3):
+- [X] T096a [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R56 (1); contract C-4.3):
   `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing` (its own suite, as Phase
   8a's TEST_Ps; `reset_on_logout` on, an unvetoed too-high mark pending, a Heartbeat at N with 49=XX, the identity arm's
   advance persist held). `/TerminalClose`: `close(terminal)` begun during the hold; asserted after the release:
@@ -1054,14 +1054,14 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   returned and not before the release; **RED-first** (base: on its precondition, the silent ending makes no persist to
   hold; at `H9`'s code: Reject 9 written after `close()`'s Disconnected). `/NoClose`: the same window with no close,
   Reject 9 then the identity Logout and the claim's reset once; **control** (the arm runs in the window). Teeth M-56.
-- [ ] T096b [US3] `tests/session/test_105_connection_close.cpp` (S-R56 (3); T087c):
+- [X] T096b [US3] `tests/session/test_105_connection_close.cpp` (S-R56 (3); T087c):
   `ConnectionClose105.EngineStopRacesEndingClose_OneClose`'s precondition is deterministic through `onLogout`: the
   stop's coroutine begins inside it, inside the frame, before the pump can exit and the role loop unpublish (`co_spawn`
   on the io_context's executor dispatches, and `onLogout` runs inside that io_context's run). The cell asserts that it
   began there (`body_inside_hook`) and that `live_transport_published` read there is true, both with ASSERT after the
   rig's stop (an assertion before the engine has stopped aborts in `~Engine`). Read with `--gtest_repeat=50`,
   uncontended and under one busy loop pinned per core; the non-vacuity arm re-read (rc 1, no abort).
-- [ ] T096c [US3] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (S-R56 (1); data-model E-6 steps 1b
+- [X] T096c [US3] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (S-R56 (1); data-model E-6 steps 1b
   and 3, E-15): S-R56's read, whether the session has recorded Disconnected (`disconnected_recorded_()`), alongside
   `own_logout_on_the_wire_()` at the identity arm's reads after its own suspensions (step 1b, after the persist; step
   3's, after Reject 9's write and before `send_ending_logout_`); holding, the arm writes nothing further, drops the owed
@@ -1073,7 +1073,7 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   each sub-case of their TEST_P whose site suspends before its write gains a terminal-close instance (the site's persist
   held, `close(terminal)` begun there: nothing written after the release), RED-first at the code before the read, with
   M-56's arm for that site.
-- [ ] T096e [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C8b`); read T096a on `$B` and
+- [X] T096e [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C8b`); read T096a on `$B` and
   at `H9`'s code, and T096b's runs. Commit `H9b` (T096c); at the head `ctest -L 108`, `-L 105`, `-L 107` GREEN. The
   B51 issue gains a comment with a reproduction of the same class on a pre-existing writer, read on `$B`. Comment-claim
   check. `codegraph sync`.
