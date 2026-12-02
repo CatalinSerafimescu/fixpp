@@ -26,9 +26,13 @@
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
 #include <fixpp/session/session_fsm.hpp>
+#include <fixpp/log/record.hpp>
+#include <fixpp/wire/offset_table.hpp>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <string>
@@ -40,6 +44,7 @@
 #include "session/resend_gap_scene.hpp"
 #include "session/scan_frame_header.hpp"
 #include "session/test_099_fixt_support.hpp"
+#include "support/log_capture.hpp"
 #include "support/recording_store.hpp"
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
@@ -289,7 +294,9 @@ std::vector<std::byte> vframe(Version const& v, rg::Scene const& s, std::string_
 //     type" (contract C-5.1);
 //   - Phase 4a (T044): the validate gate's empty value (Symbol(55)= on a NewOrderSingle: reason 4,
 //     RefTagID 55) and its format failure (BeginSeqNo(7)=X on a ResendRequest: reason 6, RefTagID
-//     7).
+//     7);
+//   - Phase 6 (T061): an inbound Reject its Application's fromAdmin vetoes with an error the reason
+//     map does not name (reason 99, RefMsgType 3, no RefTagID, no site Text).
 enum class KindMode : std::uint8_t {
     gate,
     refuse,
@@ -297,7 +304,8 @@ enum class KindMode : std::uint8_t {
     undefined_type,
     unsupported_type,
     gate_empty,
-    gate_format
+    gate_format,
+    veto_reject
 };
 struct RejectKind {
     const char* name;
@@ -346,9 +354,12 @@ const RejectKind kGateFormat{"gate_format",
                              "Incorrect data format for value",
                              "Incorrect data format for value",
                              KindMode::gate_format};
-// The unsupported kind last: its reply-count ASSERT ends the loop on a tree that writes none.
-const RejectKind* const kKinds[] = {&kGateEnum,  &kOrder,      &kVeto99,     &kUndefined11,
-                                    &kGateEmpty, &kGateFormat, &kUnsupported};
+const RejectKind kVetoReject99{"veto_reject_99", 99, 0, "3", "", "Other", KindMode::veto_reject};
+// The kinds a tree may write no reply for last (the unsupported kind, then the later phases'): their
+// reply-count ASSERT ends the loop, so every kind before them is still read.
+const RejectKind* const kKinds[] = {&kGateEnum,    &kOrder,      &kVeto99,
+                                    &kUndefined11, &kGateEmpty,  &kGateFormat,
+                                    &kUnsupported, &kVetoReject99};
 
 // fromAdmin rejects frames of one MsgType with one error and accepts every other.
 class VetoApp final : public rg::GapApp {
@@ -378,6 +389,11 @@ std::unique_ptr<rg::Scene> kind_scene(
                                  rg::Options{.validate = true,
                                              .app = std::make_shared<VetoApp>(
                                                  "1", fixpp::core::error::app_do_not_send)});
+        case KindMode::veto_reject:
+            return version_scene(v, tweak,
+                                 rg::Options{.validate = true,
+                                             .app = std::make_shared<VetoApp>(
+                                                 "3", fixpp::core::error::app_do_not_send)});
         case KindMode::undefined_type:
         case KindMode::unsupported_type:
             return version_scene(
@@ -415,6 +431,8 @@ std::vector<std::byte> kind_frame(RejectKind const& k, Version const& v, rg::Sce
             return vframe(v, s, "2", n,
                           "7=X\x01"
                           "16=0\x01");
+        case KindMode::veto_reject:
+            return vframe(v, s, "3", n, "45=1\x01");
         case KindMode::unsupported_type:
             break;
     }
@@ -2163,3 +2181,730 @@ TEST(Refusal108, EmptyFramingField_NeverReason4) {
         EXPECT_EQ(st, fsm_state::Active);
     }
 }
+
+// ── Phase 6 (tasks.md T061 to T064): the peer's Reject reaches fromAdmin, is logged, and is
+// checked ──
+//
+// The rig is the precedence rig's session (FIX.4.2 on the stock dictionary, validating unless a
+// cell turns validation off) with a LogCapture as its logger, so a cell reads the inbound Reject's
+// record through the capture. The record's format string is spelled out here, not read from
+// session.cpp, and the capture finds the record by its FIXPP_FORMAT_ID.
+
+namespace {
+
+constexpr char kInboundRejectRecordFormat[] =
+    "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={} SessionRejectReason={} Text={} "
+    "TextLength={}";
+
+// fromAdmin counts the Reject(35=3) frames it sees, runs on_reject inside the call, and vetoes them
+// with veto when set; fromApp counts every call. With stop_on_reply_logon set, the reply Logon's
+// toAdmin sets the engine-stop flag (as StopOnReplyLogon does), leaving an acceptor in
+// LogonReceived.
+class RejectProbe final : public rg::GapApp {
+public:
+    int rejects = 0;
+    int from_app = 0;
+    std::optional<fixpp::core::error> veto;
+    std::function<void()> on_reject;
+    fixpp::session::Session* stop_on_reply_logon = nullptr;
+
+    fixpp::core::expected_t<void> fromAdmin(
+        const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+        const fixpp::session::SessionId& /*id*/) override {
+        if (msg.msg_type() != "3") return {};
+        ++rejects;
+        if (on_reject) on_reject();
+        if (veto) return std::unexpected(*veto);
+        return {};
+    }
+    fixpp::core::expected_t<void> fromApp(
+        const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+        const fixpp::session::SessionId& id) override {
+        ++from_app;
+        return rg::GapApp::fromApp(msg, id);
+    }
+    void toAdmin(const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+                 const fixpp::session::SessionId& id) override {
+        rg::GapApp::toAdmin(msg, id);
+        if (stop_on_reply_logon != nullptr && msg.msg_type() == "A") {
+            session_test_access::note_engine_stop(*stop_on_reply_logon);
+        }
+    }
+};
+
+struct RjOpts {
+    std::shared_ptr<rg::GapApp> app = std::make_shared<RejectProbe>();
+    bool validating = true;
+    bool recording_store = false;
+};
+
+// The precedence rig's session on FIX.4.2, logging through cap; app null: no Application.
+std::unique_ptr<rg::Scene> rj_scene(
+    fixpp::test_support::LogCapture const& cap, RjOpts const& o,
+    fixpp::session::session_role role = fixpp::session::session_role::initiator) {
+    rg::Options opt{.role = role,
+                    .validate = true,
+                    .app = o.app,
+                    .recording_store = o.recording_store,
+                    .recording_store_persistent = o.recording_store,
+                    .test_request_threshold = std::chrono::milliseconds{rg::kHeartBtInt}};
+    bool const validating = o.validating;
+    auto const logger = cap.logger;
+    return version_scene(
+        prec_version(),
+        [validating, logger](fixpp::session::SessionConfig& c) {
+            c.validate_inbound_messages = validating;
+            c.logger_override = logger;
+        },
+        opt, /*with_app=*/o.app != nullptr);
+}
+
+std::unique_ptr<rg::Scene> rj_active(fixpp::test_support::LogCapture const& cap, RjOpts const& o) {
+    auto s = rj_scene(cap, o);
+    if (!version_active(*s, prec_version())) {
+        ADD_FAILURE() << "setup: the session did not reach Active: " << s->written();
+        return nullptr;
+    }
+    return s;
+}
+
+// An acceptor left in LogonReceived (as prec_logon_received), with a RejectProbe. NextNumIn 2.
+std::unique_ptr<rg::Scene> rj_logon_received(fixpp::test_support::LogCapture const& cap,
+                                             std::shared_ptr<RejectProbe> const& app) {
+    auto s = rj_scene(cap, {.app = app}, fixpp::session::session_role::acceptor);
+    app->stop_on_reply_logon = s->session.get();
+    auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
+                              s->session->open(), asio::use_future);
+    if (!s->pump_until([&] { return rg::Scene::ready(fut); }) || !fut.get().has_value()) {
+        ADD_FAILURE() << "setup: open() failed";
+        return nullptr;
+    }
+    (void)s->feed(pf(*s, "A", 1,
+                     "98=0\x01"
+                     "108=30\x01"));
+    app->stop_on_reply_logon = nullptr;
+    if (s->state() != fsm_state::LogonReceived || s->next_in() != 2U) {
+        ADD_FAILURE() << "setup: not left in LogonReceived: " << rg::state_name(s->state());
+        return nullptr;
+    }
+    return s;
+}
+
+RejectProbe& probe(rg::Scene const& s) { return static_cast<RejectProbe&>(*s.app); }
+
+// One argument of the record: a number, or an inline string of these bytes.
+struct WantArg {
+    bool number;
+    std::uint64_t value;
+    std::string_view text;
+};
+WantArg num(std::uint64_t v) { return {.number = true, .value = v, .text = {}}; }
+WantArg str(std::string_view t) { return {.number = false, .value = 0, .text = t}; }
+
+// The record is the inbound Reject's, at warn, and its six arguments are want's, kind included.
+::testing::AssertionResult record_reads(fixpp::log::Record const& r,
+                                        std::array<WantArg, 6> const& want) {
+    using Kind = fixpp::log::ArgValue::Kind;
+    if (r.level != fixpp::log::Level::warn) {
+        return ::testing::AssertionFailure() << "the record is not at warn";
+    }
+    if (r.arg_count != 6U) {
+        return ::testing::AssertionFailure()
+               << "the record has " << static_cast<int>(r.arg_count) << " arguments";
+    }
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        fixpp::log::ArgValue const& a = r.args[i];
+        if (want[i].number) {
+            if (a.kind != Kind::u64 || a.u64 != want[i].value) {
+                return ::testing::AssertionFailure()
+                       << "argument " << i << " is not the number " << want[i].value << " (kind "
+                       << static_cast<int>(a.kind) << ")";
+            }
+        } else {
+            std::string_view const got = a.kind == Kind::inline_str
+                                             ? std::string_view{a.inl.data, a.inl.len}
+                                             : std::string_view{"<not an inline string>"};
+            if (a.kind != Kind::inline_str || got != want[i].text) {
+                return ::testing::AssertionFailure() << "argument " << i << " reads \"" << got
+                                                     << "\", want \"" << want[i].text << "\"";
+            }
+        }
+    }
+    return ::testing::AssertionSuccess();
+}
+
+std::vector<fixpp::log::Record> reject_records(fixpp::test_support::LogCapture& cap) {
+    return cap.records_of(FIXPP_FORMAT_ID(kInboundRejectRecordFormat));
+}
+
+// A Reject(35=3) from the peer at seq; stamped now, or offset away from now.
+std::vector<std::byte> rj_frame(rg::Scene const& s, seqnum_t seq, std::string_view extra,
+                                std::chrono::seconds offset = {}) {
+    return pframe(prec_version(), "3", std::to_string(seq), extra, s.sending_time(offset));
+}
+constexpr std::chrono::seconds kStale{-600};
+
+// The two frames written since mark are Reject 10 naming SendingTime(52) for the inbound Reject
+// numbered ref_seq, then a Logout.
+::testing::AssertionResult reject10_then_logout(rg::Scene const& s, std::size_t mark,
+                                                seqnum_t ref_seq) {
+    if (s.sent.size() - mark != 2U || rg::field(s.sent[mark], 35) != "3" ||
+        rg::field(s.sent[mark + 1], 35) != "5") {
+        return ::testing::AssertionFailure()
+               << "want a Reject then a Logout; the frame drew " << s.written(mark);
+    }
+    std::string const& rj = s.sent[mark];
+    std::string const want =
+        "45=" + std::to_string(ref_seq) + " 371=52 372=3 373=10 58=";
+    std::string const got = "45=" + rg::field(rj, 45) + " 371=" + rg::field(rj, 371) +
+                            " 372=" + rg::field(rj, 372) + " 373=" + rg::field(rj, 373) +
+                            " 58=" + rg::field(rj, 58);
+    if (got != want) {
+        return ::testing::AssertionFailure() << "the Reject reads " << got << ", want " << want;
+    }
+    return ::testing::AssertionSuccess();
+}
+
+// count fields with distinct user-defined tags and the value "v".
+std::string rj_filler(std::size_t count) {
+    std::string out;
+    for (std::size_t i = 0; i < count; ++i) out += std::to_string(5000 + i) + "=v\x01";
+    return out;
+}
+
+}  // namespace
+
+// [RED-first] tasks.md T061 (class row 18; User Story 2 scenarios 1 and 2; contract C-3.2): an
+// inbound Reject at N with 45=7, 372=D, 371=54, 373=5 and a Text: the record is written before
+// fromAdmin (its count read inside fromAdmin), fromAdmin once, never fromApp, NextNumIn N + 1
+// persisted, nothing written, Active.
+TEST(Refusal108, Tc7_InboundReject_FromAdminOnce_Logged) {
+    fixpp::test_support::LogCapture cap;
+    auto s = rj_active(cap, {.recording_store = true});
+    ASSERT_TRUE(s);
+    RejectProbe& app = probe(*s);
+    std::optional<std::size_t> seen_at_from_admin;
+    app.on_reject = [&] {
+        auto const r = cap.flushed_records_of(FIXPP_FORMAT_ID(kInboundRejectRecordFormat));
+        seen_at_from_admin = r ? r->size() : std::numeric_limits<std::size_t>::max();
+    };
+    seqnum_t const n = s->next_in();
+    s->log->arm();
+    auto const at = s->log->mark();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(rj_frame(*s, n,
+                                    "45=7\x01"
+                                    "371=54\x01"
+                                    "372=D\x01"
+                                    "373=5\x01"
+                                    "58=bad side\x01"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(app.rejects, 1) << "fromAdmin for the Reject";
+    EXPECT_EQ(seen_at_from_admin, std::optional<std::size_t>{1U})
+        << "the record was not written before fromAdmin";
+    EXPECT_EQ(app.from_app, 0) << "fromApp";
+    EXPECT_EQ(s->sent.size(), mark) << "the Reject drew " << s->written(mark);
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_TRUE(advance_persisted(*s, at));
+    EXPECT_EQ(s->state(), fsm_state::Active);
+    auto const records = reject_records(cap);
+    ASSERT_EQ(records.size(), 1U) << "the inbound Reject's records";
+    EXPECT_TRUE(
+        record_reads(records[0], {num(7), num(54), str("D"), num(5), str("bad side"), num(8)}));
+}
+
+// [RED-first] tasks.md T061 (contract C-3.2, C-3.6): fromAdmin vetoes the inbound Reject with
+// wire_required_field_missing: exactly one Reject, 45=N, 372=3, 373=1, no 371; NextNumIn N + 1
+// persisted; Active; the record written; fromApp never called.
+TEST(Refusal108, Tc7_InboundRejectVetoed_RejectOfReject) {
+    fixpp::test_support::LogCapture cap;
+    auto s = rj_active(cap, {.recording_store = true});
+    ASSERT_TRUE(s);
+    RejectProbe& app = probe(*s);
+    app.veto = fixpp::core::error::wire_required_field_missing;
+    seqnum_t const n = s->next_in();
+    s->log->arm();
+    auto const at = s->log->mark();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(rj_frame(*s, n,
+                                    "45=7\x01"
+                                    "372=D\x01"
+                                    "58=no\x01"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(app.rejects, 1) << "fromAdmin for the Reject";
+    EXPECT_EQ(app.from_app, 0) << "fromApp";
+    auto const rejects = s->of_type("3", mark);
+    ASSERT_EQ(rejects.size(), 1U) << "the veto drew " << s->written(mark);
+    EXPECT_EQ(s->sent.size() - mark, 1U) << "the veto drew " << s->written(mark);
+    std::string const& rj = rejects.front();
+    EXPECT_EQ(rg::field(rj, 45), std::to_string(n)) << "RefSeqNum(45): " << rj;
+    EXPECT_EQ(rg::field(rj, 372), "3") << "RefMsgType(372): " << rj;
+    EXPECT_EQ(rg::field(rj, 373), "1") << "SessionRejectReason(373): " << rj;
+    EXPECT_FALSE(has_field(rj, 371)) << "RefTagID(371): " << rj;
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_TRUE(advance_persisted(*s, at));
+    EXPECT_EQ(s->state(), fsm_state::Active);
+    auto const records = reject_records(cap);
+    ASSERT_EQ(records.size(), 1U) << "the inbound Reject's records";
+    EXPECT_TRUE(record_reads(records[0], {num(7), str(""), str("D"), str(""), str("no"), num(2)}));
+}
+
+// [RED-first] tasks.md T061 (contract C-3.3; spec D-7): an inbound Reject at N whose 373 is empty,
+// on a validating session and on one without a validator: Reject 4 naming 373 (45=N, 372=3),
+// NextNumIn N + 1, no fromAdmin, no record, Active.
+TEST(Refusal108, InboundReject_EmptyRefusedBeforeFromAdmin) {
+    for (bool const validating : {true, false}) {
+        SCOPED_TRACE(validating ? "validating" : "without a validator");
+        fixpp::test_support::LogCapture cap;
+        auto s = rj_active(cap, {.validating = validating});
+        ASSERT_TRUE(s);
+        seqnum_t const n = s->next_in();
+        auto const mark = s->sent.size();
+        auto const r = s->feed(rj_frame(*s, n,
+                                        "45=7\x01"
+                                        "373=\x01"));
+        EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+        EXPECT_TRUE(only_reject(*s, mark, std::to_string(n), 373, "3", 4, kText4));
+        EXPECT_EQ(probe(*s).rejects, 0) << "fromAdmin";
+        EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+        EXPECT_EQ(s->state(), fsm_state::Active);
+        EXPECT_TRUE(reject_records(cap).empty()) << "a record for a refused Reject";
+    }
+}
+
+// [RED-first] tasks.md T062 (S-R30; contract C-8.4): a Text longer than 15 bytes: the record holds
+// its first 15 bytes and its full length.
+TEST(Refusal108, Tc7_InboundReject_LongText_PrefixAndLength) {
+    fixpp::test_support::LogCapture cap;
+    auto s = rj_active(cap, {});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    (void)s->feed(rj_frame(*s, n,
+                           "45=7\x01"
+                           "372=D\x01"
+                           "58=ABCDEFGHIJKLMNOPQRSTUVWXYZ\x01"));
+    EXPECT_EQ(probe(*s).rejects, 1) << "fromAdmin for the Reject";
+    auto const records = reject_records(cap);
+    ASSERT_EQ(records.size(), 1U) << "the inbound Reject's records";
+    EXPECT_TRUE(record_reads(
+        records[0], {num(7), str(""), str("D"), str(""), str("ABCDEFGHIJKLMNO"), num(26)}));
+}
+
+namespace {
+
+// T062's InboundReject_NoApplication_Logged instances: Active with no Application, and
+// LogonReceived (an Application registered, nothing delivered there).
+struct NoDeliveryCase {
+    const char* name;
+    bool logon_received;
+};
+const NoDeliveryCase kNoDeliveryCases[] = {{"ActiveNoApplication", false}, {"LogonReceived", true}};
+void PrintTo(NoDeliveryCase const& c, std::ostream* os) { *os << c.name; }
+class Refusal108InboundRejectNoDelivery : public ::testing::TestWithParam<NoDeliveryCase> {};
+
+}  // namespace
+
+// [RED-first] tasks.md T062 (S-R29; spec D-19; contract C-3.2): with no Application in Active, and
+// in LogonReceived, an inbound Reject at N is logged and consumed: the record, NextNumIn N + 1,
+// nothing written, nothing delivered, the state unchanged.
+TEST_P(Refusal108InboundRejectNoDelivery, InboundReject_NoApplication_Logged) {
+    fixpp::test_support::LogCapture cap;
+    auto app = std::make_shared<RejectProbe>();
+    auto s =
+        GetParam().logon_received ? rj_logon_received(cap, app) : rj_active(cap, {.app = nullptr});
+    ASSERT_TRUE(s);
+    fsm_state const before = s->state();
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(rj_frame(*s, n,
+                                    "45=1\x01"
+                                    "373=0\x01"
+                                    "58=t\x01"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(s->sent.size(), mark) << "the Reject drew " << s->written(mark);
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(s->state(), before);
+    if (GetParam().logon_received) {
+        EXPECT_EQ(app->rejects, 0) << "fromAdmin in LogonReceived";
+        EXPECT_EQ(app->from_app, 0) << "fromApp";
+    }
+    auto const records = reject_records(cap);
+    ASSERT_EQ(records.size(), 1U) << "the inbound Reject's records";
+    EXPECT_TRUE(record_reads(records[0], {num(1), str(""), str(""), num(0), str("t"), num(1)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, Refusal108InboundRejectNoDelivery,
+                         ::testing::ValuesIn(kNoDeliveryCases),
+                         [](::testing::TestParamInfo<NoDeliveryCase> const& i) {
+                             return std::string{i.param.name};
+                         });
+
+namespace {
+
+// T062's InboundReject_LateParseFailure_RecordFieldsAbsent instances.
+struct LateParseCase {
+    const char* name;
+    bool with_application;
+};
+const LateParseCase kLateParseCases[] = {{"NoApplication", false}, {"ApplicationActive", true}};
+void PrintTo(LateParseCase const& c, std::ostream* os) { *os << c.name; }
+class Refusal108InboundRejectLateParse : public ::testing::TestWithParam<LateParseCase> {};
+
+}  // namespace
+
+// [RED-first] tasks.md T062 (S-R29; spec D-19; data-model E-7 step 3; contract C-3.2): a session
+// without a validator (its gate runs no parse) whose inbound entry cap is lowered, as
+// TooLowPeerLogout107.LateParseFailure_NoReset lowers it, so the inbound Reject at N fails the late
+// parse. No Application: the record with every field absent and Text's length 0, the session up,
+// NextNumIn N + 1. An Application in Active: the record, then the late-parse close
+// (close_on_late_parse_failure_), no fromAdmin, no Reject written.
+TEST_P(Refusal108InboundRejectLateParse, InboundReject_LateParseFailure_RecordFieldsAbsent) {
+    fixpp::test_support::LogCapture cap;
+    auto app = std::make_shared<RejectProbe>();
+    auto s =
+        rj_active(cap, {.app = GetParam().with_application ? app : nullptr, .validating = false});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    session_test_access::lower_inbound_entry_cap(*s->session,
+                                                 fixpp::wire::default_max_offset_entries);
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, n,
+                           "45=7\x01"
+                           "58=late\x01" +
+                               rj_filler(fixpp::wire::default_max_offset_entries + 100)));
+    EXPECT_EQ(s->count("3", mark), 0U) << "a Reject: " << s->written(mark);
+    if (GetParam().with_application) {
+        EXPECT_EQ(app->rejects, 0) << "fromAdmin after a failed parse";
+        EXPECT_FALSE(s->session->is_open()) << "the late-parse close";
+    } else {
+        EXPECT_TRUE(s->session->is_open()) << "the session was closed";
+        EXPECT_EQ(s->state(), fsm_state::Active);
+        EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    }
+    auto const records = reject_records(cap);
+    ASSERT_EQ(records.size(), 1U) << "the inbound Reject's records";
+    EXPECT_TRUE(record_reads(records[0], {str(""), str(""), str(""), str(""), str(""), num(0)}));
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, Refusal108InboundRejectLateParse,
+                         ::testing::ValuesIn(kLateParseCases),
+                         [](::testing::TestParamInfo<LateParseCase> const& i) {
+                             return std::string{i.param.name};
+                         });
+
+namespace {
+
+// T062's InboundReject_Record_AbsentVsZeroVsNonNumeric instances (S-R41): the inbound Reject's
+// fields and the record's six arguments they give.
+struct RecordCase {
+    const char* name;
+    const char* fields;
+    std::array<WantArg, 6> want;
+};
+const RecordCase kRecordCases[] = {
+    {"Absent371And373", "45=7\x01", {num(7), str(""), str(""), str(""), str(""), num(0)}},
+    {"Absent45", "373=2\x01", {str(""), str(""), str(""), num(2), str(""), num(0)}},
+    {"Zero",
+     "45=7\x01"
+     "371=0\x01"
+     "373=0\x01",
+     {num(7), num(0), str(""), num(0), str(""), num(0)}},
+    {"NonNumeric373",
+     "45=7\x01"
+     "373=X\x01",
+     {num(7), str(""), str(""), str("X"), str(""), num(0)}},
+    {"NonNumeric45", "45=1A\x01", {str("1A"), str(""), str(""), str(""), str(""), num(0)}},
+    {"Overflowing45",
+     "45=99999999999999999999999\x01",
+     {str("999999999999999"), str(""), str(""), str(""), str(""), num(0)}},
+};
+void PrintTo(RecordCase const& c, std::ostream* os) { *os << c.name; }
+class Refusal108InboundRejectRecord : public ::testing::TestWithParam<RecordCase> {};
+
+}  // namespace
+
+// [RED-first] tasks.md T062 (S-R41; contract C-8.4): on a session without a validator (so 373=X
+// reaches the record), each inbound Reject at N is delivered and its record encodes 45, 371 and 373
+// as a number when present and numeric, as an empty inline string when absent, and as their first
+// 15 bytes inline otherwise (a value past the u64 range included), so an absent field never reads
+// as a received 0.
+TEST_P(Refusal108InboundRejectRecord, InboundReject_Record_AbsentVsZeroVsNonNumeric) {
+    fixpp::test_support::LogCapture cap;
+    auto s = rj_active(cap, {.validating = false});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    (void)s->feed(rj_frame(*s, n, GetParam().fields));
+    EXPECT_EQ(probe(*s).rejects, 1) << "fromAdmin for the Reject";
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    auto const records = reject_records(cap);
+    ASSERT_EQ(records.size(), 1U) << "the inbound Reject's records";
+    EXPECT_TRUE(record_reads(records[0], GetParam().want));
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, Refusal108InboundRejectRecord, ::testing::ValuesIn(kRecordCases),
+                         [](::testing::TestParamInfo<RecordCase> const& i) {
+                             return std::string{i.param.name};
+                         });
+
+// [RED-first] tasks.md T063 (class row 7; User Story 2 scenario 4; contract C-3.3): an inbound
+// Reject at N with a SendingTime outside the bound: Reject 10 naming 52, then the Logout, as for
+// any other MsgType; consumed; no fromAdmin.
+TEST(Refusal108, InboundReject_SendingTimeChecked) {
+    fixpp::test_support::LogCapture cap;
+    auto s = rj_active(cap, {});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(rj_frame(*s, n, "45=1\x01", kStale));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(reject10_then_logout(*s, mark, n));
+    EXPECT_EQ(probe(*s).rejects, 0) << "fromAdmin";
+    EXPECT_EQ(s->next_in(), n + 1) << "consumed";
+}
+
+// [pin; teeth M-18] tasks.md T063 (class row 7's 35=5 half; F-5): a Logout at N with a SendingTime
+// outside the bound is processed as a Logout: fromAdmin once, the reply Logout, no Reject 10.
+TEST(Refusal108, LogoutStaleSendingTime_ProcessedNoReject10) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(pframe(prec_version(), "5", std::to_string(n), "", s->sending_time(kStale)));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    expect_processed_logout(*s, mark);
+}
+
+// ── tasks.md T064: Refusal108Stale52.Precedence_InboundRejectStale52 (contract C-9a pairs R1
+// to R9, RK, RKn) ──
+//
+// Each row sends a Reject(35=3) with a SendingTime outside the bound in its pair's shape, on the
+// precedence rig's validating session, and asserts the pair's "After" and "NextNumIn after" cells.
+
+namespace {
+
+// Past the resend gap deadline with the gap g open (as row_e3_gap_deadline reaches it): the
+// TestRequest after one quiet HeartBtInt, answered by a Heartbeat above NextNumIn, then one
+// HeartBtInt and a second. False after a failed setup step, reported.
+bool past_gap_deadline(rg::Scene& s, rg::Gap const& g) {
+    auto const e = s.mock->steady_now();
+    std::string const id = pending_test_request(s);
+    if (id.empty()) return false;
+    (void)s.feed(pf(s, "0", g.n + rg::kGapWidth + 1, "112=" + id + "\x01"));
+    if (s.test_request_pending()) {
+        ADD_FAILURE() << "setup: the Heartbeat did not answer";
+        return false;
+    }
+    s.pass(rg::kHeartBtInt + std::chrono::seconds{1});
+    if (s.mock->steady_now() - e < rg::kGapBound || !s.resend_outstanding() ||
+        s.state() != fsm_state::Active) {
+        ADD_FAILURE() << "setup: not past the bound: " << s.written(g.mark);
+        return false;
+    }
+    return true;
+}
+
+// R1: 34=0. Today: the silent ending.
+void r1_msg_seq_num_zero() {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, 0, "45=1\x01", kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, 0));
+    EXPECT_EQ(s->next_in(), n) << "kept";
+}
+
+// R2: above NextNumIn, no resend outstanding. Today: fixpp's ResendRequest.
+void r2_too_high() {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, n + 5, "45=1\x01", kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, n + 5));
+    EXPECT_FALSE(s->resend_outstanding()) << "AwaitingResend entered";
+    EXPECT_EQ(s->next_in(), n) << "kept";
+}
+
+// R3: 43=Y at N with a stale 52 and the OrigSendingTime(122) field orig_122 makes. Today: stage 1
+// passes (processed), Arm C's Reject 1 naming 122, or Arm D's Reject 10 naming 122 and the Logout.
+void r3(std::string (*orig_122)(rg::Scene const&)) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, n, "43=Y\x01" + orig_122(*s) + "45=1\x01", kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, n));
+    EXPECT_EQ(s->next_in(), n + 1) << "consumed";
+}
+void r3_valid_122() {
+    r3([](rg::Scene const& s) { return "122=" + s.sending_time(kStale) + "\x01"; });
+}
+void r3_absent_122() {
+    r3([](rg::Scene const&) { return std::string{}; });
+}
+void r3_unparseable_122() {
+    r3([](rg::Scene const&) { return std::string{"122=NOT-A-TIME\x01"}; });
+}
+void r3_later_122() {
+    r3([](rg::Scene const& s) {
+        return "122=" + s.sending_time(kStale + std::chrono::seconds{100}) + "\x01";
+    });
+}
+// 10c1d: off NextNumIn with a resend outstanding past its bound, 122 absent. Today: the
+// deadline's Logout, nothing consumed.
+void r3_gap_deadline() {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    ASSERT_TRUE(past_gap_deadline(*s, g));
+    seqnum_t const at = g.n + rg::kGapWidth + 2;
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, at,
+                           "43=Y\x01"
+                           "45=1\x01",
+                           kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, at));
+    EXPECT_EQ(s->next_in(), g.n) << "kept";
+}
+
+// R4: below NextNumIn. Today: the too-low Logout.
+void r4_too_low() {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    (void)s->feed(pf(*s, "0", n, ""));
+    ASSERT_EQ(s->next_in(), n + 1) << "setup";
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, n, "45=1\x01", kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, n));
+    EXPECT_EQ(s->next_in(), n + 1) << "kept";
+}
+
+// R5: below NextNumIn, 43=Y. Today: ignored.
+void r5_too_low_poss_dup() {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    (void)s->feed(pf(*s, "0", n, ""));
+    ASSERT_EQ(s->next_in(), n + 1) << "setup";
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, n,
+                           "43=Y\x01"
+                           "122=" +
+                               s->sending_time(kStale) +
+                               "\x01"
+                               "45=1\x01",
+                           kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, n));
+    EXPECT_EQ(s->next_in(), n + 1) << "kept";
+}
+
+// R6: above NextNumIn with a resend outstanding. Today: ignored.
+void r6_too_high_resend_outstanding() {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    seqnum_t const at = g.n + rg::kGapWidth + 1;
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, at, "45=1\x01", kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, at));
+    EXPECT_EQ(s->next_in(), g.n) << "kept";
+}
+
+// R7: LogonReceived. Today: persisted. After: Reject 10, then Disconnected with no Logout.
+void r7_logon_received() {
+    auto s = prec_logon_received();
+    ASSERT_TRUE(s);
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, 2, "45=1\x01", kStale));
+    EXPECT_TRUE(only_reject(*s, mark, "2", 52, "3", 10, ""));
+    EXPECT_EQ(s->state(), fsm_state::Disconnected);
+    EXPECT_EQ(s->next_in(), 3U) << "consumed";
+}
+
+// R8: at the expected number when NextNumIn cannot advance. Today and After (a pin, S-R53):
+// Disconnected, nothing written, store_seqnum_overflow.
+void r8_overflow() {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    auto& mgr = session_test_access::seqnum_mgr(*s->session);
+    fixpp::session::seqnum_manager_test_access::set_counters(mgr, fixpp::session::seqnum_max,
+                                                             mgr.next_outbound_unsafe());
+    auto const mark = s->sent.size();
+    auto const r = s->feed(rj_frame(*s, fixpp::session::seqnum_max, "45=1\x01", kStale));
+    ASSERT_FALSE(r.has_value()) << "on_inbound_frame returned success";
+    EXPECT_EQ(r.error(), fixpp::core::error::store_seqnum_overflow);
+    EXPECT_EQ(s->sent.size(), mark) << "the frame drew " << s->written(mark);
+    EXPECT_EQ(s->state(), fsm_state::Disconnected);
+}
+
+// R9: off NextNumIn with a resend outstanding past its bound. Today: the deadline's Logout.
+void r9_gap_deadline() {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    ASSERT_TRUE(past_gap_deadline(*s, g));
+    seqnum_t const at = g.n + rg::kGapWidth + 2;
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, at, "45=1\x01", kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, at));
+    EXPECT_EQ(s->next_in(), g.n) << "kept";
+}
+
+// RK and RKn: sequence validation off, off NextNumIn, with an Application or none. Today:
+// delivered to fromAdmin without advance, or nothing.
+void rk(PrecOpts o) {
+    o.seq_validation = false;
+    auto s = prec_active(o);
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    (void)s->feed(rj_frame(*s, n + 5, "45=1\x01", kStale));
+    EXPECT_TRUE(reject10_then_logout(*s, mark, n + 5));
+    if (o.app) {
+        EXPECT_EQ(counter(*s).from_admin_count("3"), 0) << "fromAdmin";
+    }
+    EXPECT_EQ(s->next_in(), n) << "kept";
+}
+void rk_knob_off() { rk({}); }
+void rk_knob_off_no_application() { rk({.app = nullptr}); }
+
+struct Stale52Row {
+    const char* name;
+    void (*run)();
+};
+const Stale52Row kStale52Rows[] = {
+    {"MsgSeqNumZero", r1_msg_seq_num_zero},
+    {"TooHigh", r2_too_high},
+    {"PossDupStage1Valid122", r3_valid_122},
+    {"PossDupStage1Absent122", r3_absent_122},
+    {"PossDupStage1Unparseable122", r3_unparseable_122},
+    {"PossDupStage1Later122", r3_later_122},
+    {"PossDupStage1GapDeadline", r3_gap_deadline},
+    {"TooLow", r4_too_low},
+    {"TooLowPossDup", r5_too_low_poss_dup},
+    {"TooHighResendOutstanding", r6_too_high_resend_outstanding},
+    {"LogonReceived", r7_logon_received},
+    {"Overflow", r8_overflow},
+    {"GapDeadline", r9_gap_deadline},
+    {"KnobOff", rk_knob_off},
+    {"KnobOffNoApplication", rk_knob_off_no_application},
+};
+void PrintTo(Stale52Row const& r, std::ostream* os) { *os << r.name; }
+class Refusal108Stale52 : public ::testing::TestWithParam<Stale52Row> {};
+
+}  // namespace
+
+// [RED-first; Overflow a pin (S-R53); teeth M-30] tasks.md T064 (contract C-9a pairs R1 to R9, RK,
+// RKn): each instance is one pair row; its base reading is the pair's "Today" cell.
+TEST_P(Refusal108Stale52, Precedence_InboundRejectStale52) { GetParam().run(); }
+
+INSTANTIATE_TEST_SUITE_P(Rows, Refusal108Stale52, ::testing::ValuesIn(kStale52Rows),
+                         [](::testing::TestParamInfo<Stale52Row> const& i) {
+                             return std::string{i.param.name};
+                         });
