@@ -10,6 +10,8 @@
 //   - A repeating group in Heartbeat is NOT needed for T012; group tests use D
 //   - INT field: OrderQty(38), for type-nonconformant (reason=5) testing
 //   - FLOAT field: Price(44, PRICE→FLOAT), for decimal-precision-loss (reason=6)
+//   - Reject (35=3) with FIX.4.2's fields, SessionRejectReason(373) declared without an
+//     enumeration, so a session Reject keeps every field it gives (108 T069a; research D1)
 //
 // NOTE: tag 38 in this dict is OrderQty (INT), distinct from
 //       core::error::wire_required_field_missing(38) — that is the error SLOT
@@ -36,7 +38,7 @@
 
 namespace fixpp::test_support {
 
-// FIX 4.2 XML with Logon(35=A), Heartbeat(35=0), NewOrderSingle(35=D).
+// FIX 4.2 XML with Logon(35=A), Heartbeat(35=0), Reject(35=3), NewOrderSingle(35=D).
 // Header fields: BeginString(8), BodyLength(9), MsgType(35), SenderCompID(49),
 //   TargetCompID(56), MsgSeqNum(34), SendingTime(52)[required].
 // Notable typed fields for T012 validation witnesses:
@@ -64,6 +66,13 @@ constexpr std::string_view kValidationTestFix42Xml = R"xml(
   <messages>
     <message name="Heartbeat" msgtype="0" msgcat="admin">
       <field number="112" name="TestReqID" required="N"/>
+    </message>
+    <message name="Reject" msgtype="3" msgcat="admin">
+      <field number="45"  name="RefSeqNum"           required="Y"/>
+      <field number="371" name="RefTagID"            required="N"/>
+      <field number="372" name="RefMsgType"          required="N"/>
+      <field number="373" name="SessionRejectReason" required="N"/>
+      <field number="58"  name="Text"                required="N"/>
     </message>
     <message name="Logon" msgtype="A" msgcat="admin">
       <field number="98"  name="EncryptMethod" required="Y"/>
@@ -111,6 +120,11 @@ constexpr std::string_view kValidationTestFix42Xml = R"xml(
     <field number="98"  name="EncryptMethod" type="INT"/>
     <field number="108" name="HeartBtInt"   type="INT"/>
     <field number="112" name="TestReqID"    type="STRING"/>
+    <field number="45"  name="RefSeqNum"    type="INT"/>
+    <field number="58"  name="Text"         type="STRING"/>
+    <field number="371" name="RefTagID"     type="INT"/>
+    <field number="372" name="RefMsgType"   type="STRING"/>
+    <field number="373" name="SessionRejectReason" type="INT"/>
     <!-- T018: NestedGroupTest(N) group fields — see the message block above. -->
     <field number="100" name="NoOuter"      type="NUMINGROUP"/>
     <field number="200" name="NoInner"      type="NUMINGROUP"/>
@@ -211,6 +225,13 @@ constexpr std::string_view kValidationTestFix42XmlRequiredOrderQty = R"xml(
     <message name="Heartbeat" msgtype="0" msgcat="admin">
       <field number="112" name="TestReqID" required="N"/>
     </message>
+    <message name="Reject" msgtype="3" msgcat="admin">
+      <field number="45"  name="RefSeqNum"           required="Y"/>
+      <field number="371" name="RefTagID"            required="N"/>
+      <field number="372" name="RefMsgType"          required="N"/>
+      <field number="373" name="SessionRejectReason" required="N"/>
+      <field number="58"  name="Text"                required="N"/>
+    </message>
     <message name="Logon" msgtype="A" msgcat="admin">
       <field number="98"  name="EncryptMethod" required="Y"/>
       <field number="108" name="HeartBtInt"    required="Y"/>
@@ -240,6 +261,11 @@ constexpr std::string_view kValidationTestFix42XmlRequiredOrderQty = R"xml(
     <field number="98"  name="EncryptMethod" type="INT"/>
     <field number="108" name="HeartBtInt"   type="INT"/>
     <field number="112" name="TestReqID"    type="STRING"/>
+    <field number="45"  name="RefSeqNum"    type="INT"/>
+    <field number="58"  name="Text"         type="STRING"/>
+    <field number="371" name="RefTagID"     type="INT"/>
+    <field number="372" name="RefMsgType"   type="STRING"/>
+    <field number="373" name="SessionRejectReason" type="INT"/>
   </fields>
 </fix>
 )xml";

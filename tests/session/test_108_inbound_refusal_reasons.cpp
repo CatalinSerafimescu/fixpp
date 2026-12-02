@@ -18,7 +18,9 @@
 #include <cstdio>
 #include <cstring>
 #include <fixpp/core/error.hpp>
+#include <fixpp/dict/dictionary.hpp>
 #include <fixpp/dict/version_registry.hpp>
+#include <fixpp/dict/xml_loader.hpp>
 #include <fixpp/session/admin_messages.hpp>
 #include <fixpp/session/application.hpp>
 #include <fixpp/session/direction.hpp>
@@ -32,6 +34,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <memory_resource>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -49,6 +52,7 @@
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
 #include "support/session_test_access.hpp"
+#include "support/validation_test_dictionary.hpp"
 
 namespace {
 
@@ -2683,6 +2687,67 @@ TEST(Refusal108, LogoutStaleSendingTime_ProcessedNoReject10) {
         s->feed(pframe(prec_version(), "5", std::to_string(n), "", s->sending_time(kStale)));
     EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
     expect_processed_logout(*s, mark);
+}
+
+namespace {
+
+// The validation test dictionary's XML (validation_test_dictionary.hpp) with its Reject message
+// removed: the same dictionary but for MsgType 3.
+std::shared_ptr<const fixpp::dict::Dictionary> dictionary_without_msg_type_3() {
+    constexpr std::string_view kOpen = R"(<message name="Reject" msgtype="3")";
+    constexpr std::string_view kClose = "</message>";
+    static_assert(fixpp::test_support::kValidationTestFix42Xml.contains(kOpen));
+    std::string xml{fixpp::test_support::kValidationTestFix42Xml};
+    auto const begin = xml.find(kOpen);
+    xml.erase(begin, xml.find(kClose, begin) + kClose.size() - begin);
+    constexpr std::size_t kBufSize = 128U * 1024U;
+    // Destroyed in reverse order: the dictionary, then its resource, then the buffer.
+    struct Owned {
+        std::unique_ptr<std::array<std::byte, kBufSize>> buf;
+        std::unique_ptr<std::pmr::monotonic_buffer_resource> mr;
+        std::unique_ptr<const fixpp::dict::Dictionary> dict;
+    };
+    auto owned = std::make_shared<Owned>();
+    owned->buf = std::make_unique<std::array<std::byte, kBufSize>>();
+    owned->mr = std::make_unique<std::pmr::monotonic_buffer_resource>(owned->buf->data(),
+                                                                      owned->buf->size());
+    owned->dict = std::make_unique<const fixpp::dict::Dictionary>(
+        fixpp::dict::XmlLoader{}.load_from_string(xml, owned->mr.get()));
+    return std::shared_ptr<const fixpp::dict::Dictionary>{owned, owned->dict.get()};
+}
+
+}  // namespace
+
+// [pin] tasks.md T069a (contract C-9 row 18): a validating session whose dictionary
+// defines no MsgType 3 answers a well-formed Reject at N with Reject 45=N, 372=3, 373=11, alone;
+// consumed and persisted; Active. Two such sessions answer each other's Rejects so without bound
+// (B&L, T146).
+TEST(Refusal108, InboundReject_NoMsgType3InDictionary_Reject11) {
+    Version const& v = version_named("FIX42");
+    auto const dict = dictionary_without_msg_type_3();
+    ASSERT_TRUE(dict->message_fields("3").empty()) << "the dictionary defines MsgType 3";
+    ASSERT_FALSE(dict->message_fields("A").empty()) << "the dictionary lost its Logon";
+    auto s = version_scene(
+        v, [&dict](fixpp::session::SessionConfig& c) { c.dictionary = dict; },
+        rg::Options{.validate = true, .recording_store = true, .recording_store_persistent = true});
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    seqnum_t const n = s->next_in();
+    s->log->arm();
+    auto const at = s->log->mark();
+    auto const mark = s->sent.size();
+    (void)s->feed(vframe(v, *s, "3", n,
+                         "45=1\x01"
+                         "373=0\x01"));
+    auto const rejects = s->of_type("3", mark);
+    ASSERT_EQ(rejects.size(), 1U) << "the Reject drew " << s->written(mark);
+    EXPECT_EQ(s->sent.size() - mark, 1U) << "the Reject drew " << s->written(mark);
+    std::string const& rj = rejects.front();
+    EXPECT_EQ(rg::field(rj, 45), std::to_string(n)) << rj;
+    EXPECT_EQ(rg::field(rj, 372), "3") << rj;
+    EXPECT_EQ(rg::field(rj, 373), "11") << "SessionRejectReason(373): " << rj;
+    EXPECT_EQ(s->next_in(), n + 1) << "not consumed";
+    EXPECT_TRUE(advance_persisted(*s, at));
+    EXPECT_EQ(s->state(), fsm_state::Active);
 }
 
 // ── tasks.md T064: Refusal108Stale52.Precedence_InboundRejectStale52 (contract C-9a's pairs

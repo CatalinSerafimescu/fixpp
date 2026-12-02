@@ -513,8 +513,9 @@ TEST(ValidateGateLogonArm, Row_Ciii_PresentMalformed52_LogonSent_LogoutOnly) {
 // Even with validation enabled, an inbound Reject(35=3) that violates the dict
 // must NOT produce a validate-first Reject back — the no-reject-loop exemption
 // (FR-004) is preserved. 108 (B65) FR-009 supersedes that exemption: an inbound Reject in
-// Active is validated like any frame, so this one draws one Reject. The validation test
-// dictionary defines no MsgType 3, so the gate answers it as an undefined MsgType (11).
+// Active is validated like any frame, so this one draws one Reject, and the session stays
+// Active. The validation test dictionary defines the Reject (108 T069a), so the gate judges
+// this one's fields: Price(44) is not defined for MsgType 3.
 TEST(ValidateGateLogonArm, Row_F_InboundReject_ValidatedLikeAnyFrame) {
     LogonArmFixture fix;
     auto cfg = fix.make_cfg_with_validation();
@@ -545,15 +546,14 @@ TEST(ValidateGateLogonArm, Row_F_InboundReject_ValidatedLikeAnyFrame) {
     ASSERT_TRUE(fut2.get().has_value());
     ASSERT_EQ(sess.state(), fsm_state::Active);
 
-    // Feed a malformed Reject(35=3) — it has an extra undefined tag.
-    // If no-reject-loop exemption is broken, the session would emit another Reject.
+    // Feed a malformed Reject(35=3): Price(44) is not defined for it, and RefSeqNum(45) is absent.
     std::string body;
     body += "35=3\x01";
     body += "34=2\x01";
     body += "49=TW\x01";
     body += "52=20240101-00:00:00.000\x01";
     body += "56=ISLD\x01";
-    body += "44=999\x01";  // undefined for 35=3 → but exempt from reject-loop
+    body += "44=999\x01";  // undefined for 35=3
 
     std::string hdr;
     hdr += "8=FIX.4.2\x01";
@@ -579,8 +579,14 @@ TEST(ValidateGateLogonArm, Row_F_InboundReject_ValidatedLikeAnyFrame) {
     }
     (void)fut3.get();
 
-    EXPECT_TRUE(fix.has_reject_with_reason(11))
-        << "Row(f): inbound 35=3 with validation enabled is validated (108 FR-009)";
+    auto const& sent = fix.transport.sent_frames();
+    ASSERT_EQ(sent.size(), 1U) << "Row(f): one Reject answers the inbound Reject (108 FR-009)";
+    EXPECT_EQ(extract_field(sent.front(), 35), "3");
+    EXPECT_EQ(extract_field(sent.front(), 45), "2");
+    EXPECT_EQ(extract_field(sent.front(), 371), "44");
+    EXPECT_EQ(extract_field(sent.front(), 372), "3");
+    EXPECT_EQ(extract_field(sent.front(), 373), "2")
+        << "Row(f): 44 is not defined for MsgType 3 on the validation test dictionary";
     EXPECT_EQ(sess.state(), fsm_state::Active);
 }
 
