@@ -5529,8 +5529,9 @@ class Refusal108OwnLogoutOnWire : public ::testing::TestWithParam<SiteCell> {};
 
 // tasks.md T112 and T114 (contract C-3.7, its C-9 row; teeth M-25): each of E-15's sites, its frame at
 // NextNumIn. B1, B2, B3: while the window's Logout is held (B1: before the wait's bound) no Reject and
-// no BusinessMessageReject reaches the store or the transport; then the window's own ending.
-// [RED-first] GateEmptyInt and TwoMsgTypes (base: the Reject is written); [control]
+// no BusinessMessageReject reaches the store or the transport. The session's state, NextNumIn and
+// the window's own ending are the W pairs' below, so that the controls assert only what the base
+// and the head share. [RED-first] GateEmptyInt and TwoMsgTypes (base: the Reject is written); [control]
 // EmptyValueNonValidating and Absent56 (base: nothing written there).
 // TerminalClose [RED-first at the code before the read; teeth M-56's arm for the site] (tasks.md
 // T096d): the site's own persist held, close(terminal) begun, the hold released inside onLogout, the
@@ -5584,7 +5585,6 @@ TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
         << "a Reject on the transport: " << s.written(mark);
     EXPECT_EQ(gate_calls(*w.st, store_call::store_outbound, calls), 0U)
         << "a frame reached the store while the window's Logout was held";
-    w.expect_own_ending(win, mark);
 }
 
 INSTANTIATE_TEST_SUITE_P(Sites, Refusal108OwnLogoutOnWire, ::testing::ValuesIn(site_cells()),
