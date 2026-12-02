@@ -108,6 +108,7 @@ struct Spec {
     std::string sender{};  // when set, the frame's SenderCompID(49) in place of the peer's
     std::string target{};  // when set, the frame's TargetCompID(56) in place of the session's
     seqnum_t out = kOut;   // the store's next outbound number before open()
+    bool refresh = false;  // refresh_on_logon
 };
 
 // What the session and its store hold, read between frames.
@@ -145,6 +146,7 @@ public:
             c.security_profile = fixpp::session::SecurityProfile{spec.profile};
             c.reset_on_logon = spec.reset_on_logon;
             c.reset_on_disconnect = false;
+            c.refresh_on_logon = spec.refresh;
             c.enable_next_expected_msg_seq_num = spec.next_expected;
             if (spec.strict) c.reset_seqnum_policy_field = reset_seqnum_policy::bilateral_strict;
             if (spec.validator != Validator::none) {
@@ -619,6 +621,114 @@ TEST(IdentityFirst106, ValidateFirst_Acceptor_NumbersFromStore_727) {
 }
 TEST(IdentityFirst106, ValidateFirst_Initiator_NumbersFromStore_727) {
     run_numbers_from_store_727(session_role::initiator, fsm_state::LogonSent, "9", 10);
+}
+
+// A validate-first Reject that keeps the session in its arm leaves the next Logon its own reading
+// of the store's numbers (029 C2.4, decide then apply): a Logon with 141=Y withholds the store's
+// NextNumIn, one without it takes it, whatever the refused Logon carried. Controls at a store whose
+// next outbound number is 1, where an unhydrated acceptor's Reject is numbered as the store's.
+namespace {
+void run_next_logon_after_reject_727(seqnum_t out, bool refused_resets) {
+    std::string const undeclared =
+        "1137=9\x01"
+        "5999=1\x01";
+    Cell c{Spec{.input = {},
+                .at_one = refused_resets,
+                .extra = refused_resets ? "141=Y\x01" + undeclared : undeclared,
+                .out = out}};
+    ASSERT_TRUE(c.open()) << "setup";
+    auto const before = c.read();
+    c.feed();
+    auto const rejects = c.written_since(before.writes);
+    ASSERT_EQ(rejects.size(), 1U) << "frames written for the refused Logon; the rig's error: "
+                                  << c.err;
+    ASSERT_EQ(t99::tag_value(c.rig->out[before.writes], 35), "3") << rejects.front();
+    ASSERT_EQ(c.rig->sess->state(), fsm_state::NotConnected)
+        << t99::state_name(c.rig->sess->state());
+    // The next Logon: 141=Y at 1 when the refused one had none, and the reverse.
+    c.spec.at_one = !refused_resets;
+    c.spec.extra.clear();
+    c.feed(refused_resets ? "Logon 1137=9" : "Logon 141=Y 1137=9");
+    auto const after = c.read();
+    EXPECT_EQ(after.state, fsm_state::Active)
+        << t99::state_name(after.state)
+        << "; written: " << ::testing::PrintToString(c.written_since(before.writes));
+    EXPECT_EQ(after.mgr.in, refused_resets ? kN + 1 : seqnum_t{2}) << "NextNumIn in memory";
+    ASSERT_TRUE(after.store.has_value()) << "the store was not read";
+    EXPECT_EQ(after.store->in, after.mgr.in) << "NextNumIn in the store";
+    EXPECT_EQ(after.store->out, after.mgr.out) << "next outbound in the store";
+}
+}  // namespace
+
+TEST(IdentityFirst106, ValidateFirst_Acceptor_NextLogonResets_OutOne_727) {
+    run_next_logon_after_reject_727(kOut, /*refused_resets=*/false);
+}
+TEST(IdentityFirst106, ValidateFirst_Acceptor_NextLogonResets_727) {
+    run_next_logon_after_reject_727(kOut727, /*refused_resets=*/false);
+}
+TEST(IdentityFirst106, ValidateFirst_Acceptor_RefusedLogonResets_OutOne_727) {
+    run_next_logon_after_reject_727(kOut, /*refused_resets=*/true);
+}
+TEST(IdentityFirst106, ValidateFirst_Acceptor_RefusedLogonResets_727) {
+    run_next_logon_after_reject_727(kOut727, /*refused_resets=*/true);
+}
+
+// 108 (T127b; S-R64 (2)): refresh_on_logon. A refused Logon, then a second connection of the same
+// Session whose store's next outbound number moved in between, as another process of a shared
+// store moves it. Each validate-first Reject takes the store's number at its own connection, as
+// QuickFIX C++'s Session::setResponder refreshes before next() validates. The first connection
+// starts at the number an unhydrated manager holds, so only the second tells the two apart.
+TEST(IdentityFirst106, ValidateFirst_Acceptor_RefreshOnLogon_SecondConnection_727) {
+    constexpr seqnum_t kMoved = 20;
+    Cell c{Spec{.input = "Logon undeclared 5999", .refresh = true}};
+    ASSERT_TRUE(c.open()) << "setup";
+    auto const connect = [&c] {
+        c.rig->sess->attach_accepted_transport(std::make_unique<t99::CaptureTransport>(&c.rig->out),
+                                               fixpp::transport::handshake_result{});
+    };
+    for (auto const want : {kOut, kMoved}) {
+        SCOPED_TRACE("the store's next outbound number " + std::to_string(want));
+        fixpp::session::memory_store_test_access::set_counter(
+            *c.store->log->inner, fixpp::session::direction_t::outbound, want);
+        connect();
+        auto const before = c.read();
+        c.feed();
+        auto const written = c.written_since(before.writes);
+        ASSERT_EQ(written.size(), 1U) << "frames written for the Logon; the rig's error: " << c.err;
+        auto const& f = c.rig->out[before.writes];
+        EXPECT_EQ(t99::tag_value(f, 35), "3") << written.front();
+        EXPECT_EQ(t99::tag_value(f, 34), std::to_string(want)) << written.front();
+        auto const after = c.read();
+        EXPECT_EQ(after.mgr.out, want + 1) << "next outbound in memory";
+        EXPECT_EQ(after.mgr.in, before.mgr.in) << "NextNumIn in memory";
+        ASSERT_TRUE(after.store.has_value()) << "the store was not read";
+        EXPECT_EQ(after.store->out, want + 1) << "next outbound in the store";
+        ASSERT_EQ(after.state, fsm_state::NotConnected) << t99::state_name(after.state);
+    }
+}
+
+// 108 (T127b; S-R64 (3)): the read of the store's next outbound number fails before the
+// validate-first Reject. The arm returns the store's error and ends Disconnected with nothing
+// written and no number changed, as a failed hydrate read does (029 C2.3). The store's next
+// outbound number is the one an unhydrated manager holds, so a Reject written without the read
+// would be accepted by the store, and the cell tells the two apart.
+TEST(IdentityFirst106, ValidateFirst_Acceptor_OutboundReadFails_727) {
+    Cell c{Spec{.input = "Logon undeclared 5999"}};
+    auto reads = std::make_shared<int>(0);
+    c.store->hooks.on_outbound_read = [reads] {
+        ++*reads;
+        return true;
+    };
+    c.store->hooks.release_when = [] { return true; };
+    c.store->hooks.fail_held = true;
+    ASSERT_TRUE(c.open()) << "setup";
+    auto const before = c.read();
+    ASSERT_EQ(*reads, 0) << "setup: the acceptor read its store before the Logon";
+    c.feed();
+    EXPECT_EQ(c.err,
+              "err=" + std::to_string(static_cast<int>(fixpp::core::error::store_io_failure)));
+    EXPECT_EQ(*reads, 1) << "reads of the store's next outbound number";
+    expect_refused_silently(c, before);
 }
 
 // [guard: M1c] A non-mTLS acceptor with the validate gate on and no logon validator installed:
