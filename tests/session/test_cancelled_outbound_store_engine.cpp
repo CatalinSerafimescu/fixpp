@@ -213,16 +213,33 @@ asio::awaitable<void> deliver(fixpp::session::Session& session, std::span<const 
 //
 // The second frame:
 //   a second Engine::send;
-//   an inbound arm: a Heartbeat with a SendingTime(52) outside the threshold, handed to
-//   Session::on_inbound_frame, whose arm answers with a Reject and then a Logout through
-//   leaves that discard the emit's result.
+//   an inbound arm: a PossDup Heartbeat whose OrigSendingTime(122) is later than its
+//   SendingTime(52), handed to Session::on_inbound_frame, whose arm answers with a Reject
+//   and then a Logout through leaves that discard the emit's result;
+//   the stale-SendingTime arm: a Heartbeat with a SendingTime(52) outside the threshold,
+//   whose arm does the same while the session is Active.
+// 108 (B65) FR-025 (data-model E-15) supersedes the stale SendingTime as the inbound arm's
+// stimulus: that arm reads whether Disconnected is recorded before its Reject, so after
+// frame k's cancellation it writes nothing and assigns no number after the take-back. The
+// PossDup arm (108 class row 11) makes no such read.
 //
 // The stores: a MemoryStoreFactory with the unbounded policy, which is what
 // src/capi/config.cpp gives a C-ABI session, with no wrapper; and the scene's FileStore
 // behind the recording wrapper.
 
 enum class Store : std::uint8_t { memory, file };
-enum class Second : std::uint8_t { app_send, inbound_arm };
+enum class Second : std::uint8_t { app_send, inbound_arm, stale_sending_time_arm };
+
+// Both in sequence. The first is stamped at the clock and carries an OrigSendingTime(122) a year
+// later; the second is stamped a year before the clock.
+std::string poss_dup_heartbeat(plain_rig::Rig const& rig) {
+    return plain_rig::message(rig.begin_string, "0", 2, "TW", "ISLD", rig.sending_time(),
+                              "43=Y\x01"
+                              "122=20250101-00:00:00.000\x01");
+}
+std::string stale_heartbeat(plain_rig::Rig const& rig) {
+    return plain_rig::message(rig.begin_string, "0", 2, "TW", "ISLD", "20230101-00:00:00.000");
+}
 
 struct TwoFrameOutcome {
     std::string setup_miss;
@@ -239,6 +256,7 @@ struct TwoFrameOutcome {
     fsm_state state = fsm_state::NotConnected;
     int logouts = 0;
     long long next_outbound = -1;
+    long long next_inbound = -1;
     StoreContent store;           // the FileStore only
     std::vector<WireFrame> wire;  // every frame the peer read after setup, to end-of-stream
     bool peer_read_ended = false;
@@ -281,19 +299,20 @@ TwoFrameOutcome run_two_frames(Store const store, Second const second) {
         auto const rx_mark = rig.peer.received.size();
         auto const to_app_base = app->to_app;
 
-        // A Heartbeat from the peer, in sequence, stamped a year before the clock.
-        auto const stale = plain_rig::to_bytes(
-            plain_rig::message(rig.begin_string, "0", 2, "TW", "ISLD", "20230101-00:00:00.000"));
+        // A Heartbeat from the peer, in sequence.
+        auto const inbound_bytes =
+            plain_rig::to_bytes(second == Second::stale_sending_time_arm ? stale_heartbeat(rig)
+                                                                         : poss_dup_heartbeat(rig));
         std::future<void> inbound_fut;
         std::future<fixpp::core::expected_t<void>> first_fut;
         std::future<fixpp::core::expected_t<void>> second_fut;
 
         app->on_to_app = [&](int const n) {
             if (n != to_app_base + 1) return;
-            if (second == Second::inbound_arm) {
+            if (second != Second::app_send) {
                 asio::post(strand, [&] {
-                    inbound_fut = asio::co_spawn(strand, deliver(*session, stale, o.inbound),
-                                                 asio::use_future);
+                    inbound_fut = asio::co_spawn(
+                        strand, deliver(*session, inbound_bytes, o.inbound), asio::use_future);
                 });
             } else {
                 asio::post(strand, [&] { second_fut = scene.send_app(); });
@@ -316,7 +335,7 @@ TwoFrameOutcome run_two_frames(Store const store, Second const second) {
             rig.run_until([&] { return HeldFileStoreScene::ready(second_fut); })) {
             o.second = second_fut.get();
         }
-        if (second == Second::inbound_arm) {
+        if (second != Second::app_send) {
             (void)rig.run_until(
                 [&] { return inbound_fut.valid() && HeldFileStoreScene::ready(inbound_fut); });
         }
@@ -326,6 +345,8 @@ TwoFrameOutcome run_two_frames(Store const store, Second const second) {
         o.state = session->state();
         o.logouts = app->logouts;
         o.next_outbound = next_outbound();
+        o.next_inbound =
+            static_cast<long long>(session_test_access::seqnum_mgr(*session).next_inbound_unsafe());
 
         if (store == Store::file) {
             if (auto* const s = scene.log->store; s != nullptr) {
@@ -467,6 +488,26 @@ TEST(SecondFrameInFlight, FileStore_InboundArm_PeerReadsTheRejectAtTheCancelledN
         << "the store does not hold the Reject alone: " << o.store.text();
 }
 
+// 108 (B65) FR-025 (data-model E-15; class row 7): the same scene with the stale SendingTime(52).
+// Frame k's cancellation records Disconnected while the arm is suspended at its inbound persist, so
+// the arm writes no Reject and no Logout; the Heartbeat stays consumed.
+TEST(SecondFrameInFlight, FileStore_StaleSendingTimeArm_PeerReadsNoReply) {
+    auto const o = run_two_frames(Store::file, Second::stale_sending_time_arm);
+    ASSERT_TRUE(two_frame_gate(o, Second::stale_sending_time_arm));
+    ASSERT_TRUE(o.store.read) << "the store was not read";
+
+    EXPECT_TRUE(o.wire.empty()) << "the peer must read no frame; it read: " << wire_text(o.wire);
+    EXPECT_TRUE(o.store.types.empty()) << "the store holds a frame: " << o.store.text();
+    EXPECT_EQ(o.next_outbound, static_cast<long long>(o.k))
+        << "the next outbound number in memory is not the cancelled frame's own";
+    EXPECT_EQ(o.store.next_outbound, std::optional<seqnum_t>{o.k}) << o.store.text();
+    EXPECT_EQ(o.next_inbound, 3) << "NextNumIn in memory";
+    EXPECT_TRUE(o.inbound.returned_success()) << "on_inbound_frame " << o.inbound.text();
+    EXPECT_TRUE(o.peer_read_ended) << "the peer's read did not end";
+    EXPECT_EQ(o.state, fsm_state::Disconnected);
+    EXPECT_EQ(o.logouts, 1) << "onLogout calls";
+}
+
 // ── D-OUT-10: 059's reconcile over a number assigned after the take-back (R-23) ──────
 //
 // A pin of a stated limitation. One Engine::send (number h) is held inside its store()'s
@@ -475,7 +516,8 @@ TEST(SecondFrameInFlight, FileStore_InboundArm_PeerReadsTheRejectAtTheCancelledN
 //   frame k      an Engine::send bound to a cancellation signal of the cell's;
 //   frame k + 1  a second Engine::send;
 //   the persist  the inbound persist of an arm that will answer with a Reject and then
-//                a Logout (the Heartbeat of the suite above, sent by the peer).
+//                a Logout (the PossDup Heartbeat of the suite above, sent by
+//                the peer).
 // Order 1 queues them as k, k + 1, the persist; Order 2 as k, the persist, k + 1.
 //
 // How the order is established, with no sleep. Each call is started alone; the cell
@@ -586,9 +628,7 @@ ReconcileOutcome run_lock_order(Order const order, bool const cancel_k) {
             return queue([&] { return store_of(o.k + 1); });
         };
         auto start_arm = [&] {
-            // A Heartbeat from the peer, in sequence, stamped a year before the clock.
-            rig.peer.send(plain_rig::message(rig.begin_string, "0", 2, "TW", "ISLD",
-                                             "20230101-00:00:00.000"));
+            rig.peer.send(poss_dup_heartbeat(rig));
             return queue(persist_of);
         };
         if (order == Order::send_then_persist) {
