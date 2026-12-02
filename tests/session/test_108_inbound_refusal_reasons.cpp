@@ -48,6 +48,7 @@
 #include "session/scan_frame_header.hpp"
 #include "session/test_099_fixt_support.hpp"
 #include "session/test_104_rigs.hpp"
+#include "session/test_105_support.hpp"
 #include "support/log_capture.hpp"
 #include "support/r2_wait_reading.hpp"
 #include "support/recording_store.hpp"
@@ -3630,3 +3631,481 @@ TEST_P(Refusal108DoesNotFit, IdentityLogout_DoesNotFit_StillDisconnected) {
 INSTANTIATE_TEST_SUITE_P(Instances, Refusal108DoesNotFit,
                          ::testing::Values(FitCase::configured_comp_ids, FitCase::received_comp_id),
                          fit_case_name);
+
+// ── Phase 9 (tasks.md T088 to T092): the identity Logout's wait, and absorption while fixpp's own
+// Logout is on the wire ─────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+namespace t105 = fixpp::test_support::t105;
+using t105::store_call;
+
+// An rg::Scene (FIX.4.2, the peer TW, the session ISLD) whose store is a GateStore, so a cell can
+// hold a store call and read the store's numbers. The holds are released before the Scene's own
+// teardown.
+struct GateScene {
+    std::shared_ptr<t105::gate_store_state> st = std::make_shared<t105::gate_store_state>();
+    std::unique_ptr<rg::Scene> s;
+
+    explicit GateScene(rg::Options const& o,
+                       std::function<void(fixpp::session::SessionConfig&)> const& tweak = {}) {
+        s = std::make_unique<rg::Scene>(o);
+        s->cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+        if (tweak) tweak(s->cfg);
+        s->session = std::make_unique<fixpp::session::Session>(s->engine, s->cfg);
+    }
+    GateScene(GateScene const&) = delete;
+    GateScene& operator=(GateScene const&) = delete;
+    ~GateScene() {
+        st->hold_when = nullptr;
+        st->release_all();
+    }
+
+    // The store's NextNumIn, read from the inner MemoryStore on an io_context of its own.
+    [[nodiscard]] seqnum_t store_in() const {
+        asio::io_context tmp;
+        auto in = asio::co_spawn(
+            tmp, st->inner->next_seqnum(fixpp::session::direction_t::inbound, false),
+            asio::use_future);
+        tmp.run();
+        auto const r = in.get();
+        return r ? *r : 0U;
+    }
+    // The calls of this kind made at or after index from of the GateStore's call list.
+    [[nodiscard]] std::size_t calls_of(store_call k, std::size_t from = 0) const {
+        std::size_t n = 0;
+        for (std::size_t i = from; i < st->calls.size(); ++i) n += st->calls[i] == k ? 1U : 0U;
+        return n;
+    }
+};
+
+// A Logout from the peer without TargetCompID(56).
+std::vector<std::byte> logout_without_56(rg::Scene const& s, std::uint32_t seq) {
+    std::string body = "35=5\x01" "34=" + std::to_string(seq) + "\x01" "49=TW\x01" "52=" +
+                       s.sending_time() + "\x01";
+    std::string full = "8=FIX.4.2\x01" "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    full += "10=" + std::string{csbuf.data()} + "\x01";
+    std::vector<std::byte> out(full.size());
+    std::memcpy(out.data(), full.data(), full.size());
+    return out;
+}
+
+// The identity Logout's wait armed on s: a Heartbeat at NextNumIn with 8=FIXT.1.1, or with 49=XX
+// (Reject 9 first); true when one Logout was written and the session waits (Active).
+[[nodiscard]] bool arm_identity_wait(rg::Scene& s, bool comp_id) {
+    auto const mark = s.sent.size();
+    (void)s.feed(comp_id ? other_49_heartbeat(s, s.next_in()) : fixt_heartbeat(s, s.next_in()));
+    return s.count("5", mark) == 1U && s.state() == fsm_state::Active;
+}
+
+// 107's wait after Guard (3)'s Logout armed on s: a NewOrderSingle at NextNumIn whose SendingTime is
+// outside the threshold; true when Reject 10 and one Logout were written and the session waits.
+[[nodiscard]] bool arm_sending_time_wait(rg::Scene& s) {
+    auto const mark = s.sent.size();
+    (void)s.feed(s.order_with_stale_sending_time(s.next_in()));
+    return s.count("3", mark) == 1U && s.count("5", mark) == 1U &&
+           s.state() == fsm_state::Active;
+}
+
+// ── T088 ──
+enum class WrongIdentity : std::uint8_t { begin_string, comp_id, no_56 };
+enum class LogoutSeq : std::uint8_t { at_next_in, above, zero };
+struct WrongWaitCase {
+    const char* name;
+    bool armed_by_comp_id;
+    WrongIdentity wrong;
+    LogoutSeq seq;
+};
+const WrongWaitCase kWrongWaitCases[] = {
+    {"BsArmed_WrongBs_AtN", false, WrongIdentity::begin_string, LogoutSeq::at_next_in},
+    {"BsArmed_WrongBs_Above", false, WrongIdentity::begin_string, LogoutSeq::above},
+    {"BsArmed_WrongBs_Seq0", false, WrongIdentity::begin_string, LogoutSeq::zero},
+    {"BsArmed_WrongCompId_AtN", false, WrongIdentity::comp_id, LogoutSeq::at_next_in},
+    {"BsArmed_WrongCompId_Above", false, WrongIdentity::comp_id, LogoutSeq::above},
+    {"BsArmed_WrongCompId_Seq0", false, WrongIdentity::comp_id, LogoutSeq::zero},
+    {"BsArmed_No56_AtN", false, WrongIdentity::no_56, LogoutSeq::at_next_in},
+    {"BsArmed_No56_Above", false, WrongIdentity::no_56, LogoutSeq::above},
+    {"BsArmed_No56_Seq0", false, WrongIdentity::no_56, LogoutSeq::zero},
+    {"CompIdArmed_WrongBs_AtN", true, WrongIdentity::begin_string, LogoutSeq::at_next_in},
+    {"CompIdArmed_WrongBs_Above", true, WrongIdentity::begin_string, LogoutSeq::above},
+    {"CompIdArmed_WrongBs_Seq0", true, WrongIdentity::begin_string, LogoutSeq::zero},
+    {"CompIdArmed_WrongCompId_AtN", true, WrongIdentity::comp_id, LogoutSeq::at_next_in},
+    {"CompIdArmed_WrongCompId_Above", true, WrongIdentity::comp_id, LogoutSeq::above},
+    {"CompIdArmed_WrongCompId_Seq0", true, WrongIdentity::comp_id, LogoutSeq::zero},
+    {"CompIdArmed_No56_AtN", true, WrongIdentity::no_56, LogoutSeq::at_next_in},
+    {"CompIdArmed_No56_Above", true, WrongIdentity::no_56, LogoutSeq::above},
+    {"CompIdArmed_No56_Seq0", true, WrongIdentity::no_56, LogoutSeq::zero}};
+std::string wrong_wait_name(::testing::TestParamInfo<WrongWaitCase> const& i) {
+    return i.param.name;
+}
+void PrintTo(WrongWaitCase const& c, std::ostream* os) { *os << c.name; }
+class Refusal108IdentityWaitWrong : public ::testing::TestWithParam<WrongWaitCase> {};
+
+// ── T089 ──
+enum class LogoutClass : std::uint8_t { at_next_in, seq0, poss_dup_below, vetoed };
+struct CorrectWaitCase {
+    const char* name;
+    bool armed_by_comp_id;
+    bool reset_on_logout;
+    LogoutClass cls;
+    bool check_comp_id = true;
+    bool without_56 = false;
+};
+const CorrectWaitCase kCorrectWaitCases[] = {
+    {"BsArmed_AtN_KnobOn", false, true, LogoutClass::at_next_in},
+    {"BsArmed_AtN_KnobOff", false, false, LogoutClass::at_next_in},
+    {"BsArmed_Seq0_KnobOn", false, true, LogoutClass::seq0},
+    {"BsArmed_PossDupBelow_KnobOn", false, true, LogoutClass::poss_dup_below},
+    {"BsArmed_Vetoed_KnobOn", false, true, LogoutClass::vetoed},
+    {"CompIdArmed_AtN_KnobOn", true, true, LogoutClass::at_next_in},
+    {"CompIdArmed_AtN_KnobOff", true, false, LogoutClass::at_next_in},
+    {"CompIdArmed_Seq0_KnobOn", true, true, LogoutClass::seq0},
+    {"CompIdArmed_PossDupBelow_KnobOn", true, true, LogoutClass::poss_dup_below},
+    {"CompIdArmed_Vetoed_KnobOn", true, true, LogoutClass::vetoed},
+    {"BsArmed_CheckCompIdOff_No56_AtN_KnobOff", false, false, LogoutClass::at_next_in, false,
+     true}};
+std::string correct_wait_name(::testing::TestParamInfo<CorrectWaitCase> const& i) {
+    return i.param.name;
+}
+void PrintTo(CorrectWaitCase const& c, std::ostream* os) { *os << c.name; }
+class Refusal108IdentityWaitCorrect : public ::testing::TestWithParam<CorrectWaitCase> {};
+
+// ── T092 ──
+enum class CloseWindowCase : std::uint8_t {
+    bs_heartbeat,
+    bs_logout,
+    comp_id_heartbeat,
+    comp_id_logout,
+    post_persist_comp_id,
+    post_persist_bs
+};
+std::string close_window_name(::testing::TestParamInfo<CloseWindowCase> const& i) {
+    switch (i.param) {
+        case CloseWindowCase::bs_heartbeat:
+            return "BeginStringHeartbeat";
+        case CloseWindowCase::bs_logout:
+            return "BeginStringLogout";
+        case CloseWindowCase::comp_id_heartbeat:
+            return "CompIdHeartbeat";
+        case CloseWindowCase::comp_id_logout:
+            return "CompIdLogout";
+        case CloseWindowCase::post_persist_comp_id:
+            return "PostPersistCompId";
+        case CloseWindowCase::post_persist_bs:
+            return "PostPersistBeginString";
+    }
+    return "?";
+}
+class Refusal108CloseLogoutInFlight : public ::testing::TestWithParam<CloseWindowCase> {};
+
+}  // namespace
+
+// [RED-first on its precondition] tasks.md T088 (data-model E-1 step 3a, E-6 "The identity wait's
+// end"; contract C-4.3; teeth M-33, M-37): reset_on_logout on. After the identity Logout (armed by
+// a wrong BeginString or a wrong SenderCompID), a peer Logout whose identity is wrong (its
+// BeginString, its SenderCompID, or, with check_comp_id on, no TargetCompID(56)), at NextNumIn,
+// above it, or with MsgSeqNum 0, ends the wait at once: Disconnected with the mock clock not moved
+// since the wait was armed (only the frame can end it there), no fromAdmin, no reset, nothing
+// written, NextNumIn and its persisted value kept.
+TEST_P(Refusal108IdentityWaitWrong, IdentityWait_WrongIdentityLogout_EndsUnprocessed) {
+    WrongWaitCase const& c = GetParam();
+    auto app = std::make_shared<FromAdminCounter>();
+    GateScene g{rg::Options{.app = app},
+                [](fixpp::session::SessionConfig& cfg) { cfg.reset_on_logout = true; }};
+    auto& s = *g.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    ASSERT_TRUE(arm_identity_wait(s, c.armed_by_comp_id))
+        << "setup: no identity Logout and wait: " << s.written();
+    seqnum_t const n = s.next_in();
+    seqnum_t const stored = g.store_in();
+    auto const mark = s.sent.size();
+    auto const calls = g.st->calls.size();
+    std::uint32_t const seq =
+        c.seq == LogoutSeq::at_next_in ? n : (c.seq == LogoutSeq::above ? n + 5 : 0U);
+    std::vector<std::byte> const f =
+        c.wrong == WrongIdentity::begin_string
+            ? vframe(wrong_begin_string(version_named("FIX42")), s, "5", seq)
+            : (c.wrong == WrongIdentity::comp_id ? rg::Scene::raw("5", seq, "XX", s.sending_time())
+                                                 : logout_without_56(s, seq));
+    auto const r = s.feed(f);
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(s.state(), fsm_state::Disconnected) << "the wait did not end at the peer's Logout";
+    EXPECT_EQ(app->from_admin_count("5"), 0) << "the wrong-identity Logout reached fromAdmin";
+    EXPECT_EQ(g.calls_of(store_call::reset_to, calls) + g.calls_of(store_call::reset, calls), 0U)
+        << "a reset";
+    EXPECT_EQ(s.sent.size(), mark) << "the frame drew " << s.written(mark);
+    EXPECT_EQ(s.next_in(), n) << "NextNumIn";
+    EXPECT_EQ(g.store_in(), stored) << "the store's NextNumIn";
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, Refusal108IdentityWaitWrong, ::testing::ValuesIn(kWrongWaitCases),
+                         wrong_wait_name);
+
+// [RED-first on its precondition] tasks.md T089 (data-model E-6 "The identity wait's end"; contract
+// C-4.3; teeth M-33, M-36): after the identity Logout, a correctly identified peer Logout ends the
+// wait at once, processed as LogoutSent's confirming Logout: at NextNumIn, fromAdmin once and the
+// reset only with reset_on_logout on, NextNumIn not advanced (step 8's in-sequence route would);
+// MsgSeqNum 0, neither; PossDupFlag(43)=Y below NextNumIn, the reset and no fromAdmin; a fromAdmin
+// veto, no reset and no Reject. Plus a BeginString-armed wait with check_comp_id off and a peer
+// Logout without TargetCompID(56): correctly identified, since CompIDs are not judged there.
+TEST_P(Refusal108IdentityWaitCorrect, IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent) {
+    CorrectWaitCase const& c = GetParam();
+    bool const vetoed = c.cls == LogoutClass::vetoed;
+    auto counter_app = std::make_shared<FromAdminCounter>();
+    auto veto_app = std::make_shared<VetoApp>("5", fixpp::core::error::app_do_not_send);
+    std::shared_ptr<rg::GapApp> app = vetoed ? std::shared_ptr<rg::GapApp>{veto_app}
+                                             : std::shared_ptr<rg::GapApp>{counter_app};
+    GateScene g{rg::Options{.app = app}, [&c](fixpp::session::SessionConfig& cfg) {
+                    cfg.reset_on_logout = c.reset_on_logout;
+                    cfg.check_comp_id = c.check_comp_id;
+                }};
+    auto& s = *g.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    ASSERT_TRUE(arm_identity_wait(s, c.armed_by_comp_id))
+        << "setup: no identity Logout and wait: " << s.written();
+    seqnum_t const n = s.next_in();
+    auto const mark = s.sent.size();
+    auto const calls = g.st->calls.size();
+    std::vector<std::byte> f;
+    switch (c.cls) {
+        case LogoutClass::at_next_in:
+        case LogoutClass::vetoed:
+            f = c.without_56 ? logout_without_56(s, n) : s.logout(n);
+            break;
+        case LogoutClass::seq0:
+            f = s.logout(0);
+            break;
+        case LogoutClass::poss_dup_below:
+            f = s.frame("5", n - 1, "43=Y\x01" "122=" + s.sending_time() + "\x01");
+            break;
+    }
+    auto const r = s.feed(f);
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(s.state(), fsm_state::Disconnected) << "the wait did not end at the peer's Logout";
+    EXPECT_EQ(s.sent.size(), mark) << "the frame drew " << s.written(mark);
+    int const from_admin = vetoed ? veto_app->vetoes : counter_app->from_admin_count("5");
+    bool const want_from_admin = c.cls == LogoutClass::at_next_in || vetoed;
+    EXPECT_EQ(from_admin, want_from_admin ? 1 : 0) << "fromAdmin for the peer's Logout";
+    bool const want_reset = c.reset_on_logout && (c.cls == LogoutClass::at_next_in ||
+                                                  c.cls == LogoutClass::poss_dup_below);
+    EXPECT_EQ(g.calls_of(store_call::reset_to, calls), want_reset ? 1U : 0U) << "the reset";
+    EXPECT_EQ(g.calls_of(store_call::increment_inbound, calls), 0U)
+        << "NextNumIn was advanced (an inbound persist)";
+    if (!want_reset) {
+        EXPECT_EQ(s.next_in(), n) << "NextNumIn was advanced";
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, Refusal108IdentityWaitCorrect,
+                         ::testing::ValuesIn(kCorrectWaitCases), correct_wait_name);
+
+// [pin] tasks.md T090 (104 DQ-14; contract C-4.3): 107's wait after Guard (3)'s Logout absorbs a
+// peer Logout whose SenderCompID(49) is wrong: nothing written, no fromAdmin, NextNumIn kept, and
+// the wait runs to its bound.
+TEST(Refusal108, SendingTimeWait_WrongCompIdLogout_Absorbed) {
+    auto app = std::make_shared<FromAdminCounter>();
+    GateScene g{rg::Options{.app = app},
+                [](fixpp::session::SessionConfig& cfg) { cfg.reset_on_logout = true; }};
+    auto& s = *g.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    ASSERT_TRUE(arm_sending_time_wait(s)) << "setup: no SendingTime Logout and wait: " << s.written();
+    seqnum_t const n = s.next_in();
+    auto const mark = s.sent.size();
+    auto const calls = g.st->calls.size();
+    auto const r = s.feed(rg::Scene::raw("5", n, "XX", s.sending_time()));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(s.sent.size(), mark) << "the frame drew " << s.written(mark);
+    EXPECT_EQ(app->from_admin_count("5"), 0) << "the wrong-CompID Logout reached fromAdmin";
+    EXPECT_EQ(g.calls_of(store_call::reset_to, calls), 0U) << "a reset";
+    EXPECT_EQ(s.next_in(), n) << "NextNumIn";
+    fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "107's wait after the absorbed Logout");
+}
+
+// [pin] tasks.md T090 (104 DQ-14; contract C-4.3): in LogoutSent a peer Logout whose SenderCompID(49) is
+// wrong confirms close()'s Logout: fromAdmin once, the reset under reset_on_logout, close() returns.
+TEST(Refusal108, LogoutSent_WrongCompIdConfirmingLogout_Processed) {
+    auto app = std::make_shared<FromAdminCounter>();
+    GateScene g{rg::Options{.app = app},
+                [](fixpp::session::SessionConfig& cfg) { cfg.reset_on_logout = true; }};
+    auto& s = *g.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    auto close_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                    s.session->close(fixpp::session::close_mode::graceful),
+                                    asio::use_future);
+    ASSERT_TRUE(s.pump_until([&] { return s.state() == fsm_state::LogoutSent; }))
+        << "setup: close()'s Logout did not reach LogoutSent";
+    auto const calls = g.st->calls.size();
+    (void)s.feed(rg::Scene::raw("5", s.next_in(), "XX", s.sending_time()));
+    EXPECT_EQ(app->from_admin_count("5"), 1) << "fromAdmin for the confirming Logout";
+    EXPECT_EQ(g.calls_of(store_call::reset_to, calls), 1U) << "the reset";
+    EXPECT_EQ(s.state(), fsm_state::Disconnected);
+    EXPECT_TRUE(s.pump_until([&] { return rg::Scene::ready(close_fut); }))
+        << "close() did not return";
+}
+
+// [control] tasks.md T091 (contract C-4.3; C-9a recipe step 5(b); teeth M-11): during 107's wait
+// after Guard (3)'s Logout, a Heartbeat at NextNumIn with 8=FIXT.1.1, then one with 49=XX: each is
+// absorbed: nothing written, NextNumIn and its persisted value unchanged, no persist made.
+TEST(Refusal108, IdentityFailureDuringWait_Absorbed) {
+    GateScene g{rg::Options{}};
+    auto& s = *g.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    ASSERT_TRUE(arm_sending_time_wait(s)) << "setup: no SendingTime Logout and wait: " << s.written();
+    seqnum_t const n = s.next_in();
+    seqnum_t const stored = g.store_in();
+    auto const mark = s.sent.size();
+    auto const calls = g.st->calls.size();
+    (void)s.feed(fixt_heartbeat(s, n));
+    (void)s.feed(other_49_heartbeat(s, n));
+    EXPECT_EQ(s.sent.size(), mark) << "the frames drew " << s.written(mark);
+    EXPECT_EQ(s.next_in(), n) << "NextNumIn";
+    EXPECT_EQ(g.store_in(), stored) << "the store's NextNumIn";
+    EXPECT_EQ(g.calls_of(store_call::increment_inbound, calls), 0U) << "an inbound persist";
+    EXPECT_EQ(s.state(), fsm_state::Active) << "the wait did not go on";
+}
+
+// [control] tasks.md T091 (contract C-4.3; C-9a recipe step 5(b); teeth M-11): the liveness give-up's
+// Logout held in its store call; a Heartbeat at NextNumIn with 8=FIXT.1.1, then one with 49=XX:
+// each is absorbed: nothing written, NextNumIn and its persisted value unchanged, no persist made.
+TEST(Refusal108, Identity_GiveUpLogoutInFlight_Absorbed) {
+    auto app = std::make_shared<FromAdminCounter>();
+    GateScene g{rg::Options{.app = app}};
+    auto& s = *g.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    auto const m0 = s.sent.size();
+    // Staging (ci/mock-clock-staging-sweep.sh): KIND D, the TestRequest and give-up instants are
+    // computed from stored anchors (the last inbound frame, the TestRequest's write); each loop
+    // steps until its event is read, and its cap leaves the setup assertion below to fail.
+    for (int i = 0; i < 120 && s.count("1", m0) == 0U; ++i) s.pass(std::chrono::seconds{1});
+    ASSERT_EQ(s.count("1", m0), 1U) << "setup: no TestRequest";
+    g.st->hold_when = [&app](store_call k, seqnum_t) {
+        return k == store_call::store_outbound && app->to_admin_count("5") >= 1;
+    };
+    for (int i = 0; i < 120 && g.st->parked == 0U; ++i) s.pass(std::chrono::seconds{1});
+    ASSERT_EQ(g.st->parked, 1U) << "setup: the give-up's Logout was not held in its store call";
+    g.st->hold_when = nullptr;
+    seqnum_t const n = s.next_in();
+    seqnum_t const stored = g.store_in();
+    auto const mark = s.sent.size();
+    auto const calls = g.st->calls.size();
+    (void)s.feed(fixt_heartbeat(s, n));
+    (void)s.feed(other_49_heartbeat(s, n));
+    EXPECT_EQ(s.sent.size(), mark) << "the frames drew " << s.written(mark);
+    EXPECT_EQ(s.next_in(), n) << "NextNumIn";
+    EXPECT_EQ(g.store_in(), stored) << "the store's NextNumIn";
+    EXPECT_EQ(g.calls_of(store_call::increment_inbound, calls), 0U) << "an inbound persist";
+    g.st->release_all();
+    s.drain();
+}
+
+// tasks.md T092 (contract C-4.3; C-9a's window (b3); teeth M-23, M-44). reset_on_logout on.
+// Window (b3) [RED-first]: close(graceful)'s phase-1 Logout held in its store call; a Heartbeat or
+// a Logout at NextNumIn with 8=FIXT.1.1 or 56=YY. Read before the release: nothing written, NextNumIn
+// and its persisted value kept, no Disconnected at the frame, and for the Logout no fromAdmin and no
+// reset. The wrong-BeginString Heartbeat is the frame that reaches Phase 8a's interim advance
+// (NextNumIn + 1 before a Logout leaf that writes nothing). PostPersistCompId [control] and
+// PostPersistBeginString [RED-first]: the frame first, its advance's persist held, close(graceful)
+// begun and its Logout written there, then the release: no Reject 9, no identity Logout, no
+// Disconnected at the frame. Each then ends with the close's own ending: the peer's confirming
+// Logout, close() returns.
+TEST_P(Refusal108CloseLogoutInFlight, Identity_CloseLogoutInFlight_Absorbed) {
+    CloseWindowCase const c = GetParam();
+    bool const post = c == CloseWindowCase::post_persist_comp_id ||
+                      c == CloseWindowCase::post_persist_bs;
+    bool const bs = c == CloseWindowCase::bs_heartbeat || c == CloseWindowCase::bs_logout ||
+                    c == CloseWindowCase::post_persist_bs;
+    bool const logout = c == CloseWindowCase::bs_logout || c == CloseWindowCase::comp_id_logout;
+    auto app = std::make_shared<FromAdminCounter>();
+    GateScene g{rg::Options{.app = app},
+                [](fixpp::session::SessionConfig& cfg) { cfg.reset_on_logout = true; }};
+    auto& s = *g.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    seqnum_t const n = s.next_in();
+    seqnum_t const stored = g.store_in();
+    auto const mark = s.sent.size();
+    auto const calls = g.st->calls.size();
+    auto const frame_of = [&](bool as_logout) {
+        std::string_view const t = as_logout ? "5" : "0";
+        return bs ? vframe(wrong_begin_string(version_named("FIX42")), s, t, n)
+                  : vframe(version_named("FIX42"), s, t, n, {}, "TW", "YY");
+    };
+    std::optional<std::future<fixpp::core::expected_t<void>>> close_fut;
+    auto const spawn_close = [&] {
+        close_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                   s.session->close(fixpp::session::close_mode::graceful),
+                                   asio::use_future);
+    };
+    std::size_t written_at_frame = 0;
+    std::size_t rejects_at_frame = 0;
+    std::size_t logouts_at_frame = 0;
+    bool disconnected_at_frame = false;
+    seqnum_t in_at_frame = 0;
+    seqnum_t stored_at_frame = 0;
+    int from_admin_at_frame = 0;
+    std::size_t resets_at_frame = 0;
+    if (!post) {
+        g.st->hold_when = [&app](store_call k, seqnum_t) {
+            return k == store_call::store_outbound && app->to_admin_count("5") >= 1;
+        };
+        spawn_close();
+        ASSERT_TRUE(s.pump_until([&] { return g.st->parked == 1U; }, kIdentityHoldWindow))
+            << "setup: close()'s Logout was not held in its store call";
+        g.st->hold_when = nullptr;
+        (void)s.feed(frame_of(logout));
+        written_at_frame = s.sent.size() - mark;
+        disconnected_at_frame = s.state() == fsm_state::Disconnected;
+        in_at_frame = s.next_in();
+        stored_at_frame = g.store_in();
+        from_admin_at_frame = app->from_admin_count("5");
+        resets_at_frame = g.calls_of(store_call::reset_to, calls);
+        g.st->release_all();
+    } else {
+        g.st->hold_when = [](store_call k, seqnum_t) { return k == store_call::increment_inbound; };
+        auto fut = s.feed_spawn(frame_of(false));
+        ASSERT_TRUE(s.pump_until([&] { return g.st->parked == 1U; }, kIdentityHoldWindow))
+            << "setup: the frame's persist was not held";
+        g.st->hold_when = nullptr;
+        spawn_close();
+        ASSERT_TRUE(s.pump_until([&] { return s.state() == fsm_state::LogoutSent; },
+                                 kIdentityHoldWindow))
+            << "setup: close()'s Logout was not written";
+        g.st->release_all();
+        ASSERT_TRUE(s.pump_until([&] { return rg::Scene::ready(fut); }))
+            << "setup: the frame's delivery did not return";
+        rejects_at_frame = s.count("3", mark);
+        logouts_at_frame = s.count("5", mark);
+        disconnected_at_frame = s.state() == fsm_state::Disconnected;
+    }
+    (void)s.pump_until([&] {
+        return s.state() == fsm_state::LogoutSent || s.state() == fsm_state::Disconnected;
+    });
+    if (s.state() == fsm_state::LogoutSent) (void)s.feed(s.logout(s.next_in()));
+    bool const closed = close_fut && s.pump_until([&] { return rg::Scene::ready(*close_fut); });
+    if (!post) {
+        EXPECT_EQ(written_at_frame, 0U) << "written at the frame: " << s.written(mark);
+        EXPECT_FALSE(disconnected_at_frame) << "Disconnected at the frame";
+        EXPECT_EQ(in_at_frame, n) << "NextNumIn at the frame";
+        EXPECT_EQ(stored_at_frame, stored) << "the store's NextNumIn at the frame";
+        if (logout) {
+            EXPECT_EQ(from_admin_at_frame, 0) << "the Logout reached fromAdmin";
+            EXPECT_EQ(resets_at_frame, 0U) << "a reset at the frame";
+        }
+    } else {
+        EXPECT_EQ(rejects_at_frame, 0U) << "Reject 9 after close()'s Logout: " << s.written(mark);
+        EXPECT_EQ(logouts_at_frame, 1U) << "a Logout besides close()'s: " << s.written(mark);
+        EXPECT_FALSE(disconnected_at_frame) << "Disconnected at the frame";
+    }
+    EXPECT_TRUE(closed) << "close() did not return";
+    EXPECT_EQ(s.state(), fsm_state::Disconnected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Cases, Refusal108CloseLogoutInFlight,
+    ::testing::Values(CloseWindowCase::bs_heartbeat, CloseWindowCase::bs_logout,
+                      CloseWindowCase::comp_id_heartbeat, CloseWindowCase::comp_id_logout,
+                      CloseWindowCase::post_persist_comp_id, CloseWindowCase::post_persist_bs),
+    close_window_name);
