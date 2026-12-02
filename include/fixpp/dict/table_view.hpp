@@ -671,9 +671,7 @@ public:
             if (auto const it = group_ctx_.find(query); it != group_ctx_.end()) {
                 registered = has_group_bit;
                 if (has_ctx_key_bit) {
-                    def = wire_group_def{.delimiter = it->second.group_first,
-                                         .members = it->second.members,
-                                         .required = it->second.required_members};
+                    def = def_of(it->second);
                 }
             }
         }
@@ -681,9 +679,7 @@ public:
             if (auto const it = occurrence_records_.find(query); it != occurrence_records_.end()) {
                 registered = true;
                 if (!def) {
-                    def = wire_group_def{.delimiter = it->second.delimiter,
-                                         .members = it->second.members,
-                                         .required = it->second.required};
+                    def = def_of(it->second);
                 }
             }
         }
@@ -692,9 +688,7 @@ public:
                 it != section_records_.end()) {
                 registered = true;
                 if (!def) {
-                    def = wire_group_def{.delimiter = it->second.delimiter,
-                                         .members = it->second.members,
-                                         .required = it->second.required};
+                    def = def_of(it->second);
                 }
             }
         }
@@ -1428,27 +1422,32 @@ private:
         std::span<std::uint16_t const> members;
         std::span<std::uint16_t const> required;
     };
+    // R-W2-43 (f): the one conversion from each store's entry, so every field of the definition
+    // comes from that entry.
+    [[nodiscard]] static wire_group_def def_of(group_ctx_entry const& entry) noexcept {
+        return {.delimiter = entry.group_first,
+                .members = entry.members,
+                .required = entry.required_members};
+    }
+    [[nodiscard]] static wire_group_def def_of(group_record const& record) noexcept {
+        return {
+            .delimiter = record.delimiter, .members = record.members, .required = record.required};
+    }
     [[nodiscard]] std::optional<wire_group_def> wire_group_record(
         std::string_view msg_type, std::span<std::uint16_t const> parent_path,
         std::uint16_t no_tag) const noexcept {
         auto const query = make_ctx_query(msg_type, parent_path, no_tag);
         if (ctx_key_bit(no_tag)) {
             if (auto const it = group_ctx_.find(query); it != group_ctx_.end()) {
-                return wire_group_def{.delimiter = it->second.group_first,
-                                      .members = it->second.members,
-                                      .required = it->second.required_members};
+                return def_of(it->second);
             }
         }
         if (auto const it = occurrence_records_.find(query); it != occurrence_records_.end()) {
-            return wire_group_def{.delimiter = it->second.delimiter,
-                                  .members = it->second.members,
-                                  .required = it->second.required};
+            return def_of(it->second);
         }
         if (auto const it = section_records_.find(make_ctx_query({}, parent_path, no_tag));
             it != section_records_.end()) {
-            return wire_group_def{.delimiter = it->second.delimiter,
-                                  .members = it->second.members,
-                                  .required = it->second.required};
+            return def_of(it->second);
         }
         return std::nullopt;
     }

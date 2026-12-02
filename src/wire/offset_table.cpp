@@ -1087,6 +1087,26 @@ static bool slice_has_tag(std::byte const* data, std::size_t len, std::uint16_t 
 // and present in the instance slice, in that order; otherwise the read answers
 // as for a tag it cannot establish as a group. It never reads the root table's
 // own `hooks_`, so the caller's split decides both (fixpp#426).
+//
+// R-W2-43 (h): the failure half is `nested_failure_result`, out of line, so a healthy answer
+// carries neither the slice scan nor its frame.
+#if defined(_MSC_VER) && !defined(__clang__)
+__declspec(noinline)
+#else
+[[gnu::noinline, gnu::cold]]
+#endif
+static nested_slices_result nested_failure_result(
+    group_read_status failure, std::byte const* slice_data, std::size_t slice_len,
+    std::uint16_t nested_no_tag, dict_hooks const& hooks, group_context const& ctx) noexcept {
+    bool const registered =
+        hooks.can_establish_groups() &&
+        hooks.group_resolve_fn()(hooks.opaque_dict(), ctx, nested_no_tag).registered;
+    if (!registered || !slice_has_tag(slice_data, slice_len, nested_no_tag, hooks)) {
+        return nested_slices_result{.slices = {}, .status = group_read_status::ok};
+    }
+    return nested_slices_result{.slices = {}, .status = failure};
+}
+
 static nested_slices_result resolve_nested_result(
     OffsetTable const* table, std::byte const* slice_data, std::size_t slice_len,
     std::uint16_t nested_no_tag, dict_hooks const& hooks, group_context const& ctx) noexcept {
@@ -1109,13 +1129,7 @@ static nested_slices_result resolve_nested_result(
         }
         failure = s.status;
     }
-    bool const registered =
-        hooks.can_establish_groups() &&
-        hooks.group_resolve_fn()(hooks.opaque_dict(), ctx, nested_no_tag).registered;
-    if (!registered || !slice_has_tag(slice_data, slice_len, nested_no_tag, hooks)) {
-        return nested_slices_result{.slices = {}, .status = group_read_status::ok};
-    }
-    return nested_slices_result{.slices = {}, .status = failure};
+    return nested_failure_result(failure, slice_data, slice_len, nested_no_tag, hooks, ctx);
 }
 
 // 062 T006: single flat nested-subview cache (see offset_table.hpp for the
@@ -1141,15 +1155,6 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
     // build_nested_subview, but with len=0 so it never builds/allocs
     // — must not regress the FR-004b zero-alloc-on-repeat gate.
     (void)frame_view_slice_access::make(slice_data, 0, gen).bytes();
-    // W2 D-736-1 (fixpp#736): a root with no entries has handed out no instance
-    // slice, so any slice passed here belongs to another table, outside this
-    // overload's precondition. Declined as a tag the read cannot establish as a
-    // group, before the cache scan, so nothing is cached or built on the root
-    // (the shared empty view dict::reify hands every null handle is one).
-    if (entries_.empty()) {
-        return nested_slices_result{
-            .slices = {}, .status = group_read_status::ok, .is_group = false};
-    }
     // fixpp#426 (Gate B r9 R-1): a row matches only when it was built with the
     // SAME bundle this call carries. Both warm branches below serve a cached
     // sub-table, and neither used to look at `hooks` at all — so the first
@@ -1211,6 +1216,17 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
             table = row.table;
             found_slice = true;
         }
+    }
+    // W2 D-736-1 (fixpp#736; R-W2-43 (h), R-W2-44 (4)): a root with no entries has handed
+    // out no instance slice, so any slice passed here belongs to another table, outside
+    // this overload's precondition. Declined as a tag the read cannot establish as a
+    // group, before both writes to the cache below, so nothing is cached or built on the
+    // root (the shared empty view dict::reify hands every null handle is one). A row is
+    // written only past this test, so such a root's cache has none and the scan above
+    // serves it nothing; the test costs a warm hit nothing.
+    if (entries_.empty()) [[unlikely]] {
+        return nested_slices_result{
+            .slices = {}, .status = group_read_status::ok, .is_group = false};
     }
     if (table == nullptr) {
         // 100 (research D10): the row is pushed BEFORE the build, so a call whose
