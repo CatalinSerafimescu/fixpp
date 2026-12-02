@@ -1587,7 +1587,7 @@ phases read them.
     or the grace then ends the session. Each row cites its witness cells (names
     checked against the head binaries' `--gtest_list_tests`) and, where a limitation stays open, its follow-up issue
     (T143).
-- [ ] T147 `spec/coverage-index.md` (S-R25; constitution VI §4, §5; plan Constitution Check VI row, NOT YET MET): add a
+- [X] T147 `spec/coverage-index.md` (S-R25; constitution VI §4, §5; plan Constitution Check VI row, NOT YET MET): add a
   DocAbbrev for the FIX TagValue Encoding document (`FIX-TV`, S-R25) to the registry with rows for §4.2.5 and §4.3.2,
   and the owed FIX-SL (§9.6, §11.11, §11.12 and the 1409 note), FIX44-V1 (Tag=Value syntax) and FIX44-V2 (test cases 2i,
   2k, 7, 14d to 14f) and FIX-TC §4.1 (Applicability) entries the spec's Normative References list as owed. This lands before the catalogue rows of
