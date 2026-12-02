@@ -765,8 +765,8 @@ table_view Dictionary::build_table_view(
     // MsgDirection(385), ApplVerID(1128), SessionStatus(1409) — 35 such tags
     // across FIX50/SP1/SP2, the FIXT split). A message_fields()-only
     // projection would leave those 35 with NO domain, and
-    // `table_view::validate_field()`'s first statement is `enum_valid()`
-    // with NO `field_valid_for` precheck — silently
+    // `dictionary_driven_validator::validate_field()` reaches `enum_valid()`
+    // (after has-value and format, 108 D5) with NO `field_valid_for` precheck — silently
     // ACCEPTING out-of-domain values through a frozen public API, an FR-003
     // (normative MUST) violation. This is the C3-1 fix.
     //

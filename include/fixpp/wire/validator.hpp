@@ -146,12 +146,15 @@ public:
     //   0. Header order (the first field after 8 and 9 is 35), then the
     //      MsgType: one the table does not define → wire_invalid_msg_type
     //      (101 D2), no RefTagID.
-    //   1. Iterate each field via begin/end; for each:
-    //      a. Tag outside the message → wire_unexpected_tag (42) when the
-    //         table defines it, wire_undefined_tag when it does not (101 D2)
-    //      b. Enum violation  → wire_field_value_out_of_range (40)
-    //      c. Type structural → wire_field_value_out_of_range (40) /
-    //                           wire_field_value_truncated (41) [Float path]
+    //   1. Iterate each field via begin/end; for each, in this order (108 D5
+    //      supersedes 101 D2's membership-first walk), the first fault deciding:
+    //      a. Empty value     → wire_field_value_empty
+    //      b. Type structural → wire_invalid_field_format, or for a Float
+    //                           wire_field_value_truncated (precision loss) and
+    //                           wire_field_value_out_of_range (decimal_overflow)
+    //      c. Enum violation  → wire_field_value_out_of_range
+    //      d. Tag outside the message → wire_unexpected_tag when the table
+    //         defines it, wire_undefined_tag when it does not (101 D2)
     //   2. Required-fields scan: framing tags 8/9/10 treated as implicitly
     //      satisfied; remaining required tags probed via msg.get().
     //      Missing → wire_required_field_missing (38).
@@ -523,14 +526,11 @@ public:
         return i;
     }
 
-    // Single-field check: enum + type, no msg_type context.
+    // Single-field check, no msg_type context: has-value, format, then enumeration, as
+    // check_fields' orders 1 to 3 (108 D5).
     [[nodiscard]] core::expected_t<void> validate_field(
         std::uint16_t tag, std::span<const std::byte> value) const noexcept override {
-        if (!dict_.enum_valid(tag, value)) {
-            return core::expected_t<void>{std::unexpect,
-                                          core::error::wire_field_value_out_of_range};
-        }
-        return check_field_type(dict_, tag, value, nullptr);
+        return check_value(dict_, tag, value, nullptr);
     }
 
     [[nodiscard]] std::span<std::uint16_t const> required_fields(
@@ -579,12 +579,7 @@ private:
             if constexpr (kEnvelope) {
                 if (envelope->is_header_tag(fld.tag) &&
                     !fixpp::dict::is_route_answered_header_tag(fld.tag)) {
-                    if (!envelope->enum_valid(fld.tag, fld.value)) {
-                        set_ref_tag(ref_tag_out, fld.tag);
-                        return core::expected_t<void>{std::unexpect,
-                                                      core::error::wire_field_value_out_of_range};
-                    }
-                    auto const check = check_field_type(*envelope, fld.tag, fld.value, scratch_mr);
+                    auto const check = check_value(*envelope, fld.tag, fld.value, scratch_mr);
                     if (!check) {
                         set_ref_tag(ref_tag_out, fld.tag);
                         return check;
@@ -593,34 +588,30 @@ private:
                 }
             }
 
-            // (a) Unexpected tag check. 081 Concern A (research.md D-1):
+            // (a) to (c): has-value, format, enumeration (check_value). 108 D5 (B106) supersedes
+            // 101 D2's membership-first walk: a field's value is judged before its membership, as
+            // QuickFIX C++'s DataDictionary::iterate does, so a tag the table does not define
+            // draws wire_field_value_empty when its value is empty.
+            auto const check = check_value(dict_, fld.tag, fld.value, scratch_mr);
+            if (!check) {
+                set_ref_tag(ref_tag_out, fld.tag);
+                return check;
+            }
+
+            // (d) Unexpected tag check. 081 Concern A (research.md D-1):
             // `contains(tag)` is checked FIRST — cheap, and true for the
             // overwhelming majority of fields — so the `is_fixt_framing_tag`
             // term only runs on an already-failing lookup, adding no cost to
             // the pre-081 accept path (T023 perf note). A FIXT framing tag
             // (populated by Dictionary::as_table_view()'s forms — dictionary.hpp)
             // passes here instead of being refused.
-            // 101 D2 (step 1a of the algorithm list): the walk is flat, so a tag inside a
+            // 101 D2 (step 1d of the algorithm list): the walk is flat, so a tag inside a
             // group instance is told apart here too, with no group-specific code.
             if (!valid_tags.contains(fld.tag) && !dict_.is_fixt_framing_tag(fld.tag)) {
                 set_ref_tag(ref_tag_out, fld.tag);
                 return core::expected_t<void>{std::unexpect, dict_.tag_defined(fld.tag)
                                                                  ? core::error::wire_unexpected_tag
                                                                  : core::error::wire_undefined_tag};
-            }
-
-            // (b) Enum validity check
-            if (!dict_.enum_valid(fld.tag, fld.value)) {
-                set_ref_tag(ref_tag_out, fld.tag);
-                return core::expected_t<void>{std::unexpect,
-                                              core::error::wire_field_value_out_of_range};
-            }
-
-            // (c) Type structural check ([2b §6.5 rule 3])
-            auto const check = check_field_type(dict_, fld.tag, fld.value, scratch_mr);
-            if (!check) {
-                set_ref_tag(ref_tag_out, fld.tag);
-                return check;
             }
         }
         if (it.fault() != field_fault::none) {
@@ -629,14 +620,38 @@ private:
         return {};
     }
 
-    // Structural type check for a single field value ([2b §6.5 rule 3]), by `table`'s type for it.
-    // mr is only used for the Float/decimal parse path.
+    // A field's value, by `table`: has-value and format (check_field_type), then enumeration.
+    // 108 D5 (B106) supersedes 075's order (enumeration, then type, both answering
+    // wire_field_value_out_of_range): owner Q3 puts format before enumeration, so PossDupFlag(43)=X
+    // is a format fault.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+    [[nodiscard]] static core::expected_t<void> check_value(
+        fixpp::dict::table_view const& table, std::uint16_t tag, std::span<const std::byte> value,
+        std::pmr::memory_resource* mr) noexcept {
+        auto const check = check_field_type(table, tag, value, mr);
+        if (!check) {
+            return check;
+        }
+        if (!table.enum_valid(tag, value)) {
+            return core::expected_t<void>{std::unexpect,
+                                          core::error::wire_field_value_out_of_range};
+        }
+        return {};
+    }
+
+    // Has-value, then the structural type check for a single field value ([2b §6.5 rule 3]), by
+    // `table`'s type for it. An empty value of any type is wire_field_value_empty (108 D5); a
+    // value that does not match its type's syntax is wire_invalid_field_format (108 D5 supersedes
+    // 075's wire_field_value_out_of_range here). mr is only used for the Float/decimal parse path.
     // Returns success or a wire_* error; never throws.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     [[nodiscard]] static core::expected_t<void> check_field_type(
         fixpp::dict::table_view const& table, std::uint16_t tag, std::span<const std::byte> value,
         std::pmr::memory_resource* mr) noexcept {
         using ft = fixpp::dict::field_type;
+        if (value.empty()) {
+            return core::expected_t<void>{std::unexpect, core::error::wire_field_value_empty};
+        }
         // 081 Concern A (research.md D-2 F2): a FIXT framing tag's type
         // resolves from the baked fixt_framing_types_ map FIRST — field_
         // type_of() would otherwise default it to String (never message-
@@ -666,24 +681,24 @@ private:
                         return core::expected_t<void>{std::unexpect,
                                                       core::error::wire_field_value_truncated};
                     }
-                    // T009a (041-validation-gate-wiring FR-004 / data-model E-4):
-                    // In-contract path (non-throwing decimal_t::parse): any other
-                    // decimal parse error (decimal_invalid_input=10, decimal_overflow=11, …)
-                    // is NOT a wire_* slot and must not escape validate(). Remap to
-                    // wire_field_value_out_of_range (slot 40) → SessionRejectReason=5.
-                    // This ensures every error on the in-contract path is a wire_* slot.
+                    // T009a (041-validation-gate-wiring FR-004 / data-model E-4): a decimal
+                    // parse error is not a wire_* slot and must not escape validate(), so every
+                    // one is remapped to a wire_* slot. 108 D5 (spec D-18) supersedes T009a's
+                    // single remap to wire_field_value_out_of_range: decimal_overflow, a valid
+                    // syntax outside the range decimal_t represents, is out of range;
+                    // decimal_invalid_input, and any other parse error, is a format fault.
+                    if (inner_err == core::error::decimal_overflow) {
+                        return core::expected_t<void>{std::unexpect,
+                                                      core::error::wire_field_value_out_of_range};
+                    }
                     return core::expected_t<void>{std::unexpect,
-                                                  core::error::wire_field_value_out_of_range};
+                                                  core::error::wire_invalid_field_format};
                 }
                 return {};
             }
             case ft::Int: {
-                // An Int field must be non-empty; optional leading '-'; then
-                // only ASCII digits [0-9].
-                if (value.empty()) {
-                    return core::expected_t<void>{std::unexpect,
-                                                  core::error::wire_field_value_out_of_range};
-                }
+                // An Int field (non-empty, tested above): optional leading '-'; then only ASCII
+                // digits [0-9].
                 std::size_t start = 0;
                 if (static_cast<unsigned char>(value[0]) == '-') {
                     start = 1;
@@ -692,7 +707,7 @@ private:
                     auto const ch = static_cast<unsigned char>(value[idx]);
                     if (ch < '0' || ch > '9') {
                         return core::expected_t<void>{std::unexpect,
-                                                      core::error::wire_field_value_out_of_range};
+                                                      core::error::wire_invalid_field_format};
                     }
                 }
                 return {};
@@ -701,29 +716,33 @@ private:
                 // A Char field must be exactly one byte.
                 if (value.size() != 1) {
                     return core::expected_t<void>{std::unexpect,
-                                                  core::error::wire_field_value_out_of_range};
+                                                  core::error::wire_invalid_field_format};
+                }
+                return {};
+            }
+            case ft::Boolean: {
+                // 108 D5: a Boolean is exactly Y or N.
+                if (value.size() != 1 || (static_cast<unsigned char>(value[0]) != 'Y' &&
+                                          static_cast<unsigned char>(value[0]) != 'N')) {
+                    return core::expected_t<void>{std::unexpect,
+                                                  core::error::wire_invalid_field_format};
                 }
                 return {};
             }
             case ft::Length: {
                 // A LENGTH field is a non-negative integer (a byte count):
-                // non-empty, ASCII digits only, no leading '-' (stricter
-                // than Int — negative lengths are never valid).
-                if (value.empty()) {
-                    return core::expected_t<void>{std::unexpect,
-                                                  core::error::wire_field_value_out_of_range};
-                }
+                // ASCII digits only (non-empty, tested above), no leading '-'
+                // (stricter than Int — negative lengths are never valid).
                 for (auto const ch_raw : value) {
                     auto const ch = static_cast<unsigned char>(ch_raw);
                     if (ch < '0' || ch > '9') {
                         return core::expected_t<void>{std::unexpect,
-                                                      core::error::wire_field_value_out_of_range};
+                                                      core::error::wire_invalid_field_format};
                     }
                 }
                 return {};
             }
             case ft::String:
-            case ft::Boolean:
             case ft::Data:
             default:
                 // No structural constraint beyond non-degenerate framing.

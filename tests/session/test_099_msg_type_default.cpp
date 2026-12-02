@@ -158,7 +158,7 @@ struct MtRow {
     Kept kept;          // what the record site keeps on a Logon that reaches it
 };
 
-// 108 D5 (B106), S-R51, supersedes E-10's ending on the rows that carry this note: the validator
+// 108 D5 (B106) supersedes E-10's ending on the rows that carry this note: the validator
 // tests has-value, format, then enumeration at the establishment Logon's validate gate too, and
 // 106's validate-first gate ends the session on a 1137, 1130 or 372 RefTagID and keeps the arm
 // otherwise.
@@ -192,7 +192,7 @@ const std::vector<MtRow>& rows() {
                      .ta = kBad1130Block(),
                      .l = kNone,
                      .kept = Kept{{"D", Version::v42}}});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "MT-c",
                      .id = "MT-c empty",
                      .group = count("1") + E("D", ""),
@@ -301,7 +301,7 @@ const std::vector<MtRow>& rows() {
                      .ta = kActive,
                      .l = kNone,
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "MT-j",
                      .id = "MT-j R empty",
                      .group = count("1") + E("D", "", "R"),
@@ -320,7 +320,7 @@ const std::vector<MtRow>& rows() {
                      .ta = kActive,
                      .l = kNone,
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "MT-j",
                      .id = "MT-j N empty",
                      .group = count("1") + E("D", "", "S", "N"),
@@ -339,7 +339,7 @@ const std::vector<MtRow>& rows() {
                      .ta = kActive,
                      .l = kNone,
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "MT-j",
                      .id = "MT-j no1410 empty",
                      .group = count("1") + E("D", "", "S", "-"),
@@ -425,21 +425,21 @@ const std::vector<MtRow>& rows() {
                      .ta = kActive,
                      .l = kNone,
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "MT-p",
                      .id = "384=abc",
                      .group = count("abc") + E("D", "10"),
                      .ta = stays("6/384"),
                      .l = kNone,
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "MT-p",
                      .id = "384= empty",
                      .group = count("") + E("D", "10"),
                      .ta = stays("4/384"),
                      .l = kNone,
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "MT-p",
                      .id = "384=1.5",
                      .group = count("1.5") + E("D", "10"),
@@ -452,7 +452,7 @@ const std::vector<MtRow>& rows() {
                      .ta = stays("5/385"),
                      .l = kNone,
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "MT-p",
                      .id = "1410=X",
                      .group = count("1") + E("D", "10", "S", "X"),
@@ -473,7 +473,7 @@ const std::vector<MtRow>& rows() {
                      .ta = kActive,
                      .l = kLong372Gate(),
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "Other member",
                      .id = "1406=abc",
                      .group = count("1") + E("D", "10") + "1406=abc\x01",
@@ -491,14 +491,14 @@ const std::vector<MtRow>& rows() {
                      .ta = kActive,
                      .l = kNone,
                      .kept = d10});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "Within an instance",
                      .id = "372= empty",
                      .group = count("1") + E("", "10"),
                      .ta = "R 4/372 A 45=1 | Disc | k | app=0 adm=0",
                      .l = kNone,
                      .kept = none});
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "Within an instance",
                      .id = "1410= empty",
                      .group = count("1") + E("D", "10", "S", ""),
@@ -507,7 +507,7 @@ const std::vector<MtRow>& rows() {
                      .kept = none});
         // mtz2.log's line for an empty 385, on both shapes: the gate names it, so on a validating
         // session the scan does not read it.
-        // 108 D5 (B106), S-R51: see the note above rows().
+        // 108 D5 (B106): see the note above rows().
         v.push_back({.cell = "Within an instance",
                      .id = "385= empty",
                      .group = count("1") + E("D", "10", ""),
