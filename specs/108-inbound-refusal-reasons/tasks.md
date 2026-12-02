@@ -700,7 +700,7 @@ record and the advance only.
 
 ### RED cells (write first)
 
-- [ ] T061 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 18; User Story 2 scenarios 1 to 3):
+- [X] T061 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 18; User Story 2 scenarios 1 to 3):
   `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged` (Reject 35=3 at N with 45=7, 372=D, 371=54, 373=5, 58="bad side":
   the record written before `fromAdmin`, `fromAdmin` once with that message, NextNumIn N + 1 persisted, nothing written,
   Active) and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (a veto with `wire_required_field_missing`: Reject
@@ -708,7 +708,7 @@ record and the advance only.
   counts calls and assert it is 0. `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin` (validating and not: `373=`
   draws Reject 372=3, 371=373, 373=4, NextNumIn N + 1, no `fromAdmin`). Add the Reject-of-Reject to T020's
   kinds. **RED-first** (base: no `fromAdmin`, no record, 35=3 exempt from the gate).
-- [ ] T062 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R29, S-R30; C-8.4): `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength` (a Text
+- [X] T062 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R29, S-R30; C-8.4): `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength` (a Text
   longer than 15 bytes: the record holds its first 15 bytes and its full length), `Refusal108InboundRejectNoDelivery.InboundReject_NoApplication_Logged`
   (TEST_P: Active with no Application, and LogonReceived: the record and the advance, nothing delivered) and
   `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent` (TEST_P: no Application, the record with its fields
@@ -718,33 +718,33 @@ record and the advance only.
   Reject that parses: 371 and 373 absent, the record holds an empty inline string for each; 371=0 and 373=0, the number 0
   for each; 373=X, the inline "X"; contract C-8.4). The record is read through the session logger's test sink. **RED-first**
   (base: no record).
-- [ ] T063 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 7; User Story 2 scenario 4; C-3.3): `Refusal108.InboundReject_SendingTimeChecked`
+- [X] T063 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 7; User Story 2 scenario 4; C-3.3): `Refusal108.InboundReject_SendingTimeChecked`
   (an inbound Reject at N with a SendingTime outside the bound: Reject 373=10, 371=52, then the Logout, as for any other
   MsgType): **RED-first** (base: 35=3 exempt). `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10` (row 7's 35=5
   half, F-5): **pin** (base: processed, no Reject 10; teeth M-18).
-- [ ] T064 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108Stale52.Precedence_InboundRejectStale52` (TEST_P; contract C-9a pairs; teeth M-30; each TEST_P of Phase 6 has its own suite, since `Refusal108` is the `Version`-parameterised fixture, as S-R52's `Refusal108Precedence`),
+- [X] T064 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108Stale52.Precedence_InboundRejectStale52` (TEST_P; contract C-9a pairs; teeth M-30; each TEST_P of Phase 6 has its own suite, since `Refusal108` is the `Version`-parameterised fixture, as S-R52's `Refusal108Precedence`),
   one row per pair: R1 (`…/MsgSeqNumZero`), R2 (`…/TooHigh`), R3 (`…/PossDupStage1`, an instance per base reading, the resend gap deadline's at 10c1d among them, S-R45), R4
   (`…/TooLow`), R5 (`…/TooLowPossDup`), R6 (`…/TooHighResendOutstanding`), R7 (`…/LogonReceived`), R8 (`…/Overflow`), R9
   (`…/GapDeadline`), RK (`…/KnobOff`), RKn (`…/KnobOffNoApplication`). Each sends a 35=3 with a stale 52 in its pair's
   shape and asserts the pair's "After" and "NextNumIn after". **RED-first** (base: each pair's "Today" cell), except R8,
   a **pin** (S-R53: its corrected "Today" equals its "After", `store_seqnum_overflow`, Disconnected, as E18).
-- [ ] T065 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C5`). Read T061 to T064 on `$B`; record kinds, reasons, counts.
+- [X] T065 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C5`). Read T061 to T064 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T066 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 7, 18" sub-list (known positive
+- [X] T066 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "rows 7, 18" sub-list (known positive
   `CapiC7Witness.Row6_InboundRejectTrafficKeepsTheSessionUp`) and SC-009's recipe found, re-pinned to the inbound Reject
   being logged, delivered and checked; the cells of T012's "a 35=3 with a stale or empty 52" precedence sub-list (S-R45: base, persisted; after, Reject 10
   for a stale 52 and Reject 4 for an empty one). Each re-pin is listed with its binary and filter.
 
 ### Implementation
 
-- [ ] T067 [US2] `src/session/session.cpp` (E-1 steps 5a and 6; FR-009): the validate gate runs
+- [X] T067 [US2] `src/session/session.cpp` (E-1 steps 5a and 6; FR-009): the validate gate runs
   `refuse_active_frame_` then `validate_inbound_` for every MsgType but 35=5 (35=3 no longer skipped); Guard (3) checks
   every MsgType but 35=5. Guard (3)'s clock condition stays until Phase 15; its position relative to the CompID check is
   Phase 8a's. Comments: Guard (3)'s "No-reject-loop guard: Reject(35=3) and Logout(35=5) are exempt per I-5" and the gate's
   exemption name "108 FR-009 supersedes 041 FR-004 / I-5: 35=5 only".
-- [ ] T068 [US2] `src/session/session.cpp`, `include/fixpp/session/session.hpp`, `src/log/format_registry.cpp`
+- [X] T068 [US2] `src/session/session.cpp`, `include/fixpp/session/session.hpp`, `src/log/format_registry.cpp`
   (data-model E-7 steps 1 to 5; spec D-19, D-20): at E-1 step 13 one parse through `parse_and_dispatch_` over the inbound
   parse buffer, whose callback writes the record (one `FIXPP_SLOG` at `warn`, format string registered, within
   `k_max_args`: 45, 371 and 373 by `from_u64` when present and numeric, by an empty `from_inline` when absent and by
@@ -754,7 +754,7 @@ record and the advance only.
   Application. A veto goes to `on_inbound_active_from_admin_failed_` (persist, then the Reject: 45 = this frame's 34,
   372=3, the mapped reason); a throw is the terminal close. Step 15: persist and return; a 35=3 never reaches `fromApp`.
   No new `co_spawn`, mutex or `replay_gate` use.
-- [ ] T069 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T066 GREEN. Comment-claim check. Commit
+- [X] T069 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T066 GREEN. Comment-claim check. Commit
   `H6`; `codegraph sync`.
 
 **Checkpoint**: US2 complete: TC 7 witnessed; TC-005's #612 narrowing can lift (Phase 16 records it).
