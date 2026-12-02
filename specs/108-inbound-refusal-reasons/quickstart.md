@@ -181,7 +181,7 @@ edit), checked before the run.
   joins the unparseable branch, 6) → `Refusal108.PossDupLogout_Empty52_Reject4`.
 - **M-21** `decimal_overflow` mapped with `decimal_invalid_input` to 6 → `ValueChecks108.DecimalOverflow_Reason5`.
 - **M-22** FR-004's 35=5 exemption dropped → `Refusal108.Row4b_LogoutExempt`.
-- **M-23** the identity arm's entry test narrowed to `ending_in_progress_()` → `Refusal108.Identity_CloseLogoutInFlight_Absorbed`
+- **M-23** the identity arm's entry test narrowed to `ending_in_progress_()` → `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed`
   (not the give-up twin or the wait cell: `ending_in_progress_()` holds in both of their windows, so they stay GREEN
   under M-23; their teeth are M-11).
 - **M-24** the identity arm claims the mark after its advance, with a store whose persist suspends long enough for the
@@ -204,9 +204,9 @@ non-validating instances).
 - **M-32** Codex round 2's counter-proposal: a re-read of `own_logout_on_the_wire_()` after the leaf's
   `assign_outbound` that drops the frame → `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (the Reject is
   missing, or the Logout's store fails its order check).
-- **M-33** E-1 step 3a removed → `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its instances run to
+- **M-33** E-1 step 3a removed → `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its instances run to
   the bound; its budget is derived from `logout_disconnect_timeout_ms`) and
-  `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (the reply reaches step 8's in-sequence route,
+  `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (the reply reaches step 8's in-sequence route,
   which advances NextNumIn; `fromAdmin` and the reset alone would not tell the two apart); step 3a not keyed on the
   identity flag → `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed` (S-R32).
 - **M-34** stage 1 keyed on `first_empty_tag` instead of the presence bits →
@@ -216,10 +216,10 @@ non-validating instances).
   record → both instances of `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on
   every path (not only where `fromAdmin` was owed) → that cell's no-Application instance (the session must stay up).
 - **M-36** step 3a's correct-identity branch processes nothing (S-R26's literal reading: `resolve_ending_wait_` and
-  Disconnected only) → `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and
+  Disconnected only) → `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and
   its reset under `reset_on_logout`).
 - **M-37** step 3a's identity test removed, so every peer Logout during the wait is processed as LogoutSent's →
-  `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset under
+  `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset under
   `reset_on_logout`).
 - **M-38** E-1 step 5c removed (an absent CompID read as a mismatch again) → `Refusal108.AbsentCompId_Reason1_StaysUp`
   (its non-validating and 35=5 instances) and every row of `Refusal108.Precedence_AbsentCompId`.
@@ -247,7 +247,7 @@ non-validating instances).
     timing (ii) row at 12 with that 52.
 - **M-44** the identity arm's reads after its persist deleted (data-model E-6 step 1b, with step 2's pre-leaf read for a
   CompID and step 3's read before `send_ending_logout_` for a BeginString; no suspension separates them) →
-  `Refusal108.Identity_CloseLogoutInFlight_Absorbed`'s post-persist instances (wrong 56: a Reject 9 or the identity Logout
+  `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed`'s post-persist instances (wrong 56: a Reject 9 or the identity Logout
   appears; wrong BeginString: Disconnected at the frame, since the Logout leaf writes nothing while the owner is held).
 - **M-45** stage 1's FR-025 read hoisted to `on_inbound_active_poss_dup_`'s entry → `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`
   (Arm C's Reject 1 or Arm D's Reject 10 missing, or no Disconnected at the frame).

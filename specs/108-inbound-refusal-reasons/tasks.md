@@ -981,13 +981,13 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
 
 ### RED cells (write first)
 
-- [ ] T088 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed`
+- [ ] T088 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed`
   (TEST_P over waits armed by a BeginString and by a CompID failure; after the identity Logout, a peer Logout with the
   wrong BeginString, with a wrong CompID, and, with `check_comp_id` on, without 56; each also off NextNumIn and with 34=0;
   each ends the wait at once with no `fromAdmin`, no reset under `reset_on_logout`, nothing written, NextNumIn kept; its
   budget derived from `logout_disconnect_timeout_ms`). **RED-first on its precondition** (rows 5 and 6: the identity
   Logout is written; base: the identity failure ended the session silently); a control for step 3a, teeth M-33, M-37.
-- [ ] T089 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over
+- [ ] T089 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over
   the two arming failures, `reset_on_logout` on and off, the frame classes, plus a BeginString-armed wait with
   `check_comp_id` off and a peer Logout without 56: a correctly identified peer Logout at NextNumIn ends the wait at once,
   `fromAdmin` once, the reset only with the knob on, NextNumIn not advanced; 34=0: no `fromAdmin`, no reset; 43=Y below
@@ -1001,7 +1001,7 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   wait armed from Active) and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed` (the liveness give-up's Logout write held
   by a store whose persist suspends): each sends its frame at NextNumIn and asserts nothing written and NextNumIn and its
   persisted value unchanged. **control** (base: absorbed through `end_session_silently_`; teeth M-11).
-- [ ] T092 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Identity_CloseLogoutInFlight_Absorbed` (TEST_P: a wrong BeginString and a
+- [ ] T092 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed` (TEST_P: a wrong BeginString and a
   wrong 56, each on a Heartbeat at NextNumIn and on a Logout, while `close()`'s phase-1 Logout is held in flight by a store
   whose persist suspends, window (b3); asserted before the store is released: nothing written, NextNumIn kept, no
   Disconnected at the frame, and for the Logout no `fromAdmin` and no reset with `reset_on_logout` on; then the close's
@@ -1011,6 +1011,12 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   **RED-first** (base: the silent ending at the frame); teeth M-44 for both.
   S-R55 (8): its wrong-BeginString Heartbeat instance in window (b3) is the cell that reaches H8a's interim advance; it
   asserts NextNumIn and its persisted value, and is read RED at `H8b` as well as on `$B`.
+  On `$B` both post-persist instances fail at their setup (the base's silent ending makes no persist to hold), so each
+  reads RED-first on its precondition there; the wrong-56 one is a control only against Phase 9's own code.
+  Each TEST_P of Phase 9 has its own suite, as Phase 8a's: `Refusal108IdentityWaitWrong` (instances
+  `<Arming>Armed_<Wrong>_<Seq>`), `Refusal108IdentityWaitCorrect` (`<Arming>Armed_<Class>_Knob<On|Off>` and
+  `BsArmed_CheckCompIdOff_No56_AtN_KnobOff`), `Refusal108CloseLogoutInFlight` (`BeginStringHeartbeat`, `BeginStringLogout`,
+  `CompIdHeartbeat`, `CompIdLogout`, `PostPersistCompId`, `PostPersistBeginString`).
 - [ ] T093 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C8`). Read T088 to T092 on `$B`; record kinds, reasons, counts.
 - [ ] T093a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-pins (before the code). Every cell that
   sends a wrong BeginString or a present wrong CompID while `close()`'s phase-1 Logout is in flight and asserts the
@@ -1539,7 +1545,7 @@ nothing.
 ## Phase 18: Polish part 2 — mutants M-23 to M-55 and the spurious-hit arms (quickstart §4; SC-001)
 
 - [ ] T176 `src/session/session.cpp`: M-23, the identity arm's entry test narrowed to `ending_in_progress_()`. RED:
-  `Refusal108.Identity_CloseLogoutInFlight_Absorbed` (not the give-up twin or the wait cell, whose teeth are M-11).
+  `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed` (not the give-up twin or the wait cell, whose teeth are M-11).
 - [ ] T177 `src/session/session.cpp`: M-24, the identity arm claims the mark after its advance, with a store whose persist
   suspends long enough for the bound to run. RED: `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout`.
 - [ ] T178 `src/session/session.cpp`: M-25, E-15's test removed from every site. RED: `Refusal108.OwnLogoutOnWire_NoReject`,
@@ -1563,8 +1569,8 @@ nothing.
 - [ ] T185 `src/session/session.cpp`: M-32, a re-read of `own_logout_on_the_wire_()` after the leaf's `assign_outbound` that
   drops the frame. RED: `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore`.
 - [ ] T186 `src/session/session.cpp`: M-33, two arms: E-1 step 3a removed → RED
-  `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its instances run to the bound) and
-  `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (NextNumIn advanced by step 8's route); step 3a not
+  `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its instances run to the bound) and
+  `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (NextNumIn advanced by step 8's route); step 3a not
   keyed on the identity flag → RED `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`.
 - [ ] T187 `src/session/session.cpp`: M-34, stage 1 keyed on `first_empty_tag` instead of the presence bits. RED:
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4`, `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4`.
@@ -1574,9 +1580,9 @@ nothing.
   `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on every path → RED that cell's
   no-Application instance (the session must stay up).
 - [ ] T189 `src/session/session.cpp`: M-36, step 3a's correct-identity branch processes nothing. RED:
-  `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and its reset).
+  `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and its reset).
 - [ ] T190 `src/session/session.cpp`: M-37, step 3a's identity test removed. RED:
-  `Refusal108.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset).
+  `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset).
 - [ ] T191 `src/session/session.cpp`: M-38, E-1 step 5c removed. RED: `Refusal108.AbsentCompId_Reason1_StaysUp` (its
   non-validating and 35=5 instances) and every row of `Refusal108.Precedence_AbsentCompId`.
 - [ ] T192 `src/session/session.cpp`: M-39, step 5c keyed on the empty view instead of the presence bits. RED:
@@ -1599,7 +1605,7 @@ nothing.
 - [ ] T200 `src/session/session.cpp`: M-43c, the unparseable-52 branch, the same two arms.
 - [ ] T201 `src/session/session.cpp`: M-44, the identity arm's reads after its persist deleted (E-6 step 1b, with step 2's
   pre-leaf read for a CompID and step 3's read before `send_ending_logout_` for a BeginString). RED:
-  `Refusal108.Identity_CloseLogoutInFlight_Absorbed`'s post-persist instances.
+  `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed`'s post-persist instances.
 - [ ] T202 `src/session/session.cpp`: M-45, stage 1's FR-025 read hoisted to `on_inbound_active_poss_dup_`'s entry. RED:
   `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`.
 - [ ] T202a `src/session/session.cpp`, `src/config/scalar_mappers.cpp`: M-46 (row 13's 1409 half), two arms: the option
