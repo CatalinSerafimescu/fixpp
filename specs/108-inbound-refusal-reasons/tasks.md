@@ -1217,16 +1217,16 @@ liveness give-up's Logout write held by a store whose persist suspends; (b3) `cl
 sub-case asserts no Reject and no BusinessMessageReject reaches the store or the transport while the window's write is
 held.
 
-- [ ] T112 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject` (TEST_P
+- [X] T112 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject` (TEST_P
   over E-15's sites × each window; created here, extended by T113, T112a, T113a, T115 and T115a), the validate gate's
   sub-cases: a validating session's empty Int field (base: Reject 5 written); row 3's two-MsgType frame (base: Reject 13
   or 14 written) — **RED-first**; the empty value on a session without a validator (base: no arm) — **control** (teeth
   M-25). `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (a validating session's empty Int field draws a Reject
   whose store suspends; `close()` begins during that suspension: the Reject's 34 is below the Logout's and reaches the
   transport first) — **pin** (base: the same order; teeth M-32).
-- [ ] T114 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the US3 sub-case: an absent 56 (step 5c; base: Guard (2)'s silent ending, nothing
+- [X] T114 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the US3 sub-case: an absent 56 (step 5c; base: Guard (2)'s silent ending, nothing
   written) — **control** (teeth M-25).
-- [ ] T116 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire` (TEST_P over pair, row, window and timing; contract
+- [X] T116 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire` (TEST_P over pair, row, window and timing; contract
   C-9a "Dimension (b)'s witnesses"), the rows at 108's empty-value and gate sites: W1 (`…/EmptyValueWrongCompId`), W3
   (`…/MismatchedTestReqId`), W4 (`…/EmptyValueStaleSendingTime`), W5 (`…/EmptyValueMsgSeqNumZero`), W6
   (`…/EmptyValuePossDupOrigSendingTimeLater`), W7 (`…/EmptyValueTooLow`). Each row asserts, while the window's write is
@@ -1234,18 +1234,18 @@ held.
   NextNumIn and its persisted value as its pair says; after the release, the window's own ending. Timing (i) rows:
   **RED-first** (base: the pair's "Today" cell); timing (ii) rows (where the pair names them): **control** (teeth: the
   branch's post-suspension mutant arm, M-41a, M-41b).
-- [ ] T118 [US3] Same TEST_P, the step 5c rows: W8 (`…/AbsentCompIdCheckOn`) and W9 (`…/AbsentCompIdCheckOff`, one
+- [X] T118 [US3] Same TEST_P, the step 5c rows: W8 (`…/AbsentCompIdCheckOn`) and W9 (`…/AbsentCompIdCheckOff`, one
   row per C-9a cell marked "W: W9" and per window its reading names). Kinds as T116 (teeth M-41c).
-- [ ] T120 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11a`). Read T112, T114, T116
+- [X] T120 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11a`). Read T112, T114, T116
   and T118 on `$B`; record each sub-case and row with its window, timing, kind and base reading.
 
 ### Implementation (one site per task; not in the shared leaves)
 
-- [ ] T121 [US1] `src/session/session.cpp`: `on_inbound_active_validate_failed_` (steps 5a, 5b, 5c and row 3's
+- [X] T121 [US1] `src/session/session.cpp`: `on_inbound_active_validate_failed_` (steps 5a, 5b, 5c and row 3's
   `refuse_active_frame_` refusals) reads the predicate at entry, after `consume_rejected_seqnum_`'s persist, and as the
   last statement before the Reject leaf's call; holding, no Reject, the consume standing, the resend gap deadline's
   ending kept.
-- [ ] T121a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
+- [X] T121a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` GREEN, the sub-cases and rows of T112, T114, T116 and T118 among them. Comment-claim check. Commit `H12a`;
   `codegraph sync`.
 
@@ -1260,15 +1260,15 @@ ending (D-23). The windows are Phase 12a's.
 
 ### RED cells (write first)
 
-- [ ] T113 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, Guard (3)'s sub-cases: a stale
+- [X] T113 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, Guard (3)'s sub-cases: a stale
   52 on a Heartbeat (base: Reject 10 written), which also asserts, before the window's store is released, no
   Disconnected at the frame (D-23) and runs in LogonReceived with `close()`'s Logout in flight too (base in (b3): Reject
   10, then `send_ending_logout_` records Disconnected at the frame; teeth M-42) — **RED-first**; an inbound Reject's
   SendingTime failure (base: 35=3 exempt) — **control** (teeth M-25).
-- [ ] T117 [US2] Same TEST_P, the Guard (3) rows: W2 (`…/StaleSendingTimeWrongCompId`, in (b3) also LogonReceived), W11
+- [X] T117 [US2] Same TEST_P, the Guard (3) rows: W2 (`…/StaleSendingTimeWrongCompId`, in (b3) also LogonReceived), W11
   (`…/InboundRejectStale52MsgSeqNumZero`), W12 (`…/InboundRejectStale52PossDupArmD`), W13 (`…/InboundRejectStale52TooLow`),
   W14 (`…/InboundRejectStale52GapDeadline`, a 10e1 and a 10c1d instance, S-R45). Kinds as T116 (teeth M-42).
-- [ ] T120a [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11b`). Read T113 and T117 on
+- [X] T120a [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11b`). Read T113 and T117 on
   `$B`; record each sub-case and row with its window, timing, kind and base reading.
 
 ### Implementation
