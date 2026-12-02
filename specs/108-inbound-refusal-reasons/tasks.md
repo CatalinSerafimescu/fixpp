@@ -1456,26 +1456,29 @@ T133's binaries.
 - [X] T133 [US5] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The hits of T012's "FIXT11's 1409 values" sub-list (known positive
   `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row, whose code total moves), and the parity row in
   `tests/config/test_quickfix_parity_table.cpp` for the new key ("no QuickFIX key"). Each with its binary and filter.
+  Outside T012's recipe, found by running T016's set on the edited file: `tests/session/test_099_msg_type_default.cpp`'s
+  `W25Dictionary.VendoredFixt11IsTheFrozenCopyPlusItsTwoExceptions` (`session_099_version_tests`; renamed from
+  `…PlusTheGroupAndThreeFields`).
 
 ### Implementation
 
-- [ ] T134 [US5] `include/fixpp/session/session_config.hpp`, `src/config/scalar_mappers.cpp`,
+- [X] T134 [US5] `include/fixpp/session/session_config.hpp`, `src/config/scalar_mappers.cpp`,
   `src/config/toml_config_loader.cpp`: the option *(proposed `session_status_on_too_low_logout`)*, default false,
   effective only when `cfg_.begin_string == "FIXT.1.1"`; the TOML session scalar of the same name and its entry in the
   known-key list. Re-read T013 for `SessionConfig`.
-- [ ] T135 [US5] `include/fixpp/session/admin_messages.hpp`, `src/session/admin_messages.cpp`,
+- [X] T135 [US5] `include/fixpp/session/admin_messages.hpp`, `src/session/admin_messages.cpp`,
   `src/session/session.cpp`: `build_logout` gains a trailing defaulted SessionStatus (0 = absent) written next to its Text;
   every write in T014's manifest passes 9 when the option is effective (a Logout with another Text, the resend
   gap deadline's included, passes nothing). Compute whether the largest too-low Text plus `1409=9<SOH>` can overflow its
   site's buffer at the CompID lengths the config admits (research D12 "Fit"); record the result for Phase 16's B&L; a build
   that fails keeps today's "not sent, the session still ends".
-- [ ] T136 [US5] `dictionaries/FIXT11.xml`, `dictionaries/README.md`, the generated code and codegen goldens: 1409 gains
+- [X] T136 [US5] `dictionaries/FIXT11.xml`, `dictionaries/README.md`, the generated code and codegen goldens: 1409 gains
   values 9 (ReceivedMsgSeqNumTooLow) and 10 (ReceivedNextExpectedMsgSeqNumTooHigh); the README records the second
   vendoring exception beside 099's MsgTypeGrp and adds its step to the Refresh recipe. Regenerate (never hand-edit);
   re-derive what moved with `git status --porcelain` over the generated and golden trees and
   `git grep -lE 'SessionStatus|1409' -- tests/codegen`; commit the regenerated files; run `codegraph index` in `$T` (codegen
   regeneration).
-- [ ] T137 [US5] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `ctest -L dictionary`, `config_044_tests`, the codegen golden tests and
+- [X] T137 [US5] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `ctest -L dictionary`, `config_044_tests`, the codegen golden tests and
   T133's binaries GREEN. Comment-claim check. Commit `H14`.
 
 ---

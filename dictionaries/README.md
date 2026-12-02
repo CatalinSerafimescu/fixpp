@@ -2,10 +2,10 @@
 
 Verbatim copies of the FIX data-dictionary XML files from upstream
 [`quickfix/quickfix`](https://github.com/quickfix/quickfix) at the pinned SHA
-recorded in `UPSTREAM.txt`, with one exception: `FIXT11.xml`, below. Consumed by
+recorded in `UPSTREAM.txt`, with two exceptions, both in `FIXT11.xml`, below. Consumed by
 `fixpp::dict::XmlLoader::load(...)` per `specs/002-dictionary-xml-loader/research.md` D-2.
 
-**The exception, `FIXT11.xml` (099-fixt-appl-version-validation, FR-032).** It is the QuickFIX
+**The first exception, `FIXT11.xml` (099-fixt-appl-version-validation, FR-032).** It is the QuickFIX
 C++ file plus MsgTypeGrp on Logon, so that a Logon carrying a Message Type Default validates:
 
 - on Logon, as its last child after EncodedText, `<group name='NoMsgTypes' required='N'>` with
@@ -17,6 +17,14 @@ C++ file plus MsgTypeGrp on Logon, so that a Logon carrying a Message Type Defau
   directly before 1409, out of numeric order, so that 1409 stays the last field: the `fields` hunk of
   the patch fixture `FIXT11.patch` must match its context block exactly once
   (`specs/099-fixt-appl-version-validation/research.md` R-17).
+
+**The second exception, `FIXT11.xml` (108-inbound-refusal-reasons, FR-019).** SessionStatus(1409)
+gains the two values that FIX-SL §11.12 defines and upstream's file omits, so that a Logon or Logout
+carrying them validates:
+
+- `9` `RECEIVED_MSG_SEQ_NUM_TOO_LOW` and `10` `RECEIVED_NEXT_EXPECTED_MSG_SEQ_NUM_TOO_HIGH`, in that
+  order, as 1409's last children, after `8`. The descriptions are the ones upstream's `FIX50SP2.xml`
+  gives the same values.
 
 Nothing else differs from upstream.
 
@@ -73,7 +81,7 @@ for f in FIX40.xml FIX41.xml FIX42.xml FIX43.xml FIX44.xml \
 done
 ```
 
-Then re-apply the `FIXT11.xml` exception above, with its placement, which the download
+Then re-apply the two `FIXT11.xml` exceptions above, with their placement, which the download
 just overwrote:
 
 ```bash
@@ -96,6 +104,9 @@ FIELDS_384_385 = """  <field number='384' name='NoMsgTypes' type='NUMINGROUP' />
   </field>
 """
 FIELD_1410 = "  <field number='1410' name='DefaultVerIndicator' type='BOOLEAN' />\n"
+VALUES_1409_9_10 = """   <value enum='9' description='RECEIVED_MSG_SEQ_NUM_TOO_LOW' />
+   <value enum='10' description='RECEIVED_NEXT_EXPECTED_MSG_SEQ_NUM_TOO_HIGH' />
+"""
 
 
 def insert(text, marker, before, addition):
@@ -111,6 +122,7 @@ line_start = t.rindex("\n", 0, logon_end) + 1
 t = t[:line_start] + GROUP + t[line_start:]
 t = insert(t, "  <field number='383' name='MaxMessageSize' type='LENGTH' />\n", False, FIELDS_384_385)
 t = insert(t, "  <field number='1409' name='SessionStatus' type='INT'>\n", True, FIELD_1410)
+t = insert(t, "   <value enum='8' description='PASSWORD_EXPIRED' />\n", False, VALUES_1409_9_10)
 p.write_text(t, encoding="utf-8")
 PY
 ```
@@ -123,7 +135,7 @@ confirm the loader still parses every file.
 
 The dictionary XML files are copied **verbatim** from the upstream
 [`quickfix/quickfix`](https://github.com/quickfix/quickfix) repository at the SHA
-pinned in `UPSTREAM.txt`, except `FIXT11.xml`'s addition described at the top of this
+pinned in `UPSTREAM.txt`, except `FIXT11.xml`'s two additions described at the top of this
 file. They are **runtime data** consumed by
 `fixpp::dict::XmlLoader::load(...)` — not merely test fixtures.
 

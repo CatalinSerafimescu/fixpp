@@ -401,6 +401,10 @@ void map_scalars(const toml::table& merged, fixpp::session::SessionConfig& out,
     if (const auto* n = merged.get("validate_sequence_numbers"); n && n->is_boolean()) {
         out.validate_sequence_numbers = n->as_boolean()->get();
     }
+    // 108 (data-model E-10, contract C-7.4).
+    if (const auto* n = merged.get("session_status_on_too_low_logout"); n && n->is_boolean()) {
+        out.session_status_on_too_low_logout = n->as_boolean()->get();
+    }
     if (const auto* n = merged.get("validate_inbound_messages"); n && n->is_boolean()) {
         out.validate_inbound_messages = n->as_boolean()->get();
     }

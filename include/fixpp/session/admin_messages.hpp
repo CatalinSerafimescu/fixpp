@@ -126,10 +126,12 @@ struct logon_interpret_result {
 // Build an outbound Logout frame (optional text field).
 // begin_string: negotiated FIX version string for tag 8 (FR-002/RC#4).
 // sending_time: pre-formatted UTCTimestamp from effective_clock.now() (FR-003/RC#4).
+// session_status: SessionStatus(1409), written before Text(58); 0 (the default) omits it
+//   (108 D12, contract C-7). The builder does not test begin_string: the caller does.
 [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_logout(
     std::span<std::byte> out, seqnum_t seq, std::string_view sender_comp_id,
     std::string_view target_comp_id, std::string_view text, std::string_view begin_string,
-    std::string_view sending_time) noexcept;
+    std::string_view sending_time, std::uint8_t session_status = 0) noexcept;
 
 // ── Heartbeat (35=0) ─────────────────────────────────────────────────────────
 // FR-006, [FIX-SL §4.5.1]. S-003.

@@ -314,6 +314,8 @@ void recognize_keys(const toml::table& tbl, std::string_view key_prefix,
         "logout_disconnect_timeout_ms",
         "logon_timeout_ms",  // 093 (data-model E-7)
         "write_timeout_ms",  // 106 (data-model E-7)
+        // 108 (data-model E-10)
+        "session_status_on_too_low_logout",
         // 106 (data-model E-7): a root key; refused at session scope below.
         "acceptor_tls_handshake_timeout_ms",
         "redeliver_poss_dup",

@@ -520,11 +520,11 @@ namespace {
 [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_logout(
     std::span<std::byte> out, seqnum_t seq, std::string_view sender_comp_id,
     std::string_view target_comp_id, std::string_view text, std::string_view begin_string,
-    std::string_view sending_time) noexcept {
+    std::string_view sending_time, std::uint8_t session_status) noexcept {
     // NOLINTEND(bugprone-easily-swappable-parameters)
     // Build a Logout(35=5) frame.
     // Fields: 8=begin_string, 35=5, 34=seq, 49=SenderCompID, 52=sending_time,
-    //         56=TargetCompID, [58=text (optional)].
+    //         56=TargetCompID, [1409=session_status (optional)], [58=text (optional)].
     // FR-002/FR-003/RC#4: begin_string + sending_time threaded through from caller.
     fixpp::wire::Writer w(out);
 
@@ -570,6 +570,15 @@ namespace {
     // 56=TargetCompID
     if (auto r = w.append_raw(56, sv_to_bytes(target_comp_id)); !r) {
         return std::unexpected(r.error());
+    }
+
+    // 1409=SessionStatus (optional; 108 D12), before 58 as FIXT11.xml orders a Logout's fields.
+    if (session_status != 0) {
+        char nbuf[12];
+        auto sv = render_u32(session_status, nbuf, sizeof(nbuf));
+        if (auto r = w.append_raw(1409, sv_to_bytes(sv)); !r) {
+            return std::unexpected(r.error());
+        }
     }
 
     // 58=Text (optional — only included when non-empty).

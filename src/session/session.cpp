@@ -3582,6 +3582,21 @@ static_assert(kTooLowPhrase1.size() + kTooLowPhrase2.size() +
     return static_cast<std::size_t>(out - buf.data());
 }
 
+// 108 (B106) D12 (contract C-7.1 to C-7.3; fixpp#734): the SessionStatus(1409) of a Logout whose
+// Text(58) is `text`; 0 omits the field. A too-low Logout is defined by its Text, the one
+// write_too_low_text builds, so the value follows that text to each Logout write it reaches; a
+// Logout with another Text has none. The condition: kTooLowPhrase1 is written by that builder alone
+// (re-derive: `git grep -n 'kTooLowPhrase1\|MsgSeqNum too low' -- src`), and quickstart C-6's
+// census of the text's writes finds each of them calling this.
+[[nodiscard]] std::uint8_t too_low_session_status(SessionConfig const& cfg,
+                                                  std::string_view text) noexcept {
+    constexpr std::uint8_t kReceivedMsgSeqNumTooLow = 9;
+    return cfg.session_status_on_too_low_logout && cfg.begin_string == "FIXT.1.1" &&
+                   text.starts_with(kTooLowPhrase1)
+               ? kReceivedMsgSeqNumTooLow
+               : std::uint8_t{0};
+}
+
 }  // namespace
 
 // 070-fix44-closeout S-029 — a Logon arm's refusal with a Logout, first written for a 464
@@ -3610,7 +3625,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::refuse_logon_with_logout
             ending_entry::refused;
     auto lo_result = fixpp::session::build_logout(
         std::span<std::byte>{lo_buf.data(), lo_buf.size()}, lo_seq, cfg_.sender_comp_id,
-        cfg_.target_comp_id, reason_text, cfg_.begin_string, st.value);
+        cfg_.target_comp_id, reason_text, cfg_.begin_string, st.value,
+        too_low_session_status(cfg_, reason_text));
     bool transmitted = false;
     if (lo_result && !write_refused) {
         ending_write_unwind_guard const leave_guard{.s = this};
@@ -4386,7 +4402,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_logout_leaf_(
     const seqnum_t lo_seq = seqnum_mgr_.peek_outbound();
     auto lo_result = fixpp::session::build_logout(
         std::span<std::byte>{lo_buf.data(), lo_buf.size()}, lo_seq, cfg_.sender_comp_id,
-        cfg_.target_comp_id, text, cfg_.begin_string, sending_time);
+        cfg_.target_comp_id, text, cfg_.begin_string, sending_time,
+        too_low_session_status(cfg_, text));
     bool transmitted = false;
     if (lo_result) {
         // 019 T014: toAdmin before transmitting Logout. [FR-008/010]
