@@ -1026,8 +1026,8 @@ In `tests/dictionary/loader_disposition_test.cpp`:
 3. **RED, section, isolated (Opus N-6):** an Orchestra repository whose messages reference neither 1024 nor 1025,
    with a header section group `P{X1, N{X1}}`. No message capture holds the pair, so only the section check can
    turn it RED. Refused. Loads on the base (read: the 072 block walks `groups_`, which `collect_section_groups` does not
-   write; the cell's first job is to confirm it). **XML twin (R-W2-32):** a dictionary with `<messages/>` whose header holds
-   `P{X1, N{X1}}`, isolated the same way as item 3b's XML twin. Refused. Loads on the base.
+   write; the cell's first job is to confirm it). **XML twin (added in P7, the isolation of item 3b's R-W2-32 twin):** a dictionary with
+   `<messages/>` whose header holds `P{X1, N{X1}}`. Refused. Loads on the base.
 3b. **RED, section ancestor, isolated (Codex r2 1):** an Orchestra repository whose messages reference neither 1024
    nor 1025, with a header section group `P{X1, N{Y, M{X1}}}` (`seed_orch_686sec_anc.xml`, verbatim in §A.2): `M`'s
    delimiter equals its grandparent's and not its parent's, and no message capture holds the chain, so only the sink's
@@ -1877,7 +1877,7 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §3.5 item 2 (the shipped cell) | RED per lane, as item 1 | D-685-1's fix | — |
 | §3.5 item 3 | control | D-685-1's fix | — |
 | §4.5 items 1, 2, 3, 3b | RED | P7's fix | — |
-| §4.5 items 3 and 3b's XML message-free twins (R-W2-32) | RED (load on the base) | P7's fix | — |
+| §4.5 item 3b's XML message-free twin (R-W2-32) and item 3's (added in P7, the same isolation) | RED (load on the base) | P7's fix | — |
 | §4.5 item 4 (each loader) | RED (throws on the base) | P7's fix | throws (it also exercises D-665-1, P5) |
 | §4.5 items 5, 7 | control | P7's fix | — |
 | §5.5 items 1, 2, 3 | RED | P9's fix | — |

@@ -2588,7 +2588,7 @@ TEST(LoaderDisposition, W2SectionDelimiterCollisionWithParentOrchestra) {
         "1024's group 5002 under 5001; M references neither 1024 nor 1025");
 }
 
-// §4.5 item 3's XML twin (R-W2-32): no message.
+// §4.5 item 3's XML twin (the isolation of item 3b's R-W2-32 twin): no message.
 TEST(LoaderDisposition, W2SectionDelimiterCollisionWithParentNoMessageXml) {
     expect_delimiter_collision<fixpp::dict::XmlLoader>(
         w2_delim_no_message_xml(R"(<group name='NoP' required='N'><field name='X1' required='N'/>)"
