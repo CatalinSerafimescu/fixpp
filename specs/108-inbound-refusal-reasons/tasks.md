@@ -278,7 +278,8 @@ assert over. Each census first shows its known positive. **Blocks every later ph
   `wire_dict_tests`, `wire_pure_tests`, `session_pure_tests`, `session_inbound_poss_dup_validation`,
   `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`,
   `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`, and, S-R57 (1),
-  `session_563_564_callback_send` and `capi_group_cursor_shell_exhaustion_test`), the binaries
+  `session_563_564_callback_send` and `capi_group_cursor_shell_exhaustion_test`, and, S-R63 (1),
+  `session_cancelled_outbound_store_engine`), the binaries
   of every pin contract C-9 names (each mapped from its file to its ctest entry), and every binary T012 found. Each
   phase that touches a new binary appends it to this record; T211 and T213 diff it against a re-derivation at the head.
 - [X] T017 The CONFORMS and OUT pins (FR-022; SC-009): read on `$B`, each in its binary with its filter, every pin
@@ -1370,6 +1371,19 @@ or unparseable 52), a condition on the row's tag and reason (S-R57 (2)); Arm C's
 - [X] T125 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` GREEN. Re-derive E-15's sites with the class table's two-pass recipe (T010's method) and record that each IN
   site reads the predicate. Comment-claim check. Commit `H12d`; `codegraph sync`.
+
+### Phase 12's close-out (S-R57 (1), S-R63 (1))
+
+- [X] T125a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: From a full build of `$T` at H12d's head, run every test
+  executable of the build graph whole and unfiltered, those no ctest entry runs included, one at a time, with its ctest
+  entry's arguments (no filter), environment and TIMEOUT; record verdict, counts and exit code per binary. Show first that
+  the runner reports a failure (#727's carried cell) and a binary that runs zero tests. Read each failing cell on `$B`.
+- [X] T125r [US2] `tests/session/test_cancelled_outbound_store_engine.cpp` (the cells T125a found; class rows 7 and 11; S-R56,
+  S-R62 (2)'s precedent): the inbound arm in flight when a send's store call is cancelled used a stale SendingTime(52) as
+  its route to a Reject and a Logout, which T122's read now withholds once Disconnected is recorded. Re-target it to a
+  PossDup Heartbeat whose 122 is later than its 52 (Arm D: the same consume and leaves, no read), assertions unmodified.
+  New cell `SecondFrameInFlight.FileStore_StaleSendingTimeArm_PeerReadsNoReply` — **RED-first** (base: the peer reads the
+  Reject at the cancelled number; teeth: M-56 at T122's site). The binary joins T016's set.
 
 ---
 
