@@ -592,6 +592,7 @@ const std::set<std::string_view> kLoaderAccepted044Keys = {
     "check_comp_id",
     "validate_sequence_numbers",
     "validate_inbound_messages",
+    "session_status_on_too_low_logout",  // 108 (D12): no QuickFIX key, so no kParity row
     "reset_seqnum_policy",
     "sending_time_precision",
     "app_backpressure",

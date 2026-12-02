@@ -1443,6 +1443,8 @@ T133's binaries.
   second arm); `Refusal108.SessionStatus1409_Fix44_Absent` — **control** (base: no 1409; teeth M-14 first arm); both over the
   manifest's rows, in T129's suite; and `Refusal108.SessionStatus1409_OtherLogouts_Absent` (the option on, FIXT.1.1: the resend gap
   deadline's Logout and the reply to a Logout at NextNumIn carry no 1409; C-7.2's last sentence) — **control** (base: no 1409).
+  T135 adds `Refusal108.SessionStatus1409_DoesNotFit_StillEnds` (the fit it computes; the spec's edge case) — **RED-first**
+  (base: the Logout fits and is written without 1409); committed with T133's pins.
   Every existing too-low-Logout cell (row 13's pins, the 107 cells of `tests/session/test_107_too_low_peer_logout.cpp`) is
   read as a pin with its assertions unmodified (SC-006).
 - [X] T131 [US5] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted` (a validating FIXT.1.1 session
@@ -1451,7 +1453,7 @@ T133's binaries.
 
 ### Re-pins (before the code)
 
-- [ ] T133 [US5] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The hits of T012's "FIXT11's 1409 values" sub-list (known positive
+- [X] T133 [US5] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The hits of T012's "FIXT11's 1409 values" sub-list (known positive
   `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row, whose code total moves), and the parity row in
   `tests/config/test_quickfix_parity_table.cpp` for the new key ("no QuickFIX key"). Each with its binary and filter.
 

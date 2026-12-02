@@ -6345,6 +6345,78 @@ TEST(Refusal108, SessionStatus1409_OtherLogouts_Absent) {
     }
 }
 
+// [RED-first] tasks.md T135 (the spec's edge case; contract C-7.1, C-7.2): 1409 is a fixed addition
+// to the frame, so CompIDs at which the too-low Logout fits its buffer without it can leave no room
+// with it. The Logout is then not sent and the session still ends, as a Logout that does not fit
+// does with the option off. The lengths are searched with the public builder, 1409's own length
+// added to the Text's, which the frame carries byte for byte.
+TEST(Refusal108, SessionStatus1409_DoesNotFit_StillEnds) {
+    constexpr std::size_t kBuffer = 256;  // refuse_logon_with_logout_'s
+    constexpr std::string_view k1409 = "1409=9\x01";
+    Version const& v = version_named("FIXT11");
+    constexpr seqnum_t kN = 5;
+    constexpr seqnum_t kM = 4;
+    std::string const text58 = too_low_58(kN, kM);
+    std::string const text = text58.substr(3, text58.size() - 4);
+    // The longest L for which the frame with `extra` more bytes fits, both CompIDs of length L.
+    auto const longest = [&](std::size_t extra) {
+        std::array<std::byte, kBuffer> buf{};
+        std::size_t last = 0;
+        for (std::size_t len = 1; len < kBuffer; ++len) {
+            auto const r = fixpp::session::build_logout(
+                buf, 1, std::string(len, 'S'), std::string(len, 'T'),
+                text + std::string(extra, 'x'), v.begin_string, "20240101-00:00:00.000");
+            if (!r) break;
+            last = len;
+        }
+        return last;
+    };
+    std::size_t const without = longest(0);
+    std::size_t const with = longest(k1409.size());
+    ASSERT_GT(with, 0U) << "setup";
+    ASSERT_GT(without, with) << "setup: no length fits without 1409 and not with it";
+    auto const run = [&](std::size_t len, fixpp::session::SessionConfig const& option,
+                         std::string const& want) {
+        SCOPED_TRACE("CompIDs of length " + std::to_string(len));
+        std::string const snd(len, 'S');
+        std::string const tgt(len, 'T');
+        auto s = version_scene(
+            v,
+            [&](fixpp::session::SessionConfig& cfg) {
+                adopt_option(cfg, option);
+                cfg.sender_comp_id = snd;
+                cfg.target_comp_id = tgt;
+            },
+            rg::Options{.role = fixpp::session::session_role::acceptor, .validate = true});
+        auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
+                                  s->session->open(), asio::use_future);
+        ASSERT_TRUE(s->pump_until([&] { return rg::Scene::ready(fut); }) && fut.get().has_value())
+            << "setup: open()";
+        fixpp::session::seqnum_manager_test_access::set_counters(
+            session_test_access::seqnum_mgr(*s->session), kN, 1);
+        (void)s->feed(vframe(v, *s, "A", kM,
+                             "98=0\x01"
+                             "108=30\x01"
+                             "1137=9\x01",
+                             tgt, snd));
+        EXPECT_EQ(s->state(), fsm_state::Disconnected) << rg::state_name(s->state());
+        EXPECT_EQ(s->next_in(), kN) << "NextNumIn";
+        if (want.empty()) {
+            EXPECT_TRUE(s->sent.empty()) << "frames written: " << s->written();
+            return;
+        }
+        ASSERT_EQ(s->sent.size(), 1U) << "frames written: " << s->written();
+        EXPECT_NE(s->sent.front().find("\x01"
+                                       "56=" +
+                                       tgt + "\x01" + want),
+                  std::string::npos)
+            << s->sent.front();
+    };
+    run(without, {}, text58);
+    run(without, option_on(), {});
+    run(with, option_on(), std::string{k1409} + text58);
+}
+
 // [RED-first] tasks.md T131 (User Story 5; contract C-7.5; FR-019): a validating FIXT.1.1 acceptor
 // accepts an inbound Logon whose SessionStatus(1409) is 9 or 10 (base: Reject 5 naming 1409).
 TEST(Refusal108, InboundLogon1409Is9_ValidatingFixt_Accepted) {
