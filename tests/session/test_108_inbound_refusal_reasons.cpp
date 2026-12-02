@@ -3192,7 +3192,7 @@ TEST_P(Refusal108OrderBeginString, Order_BeginStringBeforeValidation) {
 INSTANTIATE_TEST_SUITE_P(States, Refusal108OrderBeginString, ::testing::ValuesIn(kOrderCases),
                          order_case_name);
 
-// [RED-first] tasks.md T077 (S-R19; contract C-4.1; teeth M-27): a Logout at N with 8=FIXT.1.1,
+// [RED-first] tasks.md T077 (contract C-4.1; teeth M-27): a Logout at N with 8=FIXT.1.1,
 // reset_on_logout on, an Application registered: the BeginString Logout as the reply, Disconnected
 // at the frame with the mock clock not moved (no wait), NextNumIn N + 1 (a reset would read 1), no
 // fromAdmin for the Logout.
