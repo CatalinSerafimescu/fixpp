@@ -473,9 +473,28 @@ reach (`fixpp_engine_start` refuses a null clock, B-050-1).
 
 **Decision.** User Story 7's cell runs first on the base, in `tests/session/test_106_identity_first.cpp`, with a
 per-cell outbound seed replacing the `kOut` `static_assert`. If it reproduces (no frame, Disconnected), the
-acceptor's validate-first refusal branch in `on_inbound_not_connected_` hydrates (`ensure_hydrated_`) before its
-Reject, so the Reject is numbered from the store; the initiator twin is the control. If it is refuted, no production
-change, and #727 closes with the cell as evidence.
+acceptor's validate-first refusal branch in `on_inbound_not_connected_` takes the Reject's number from the store; the
+initiator twin is the control. If it is refuted, no production change, and #727 closes with the cell as evidence.
+
+**How it takes it (S-R64; supersedes this decision's first letter, a call of `ensure_hydrated_`).** Before the Reject, on
+a persistent store, when the numbers were not hydrated yet or `refresh_on_logon` is active (the gate of the arm's own
+`ensure_hydrated_` call, `bilateral_strict` excluded from the refresh), the branch reads the store's next outbound
+number alone and sets it in the manager (`SeqnumManager::set_next_outbound`). The manager's NextNumIn and `hydrated_` are
+unchanged. After the awaits it re-checks `logon_arm_superseded_`.
+- **Why not `ensure_hydrated_`**: it latches `hydrated_`, and a Reject that keeps the session in its arm is followed by
+  another Logon on the same Session, which must still decide for itself whether to take the store's NextNumIn (029
+  C2.4); with the latch, a corrected Logon that reaches Active on the base is refused.
+- **Why not hydrate at the minimum and restore the latch**: under a forced re-read it would overwrite a hydrated session's
+  NextNumIn, and it saves and restores a latch.
+- **`refresh_on_logon`**: the number is re-read at each connection. QuickFIX C++ refreshes in `Session::setResponder`, before
+  `next()` validates, so its Reject takes the store's number; QuickFIX/J's acceptor refreshes only in `nextLogon` and
+  `generateLogon`. C++ is the drop-in target. Condition: `hydrated_` is written by `ensure_hydrated_` alone, whose
+  success in this arm leads out of NotConnected, and no transition writes NotConnected (re-derive:
+  `git grep -nE 'hydrated_ = |fsm_state_ = |record_state_transition_\(' -- src/session include/fixpp/session`, each hit
+  read). While that holds, the first half of the gate is true at every validate-first Reject, so the read runs at each
+  one with or without the knob, and no cell can tell the gate's second half from its absence.
+- **A failed read** ends the arm Disconnected with the store's error, unless the arm was superseded, as
+  `ensure_hydrated_` does (029 C2.3).
 
 ## D15 — C ABI and Python (107 R4's precedent; §X.7)
 

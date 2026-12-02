@@ -48,8 +48,9 @@ refusal class answer with the reason FIX names, by construction, and delivers th
 9. **SessionStatus(1409) (D12; S-R5).** An off-by-default FIXT.1.1 option (C++ and TOML) puts 1409=9 on every too-low
    Logout; `FIXT11.xml` gains 1409 values 9 and 10.
 10. **#745 (D13).** `Session::open()` refuses a null effective clock with `clock_not_set`.
-11. **#727 (D14; S-R9).** The RED cell runs first; reproduced → the acceptor hydrates before its validate-first
-    Reject; refuted → closed with the cell.
+11. **#727 (D14; S-R9).** The RED cell runs first; reproduced → before its validate-first Reject
+    the acceptor reads the store's next outbound number alone and sets it in the manager (S-R64); refuted → closed with
+    the cell.
 12. **Surfaces (D15).** C-ABI 1.20, BREAKING, behaviour only (no symbol, no `fixpp_error_t`); Python unchanged in
     surface; W2 takes the next minor.
 

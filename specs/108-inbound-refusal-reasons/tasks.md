@@ -1395,12 +1395,31 @@ number; if it was refuted, no production change and the cell is #727's closing e
 - [X] T126 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-read `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` and its initiator twin at
   the head (`session_106_tests`, filtered): Phase 2's shape may have moved the Reject's fields on a table that drops them (C-1.5; S-R47),
   so the cell's field assertions follow C-1.3 where they must. Record whether the verdict of T018 still holds.
-- [ ] T127 [US7] **Only if reproduced**: `src/session/session.cpp`: in `on_inbound_not_connected_`, the acceptor's
-  validate-first refusal branch hydrates (`ensure_hydrated_`) before its Reject, so the Reject is numbered from the store
-  (34=8, store and manager then 9, NotConnected). **If refuted**: no edit; record "refuted, no production change" and the
-  cell's output in the evidence for #727's closing comment.
-- [ ] T128 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: both #727 cells GREEN (the initiator twin unmodified); `session_106_tests` unfiltered
-  GREEN. Commit `H13` (if code changed); `codegraph sync`.
+- [ ] T127a [US7] `tests/session/test_106_identity_first.cpp`, `tests/session/test_session_plaintext_roundtrip.cpp` (S-R64 (4); D14):
+  `IdentityFirst106.ValidateFirst_Acceptor_NextLogonResets_727` and `…_RefusedLogonResets_727` (a refused Logon, then a
+  valid one, one of the two carrying 141=Y at 1; expects Active with the store's and the manager's numbers equal) —
+  **RED-first** (base: #727, no frame); their `_OutOne` twins — **control** (the store's next outbound number is 1; teeth:
+  `hydrated_` latched for the Refused one, D14's first letter, `ensure_hydrated_`, for the Next one); and `LogonCloseDuringSuspension.AcceptorCloseDuringHydrateBuildsNoValidateFirstReject`
+  (close(graceful) posted from the store's outbound read, held until close() has begun; no Reject reaches toAdmin) —
+  **RED-first** (base: no read before the Reject, so close() is never posted and the case does not settle).
+- [ ] T127b [US7] `tests/session/test_106_identity_first.cpp` (S-R64 (2), (3), (4)):
+  `IdentityFirst106.ValidateFirst_Acceptor_RefreshOnLogon_SecondConnection_727` (a second connection of the same Session
+  whose store's next outbound number moved in between; each Reject takes the store's number) — **RED-first** (base: no
+  frame at the second connection); `IdentityFirst106.ValidateFirst_Acceptor_OutboundReadFails_727` (the store's error
+  returned, nothing written, no number changed, Disconnected) — **RED-first** (base: the Reject written, NotConnected).
+  Commit T127a and T127b (`C11e`); read them on `$B`; record.
+- [ ] T127 [US7] **Only if reproduced** (S-R64): `src/session/session.cpp`: in `on_inbound_not_connected_`, before the acceptor's
+  validate-first Reject, on a persistent store and under the gate of the arm's own `ensure_hydrated_` call, read the
+  store's next outbound number alone and set it in the manager; NextNumIn and `hydrated_` unchanged; re-check
+  `logon_arm_superseded_` after the awaits; a failed read ends the arm Disconnected with the store's error,
+  superseded-aware. The Reject is numbered from the store (34=8, store and manager then 9, NotConnected). **If
+  refuted**: no edit; record "refuted, no production change" and the cell's output in the evidence for #727's closing
+  comment.
+- [ ] T128 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: both #727 cells GREEN (the initiator twin unmodified), T127a's
+  and T127b's GREEN; `session_106_tests` and `session_plaintext_roundtrip_test` unfiltered GREEN, then T016's set. In `$M`,
+  S-R64 (4)'s mutants, each with its cells: no outbound read; no superseded re-check; the refresh half dropped (D14's
+  condition makes it equivalent: its survival is recorded, not counted); `hydrated_` latched. Commit `H13` (if code
+  changed); `codegraph sync`.
 
 ---
 
@@ -1941,7 +1960,7 @@ One build or ctest at a time throughout.
 | FR-018 | T129, T130 | T014, T134, T135 |
 | FR-019 | T131 | T136 |
 | FR-020 | T138 | T140, T141 |
-| FR-021 | T018, T126 | T127 |
+| FR-021 | T018, T126, T127a, T127b | T127 |
 | FR-022 | T017, T221, T011, T045, T046, T054a, T055, T064, T107, T099, T116, T117, T118, T119 | T220 |
 | FR-023 | — | T145a, T146, T147, T148 |
 | FR-024 | — | T143, T224 |
@@ -1954,7 +1973,7 @@ One build or ctest at a time throughout.
 | SC-005 | T022 | T009, T042, T153, T220 |
 | SC-006 | T130 | T135 |
 | SC-007 | T138 | T140, T141 |
-| SC-008 | T018, T126 | T127, T225 |
+| SC-008 | T018, T126, T127a, T127b | T127, T225 |
 | SC-009 | T017, T221 | T012, T220 |
 | SC-010 | T020 | T145, T158, T173 |
 
@@ -1987,7 +2006,7 @@ One build or ctest at a time throughout.
 | 25 | IN (reason) | T032, T039 |
 | 26 | IN (reason) | T032, T040 |
 | 28 | CONFORMS | T036 |
-| 30 | IN (conditional) | T018, T126, T127 |
+| 30 | IN (conditional) | T018, T126, T127a, T127b, T127 |
 | #745 | IN | T138, T141 |
 | FIXT11 1409 | IN | T131, T136, T202d |
 | S-R18 (FR-025) | IN | T112, T112a, T113, T113a, T114, T115, T115a, T121, T122, T123, T124 |
@@ -2058,7 +2077,7 @@ One build or ctest at a time throughout.
 | C-7 | T014, T129, T130, T131, T134, T135, T136 |
 | C-8.1 | T138, T141 |
 | C-8.2 | T144 |
-| C-8.3 | T018, T126, T127 |
+| C-8.3 | T018, T126, T127a, T127b, T127 |
 | C-9, C-9a | T011, T017, T221, T220 and the cell tasks above |
 
 ## Dependencies and execution order

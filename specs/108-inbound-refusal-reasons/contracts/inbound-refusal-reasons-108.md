@@ -235,8 +235,10 @@ reads true during the identity Logout's wait, where the session had ended; `fixp
 meets a session in that wait, where it met an ended one; the receive callback no longer gets a frame with an empty
 value; the send callback sees the new Rejects and identity Logouts. The freeze manifest `tools/capi_freeze.sha256`
 hashes the C headers' bytes, so the 1.20 clauses in `version.h` and `session.h` change it.
-C-8.3. #727: the acceptor's validate-first Reject is numbered from the store's next outbound number, if the RED cell
-reproduces (else no change).
+C-8.3. #727 (S-R64): the acceptor's validate-first Reject is numbered from the store's next outbound number, if the RED
+cell reproduces (else no change). On a persistent store the number is read alone, before the Reject, and at each
+connection; NextNumIn and the next Logon's own hydration are unchanged. A failed read writes nothing and ends the arm
+Disconnected with the store's error; a close() or stop begun during the read leaves the Reject unwritten.
 C-8.4. The inbound Reject's record goes through the session logger at every occurrence (spec D-9), its format string
 registered, its arguments within the record's `k_max_args`: 45, 371 and 373 as numbers when present and numeric (every byte a
 digit and the value within 64 bits; S-R54), as an empty inline string when absent and as their first 15 bytes inline
@@ -341,6 +343,11 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | 28 | CONFORMS | `ApplicationBusinessReject.FromAppReject_EmitsBusinessMessageReject_NotSessionReject` (`tests/session/test_application_business_reject.cpp`) | pin |
 | 30 | IN (conditional) | `IdentityFirst106.ValidateFirst_Acceptor_NumbersFromStore_727` (`tests/session/test_106_identity_first.cpp`) | RED-first if #727 reproduces; GREEN on the base refutes it (S-R9) |
 | | | its initiator twin | control (base: numbered from the store) |
+| | | `IdentityFirst106.ValidateFirst_Acceptor_NextLogonResets_727` and `…_RefusedLogonResets_727` (a refused Logon leaves the next Logon its own reading of the store's numbers, 029 C2.4) | RED-first (base: #727, no frame) |
+| | | their `_OutOne` twins (the store's next outbound number is 1) | control (teeth: `hydrated_` latched by the branch for the Refused one; D14's first letter, `ensure_hydrated_`, for the Next one) |
+| | | `IdentityFirst106.ValidateFirst_Acceptor_RefreshOnLogon_SecondConnection_727` | RED-first (base: no frame at the second connection) |
+| | | `IdentityFirst106.ValidateFirst_Acceptor_OutboundReadFails_727` | RED-first (base: no read, the Reject written, NotConnected) |
+| | | `LogonCloseDuringSuspension.AcceptorCloseDuringHydrateBuildsNoValidateFirstReject` (`tests/session/test_session_plaintext_roundtrip.cpp`) | RED-first (base: no read before the Reject, so close() is never posted) |
 | #745 | IN | `Refusal108.Open_NullClock_ClockNotSet` | RED-first (base: open succeeds) |
 | | | `Refusal108.Open_ClockOverrideOnly_Succeeds` | control (base: succeeds; teeth M-15's second arm) |
 | FIXT11 1409 | IN | `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted` | RED-first (base: Reject 5) |
