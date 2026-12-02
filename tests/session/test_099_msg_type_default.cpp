@@ -1207,8 +1207,9 @@ void insert_between(std::string& text, const std::string& before, const std::str
 }
 
 // The vendored FIXT11.xml is the frozen QuickFIX C++ copy plus exactly these lines, at E-10's
-// placement: the group last in Logon, 384 and 385 after 383, 1410 directly before 1409.
-TEST(W25Dictionary, VendoredFixt11IsTheFrozenCopyPlusTheGroupAndThreeFields) {
+// placement: the group last in Logon, 384 and 385 after 383, 1410 directly before 1409; and 108
+// FR-019's: 1409's values 9 and 10 after its 8 (dictionaries/README.md's two exceptions).
+TEST(W25Dictionary, VendoredFixt11IsTheFrozenCopyPlusItsTwoExceptions) {
     std::string expected = read_text(std::filesystem::path{FIXPP_TEST_SOURCE_DIR} /
                                      "tests/fuzz/corpus/dict_xml_loader/"
                                      "seed_fixt11_real_dictionary.xml");
@@ -1236,6 +1237,11 @@ TEST(W25Dictionary, VendoredFixt11IsTheFrozenCopyPlusTheGroupAndThreeFields) {
                    "  <field number='1408' name='DefaultCstmApplVerID' type='STRING' />\n",
                    "  <field number='1409'",
                    "  <field number='1410' name='DefaultVerIndicator' type='BOOLEAN' />\n");
+    insert_between(expected, "   <value enum='8' description='PASSWORD_EXPIRED' />\n",
+                   "  </field>\n </fields>",
+                   "   <value enum='9' description='RECEIVED_MSG_SEQ_NUM_TOO_LOW' />\n"
+                   "   <value enum='10' "
+                   "description='RECEIVED_NEXT_EXPECTED_MSG_SEQ_NUM_TOO_HIGH' />\n");
     EXPECT_EQ(actual, expected);
 }
 
