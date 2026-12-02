@@ -296,7 +296,9 @@ std::vector<std::byte> vframe(Version const& v, rg::Scene const& s, std::string_
 //     RefTagID 55) and its format failure (BeginSeqNo(7)=X on a ResendRequest: reason 6, RefTagID
 //     7);
 //   - Phase 6 (T061): an inbound Reject its Application's fromAdmin vetoes with an error the reason
-//     map does not name (reason 99, RefMsgType 3, no RefTagID, no site Text).
+//     map does not name (reason 99, RefMsgType 3, no RefTagID, no site Text);
+//   - Phase 7 (T070): an in-sequence GapFill its Application's fromAdmin vetoes the same way
+//     (reason 99, RefMsgType 4, no RefTagID, no site Text).
 enum class KindMode : std::uint8_t {
     gate,
     refuse,
@@ -305,7 +307,8 @@ enum class KindMode : std::uint8_t {
     unsupported_type,
     gate_empty,
     gate_format,
-    veto_reject
+    veto_reject,
+    veto_gap_fill
 };
 struct RejectKind {
     const char* name;
@@ -355,11 +358,12 @@ const RejectKind kGateFormat{"gate_format",
                              "Incorrect data format for value",
                              KindMode::gate_format};
 const RejectKind kVetoReject99{"veto_reject_99", 99, 0, "3", "", "Other", KindMode::veto_reject};
+const RejectKind kVetoGapFill99{"veto_gap_fill_99", 99, 0, "4", "", "Other", KindMode::veto_gap_fill};
 // The kinds a tree may write no reply for last (the unsupported kind, then the later phases'): their
 // reply-count ASSERT ends the loop, so every kind before them is still read.
 const RejectKind* const kKinds[] = {&kGateEnum,    &kOrder,      &kVeto99,
                                     &kUndefined11, &kGateEmpty,  &kGateFormat,
-                                    &kUnsupported, &kVetoReject99};
+                                    &kUnsupported, &kVetoReject99, &kVetoGapFill99};
 
 // fromAdmin rejects frames of one MsgType with one error and accepts every other.
 class VetoApp final : public rg::GapApp {
@@ -394,6 +398,11 @@ std::unique_ptr<rg::Scene> kind_scene(
                                  rg::Options{.validate = true,
                                              .app = std::make_shared<VetoApp>(
                                                  "3", fixpp::core::error::app_do_not_send)});
+        case KindMode::veto_gap_fill:
+            return version_scene(v, tweak,
+                                 rg::Options{.validate = true,
+                                             .app = std::make_shared<VetoApp>(
+                                                 "4", fixpp::core::error::app_do_not_send)});
         case KindMode::undefined_type:
         case KindMode::unsupported_type:
             return version_scene(
@@ -433,6 +442,8 @@ std::vector<std::byte> kind_frame(RejectKind const& k, Version const& v, rg::Sce
                           "16=0\x01");
         case KindMode::veto_reject:
             return vframe(v, s, "3", n, "45=1\x01");
+        case KindMode::veto_gap_fill:
+            return vframe(v, s, "4", n, "123=Y\x01" "36=" + std::to_string(n + 5) + "\x01");
         case KindMode::unsupported_type:
             break;
     }
@@ -2910,3 +2921,81 @@ INSTANTIATE_TEST_SUITE_P(Rows, Refusal108Stale52, ::testing::ValuesIn(kStale52Ro
                          [](::testing::TestParamInfo<Stale52Row> const& i) {
                              return std::string{i.param.name};
                          });
+
+// ── Phase 7 (tasks.md T070): the GapFill reaches fromAdmin ──────────────────────────────────────
+//
+// The precedence rig's validating session (FIX.4.2, stock dictionary), sequence validation on.
+
+namespace {
+
+// fromAdmin counts the SequenceReset(35=4) frames it sees and vetoes them with veto when set.
+class GapFillProbe final : public rg::GapApp {
+public:
+    int gap_fills = 0;
+    std::optional<fixpp::core::error> veto;
+
+    fixpp::core::expected_t<void> fromAdmin(
+        const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+        const fixpp::session::SessionId& /*id*/) override {
+        if (msg.msg_type() != "4") return {};
+        ++gap_fills;
+        if (veto) return std::unexpected(*veto);
+        return {};
+    }
+};
+
+}  // namespace
+
+// [RED-first] tasks.md T070 (User Story 4 scenario 1; contract C-3.4): an in-sequence GapFill at N
+// with NewSeqNo N + 5: fromAdmin once, NextNumIn N + 5, nothing written, Active.
+TEST(Refusal108, GapFill_FromAdminOnce) {
+    auto app = std::make_shared<GapFillProbe>();
+    auto s = prec_active({.app = app});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "4", n,
+                              "123=Y\x01"
+                              "36=" +
+                                  std::to_string(n + 5) + "\x01"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(app->gap_fills, 1) << "fromAdmin for the GapFill";
+    EXPECT_EQ(s->next_in(), n + 5) << "NewSeqNo not applied";
+    EXPECT_EQ(s->sent.size(), mark) << "the GapFill drew " << s->written(mark);
+    EXPECT_EQ(s->state(), fsm_state::Active);
+}
+
+// [RED-first] tasks.md T070 (User Story 4 scenario 2; contract C-3.4): a gap open from N (fixpp's
+// ResendRequest outstanding); the GapFill at N that would close it (NewSeqNo past the gap's far
+// end), vetoed with wire_field_value_out_of_range: one Reject 45=N, 372=4, 373=5, no 371; NewSeqNo
+// not applied; NextNumIn N + 1 persisted; the resend still outstanding; Active.
+TEST(Refusal108, GapFillVeto_NewSeqNoNotApplied) {
+    auto app = std::make_shared<GapFillProbe>();
+    app->veto = fixpp::core::error::wire_field_value_out_of_range;
+    auto s = prec_active({.app = app, .recording_store = true});
+    ASSERT_TRUE(s);
+    rg::Gap const g = prec_gap(*s);
+    ASSERT_NE(g.n, 0U);
+    seqnum_t const far = g.n + rg::kGapWidth + 1;
+    s->log->arm();
+    auto const at = s->log->mark();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "4", g.n,
+                              "123=Y\x01"
+                              "36=" +
+                                  std::to_string(far) + "\x01"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(app->gap_fills, 1) << "fromAdmin for the GapFill";
+    auto const rejects = s->of_type("3", mark);
+    ASSERT_EQ(rejects.size(), 1U) << "the veto drew " << s->written(mark);
+    EXPECT_EQ(s->sent.size() - mark, 1U) << "the veto drew " << s->written(mark);
+    std::string const& rj = rejects.front();
+    EXPECT_EQ(rg::field(rj, 45), std::to_string(g.n)) << "RefSeqNum(45): " << rj;
+    EXPECT_EQ(rg::field(rj, 372), "4") << "RefMsgType(372): " << rj;
+    EXPECT_EQ(rg::field(rj, 373), "5") << "SessionRejectReason(373): " << rj;
+    EXPECT_FALSE(has_field(rj, 371)) << "RefTagID(371): " << rj;
+    EXPECT_EQ(s->next_in(), g.n + 1) << "NewSeqNo applied, or the +1 not taken";
+    EXPECT_TRUE(advance_persisted(*s, at));
+    EXPECT_TRUE(s->resend_outstanding()) << "the resend state changed";
+    EXPECT_EQ(s->state(), fsm_state::Active);
+}
