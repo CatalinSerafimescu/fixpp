@@ -908,25 +908,43 @@ TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
 // Engine::stop() started as soon as the ending is recorded, racing its close: the stop returns
 // and the peer reads EOF.
 // 108 (B106, #738) FR-010 answers a wrong BeginString in Active with a Logout, so the stimulus is a
-// MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a).
+// MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a). 108 tasks.md T087c: the
+// stop is started from onLogout, which the ending's Disconnected edge calls inside the frame, so it
+// is in flight before the pump has taken the ending's latch and closed the connection; the cell
+// reads that the connection was still open there. A stimulus that ends no session at the frame
+// never calls onLogout, and the cell then fails on "the stop never began".
 TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
+    struct StopRun {
+        int began = 0;
+        bool open_at_begin = false;
+        bool returned = false;
+    };
     Cell c;
+    auto const run = std::make_shared<StopRun>();
+    c.app->on_logout_hook = [run, &c] {
+        if (++run->began != 1) return;
+        run->open_at_begin = !c.rig.peer.read_ended;
+        asio::co_spawn(
+            c.rig.ioc,
+            [run, engine = c.rig.engine.get()]() -> asio::awaitable<void> {
+                co_await engine->stop();
+                run->returned = true;
+            },
+            asio::detached);
+    };
     bool const active = c.start_active(c.cfg(GetParam()));
     bool eof = false;
-    bool stopped = false;
     if (active) {
         c.rig.peer.send(c.rig.heartbeat(0));
-        (void)c.rig.run_until([&] { return c.rig.state() == fsm_state::Disconnected; });
-        auto fut = asio::co_spawn(c.rig.ioc, c.rig.engine->stop(), asio::use_future);
         eof = c.eof_at_once("EngineStopRacesEndingClose");
-        stopped = fixpp::test_support::pump_until_ready(c.rig.ioc, fut, kWallCap,
-                                                        "EngineStopRacesEndingClose");
-        if (stopped) fut.get();
+        (void)c.rig.run_until([&] { return run->returned; }, kWallCap);
     }
-    if (!stopped) c.rig.stop();
+    if (!run->returned) c.rig.stop();
     EXPECT_TRUE(active) << "setup";
+    EXPECT_EQ(run->began, 1) << "the stop never began at the ending (onLogout calls)";
+    EXPECT_TRUE(run->open_at_begin) << "the connection was already closed when the stop began";
+    EXPECT_TRUE(run->returned) << "Engine::stop() did not return";
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF";
-    EXPECT_TRUE(stopped) << "Engine::stop() did not return";
 }
 
 // [guard: the latch's lifecycle term deleted] a graceful close() in Active: its Logout, the

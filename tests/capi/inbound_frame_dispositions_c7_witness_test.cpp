@@ -40,6 +40,7 @@
 #include <thread>
 
 #include "fix/c_api/session.h"
+#include "fixpp/session/session_config.hpp"
 #include "inbound_frame_dispositions_capi_support.hpp"
 
 using namespace std::chrono_literals;
@@ -1037,3 +1038,35 @@ TEST(CapiC7Witness, Row5_AnInitiatorWhoseLogonReplyWasRefusedIsClosedAtTheRefusa
 }
 
 }  // namespace
+
+// ── 108 tasks.md T087e: a wrong BeginString in Active, seen through the C ABI ─────────────────
+
+// [RED-first] 108 tasks.md T087e (contract C-4.1): a NewOrderSingle at 2 whose BeginString(8) is
+// FIXT.1.1, a defined identifier, on the FIX.4.4 session. The peer reads the identity Logout, whose
+// Text names the received and the expected BeginString; the session is still established after it
+// (the ending wait); the receive callback did not see the order; then the session closes the
+// connection at the wait's bound. The C ABI sets no logout_disconnect_timeout_ms, so the bound is
+// SessionConfig's default and every wait below is derived from it.
+TEST(Capi108, InRangeBeginStringMismatch_IdentityLogoutWhileEstablished) {
+    std::chrono::milliseconds const bound{fixpp::session::SessionConfig{}.logout_disconnect_timeout_ms};
+    RawAcceptor peer;
+    CInitiator c{peer.port(), kHeartBtIntSeconds};
+    ASSERT_TRUE(establish(c, peer, kHeartBtIntSeconds)) << "setup";
+    std::string const body = "35=D\x01" + peer_header(2) + order_fields("ROWBS");
+    ASSERT_TRUE(peer.write(frame_raw("FIXT.1.1", std::to_string(body.size()), body)));
+    auto const logout = peer.read_until(
+        [](std::string const& f) { return RawAcceptor::has_field(f, "35=5"); }, bound);
+    bool const established = c.established();
+    EXPECT_TRUE(logout.has_value()) << "no Logout answered the wrong BeginString";
+    if (logout) {
+        EXPECT_TRUE(RawAcceptor::has_field(
+            *logout, "58=Incorrect BeginString: received FIXT.1.1, expected FIX.4.4"))
+            << *logout;
+    }
+    EXPECT_TRUE(established) << "fixpp_session_is_established after the identity Logout";
+    EXPECT_TRUE(peer.wait_eof(std::chrono::steady_clock::now() + 2 * bound))
+        << "the connection was not closed at the wait's bound";
+    EXPECT_FALSE(c.rec.received_id("ROWBS")) << "the receive callback saw the order";
+    peer.disconnect();
+    EXPECT_EQ(c.drain_then_close(), FIXPP_ERR_OK) << "fixpp_session_close";
+}

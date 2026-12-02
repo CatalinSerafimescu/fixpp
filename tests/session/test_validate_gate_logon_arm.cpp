@@ -72,6 +72,7 @@
 #include "support/close_before_destroy.hpp"
 #include "support/minimal_security_profile.hpp"
 #include "support/pump_until_ready.hpp"
+#include "support/session_test_access.hpp"
 #include "support/transport_double.hpp"
 #include "support/validation_test_dictionary.hpp"
 
@@ -513,9 +514,10 @@ TEST(ValidateGateLogonArm, Row_Ciii_PresentMalformed52_LogonSent_LogoutOnly) {
 // Even with validation enabled, an inbound Reject(35=3) that violates the dict
 // must NOT produce a validate-first Reject back — the no-reject-loop exemption
 // (FR-004) is preserved. 108 (B65) FR-009 supersedes that exemption: an inbound Reject in
-// Active is validated like any frame, so this one draws one Reject, and the session stays
-// Active. The validation test dictionary defines the Reject (108 T069a), so the gate judges
-// this one's fields: Price(44) is not defined for MsgType 3.
+// Active is validated like any frame. The validation test dictionary defines the Reject
+// (108 T069a), and this one is valid on it (108 T087b): RefSeqNum(45) present, no field the
+// dictionary does not define for MsgType 3, SendingTime(52) at the fixture's clock. It draws
+// nothing, is consumed, and the session stays Active.
 TEST(ValidateGateLogonArm, Row_F_InboundReject_ValidatedLikeAnyFrame) {
     LogonArmFixture fix;
     auto cfg = fix.make_cfg_with_validation();
@@ -541,6 +543,79 @@ TEST(ValidateGateLogonArm, Row_F_InboundReject_ValidatedLikeAnyFrame) {
             fix.ioc, *fix.clock, "Row_F_InboundReject_ValidatedLikeAnyFrame/logon-ack");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
                       << "Row_F_InboundReject_ValidatedLikeAnyFrame/logon-ack";
+        return;
+    }
+    ASSERT_TRUE(fut2.get().has_value());
+    ASSERT_EQ(sess.state(), fsm_state::Active);
+
+    // Feed a valid Reject(35=3) at 2.
+    std::string body;
+    body += "35=3\x01";
+    body += "34=2\x01";
+    body += "49=TW\x01";
+    body += "52=20240101-00:00:00.000\x01";
+    body += "56=ISLD\x01";
+    body += "45=1\x01";
+
+    std::string hdr;
+    hdr += "8=FIX.4.2\x01";
+    hdr += "9=" + std::to_string(body.size()) + "\x01";
+    std::string full = hdr + body;
+    unsigned int cs = 0;
+    for (unsigned char c : full) cs += c;
+    cs &= 0xFFU;
+    char csbuf[4];
+    snprintf(csbuf, sizeof(csbuf), "%03u", cs);
+    full += "10=" + std::string(csbuf) + "\x01";
+    std::vector<std::byte> reject_frame;
+    for (char c : full) reject_frame.push_back(static_cast<std::byte>(c));
+
+    fix.transport.reset();
+    auto fut3 = asio::co_spawn(fix.ioc, sess.on_inbound_frame(reject_frame), asio::use_future);
+    if (!fixpp::test_support::run_window_then_ready(fix.ioc, fut3, 200ms)) {
+        fixpp::test_support::cancel_and_drain_or_report(
+            fix.ioc, *fix.clock, "Row_F_InboundReject_ValidatedLikeAnyFrame/reject-frame");
+        ADD_FAILURE() << fixpp::test_support::kWindowMiss
+                      << "Row_F_InboundReject_ValidatedLikeAnyFrame/reject-frame";
+        return;
+    }
+    (void)fut3.get();
+
+    EXPECT_TRUE(fix.transport.sent_frames().empty())
+        << "Row(f): a valid inbound Reject draws nothing (108 FR-009)";
+    EXPECT_EQ(session_test_access::seqnum_mgr(sess).next_inbound_unsafe(), 3U)
+        << "Row(f): the inbound Reject was not consumed";
+    EXPECT_EQ(sess.state(), fsm_state::Active);
+}
+
+// Row (f), the dictionary's answer (108 T087b): a Reject without RefSeqNum(45) and with Price(44),
+// which the validation test dictionary does not define for MsgType 3, draws one Reject from the
+// validate gate. The per-field walk answers 44 first (reason 2); the session stays Active.
+TEST(ValidateGateLogonArm, Row_F_InvalidInboundReject_Reject2Naming44) {
+    LogonArmFixture fix;
+    auto cfg = fix.make_cfg_with_validation();
+    Session sess{fix.engine, cfg};
+    fixpp::test_support::close_before_destroy const closer{sess, fix.ioc};
+
+    // Open to Active.
+    auto fut = asio::co_spawn(fix.ioc, sess.open(), asio::use_future);
+    if (!fixpp::test_support::run_window_then_ready(fix.ioc, fut, 200ms)) {
+        fixpp::test_support::cancel_and_drain_or_report(
+            fix.ioc, *fix.clock, "Row_F_InvalidInboundReject_Reject2Naming44/open");
+        ADD_FAILURE() << fixpp::test_support::kWindowMiss
+                      << "Row_F_InvalidInboundReject_Reject2Naming44/open";
+        return;
+    }
+    ASSERT_TRUE(fut.get().has_value());
+
+    auto logon_ack = make_valid_logon("FIX.4.2", 1, "TW", "ISLD");
+    fix.transport.reset();
+    auto fut2 = asio::co_spawn(fix.ioc, sess.on_inbound_frame(logon_ack), asio::use_future);
+    if (!fixpp::test_support::run_window_then_ready(fix.ioc, fut2, 200ms)) {
+        fixpp::test_support::cancel_and_drain_or_report(
+            fix.ioc, *fix.clock, "Row_F_InvalidInboundReject_Reject2Naming44/logon-ack");
+        ADD_FAILURE() << fixpp::test_support::kWindowMiss
+                      << "Row_F_InvalidInboundReject_Reject2Naming44/logon-ack";
         return;
     }
     ASSERT_TRUE(fut2.get().has_value());
@@ -572,9 +647,9 @@ TEST(ValidateGateLogonArm, Row_F_InboundReject_ValidatedLikeAnyFrame) {
     auto fut3 = asio::co_spawn(fix.ioc, sess.on_inbound_frame(reject_frame), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, fut3, 200ms)) {
         fixpp::test_support::cancel_and_drain_or_report(
-            fix.ioc, *fix.clock, "Row_F_InboundReject_ValidatedLikeAnyFrame/reject-frame");
+            fix.ioc, *fix.clock, "Row_F_InvalidInboundReject_Reject2Naming44/reject-frame");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
-                      << "Row_F_InboundReject_ValidatedLikeAnyFrame/reject-frame";
+                      << "Row_F_InvalidInboundReject_Reject2Naming44/reject-frame";
         return;
     }
     (void)fut3.get();

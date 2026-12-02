@@ -3235,3 +3235,56 @@ TEST_P(Refusal108OrderSendingTime, Order_SendingTimeBeforeCompId) {
 
 INSTANTIATE_TEST_SUITE_P(States, Refusal108OrderSendingTime, ::testing::ValuesIn(kOrderCases),
                          order_case_name);
+
+// ── tasks.md T087d: C-4.1's advance whatever MsgSeqNum(34) and MsgType(35) say ─────────────────
+
+namespace {
+
+struct AdvanceCase {
+    const char* name;
+    const char* msg_type;
+    int offset;  // the frame's 34 is N + offset
+    bool new_seq_no;
+};
+const AdvanceCase kAdvanceCases[] = {{"SequenceResetAtN", "4", 0, true},
+                                     {"HeartbeatAboveN", "0", 5, false},
+                                     {"HeartbeatBelowN", "0", -1, false}};
+std::string advance_case_name(::testing::TestParamInfo<AdvanceCase> const& i) {
+    return i.param.name;
+}
+void PrintTo(AdvanceCase const& c, std::ostream* os) { *os << c.name; }
+
+class Refusal108Tc2iAdvance : public ::testing::TestWithParam<AdvanceCase> {};
+
+}  // namespace
+
+// [RED-first] tasks.md T087d (contract C-4.1; teeth M-10): an Active FIX.4.4 session and a frame
+// with 8=FIXT.1.1: a Reset-mode SequenceReset at N, a Heartbeat at N + 5, a Heartbeat at N - 1. Each
+// draws the BeginString Logout alone and NextNumIn N + 1, persisted, with the wait armed (Active).
+// consume_rejected_seqnum_'s rule keeps N for the SequenceReset, and check_inbound of the frame's 34
+// keeps N for the two Heartbeats, so either reading of step 1 in place of C-4.1's fails here.
+TEST_P(Refusal108Tc2iAdvance, Tc2i_BeginStringMismatch_AdvancesWhatever34And35) {
+    AdvanceCase const& c = GetParam();
+    Version const& v = version_named("FIX44");
+    auto s = version_scene(
+        v, {},
+        rg::Options{.validate = true, .recording_store = true, .recording_store_persistent = true});
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    seqnum_t const n = s->next_in();
+    s->log->arm();
+    auto const at = s->log->mark();
+    auto const mark = s->sent.size();
+    auto const seq = static_cast<std::uint32_t>(static_cast<std::int64_t>(n) + c.offset);
+    std::string const extra =
+        c.new_seq_no ? "36=" + std::to_string(n + 10) + "\x01" : std::string{};
+    auto const r = s->feed(vframe(wrong_begin_string(v), *s, c.msg_type, seq, extra));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(only_identity_logout(*s, mark,
+                                     "Incorrect BeginString: received FIXT.1.1, expected FIX.4.4"));
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_TRUE(advance_persisted(*s, at));
+    EXPECT_EQ(s->state(), fsm_state::Active) << "the wait was not armed";
+}
+
+INSTANTIATE_TEST_SUITE_P(Frames, Refusal108Tc2iAdvance, ::testing::ValuesIn(kAdvanceCases),
+                         advance_case_name);
