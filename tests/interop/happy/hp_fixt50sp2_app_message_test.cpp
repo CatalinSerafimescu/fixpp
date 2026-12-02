@@ -172,8 +172,10 @@ bool peer_readback_landed(std::string const& cp_path, std::string const& msg_typ
 
 // Every Reject(35=3) or BusinessMessageReject(35=j) the peer sent, read from its transcript: both
 // counterparties write each outbound admin and application frame there as `OUT <MsgType> <frame>`
-// before sending it. Read there, not in fromAdmin: fixpp's session accepts an inbound Reject
-// without dispatching it to fromAdmin (Session's I-5 rule, src/session/session.cpp).
+// before sending it. Read there, not in fromAdmin. 108 (B65) FR-008 supersedes the reason this
+// comment gave ("fixpp's session accepts an inbound Reject without dispatching it to fromAdmin"):
+// an in-sequence inbound Reject in Active now reaches fromAdmin; the transcript is still where
+// both counterparties' Rejects are read.
 std::vector<std::string> peer_rejects_in(std::string const& transcript_path) {
     std::vector<std::string> out;
     std::ifstream f(transcript_path, std::ios::binary);

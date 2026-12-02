@@ -7516,7 +7516,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_gap_fi
     // validation-off branch above. A veto writes the Reject (45 = the GapFill's 34, 372=4, the
     // veto's mapped reason) and returns: NewSeqNo not applied, the resend state untouched, and
     // NextNumIn left at the +1 persisted above, where QuickFIX C++ leaves it at the GapFill's own
-    // number (a recorded departure).
+    // number (research D9's departure).
     if (engine_.application != nullptr) {
         auto cb_r = parse_and_dispatch_(
             frame, inbound_parse_buffer, route,
