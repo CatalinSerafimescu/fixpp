@@ -383,6 +383,17 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_get_msg_type(const fixpp_msg_t* msg,
  * a group", FIXPP_ERR_TAG_NOT_FOUND for "absent", and
  * FIXPP_ERR_WIRE_LIMIT_EXCEEDED for "could not complete", which includes a
  * cursor shell that does not fit (in 1.14 an escaping exception).
+ * BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#667, #665). Changes from 1.19:
+ *   - nested, rows 2 and 5: a nested sub-table is built under the root message's
+ *     Config, its caps included. A nested read that the default Config admitted
+ *     and the root's caps do not now answers row 2, FIXPP_ERR_WIRE_LIMIT_EXCEEDED,
+ *     where it answered FIXPP_ERR_OK; one that exceeded the default caps within
+ *     the root's now answers row 5 with its instances, where it answered row 2;
+ *   - both, row 5 (custom dictionaries only): a count tag a declared message
+ *     reaches under two parents, or at two paths with different definitions, is
+ *     split at each occurrence's own definition, where
+ *     instances read through one shared context entry could merge or mis-split.
+ * Migration from 1.19: no code change.
  */
 
 /** Obtain the group cursor and instance count for group_tag (the NoXxx count field).

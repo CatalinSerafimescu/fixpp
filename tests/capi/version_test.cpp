@@ -28,12 +28,12 @@ TEST(CapiVersion, CApiVersionMatchesPatchMacro) {
 // downgrade stays coherent: a reset would place the version below the
 // introducing_minor of already-published codes. Every later C-ABI change bumps
 // MINOR ([const §X.7]); what each minor changed is recorded in version.h.
-// 106-logon-guards-write-bounds: C-ABI 1.19, BREAKING, behaviour only (research D7; contract
-// C-6).
-TEST(CapiVersion, CApiVersionIsExactly_1_19_0) {
+// W2 (fixpp#665-#668, #685, #686, #736): C-ABI 1.20, BREAKING, behaviour only (design note
+// .specify/665-736-group-context.md §8; the minor is the next one after origin/main's, R-W2-33).
+TEST(CapiVersion, CApiVersionIsExactly_1_20_0) {
     fixpp_version_t v = fixpp_version();
     EXPECT_EQ(v.major, uint16_t{1});
-    EXPECT_EQ(v.minor, uint16_t{19});
+    EXPECT_EQ(v.minor, uint16_t{20});
     EXPECT_EQ(v.patch, uint16_t{0});
 }
 
@@ -46,7 +46,7 @@ TEST(CapiVersion, CompositeMacroValue) {
     // Exact numeric value of the version CApiVersionIsExactly_* pins
     // The `| 0U` spells out the PATCH term of the (MAJOR<<16)|(MINOR<<8)|PATCH encoding.
     // cppcheck-suppress badBitmaskCheck
-    EXPECT_EQ(static_cast<uint32_t>(FIXPP_C_ABI_VERSION), uint32_t{(1U << 16U) | (19U << 8U) | 0U});
+    EXPECT_EQ(static_cast<uint32_t>(FIXPP_C_ABI_VERSION), uint32_t{(1U << 16U) | (20U << 8U) | 0U});
 }
 
 // ── Library version accessors ─────────────────────────────────────────────────

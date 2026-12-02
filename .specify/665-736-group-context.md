@@ -1919,6 +1919,8 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | `alloc_guard_validate_gate`'s new frames | pin (item 11's root-scalar probe mutant) | P10a's fix | — |
 | R-W2-35 (2)'s `W2ValidatorGroupRegistration.Forwarder_ConsumeGroup_PreW2SignatureWalksTheResolverDefinition` (the public `consume_group` with the pre-W2 signature, on item 3's hand-built occurrence record) | new-API (the mutant that forwards to the base walk) | the forwarders' commit (its base lacks the overload: a compile failure there is not a RED) | — |
 | R-W2-35 (2)'s `W2ValidatorGroupRegistration.Forwarder_ValidateGroupLevel_PreW2SignatureRunsTheRootScanner` (the public `validate_group_level` with the pre-W2 signature: the count not met on the same record reports its delimiter; a context-only count tag at an unregistered root is refused, step 4) | new-API (the mutant whose forwarder returns `end` without walking) | the forwarders' commit (as the row above) | — |
+| P11's C-ABI pin `CapiVersion.CApiVersionIsExactly_1_20_0` and `CapiVersion.CompositeMacroValue`'s literal (re-pinned from 1.19.0; the minor is the next one after origin/main's, R-W2-33) | RED | P11's version commit | — |
+| R-W2-33 (2)'s wording: the message needles of the eight §4.5 delimiter-collision cells (`LoaderDisposition.W2DelimiterCollisionWith*`, `W2SectionDelimiterCollisionWith*`) re-pinned to "an enclosing group N's delimiter" and the closing clause naming every enclosing group | RED | P11's wording commit | — |
 
 Not cells, so not in the ledger: §2.6 items 8 and 9.5, §1.5 item 7, §4.5 item 6 and every other mutation arm (Gate B
 evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed verdicts); §2.6 item 11 and §3.5 item 4

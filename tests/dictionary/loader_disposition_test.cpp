@@ -2134,8 +2134,8 @@ TEST(LoaderDisposition, W2SectionRequiredSetEmptyUnderOptionalReferenceOrchestra
 // R-W2-31 item 2, B: one group reached twice at a section key with equal presence gives one
 // required set, so it loads.
 TEST(LoaderDisposition, W2SectionGroupTwiceEqualPresenceLoadsOrchestra) {
-    auto const tv = load_table<fixpp::dict::OrchestraLoader>(
-        w2_section_group_twice_equal_presence_orchestra());
+    auto const tv =
+        load_table<fixpp::dict::OrchestraLoader>(w2_section_group_twice_equal_presence_orchestra());
     ASSERT_TRUE(tv.has_value());
     auto const* rec = section_record_at_root(*tv, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
@@ -2243,7 +2243,8 @@ constexpr std::string_view kW2ReplayXmlFields =
 
 // The XML 6e cells: the section record at ([], 600) and M's capture of the same header group.
 void expect_replayed_required_xml(bool optional_first) {
-    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_replay_component_twice_xml(optional_first));
+    auto const tv =
+        load_table<fixpp::dict::XmlLoader>(w2_replay_component_twice_xml(optional_first));
     ASSERT_TRUE(tv.has_value());
     auto const* rec = section_record_at_root(*tv, 600);
     ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
@@ -2256,8 +2257,8 @@ void expect_replayed_required_xml(bool optional_first) {
 }
 
 void expect_replayed_required_orchestra(bool optional_first) {
-    auto const tv =
-        load_table<fixpp::dict::OrchestraLoader>(w2_replay_component_twice_orchestra(optional_first));
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(
+        w2_replay_component_twice_orchestra(optional_first));
     ASSERT_TRUE(tv.has_value());
     auto const* rec = section_record_at_root(*tv, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
@@ -2378,14 +2379,13 @@ constexpr std::string_view kW2DelimOrchFields =
     return "<fixr:message id='" + std::string{id} + "' name='Msg" + std::string{msg_type} +
            "' msgType='" + std::string{msg_type} +
            "'><fixr:structure><fixr:componentRef id='1024'/><fixr:fieldRef id='35'/>" +
-           std::string{body} +
-           "<fixr:componentRef id='1025'/></fixr:structure></fixr:message>";
+           std::string{body} + "<fixr:componentRef id='1025'/></fixr:structure></fixr:message>";
 }
 
 // A message-free XML dictionary whose header holds `header_groups`.
 [[nodiscard]] std::string w2_delim_no_message_xml(std::string_view header_groups) {
-    return std::string{kW2DelimXmlFields} +
-           R"(<header><field name='BeginString' required='Y'/>)" + std::string{header_groups} +
+    return std::string{kW2DelimXmlFields} + R"(<header><field name='BeginString' required='Y'/>)" +
+           std::string{header_groups} +
            R"(</header><messages/><trailer><field name='CheckSum' required='Y'/></trailer>)"
            R"(<components/></fix>)";
 }
@@ -2554,14 +2554,18 @@ void expect_delimiter_collision(std::string_view text, std::vector<std::string> 
 TEST(LoaderDisposition, W2DelimiterCollisionWithParentInAnotherMessage) {
     expect_delimiter_collision<fixpp::dict::XmlLoader>(
         w2_delim_parent_xml(),
-        {"nested group 604 has delimiter (first_field_tag) 610", "group 603's delimiter"},
+        {"nested group 604 has delimiter (first_field_tag) 610",
+         "equal to an enclosing group 603's delimiter; a nested group's delimiter must differ from "
+         "every enclosing group's"},
         "NoN under NoQ in B; A's NoN under NoP is clean");
 }
 
 TEST(LoaderDisposition, W2DelimiterCollisionWithParentInAnotherMessageOrchestra) {
     expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
         w2_delim_parent_orchestra(),
-        {"nested group 604 has delimiter (first_field_tag) 610", "group 603's delimiter"},
+        {"nested group 604 has delimiter (first_field_tag) 610",
+         "equal to an enclosing group 603's delimiter; a nested group's delimiter must differ from "
+         "every enclosing group's"},
         "group 5003 under 5002 in B; under 5001 in A it is clean");
 }
 
@@ -2569,14 +2573,18 @@ TEST(LoaderDisposition, W2DelimiterCollisionWithParentInAnotherMessageOrchestra)
 TEST(LoaderDisposition, W2DelimiterCollisionWithGrandparent) {
     expect_delimiter_collision<fixpp::dict::XmlLoader>(
         w2_delim_ancestor_xml(),
-        {"nested group 606 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        {"nested group 606 has delimiter (first_field_tag) 610",
+         "equal to an enclosing group 605's delimiter; a nested group's delimiter must differ from "
+         "every enclosing group's"},
         "NoM under NoN under NoP in A");
 }
 
 TEST(LoaderDisposition, W2DelimiterCollisionWithGrandparentOrchestra) {
     expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
         w2_delim_ancestor_orchestra(),
-        {"nested group 606 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        {"nested group 606 has delimiter (first_field_tag) 610",
+         "equal to an enclosing group 605's delimiter; a nested group's delimiter must differ from "
+         "every enclosing group's"},
         "group 5003 under 5002 under 5001 in A");
 }
 
@@ -2584,7 +2592,9 @@ TEST(LoaderDisposition, W2DelimiterCollisionWithGrandparentOrchestra) {
 TEST(LoaderDisposition, W2SectionDelimiterCollisionWithParentOrchestra) {
     expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
         w2_delim_section_parent_orchestra(),
-        {"nested group 604 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        {"nested group 604 has delimiter (first_field_tag) 610",
+         "equal to an enclosing group 605's delimiter; a nested group's delimiter must differ from "
+         "every enclosing group's"},
         "1024's group 5002 under 5001; M references neither 1024 nor 1025");
 }
 
@@ -2594,7 +2604,9 @@ TEST(LoaderDisposition, W2SectionDelimiterCollisionWithParentNoMessageXml) {
         w2_delim_no_message_xml(R"(<group name='NoP' required='N'><field name='X1' required='N'/>)"
                                 R"(<group name='NoN' required='N'><field name='X1' required='N'/>)"
                                 R"(</group></group>)"),
-        {"nested group 604 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        {"nested group 604 has delimiter (first_field_tag) 610",
+         "equal to an enclosing group 605's delimiter; a nested group's delimiter must differ from "
+         "every enclosing group's"},
         "a message-free dictionary whose header holds NoP{X1, NoN{X1}}");
 }
 
@@ -2602,7 +2614,9 @@ TEST(LoaderDisposition, W2SectionDelimiterCollisionWithParentNoMessageXml) {
 TEST(LoaderDisposition, W2SectionDelimiterCollisionWithGrandparentOrchestra) {
     expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
         w2_delim_section_ancestor_orchestra(),
-        {"nested group 606 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        {"nested group 606 has delimiter (first_field_tag) 610",
+         "equal to an enclosing group 605's delimiter; a nested group's delimiter must differ from "
+         "every enclosing group's"},
         "1024's group 5003 under 5002 under 5001; M references neither 1024 nor 1025");
 }
 
@@ -2613,7 +2627,9 @@ TEST(LoaderDisposition, W2SectionDelimiterCollisionWithGrandparentNoMessageXml) 
                                 R"(<group name='NoN' required='N'><field name='Y' required='N'/>)"
                                 R"(<group name='NoM' required='N'><field name='X1' required='N'/>)"
                                 R"(</group></group></group>)"),
-        {"nested group 606 has delimiter (first_field_tag) 610", "group 605's delimiter"},
+        {"nested group 606 has delimiter (first_field_tag) 610",
+         "equal to an enclosing group 605's delimiter; a nested group's delimiter must differ from "
+         "every enclosing group's"},
         "a message-free dictionary whose header holds NoP{X1, NoN{Y, NoM{X1}}}");
 }
 

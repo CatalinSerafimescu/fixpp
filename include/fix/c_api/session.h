@@ -224,6 +224,18 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_default_appl_ver_id(
  *  fixpp_session_open, which returns FIXPP_ERR_THREAD_CONFIG with the builder not
  *  consumed. Nothing returns this cause from fixpp_engine_start.
  *
+ *  BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#666): a validating session decides
+ *  whether a count tag opens a group as the group read does, at every level. A count tag
+ *  met at a message root that the message declares only at another level is Rejected with
+ *  RefTagID(371) = that tag and the reason wire_error_to_session_reject_reason maps
+ *  wire_unexpected_tag to, where it was walked as a group under the dictionary's first
+ *  definition; one the message declares at that level as a plain field, or as a plain
+ *  member of the enclosing group, is a plain field, where its group walk could Reject
+ *  the frame. A count tag met after an instance whose count is not met still reports the
+ *  count. Shipped dictionaries reach the refusal, for example NoPartySubIDs(802) at a
+ *  FIX 4.4 NewOrderSingle's root. The FIXT standard header's hop group, and a header tag
+ *  a FIXT route admits through the session dictionary, keep their verdicts.
+ *
  *  Reentrancy: single-thread.
  *  @return FIXPP_ERR_OK
  *  @return FIXPP_ERR_NULL_HANDLE  cfg is NULL
