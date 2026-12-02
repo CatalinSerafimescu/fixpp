@@ -1090,21 +1090,25 @@ both session kinds write the same Reject.
 
 ### RED cells (write first)
 
-- [ ] T097 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.AbsentCompId_Reason1_StaysUp`
+- [ ] T097 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp`
   (TEST_P: 49 absent, 56 absent, both; a Heartbeat, a NewOrderSingle, a Logout; `check_comp_id` on and off; with and
   without a validator; Active and LogonReceived. Each asserts Reject 1 with 371 = the absent tag (49 when both), 45, 372,
   NextNumIn per rule C, no `fromAdmin` or `fromApp`, the session up, and that the two session kinds wrote byte-identical
   Rejects, 52 aside). Add Reject 1 to T020's kinds. **RED-first** for the sessions without a validator and for
   35=5 on both kinds (base: `check_comp_id` on, silent Disconnected; off, processed); the validating non-Logout instances
-  are **pins** (base: the gate's Reject 1, E-16).
+  are **pins** (base: the gate's Reject 1, E-16). Its own suite; instances
+  `<No49|No56|No49No56>_<Msg>_<CheckOn|CheckOff>_<Validating|NonValidating>_<Active|LogonReceived>`; a non-validating
+  instance also runs its validating twin on the same frame and compares the two Rejects with 52 and 10 taken out.
 - [ ] T098 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9` (a Logout with `56=` present
   and empty: row 6's Reject 9 and the reply Logout, not row 6a's 1). **RED-first on its precondition** (row 6's reason;
   base: silent Disconnected); a control for step 5c's presence test, teeth M-39.
-- [ ] T099 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Precedence_AbsentCompId` (TEST_P, one row per C-9a cell marked `A`, each with
+- [ ] T099 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` (TEST_P, one row per C-9a cell marked `A`, each with
   `check_comp_id` on and off, LogonReceived for row 17; for a 35=5 row a validating instance too; each asserts pair A's
   "After": Reject 1, not processed, the session up; past the resend gap deadline that deadline's Logout; at overflow E18's
   ending). **RED-first** (base: `check_comp_id` on, Guard (2)'s silent ending; off, the row's own answer; teeth M-38,
-  M-40).
+  M-40). Its own suite, as Phase 8a's TEST_Ps; instances `<Row>_Check<On|Off>_<Validating|NonValidating>`. Row 8 (105's
+  and 107's ending response) is not a row here: its frame arrives with fixpp's own Logout on the wire, so its "After" is
+  FR-025's, the rows of pairs W8 and W9 (T118).
 - [ ] T100 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C9`). Read T097 to T099 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
@@ -1620,11 +1624,11 @@ nothing.
   `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and its reset).
 - [ ] T190 `src/session/session.cpp`: M-37, step 3a's identity test removed. RED:
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset).
-- [ ] T191 `src/session/session.cpp`: M-38, E-1 step 5c removed. RED: `Refusal108.AbsentCompId_Reason1_StaysUp` (its
-  non-validating and 35=5 instances) and every row of `Refusal108.Precedence_AbsentCompId`.
+- [ ] T191 `src/session/session.cpp`: M-38, E-1 step 5c removed. RED: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp` (its
+  non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`.
 - [ ] T192 `src/session/session.cpp`: M-39, step 5c keyed on the empty view instead of the presence bits. RED:
   `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9`.
-- [ ] T193 `src/session/session.cpp`: M-40, step 5c moved behind Guard (3). RED: `Refusal108.Precedence_AbsentCompId`'s row
+- [ ] T193 `src/session/session.cpp`: M-40, step 5c moved behind Guard (3). RED: `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`'s row
   at step 6.
 - [ ] T194 `src/session/session.cpp`: M-41a, step 5a's branch at the validate gate's slow path. Arm 1: its FR-025 test
   deleted → RED the timing (i) rows of W1, W3 to W7 of `Refusal108.Precedence_OwnLogoutOnWire`. Arm 2: every read after the
@@ -1937,7 +1941,7 @@ One build or ctest at a time throughout.
 | E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a, E9b, E9m, E9n, K1, K1m, K1n, K2, K2n, E18 | `Refusal108Precedence.Precedence_EmptyValue` | T046, T055, T049, T059, T155, T181, T182 |
 | R1 to R9, RK, RKn | `Refusal108Stale52.Precedence_InboundRejectStale52` | T064, T067, T183 |
 | S1 to S5 | `Refusal108.Precedence_PossDupLogoutUnparseable52` | T107, T110, T167 |
-| A | `Refusal108.Precedence_AbsentCompId` | T099, T102, T191, T193 |
+| A | `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` | T099, T102, T191, T193 |
 | W1, W3, W4, W5, W6, W7 | `Refusal108.Precedence_OwnLogoutOnWire` | T116, T121, T194, T195 |
 | W2, W11, W12, W13, W14 | `Refusal108.Precedence_OwnLogoutOnWire` | T117, T122, T197 |
 | W8, W9 | `Refusal108.Precedence_OwnLogoutOnWire` | T118, T121, T196 |

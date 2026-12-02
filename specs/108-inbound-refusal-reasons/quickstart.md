@@ -221,10 +221,10 @@ non-validating instances).
 - **M-37** step 3a's identity test removed, so every peer Logout during the wait is processed as LogoutSent's →
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset under
   `reset_on_logout`).
-- **M-38** E-1 step 5c removed (an absent CompID read as a mismatch again) → `Refusal108.AbsentCompId_Reason1_StaysUp`
-  (its non-validating and 35=5 instances) and every row of `Refusal108.Precedence_AbsentCompId`.
+- **M-38** E-1 step 5c removed (an absent CompID read as a mismatch again) → `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp`
+  (its non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`.
 - **M-39** step 5c keyed on the empty view instead of the presence bits → `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9`.
-- **M-40** step 5c moved behind Guard (3) → `Refusal108.Precedence_AbsentCompId`'s row at step 6 (a stale 52 and an
+- **M-40** step 5c moved behind Guard (3) → `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`'s row at step 6 (a stale 52 and an
   absent 56: Reject 10 and the Logout instead of Reject 1).
 - **M-41a**, **M-41b**, **M-41c** step 5a's, 5b's and 5c's refusals at the validate gate's slow path (one mutant per branch;
   where the implementation shares one read between branches, the shared read's mutant names every branch's rows, and the PR
