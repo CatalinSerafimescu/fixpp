@@ -7207,6 +7207,12 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
     if (ref_tag != 0) {
         // Reject(35=3) and the session survives (021 data-model INV-3); a Logout refused here draws
         // no reply, no fromAdmin and no reset.
+        // 108 (B65) FR-025 (data-model E-8, E-15; contract C-3.7): every row here but Arm C's, an
+        // absent 122, writes no Reject once fixpp's own Logout is on the wire or about to be, or
+        // the session has recorded Disconnected. Arm C's (CONFORMS) and Arm D's below are written
+        // whatever this reads.
+        bool const arm_c = ref_tag == 122 && reason == 1;
+        bool const own_logout_at_entry = !arm_c && own_logout_on_the_wire_();
         // fixpp#537 (D-537-5): when the gap's deadline fires here, no consume and no Reject.
         {
             FIXPP_INBOUND_SPLIT_AWAIT(expired, tic,
@@ -7223,6 +7229,12 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
         const auto st52 = effective_clock_
                               ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                               : SendingTimeStamp{};
+        // The read after the consume's persist, and the last statement before the Reject leaf's
+        // call.
+        if (!arm_c &&
+            (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_())) {
+            co_return fixpp::core::expected_t<void>{};
+        }
         {
             FIXPP_INBOUND_SPLIT_AWAIT(
                 r, tic,
