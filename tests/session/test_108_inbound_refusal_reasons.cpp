@@ -2007,7 +2007,7 @@ TEST(Refusal108, Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout) {
     }
 }
 
-// [RED-first] tasks.md T053 (S-R17; contract C-2.4): an empty MsgType(35) as the third field on a
+// [RED-first] tasks.md T053 (contract C-2.4): an empty MsgType(35) as the third field on a
 // session without a validator: Reject 4 naming 35, no RefMsgType(372), consumed at the expected
 // number.
 TEST(Refusal108, EmptyMsgType_NonValidating_Reason4_371Is35) {
@@ -2029,7 +2029,7 @@ TEST(Refusal108, EmptyMsgType_NonValidating_Reason4_371Is35) {
     EXPECT_EQ(s->state(), fsm_state::Active);
 }
 
-// [pin] tasks.md T053 (S-R17; TC 2(q); contract C-2.4): a validating session answers the same frame
+// [pin] tasks.md T053 (TC 2(q); contract C-2.4): a validating session answers the same frame
 // with Reject 11 and no RefTagID(371).
 TEST(Refusal108, EmptyMsgType_Validating_Reason11) {
     auto s = prec_active({});
@@ -2064,7 +2064,7 @@ TEST(Refusal108, Row2_PairFaultKeepsReason5) {
     EXPECT_EQ(rg::field(rj, 371), "95");
 }
 
-// [pin] tasks.md T054 (spec D-7, F-5; S-R36): an empty Length followed by an empty Data is read
+// [pin] tasks.md T054 (spec D-7, F-5): an empty Length followed by an empty Data is read
 // without a fault. It asserts only what holds on both trees: the scan records no fault (the
 // non-empty Data shape through the same call is the control that the scan knows the pair), no
 // Reject 5 names 95, and the garbled-frame count does not move.
@@ -2096,7 +2096,7 @@ TEST(Refusal108, Scan_EmptyLengthAndEmptyData_ReadWithoutFault) {
     EXPECT_EQ(s->session->garbled_frame_count(), garbled) << "the garbled-frame count";
 }
 
-// [RED-first; teeth M-4] tasks.md T054 (spec D-7; S-R36): the same frame draws Reject 4 naming 95;
+// [RED-first; teeth M-4] tasks.md T054 (spec D-7): the same frame draws Reject 4 naming 95;
 // consumed, not processed.
 TEST(Refusal108, Scan_EmptyLengthAndEmptyData_Reason4) {
     auto s = nv_active();

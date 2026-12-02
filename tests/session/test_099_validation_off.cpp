@@ -42,7 +42,9 @@ const KeyedRow kActiveOff[] = {
     {.cell = "AC-b", .input = "1128=99 hdr", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-b", .input = "1128=abc hdr", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-b", .input = "1128=4 hdr", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-b", .input = "1128=empty hdr", .t = "- | stays | c | app=1 adm=0"},
+    // 108 (B106) FR-004 supersedes this row's delivery: a session without a validator answers an
+    // empty value with Reject 4 naming it.
+    {.cell = "AC-b", .input = "1128=empty hdr", .t = "R 4/1128 D 45=2 | stays | c | app=0 adm=0"},
     {.cell = "AC-c", .input = "1128=6 past", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-c", .input = "1128=abc past", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-d", .input = "NOS", .t = "- | stays | c | app=1 adm=0"},
@@ -55,7 +57,8 @@ const KeyedRow kActiveOff[] = {
     {.cell = "AC-e", .input = "Logon 1137=9", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=10", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137 absent", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=empty", .t = "- | stays | c | app=1 adm=0"},
+    // 108 (B106) FR-004: Reject 4 naming 1137; a Logon in Active is not consumed.
+    {.cell = "AC-e", .input = "Logon 1137=empty", .t = "R 4/1137 A 45=2 | stays | k | app=0 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=99", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon undeclared 5999", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=abc", .t = "- | stays | c | app=1 adm=0"},
