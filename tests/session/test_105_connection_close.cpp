@@ -939,11 +939,13 @@ TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
         eof = c.eof_at_once("EngineStopRacesEndingClose");
         (void)c.rig.run_until([&] { return run->returned; }, kWallCap);
     }
-    if (!run->returned) c.rig.stop();
+    // Read before the rig's own stop, which ends the session and so calls onLogout itself.
+    StopRun const seen = *run;
+    if (!seen.returned) c.rig.stop();
     EXPECT_TRUE(active) << "setup";
-    EXPECT_EQ(run->began, 1) << "the stop never began at the ending (onLogout calls)";
-    EXPECT_TRUE(run->open_at_begin) << "the connection was already closed when the stop began";
-    EXPECT_TRUE(run->returned) << "Engine::stop() did not return";
+    EXPECT_EQ(seen.began, 1) << "the stop never began at the ending (onLogout calls)";
+    EXPECT_TRUE(seen.open_at_begin) << "the connection was already closed when the stop began";
+    EXPECT_TRUE(seen.returned) << "Engine::stop() did not return";
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF";
 }
 
