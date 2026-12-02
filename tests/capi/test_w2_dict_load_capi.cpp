@@ -78,7 +78,7 @@ fixpp_error_t load_code(std::string_view doc) {
     return code;
 }
 
-// A QuickFIX XML overlay that restates the base's version and nothing else.
+// An empty QuickFIX XML overlay in the base's version.
 constexpr std::string_view kVersionOnlyOverlay =
     "<fix type='FIX' major='4' minor='4' servicepack='0'>\n</fix>\n";
 
