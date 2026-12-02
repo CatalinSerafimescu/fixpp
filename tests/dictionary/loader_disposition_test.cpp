@@ -2032,6 +2032,63 @@ TEST(LoaderDisposition, W2SectionRequiredOnlyClashOrchestra) {
         "1024 and 1025 reference two definitions of 603 differing in the required set only");
 }
 
+// Two definitions with equal member sets and required sets and different first members differ
+// only in their delimiter: a clash at a message key and at a section key.
+TEST(LoaderDisposition, W2DelimiterOnlyClashAtAMessageKey) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+        R"(<field number='8' name='BeginString' type='STRING'/>)"
+        R"(<field number='10' name='CheckSum' type='STRING'/>)"
+        R"(<field number='35' name='MsgType' type='STRING'/>)"
+        R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+        R"(<field number='610' name='T1' type='STRING'/>)"
+        R"(<field number='620' name='T2' type='STRING'/></fields>)"
+        R"(<header><field name='BeginString' required='Y'/></header>)"
+        R"(<messages><message name='MMsg' msgtype='M' msgcat='app'><group name='NoT' required='N'>)"
+        R"(<field name='T1' required='N'/><field name='T2' required='N'/></group></message></messages>)"
+        R"(<trailer><group name='NoT' required='N'><field name='T2' required='N'/>)"
+        R"(<field name='T1' required='N'/></group><field name='CheckSum' required='Y'/></trailer>)"
+        R"(<components/></fix>)",
+        {"NumInGroup tag 600", "in message 'M'", "(definition clash)"},
+        "NoT {T1, T2} in M's body and {T2, T1} in the trailer");
+}
+
+TEST(LoaderDisposition, W2SectionDelimiterOnlyClashOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_orchestra(
+            kW2OrchFields603,
+            R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+            R"(<fixr:groupRef id='5'/></fixr:component>)"
+            R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/>)"
+            R"(<fixr:groupRef id='6'/></fixr:component>)",
+            R"(<fixr:group id='5' name='THead'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/>)"
+            R"(<fixr:fieldRef id='620'/></fixr:group>)"
+            R"(<fixr:group id='6' name='TTrail'><fixr:numInGroup id='603'/><fixr:fieldRef id='620'/>)"
+            R"(<fixr:fieldRef id='610'/></fixr:group>)",
+            w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)")),
+        {"NumInGroup tag 603", "header or trailer", "(definition clash)"},
+        "603 {610, 620} from 1024 and {620, 610} from 1025");
+}
+
+// Two section clashes in one dictionary: the refusal names the first one the walk meets.
+TEST(LoaderDisposition, W2SectionTwoClashesNameTheFirstOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_orchestra(
+            std::string{kW2OrchFields603} +
+                R"(<fixr:field id='604' name='NoU' type='NumInGroup'/>)",
+            R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+            R"(<fixr:groupRef id='5'/><fixr:groupRef id='7'/></fixr:component>)"
+            R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/>)"
+            R"(<fixr:groupRef id='8'/><fixr:groupRef id='6'/></fixr:component>)",
+            R"(<fixr:group id='5' name='THead'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/></fixr:group>)"
+            R"(<fixr:group id='6' name='TTrail'><fixr:numInGroup id='603'/><fixr:fieldRef id='620'/></fixr:group>)"
+            R"(<fixr:group id='7' name='UHead'><fixr:numInGroup id='604'/><fixr:fieldRef id='610'/></fixr:group>)"
+            R"(<fixr:group id='8' name='UTrail'><fixr:numInGroup id='604'/><fixr:fieldRef id='620'/></fixr:group>)",
+            w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)")),
+        {"NumInGroup tag 604", "header or trailer", "(definition clash)"},
+        "603 and 604 each defined twice; the trailer reaches 604's second definition first");
+}
+
 TEST(LoaderDisposition, W2SectionDefinitionClashNoMessageXml) {
     expect_refused<fixpp::dict::XmlLoader>(
         kW2SectionClashNoMessageXml,

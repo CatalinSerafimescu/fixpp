@@ -765,6 +765,50 @@ TEST(W2ValidatorGroupRegistration, Item8_FixtNoHopsAtAnUnregisteredRoot_PlainFor
     run_item8(d.as_table_view(), "as_table_view()");
 }
 
+// §5.4 step 1b's base-verdict step where the base gate answers 0, and a framing tag the group
+// stores do not hold, on hand-built tables: 627 is a framing tag that M's root does not register.
+// Each on the walk with no envelope and on the walk with one that admits no tag.
+dd::table_view_builder framing_627_builder() {
+    dd::table_view_builder b;
+    for (std::uint16_t const t : {8, 9, 10, 35, 58, 600, 610, 627, 628}) {
+        b.add_valid("M", t);
+    }
+    b.add_fixt_framing_tag(627, dd::field_type::String);
+    return b;
+}
+void expect_627_at_root(dd::table_view const& tv, Verdict const& want) {
+    ASSERT_TRUE(tv.is_fixt_framing_tag(627));
+    ASSERT_FALSE(tv.wire_group_resolve("M", {}, 627).registered) << "premise: not at M's root";
+    ASSERT_TRUE(tv.count_tag_anywhere(627)) << "premise: a count tag somewhere";
+    ASSERT_FALSE(tv.is_root_scalar("M", 627)) << "premise: not a root scalar";
+    ASSERT_EQ(tv.group_first_field("M", {}, 627), 0) << "premise: the base gate answers 0";
+    dd::table_view const envelope = dd::table_view_builder{}.build();
+    dictionary_driven_validator const v{tv};
+    EXPECT_EQ(fixt_frame(v, nullptr, "M", {{627, "1"}}), want) << "no envelope";
+    EXPECT_EQ(fixt_frame(v, &envelope, "M", {{627, "1"}}), want) << "an envelope admitting no tag";
+}
+// 627's only definition is a context one under (M, [600]), so its group bit is set and its bare
+// store is empty: a plain field.
+TEST(W2ValidatorGroupRegistration, Step1b_BaseGateAnswersZero_PlainField) {
+    std::vector<std::uint16_t> const under_600{600};
+    auto b = framing_627_builder();
+    b.set_group_first_ctx("M", {}, 600, 610).set_group_first_ctx("M", under_600, 627, 628);
+    auto const tv = std::move(b).build();
+    ASSERT_TRUE(tv.group_store_bit(627)) << "premise: step 1b takes 627";
+    expect_627_at_root(tv, kPass);
+}
+// 627's only definition is an occurrence record under (M, [600]), which sets no group bit: step 1b
+// does not take it, and it is refused.
+TEST(W2ValidatorGroupRegistration, Step1b_FramingTagInNoGroupStore_FailsClosed) {
+    std::vector<std::uint16_t> const under_600{600};
+    auto b = framing_627_builder();
+    b.add_occurrence_group("M", under_600, 627,
+                           dd::group_record{.delimiter = 628, .members = {628}, .required = {}});
+    auto const tv = std::move(b).build();
+    ASSERT_FALSE(tv.group_store_bit(627)) << "premise: step 1b does not take 627";
+    expect_627_at_root(tv, Verdict{.ok = false, .err = error::wire_unexpected_tag, .ref_tag = 627});
+}
+
 // §5.5 item 10: a copy of FIXT11.xml whose header declares the group NoH (9001; delimiter H1 9002;
 // nested NoK 9003, delimiter K1 9004) and the scalar S9 (9005, a string); a copy of FIX50SP2.xml
 // whose message ZW2X nests NoH in its group NoX (9010) and uses 9005 as the count tag of a nested

@@ -554,6 +554,46 @@ TEST(NestedGroupSlicesCache, W2D668_ExactHitInAnotherContext_AnswersThatContext)
     EXPECT_TRUE(m2.slices.empty());
 }
 
+// §7.4 item 1's other two axes: a context that differs from the cached sub-table's only in its
+// parent path (equal `msg_type` and depth), and one that differs only in its depth (its path
+// starts with the cached one), each read after the M1 read of the same key.
+TEST(NestedGroupSlicesCache, W2D668_ExactHitAtAnotherParentPath_AnswersThatPath) {
+    auto const dict = make_ctx_dict();
+    auto const buf = make_ctx_frame();
+    struct arm {
+        char const* what;
+        fixpp::wire::group_context ctx;
+    };
+    for (auto const& [what, ctx] :
+         {arm{.what = "another path, equal depth",
+              .ctx = fixpp::wire::group_context{.msg_type = "D"}.pushed(454)},
+          arm{.what = "a deeper path with the same first element", .ctx = kCtxM1.pushed(454)}}) {
+        SCOPED_TRACE(what);
+        {
+            auto const alone = fresh_nested_read(dict, buf, 802, ctx);
+            ASSERT_EQ(alone.status, fixpp::wire::group_read_status::ok);
+            ASSERT_FALSE(alone.is_group) << "setup: the dictionary does not register 802 there";
+        }
+        auto fv = fixpp::wire::test::make_frame_view(buf);
+        ASSERT_TRUE(fv.has_value());
+        std::pmr::monotonic_buffer_resource arena;
+        auto const hooks = fixpp::wire::dict_hooks::for_table_view(dict);
+        OffsetTable root{*fv, &arena, hooks};
+        auto outer = root.group_slices(453);
+        ASSERT_EQ(outer.size(), 1U);
+
+        auto const m1 =
+            root.nested_group_slices(outer[0].data, outer[0].len, 802, hooks, fv->token(), kCtxM1);
+        ASSERT_TRUE(m1.is_group) << "setup: 802 is a group in M1";
+
+        auto const other =
+            root.nested_group_slices(outer[0].data, outer[0].len, 802, hooks, fv->token(), ctx);
+        EXPECT_EQ(other.status, fixpp::wire::group_read_status::ok);
+        EXPECT_FALSE(other.is_group) << "D-668-1: answered in its own context, not M1's sub-table";
+        EXPECT_TRUE(other.slices.empty());
+    }
+}
+
 // §7.4 item 2: the reuse branch. The M1 read of 802 caches a sub-table seeded
 // with M1; a read of 900 on the same slice in M2, where 900 is not registered, answers "not a
 // group".
