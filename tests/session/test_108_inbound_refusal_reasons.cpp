@@ -4007,7 +4007,7 @@ TEST(Refusal108, Identity_GiveUpLogoutInFlight_Absorbed) {
 // a Logout at NextNumIn with 8=FIXT.1.1 or 56=YY. Read before the release: nothing written, NextNumIn
 // and its persisted value kept, no Disconnected at the frame, and for the Logout no fromAdmin and no
 // reset. The wrong-BeginString Heartbeat is the frame that reaches Phase 8a's interim advance
-// (NextNumIn + 1 before a Logout leaf that writes nothing). PostPersistCompId [control] and
+// (NextNumIn + 1 before a Logout leaf that writes nothing). PostPersistCompId and
 // PostPersistBeginString [RED-first]: the frame first, its advance's persist held, close(graceful)
 // begun and its Logout written there, then the release: no Reject 9, no identity Logout, no
 // Disconnected at the frame. Each then ends with the close's own ending: the peer's confirming

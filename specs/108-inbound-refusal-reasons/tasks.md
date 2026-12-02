@@ -1011,8 +1011,9 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   **RED-first** (base: the silent ending at the frame); teeth M-44 for both.
   S-R55 (8): its wrong-BeginString Heartbeat instance in window (b3) is the cell that reaches H8a's interim advance; it
   asserts NextNumIn and its persisted value, and is read RED at `H8b` as well as on `$B`.
-  On `$B` both post-persist instances fail at their setup (the base's silent ending makes no persist to hold), so each
-  reads RED-first on its precondition there; the wrong-56 one is a control only against Phase 9's own code.
+  On `$B` both post-persist instances fail at their setup (the base's silent ending makes no persist to hold), and the
+  wrong-56 one is RED at `H8b` (Reject 9 written after close()'s Logout): both are **RED-first** (on `$B`, on their
+  precondition), teeth M-44; the "control" label above does not hold against source.
   Each TEST_P of Phase 9 has its own suite, as Phase 8a's: `Refusal108IdentityWaitWrong` (instances
   `<Arming>Armed_<Wrong>_<Seq>`), `Refusal108IdentityWaitCorrect` (`<Arming>Armed_<Class>_Knob<On|Off>` and
   `BsArmed_CheckCompIdOff_No56_AtN_KnobOff`), `Refusal108CloseLogoutInFlight` (`BeginStringHeartbeat`, `BeginStringLogout`,
