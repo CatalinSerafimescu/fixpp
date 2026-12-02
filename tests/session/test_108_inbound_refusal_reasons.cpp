@@ -6441,3 +6441,67 @@ TEST(Refusal108, InboundLogon1409Is9_ValidatingFixt_Accepted) {
         EXPECT_EQ(s->next_in(), 2U) << "NextNumIn";
     }
 }
+
+// ── User Story 6: no Session without a clock (fixpp#745; contract C-8.1; data-model E-11) ──────
+
+namespace {
+
+// Runs s.session->open() to its result.
+[[nodiscard]] std::optional<fixpp::core::expected_t<void>> opened(rg::Scene& s) {
+    auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                              s.session->open(), asio::use_future);
+    if (!s.pump_until([&] { return rg::Scene::ready(fut); })) return std::nullopt;
+    return fut.get();
+}
+
+}  // namespace
+
+// [RED-first] tasks.md T138 (User Story 6; contract C-8.1; FR-020): open() with neither
+// SessionConfig::clock_override nor EngineConfig::clock returns clock_not_set with nothing written,
+// made or changed; the same handle opens once the engine has a clock (base: the first open()
+// succeeds).
+TEST(Refusal108, Open_NullClock_ClockNotSet) {
+    rg::Scene s{rg::Options{.with_clock = false, .recording_store = true}};
+    ASSERT_EQ(s.engine.clock, nullptr) << "setup";
+    ASSERT_EQ(s.cfg.clock_override, nullptr) << "setup";
+    s.log->arm();
+
+    auto const refused = opened(s);
+    ASSERT_TRUE(refused.has_value()) << "open() did not return";
+    ASSERT_FALSE(refused->has_value()) << "open() succeeded with no clock";
+    EXPECT_EQ(refused->error(), fixpp::core::error::clock_not_set);
+    EXPECT_EQ(s.written(), "nothing");
+    EXPECT_TRUE(s.app->to_admin_types.empty()) << s.app->to_admin_types.size() << " toAdmin calls";
+    EXPECT_EQ(s.log->stores_made, 0) << "a store was made";
+    EXPECT_TRUE(s.log->calls().empty()) << s.log->calls().size() << " store calls";
+    EXPECT_FALSE(s.session->is_open());
+    EXPECT_EQ(s.state(), fsm_state::NotConnected) << rg::state_name(s.state());
+    EXPECT_EQ(s.session->effective_clock(), nullptr);
+
+    s.engine.clock = s.mock;
+    auto const second = opened(s);
+    ASSERT_TRUE(second.has_value()) << "the second open() did not return";
+    ASSERT_TRUE(second->has_value())
+        << "the second open() returned error " << static_cast<int>(second->error());
+    EXPECT_TRUE(s.session->is_open());
+    EXPECT_EQ(s.session->effective_clock(), s.mock);
+    EXPECT_EQ(s.written(), "35=A/34=1");
+    EXPECT_EQ(s.state(), fsm_state::LogonSent) << rg::state_name(s.state());
+}
+
+// [control] tasks.md T138 (contract C-8.1; data-model E-11; teeth: M-15's second arm): a session
+// whose only clock is its clock_override opens, and stamps its Logon from it.
+TEST(Refusal108, Open_ClockOverrideOnly_Succeeds) {
+    rg::Scene s{rg::Options{.with_clock = false}};
+    s.cfg.clock_override = s.mock;
+    s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+    ASSERT_EQ(s.engine.clock, nullptr) << "setup";
+
+    auto const r = opened(s);
+    ASSERT_TRUE(r.has_value()) << "open() did not return";
+    ASSERT_TRUE(r->has_value()) << "open() returned error " << static_cast<int>(r->error());
+    EXPECT_EQ(s.session->effective_clock(), s.mock);
+    ASSERT_EQ(s.written(), "35=A/34=1");
+    EXPECT_EQ(rg::field(s.sent[0], 52), s.sending_time());
+    EXPECT_EQ(s.state(), fsm_state::LogonSent) << rg::state_name(s.state());
+}
