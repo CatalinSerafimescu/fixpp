@@ -831,17 +831,9 @@ void OrchestraLoaderState::expand_field_list(
                               /*in_group=*/true, component_required,
                               /*group_scope_component_required=*/greq);  // 081 D-3
             if (delim_cap != nullptr) {
-                std::uint16_t const captured = delim_cap->pending.back();
-                detail::ClosedMemberLevel const runs = detail::close_member_level(*delim_cap);
-                delim_cap->pending.pop_back();
-                delim_cap->path.pop_back();
-                if (captured != 0) {
-                    delim_cap->out.push_back(detail::CapturedDelim{
-                        .rec = detail::make_group_ctx_delim(delim_cap->path, no_tag, captured),
-                        .full_path = delim_cap->path,
-                        .members = runs.members,
-                        .required = runs.required});
-                }
+                // W2 (R-W2-43): pops the frame, then captures the occurrence when it emitted a
+                // first member.
+                std::uint16_t const captured = detail::close_group(*delim_cap, no_tag);
                 // 083 T036 (FR-006 / C-6.1), symmetric with xml_loader.cpp:
                 // `captured == 0` means this group emitted no first member, so
                 // its delimiter is unresolvable. Fail-closed by default.
@@ -861,7 +853,7 @@ void OrchestraLoaderState::expand_field_list(
                 // disposition. `name` is optional on `<fixr:group>`, so an
                 // absent attribute degrades to the id-only form rather than
                 // printing an empty `name=""`.
-                else if (unresolved_policy_ == unresolved_group_policy::fail_closed) {
+                if (captured == 0 && unresolved_policy_ == unresolved_group_policy::fail_closed) {
                     std::string_view const gname{group_node.attribute("name").as_string("")};
                     throw orchestra_parse_error(
                         "dict::orchestra_parse_error: <fixr:group" +
@@ -970,10 +962,9 @@ void OrchestraLoaderState::collect_header_tags(detail::dict_metadata_handle& h) 
 // record at a key.
 //
 // W2 D-665-2 (fixpp#665): the required bits as in the XML twin, from `presence="required"`;
-// a `fixr:groupRef` passes its own presence to `SectionWalk::enter_group` (R-W2-21); the
-// roots, components 1024 and 1025, use the plain `enter`. A `fixr:componentRef` to a component
-// already walked at this path replays its cached projection (`SectionWalk::replay`; R-W2-24,
-// R-W2-22). Returns the first definition clash the sink saw.
+// a `fixr:componentRef` and a `fixr:groupRef` pass their own to `SectionWalk::component` and
+// `SectionWalk::group`; the roots, components 1024 and 1025, use the plain `enter`. Returns the
+// first definition clash the sink saw.
 std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_groups(
     detail::dict_metadata_handle& h) const {
     // 102 D1b: split by kind (`tag_of`, `ref_of`), as in `collect_header_tags`.
@@ -982,13 +973,13 @@ std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_gro
         return std::string_view{n.attribute("presence").as_string("")} == "required";
     };
     auto walk = [&](auto& self, pugi::xml_node const& node,
-                    std::vector<detail::section_emission>* level, bool scope) -> void {
+                    std::vector<detail::section_emission>* level) -> void {
         for (auto const& child : node.children()) {
             std::string_view const kind{child.name()};
             if (kind == "fixr:fieldRef") {
                 std::uint16_t tag = 0;
                 if (tag_of(child, tag) && fields_by_tag_.contains(tag)) {
-                    detail::SectionWalk::add(level, tag, required(child) && scope);
+                    detail::SectionWalk::add(level, tag, required(child));
                 }
             } else if (kind == "fixr:componentRef") {
                 detail::orch_ref_id id{};
@@ -1000,22 +991,8 @@ std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_gro
                     continue;
                 }
                 auto const def = components_[it->second].node;
-                bool const own = scope && required(child);
-                switch (w.enter_definition(def.internal_object())) {
-                    case detail::SectionWalk::entry::entered: {
-                        auto const from = level != nullptr ? level->size() : 0;
-                        self(self, def, level, true);
-                        w.leave();
-                        w.cache_projection(def.internal_object(), level, from);
-                        detail::SectionWalk::and_scope(level, from, own);
-                        break;
-                    }
-                    case detail::SectionWalk::entry::visited:
-                        w.replay(def.internal_object(), level, own);
-                        break;
-                    case detail::SectionWalk::entry::on_walk:
-                        break;
-                }
+                w.component(def.internal_object(), level, required(child),
+                            [&] { self(self, def, level); });
             } else if (kind == "fixr:groupRef") {
                 detail::orch_ref_id id{};
                 if (!ref_of(child, id)) {
@@ -1030,18 +1007,10 @@ std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_gro
                     !fields_by_tag_.contains(no_tag)) {
                     continue;
                 }
-                bool const greq = required(child);
-                detail::SectionWalk::add(level, no_tag, greq && scope);
-                if (w.enter_group(it->second.internal_object(), no_tag, greq) !=
-                    detail::SectionWalk::entry::entered) {
-                    continue;
-                }
-                std::vector<detail::section_emission> members;
-                w.path.push_back(no_tag);
-                self(self, it->second, &members, true);
-                w.path.pop_back();
-                w.leave();
-                w.record_group(it->second.internal_object(), no_tag, greq, members);
+                w.group(it->second.internal_object(), no_tag, required(child), level,
+                        [&](std::vector<detail::section_emission>& members) {
+                            self(self, it->second, &members);
+                        });
             }
         }
     };
@@ -1053,7 +1022,7 @@ std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_gro
         }
         auto const def = components_[it->second].node;
         if (w.enter(def.internal_object())) {
-            walk(walk, def, nullptr, true);
+            walk(walk, def, nullptr);
             w.leave();
         }
     }

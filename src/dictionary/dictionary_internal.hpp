@@ -408,6 +408,26 @@ inline ClosedMemberLevel close_member_level(DelimCapture& cap) {
     return {.members = members, .required = required};
 }
 
+// W2 (R-W2-43): closes the innermost open group, `no_tag`, once a loader has expanded its
+// interior: its member level and its capture frame (`path`, `pending`) are popped, and the
+// occurrence is pushed to `out` with the parent path that remains, unless it emitted no first
+// member. Returns its delimiter, 0 in that case: never a stored record (C-1.4), and each loader
+// refuses or skips the group under its own policy (083 FR-006 / FR-006a) and exception type
+// (FR-006c).
+[[nodiscard]] inline std::uint16_t close_group(DelimCapture& cap, std::uint16_t no_tag) {
+    std::uint16_t const captured = cap.pending.back();
+    ClosedMemberLevel const runs = close_member_level(cap);
+    cap.pending.pop_back();
+    cap.path.pop_back();
+    if (captured != 0) {
+        cap.out.push_back(CapturedDelim{.rec = make_group_ctx_delim(cap.path, no_tag, captured),
+                                        .full_path = cap.path,
+                                        .members = runs.members,
+                                        .required = runs.required});
+    }
+    return captured;
+}
+
 // 083 T041 — the FR-023 / C-3.4 completeness invariant, shared by both loaders
 // (C-1.5: a one-loader fix is a half-restructure).
 //
@@ -834,7 +854,7 @@ struct canonical_group_def {
 // W2 D-665-2: why a load refuses a group context key. `clamp`: two contexts whose unclamped
 // ancestor chains differ collapse to one key past `kMaxGroupContextDepth` (#264). `definition`:
 // two occurrences reach one key with different canonical definitions. Each loader throws its own
-// type (FR-006c) with `describe_group_ctx_clash`'s text. W2 D-686-1 (fixpp#686):
+// type (FR-006c) through `throw_group_ctx_clash`. W2 D-686-1 (fixpp#686):
 // `ancestor_delimiter`: an occurrence's delimiter equals the delimiter of an enclosing occurrence
 // on its unclamped path, which the flat instance splitter cannot tell apart; both loaders throw
 // `group_delimiter_collision_error` for it (`throw_group_ctx_clash`).
@@ -848,33 +868,11 @@ struct group_ctx_clash {
     std::uint16_t ancestor_no_tag = 0;
 };
 
-// The refusal text after the loader's own prefix. `msg_type` names the message of a message
-// key; empty for a section key (the header or trailer walk).
-[[nodiscard]] inline std::string describe_group_ctx_clash(group_ctx_clash const& clash,
-                                                          std::string_view msg_type) {
-    std::string const tag = std::to_string(clash.no_tag);
-    switch (clash.kind) {
-        case group_ctx_clash_kind::clamp:
-            return "two distinct group contexts for NumInGroup tag " + tag + " in message '" +
-                   std::string{msg_type} +
-                   "' have ancestor chains longer than kMaxGroupContextDepth that collapse to the "
-                   "same context key, so they cannot be stored separately";
-        case group_ctx_clash_kind::definition:
-            return "NumInGroup tag " + tag + " has two different group definitions " +
-                   (msg_type.empty()
-                        ? std::string{"at one header or trailer context key"}
-                        : "at one context key in message '" + std::string{msg_type} + "'") +
-                   " (definition clash): their delimiters, member sets or required sets differ";
-        case group_ctx_clash_kind::ancestor_delimiter:
-            break;  // `throw_group_ctx_clash` throws this kind before asking for text
-    }
-    return {};
-}
-
 // W2 D-686-1 (R-W2-31 item 4): throws the load refusal for `clash`. The ancestor kind is the
 // delimiter collision the 072 guard reported, thrown as `group_delimiter_collision_error` by both
-// loaders; every other kind is the loader's own `ParseError` (FR-006c), its text `prefix` then
-// `describe_group_ctx_clash`'s. One helper so the two loaders' throw sites cannot branch apart.
+// loaders; every other kind is the loader's own `ParseError` (FR-006c), its text `prefix` then the
+// kind's. `msg_type` names the message of a message key; empty for a section key (the header or
+// trailer walk). One helper so the two loaders' throw sites cannot branch apart.
 template <class ParseError>
 [[noreturn]] void throw_group_ctx_clash(group_ctx_clash const& clash, std::string_view prefix,
                                         std::string_view msg_type) {
@@ -882,7 +880,19 @@ template <class ParseError>
         throw group_delimiter_collision_error::make(clash.no_tag, clash.delimiter,
                                                     clash.ancestor_no_tag);
     }
-    throw ParseError(std::string{prefix} + describe_group_ctx_clash(clash, msg_type));
+    std::string const tag = std::to_string(clash.no_tag);
+    if (clash.kind == group_ctx_clash_kind::clamp) {
+        throw ParseError(
+            std::string{prefix} + "two distinct group contexts for NumInGroup tag " + tag +
+            " in message '" + std::string{msg_type} +
+            "' have ancestor chains longer than kMaxGroupContextDepth that collapse to the "
+            "same context key, so they cannot be stored separately");
+    }
+    throw ParseError(
+        std::string{prefix} + "NumInGroup tag " + tag + " has two different group definitions " +
+        (msg_type.empty() ? std::string{"at one header or trailer context key"}
+                          : "at one context key in message '" + std::string{msg_type} + "'") +
+        " (definition clash): their delimiters, member sets or required sets differ");
 }
 
 // Flush ONE message's captured delimiter records into the handle's pool:
@@ -1016,18 +1026,17 @@ public:
         chain.push_back(no_tag);
         chains_.emplace(std::move(chain), members.front());
         GroupCtxDelim const key = make_group_ctx_delim(path, no_tag, members.front());
-        auto canonical = make_canonical_group_def(members.front(), members, required);
         if (auto const it = index_.find(key); it != index_.end()) {
-            if (out_[it->second].canonical != canonical) {
+            auto const& kept = out_[it->second];
+            if (make_canonical_group_def(kept.key.delimiter, kept.members, kept.required) !=
+                make_canonical_group_def(key.delimiter, members, required)) {
                 record_clash(no_tag);
             }
             return;
         }
         index_.emplace(key, out_.size());
-        out_.push_back({.key = key,
-                        .members = std::move(members),
-                        .required = std::move(required),
-                        .canonical = std::move(canonical)});
+        out_.push_back(
+            {.key = key, .members = std::move(members), .required = std::move(required)});
     }
 
     // A definition clash at a section key whose count tag is `no_tag`; the first is kept.
@@ -1073,7 +1082,6 @@ private:
         GroupCtxDelim key;
         std::vector<std::uint16_t> members;
         std::vector<std::uint16_t> required;
-        canonical_group_def canonical;
     };
     // Orders unclamped chains, and finds one by a span without building a vector.
     struct chain_less {
@@ -1109,12 +1117,70 @@ public:
     SectionGroupSink sink;
     std::vector<std::uint16_t> path;
 
+    // Enters the definition `def` (a pugixml node's `internal_object()`) and answers true, unless
+    // it is on the current walk or was visited at this `path`. The caller calls `leave()` after
+    // walking an entered definition. The loaders use this form for a section's own root
+    // (Orchestra components 1024 and 1025); a reference goes through `component` or `group`.
+    [[nodiscard]] bool enter(void const* def) { return enter_definition(def) == entry::entered; }
+    void leave() noexcept { on_path_.pop_back(); }
+
+    // A tag emitted at the open group's level with its required bit. `level` is null at a
+    // section's own level, which belongs to no group. A repeat is kept: the table's record
+    // stores drop it.
+    static void add(std::vector<section_emission>* level, std::uint16_t tag, bool required) {
+        if (level != nullptr) {
+            level->push_back({.tag = tag, .required = required});
+        }
+    }
+
+    // W2 D-665-2 (R-W2-22, R-W2-24; R-W2-43): a reference to the component `def` at `level`, `own`
+    // being the reference's own required= / presence. The first time at a `path`, `walk()` walks
+    // the definition into `level`; its projection is then cached with the bits relative to the
+    // component's own interior, so BEFORE `own` is ANDed into them. A component visited at this
+    // `path` is replayed from that projection; one on the current walk (a cycle) adds nothing.
+    template <class Walk>
+    void component(void const* def, std::vector<section_emission>* level, bool own,
+                   Walk const& walk) {
+        switch (enter_definition(def)) {
+            case entry::entered: {
+                auto const from = level != nullptr ? level->size() : 0;
+                walk();
+                leave();
+                cache_projection(def, level, from);
+                and_scope(level, from, own);
+                break;
+            }
+            case entry::visited:
+                replay(def, level, own);
+                break;
+            case entry::on_walk:
+                break;
+        }
+    }
+
+    // W2 D-665-2 (R-W2-21; R-W2-43): a reference to the group definition `def` with count tag
+    // `no_tag` at `level`, `greq` being the reference's own required= / presence. The count tag is
+    // emitted at `level` before the descent. An entered definition is walked by `walk(members)` one
+    // `path` step deeper, into its own level, and recorded at the parent `path`.
+    template <class Walk>
+    void group(void const* def, std::uint16_t no_tag, bool greq,
+               std::vector<section_emission>* level, Walk const& walk) {
+        add(level, no_tag, greq);
+        if (enter_group(def, no_tag, greq) != entry::entered) {
+            return;
+        }
+        std::vector<section_emission> members;
+        path.push_back(no_tag);
+        walk(members);
+        path.pop_back();
+        leave();
+        record_group(def, no_tag, greq, members);
+    }
+
+private:
     // Why `enter_definition` did or did not enter a definition.
     enum class entry : std::uint8_t { entered, on_walk, visited };
 
-    // Enters the definition `def` (a pugixml node's `internal_object()`) unless it is on
-    // the current walk or was visited at this `path`. The caller calls `leave()` after
-    // walking an entered definition.
     [[nodiscard]] entry enter_definition(void const* def) {
         if (std::ranges::find(on_path_, def) != on_path_.end()) {
             return entry::on_walk;
@@ -1125,20 +1191,16 @@ public:
         on_path_.push_back(def);
         return entry::entered;
     }
-    [[nodiscard]] bool enter(void const* def) { return enter_definition(def) == entry::entered; }
-    void leave() noexcept { on_path_.pop_back(); }
 
-    // The group form of `enter` (R-W2-21): `def` is a group definition reached by a reference
-    // whose own required= / presence is `greq`, its count tag `no_tag`. A definition visited at
-    // this `path` is not walked again; when the reference that walked it had a different
-    // `greq` and the definition's intrinsic required set is non-empty, the two references give
-    // two required sets at one key, recorded as a definition clash.
+    // R-W2-21: a group definition visited at this `path` is not walked again; when the reference
+    // that walked it had a different `greq` and the definition's intrinsic required set is
+    // non-empty (it has an entry in `group_refs_`), the two references give two required sets at
+    // one key, recorded as a definition clash.
     [[nodiscard]] entry enter_group(void const* def, std::uint16_t no_tag, bool greq) {
         auto const e = enter_definition(def);
         if (e == entry::visited) {
             auto const it = group_refs_.find({def, path});
-            if (it != group_refs_.end() && it->second.greq != greq &&
-                it->second.intrinsic_nonempty) {
+            if (it != group_refs_.end() && it->second != greq) {
                 sink.record_clash(no_tag);
             }
         }
@@ -1160,26 +1222,17 @@ public:
             }
         }
         sort_unique(intrinsic);
-        group_refs_.emplace(std::pair{def, path},
-                            walked_group{.greq = greq, .intrinsic_nonempty = !intrinsic.empty()});
+        if (!intrinsic.empty()) {
+            group_refs_.emplace(std::pair{def, path}, greq);
+        }
         sink.record(path, no_tag, std::move(members),
                     greq ? std::move(intrinsic) : std::vector<std::uint16_t>{});
     }
 
-    // A tag emitted at the open group's level with its required bit. `level` is null at a
-    // section's own level, which belongs to no group. A repeat is kept: the table's record
-    // stores drop it.
-    static void add(std::vector<section_emission>* level, std::uint16_t tag, bool required) {
-        if (level != nullptr) {
-            level->push_back({.tag = tag, .required = required});
-        }
-    }
-
     // After the walk of the component `def` entered at `path` appended `level`'s emissions from
-    // index `from` on, each bit relative to the component's own interior (walked at
-    // `scope = true`), caches that range as the component's projection at `path`. Called before
-    // `and_scope` applies the reference's own scope. `level` is null only at a section's own
-    // level, where the projection is empty.
+    // index `from` on, each bit relative to the component's own interior, caches that range as the
+    // component's projection at `path`. `level` is null only at a section's own level, where the
+    // projection is empty.
     void cache_projection(void const* def, std::vector<section_emission> const* level,
                           std::size_t from) {
         std::vector<section_emission> projection;
@@ -1190,12 +1243,12 @@ public:
     }
 
     // A component `def` that `enter_definition` answered "visited" at `path`: appends its cached
-    // projection to `level`, each bit ANDed with `scope` (the reference's own required= /
-    // presence within the current scope), and walks nothing. A tag's required bit at record time
-    // is then the OR over its emissions at the level. The projection is cached when the walk
-    // that entered `def` at `path` returns, and "visited" at that path is answered only after
-    // that return, so the lookup's end check is the map's guard.
-    void replay(void const* def, std::vector<section_emission>* level, bool scope) const {
+    // projection to `level`, each bit ANDed with `own` (the reference's own required= / presence),
+    // and walks nothing. A tag's required bit at record time is then the OR over its emissions at
+    // the level. The projection is cached when the walk that entered `def` at `path` returns, and
+    // "visited" at that path is answered only after that return, so the lookup's end check is the
+    // map's guard.
+    void replay(void const* def, std::vector<section_emission>* level, bool own) const {
         if (level == nullptr) {
             return;
         }
@@ -1204,31 +1257,27 @@ public:
             return;
         }
         for (auto const& e : it->second) {
-            level->push_back({.tag = e.tag, .required = e.required && scope});
+            level->push_back({.tag = e.tag, .required = e.required && own});
         }
     }
 
-    // ANDs `scope` into the bits of the emissions at `level` from index `from` on: a component
+    // ANDs `own` into the bits of the emissions at `level` from index `from` on: a component
     // reference's own required= / presence, applied once its definition is walked.
-    static void and_scope(std::vector<section_emission>* level, std::size_t from, bool scope) {
+    static void and_scope(std::vector<section_emission>* level, std::size_t from, bool own) {
         if (level == nullptr) {
             return;
         }
         for (auto i = from; i < level->size(); ++i) {
-            (*level)[i].required = (*level)[i].required && scope;
+            (*level)[i].required = (*level)[i].required && own;
         }
     }
 
-private:
-    // Per group definition walked at a path: the walking reference's `greq` and whether the
-    // definition's intrinsic required set is non-empty.
-    struct walked_group {
-        bool greq = false;
-        bool intrinsic_nonempty = false;
-    };
     std::vector<void const*> on_path_;
     std::set<std::pair<void const*, std::vector<std::uint16_t>>> visited_;
-    std::map<std::pair<void const*, std::vector<std::uint16_t>>, walked_group> group_refs_;
+    // Per group definition walked at a path whose intrinsic required set is non-empty: the walking
+    // reference's `greq`. A definition with an empty intrinsic set has no entry: every reference to
+    // it gives the empty required set, so no two can differ.
+    std::map<std::pair<void const*, std::vector<std::uint16_t>>, bool> group_refs_;
     // Per component definition walked at a path: the emissions its walk appended to the level.
     std::map<std::pair<void const*, std::vector<std::uint16_t>>, std::vector<section_emission>>
         projections_;

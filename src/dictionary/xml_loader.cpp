@@ -729,17 +729,9 @@ void LoaderState::expand_field_list(pugi::xml_node const& parent, std::vector<Fi
                               /*in_group=*/true, component_required,
                               /*group_scope_component_required=*/greq);
             if (delim_cap != nullptr) {
-                std::uint16_t const captured = delim_cap->pending.back();
-                detail::ClosedMemberLevel const runs = detail::close_member_level(*delim_cap);
-                delim_cap->pending.pop_back();
-                delim_cap->path.pop_back();
-                if (captured != 0) {
-                    delim_cap->out.push_back(detail::CapturedDelim{
-                        .rec = detail::make_group_ctx_delim(delim_cap->path, no_tag, captured),
-                        .full_path = delim_cap->path,
-                        .members = runs.members,
-                        .required = runs.required});
-                }
+                // W2 (R-W2-43): pops the frame, then captures the occurrence when it emitted a
+                // first member.
+                std::uint16_t const captured = detail::close_group(*delim_cap, no_tag);
                 // 083 T036 (FR-006 / C-6.1): `captured == 0` means this
                 // <group> emitted no first member at all, so its delimiter is
                 // unresolvable and no message can ever be parsed against it.
@@ -755,7 +747,7 @@ void LoaderState::expand_field_list(pugi::xml_node const& parent, std::vector<Fi
                 // reachable from no message expansion (C-6.1a's class 2, e.g.
                 // tags 384/627 in FIX50/SP1/SP2) is walked with a NULL sink at
                 // the component/group caches and never reaches here at all.
-                else if (unresolved_policy_ == unresolved_group_policy::fail_closed) {
+                if (captured == 0 && unresolved_policy_ == unresolved_group_policy::fail_closed) {
                     throw xml_parse_error(
                         "dict::xml_parse_error: <group name=\"" + gname + "\"> (NumInGroup tag " +
                         std::to_string(no_tag) +
@@ -1026,12 +1018,10 @@ void LoaderState::collect_header_tags(detail::dict_metadata_handle& h) const {
 // order; the sink keeps the first record at a key.
 //
 // W2 D-665-2 (fixpp#665; .specify/665-736-group-context.md §2.5): each emission carries its
-// required bit, `required="Y" && scope`; a group's interior is walked at `scope = true`, and
-// a component is walked at `scope = true` with `scope && required="Y"` of the reference ANDed
-// into what it appended; a component already walked at this path replays its cached
-// projection (`SectionWalk::replay`; R-W2-24, R-W2-22). A group reference passes its own
-// `required=` to `SectionWalk::enter_group` (R-W2-21). Returns the first definition clash the
-// sink saw.
+// own `required="Y"` bit, and a component or group reference passes its own to
+// `SectionWalk::component` / `SectionWalk::group`, which hold the scope, replay (R-W2-24,
+// R-W2-22) and reference-time clash (R-W2-21) rules for both loaders. Returns the first
+// definition clash the sink saw.
 std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
     detail::dict_metadata_handle& h) const {
     detail::SectionWalk w;
@@ -1046,12 +1036,12 @@ std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
         return std::string_view{n.attribute("required").as_string("N")} == "Y";
     };
     auto walk = [&](auto& self, pugi::xml_node const& node,
-                    std::vector<detail::section_emission>* level, bool scope) -> void {
+                    std::vector<detail::section_emission>* level) -> void {
         for (auto const& child : node.children()) {
             std::string_view const kind{child.name()};
             if (kind == "field") {
                 if (auto const t = tag_of(child)) {
-                    detail::SectionWalk::add(level, *t, required(child) && scope);
+                    detail::SectionWalk::add(level, *t, required(child));
                 }
             } else if (kind == "component") {
                 auto const it = component_index_by_name_.find(
@@ -1060,47 +1050,25 @@ std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
                     continue;
                 }
                 auto const def = components_[it->second].node;
-                bool const own = scope && required(child);
-                switch (w.enter_definition(def.internal_object())) {
-                    case detail::SectionWalk::entry::entered: {
-                        auto const from = level != nullptr ? level->size() : 0;
-                        self(self, def, level, true);
-                        w.leave();
-                        w.cache_projection(def.internal_object(), level, from);
-                        detail::SectionWalk::and_scope(level, from, own);
-                        break;
-                    }
-                    case detail::SectionWalk::entry::visited:
-                        w.replay(def.internal_object(), level, own);
-                        break;
-                    case detail::SectionWalk::entry::on_walk:
-                        break;
-                }
+                w.component(def.internal_object(), level, required(child),
+                            [&] { self(self, def, level); });
             } else if (kind == "group") {
                 auto const t = tag_of(child);
                 if (!t) {
                     continue;
                 }
-                bool const greq = required(child);
-                detail::SectionWalk::add(level, *t, greq && scope);
-                if (w.enter_group(child.internal_object(), *t, greq) !=
-                    detail::SectionWalk::entry::entered) {
-                    continue;
-                }
-                std::vector<detail::section_emission> members;
-                w.path.push_back(*t);
-                self(self, child, &members, true);
-                w.leave();
-                w.path.pop_back();
-                w.record_group(child.internal_object(), *t, greq, members);
+                w.group(child.internal_object(), *t, required(child), level,
+                        [&](std::vector<detail::section_emission>& members) {
+                            self(self, child, &members);
+                        });
             }
         }
     };
     if (header_node_ != nullptr) {
-        walk(walk, header_node_, nullptr, true);
+        walk(walk, header_node_, nullptr);
     }
     if (trailer_node_ != nullptr) {
-        walk(walk, trailer_node_, nullptr, true);
+        walk(walk, trailer_node_, nullptr);
     }
     return w.sink.flush(h);
 }
