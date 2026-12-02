@@ -384,4 +384,78 @@ TEST(W2ValidatorGroupRegistration, Item6_LoaderTwin_SectionOnlyCountTagDeclaredA
     }
 }
 
+// ── D-666-1's other two surfaces: the delimiter-position nested probe, and the required members a
+// record holds
+// ───────────────────────────────────────────────────────────────────────────────────── Group
+// NoP(601) at M opens with 600, a count tag the bare store defines (delimiter 610) and a context
+// key at another message registers, so arm 3 does not register 600 under [601] at M. The resolver
+// answers 600 at the delimiter position as not a nested group, as the read does.
+TEST(W2ValidatorGroupRegistration,
+     DelimiterProbe_UnregisteredCountTagOpensTheInstanceAsAPlainField) {
+    dd::table_view_builder b;
+    for (std::uint16_t const t : {8, 9, 10, 35, 600, 601, 611}) {
+        b.add_valid("M", t);
+    }
+    b.set_group_first(601, 600)
+        .add_group_member(601, 611)
+        .set_group_first(600, 610)
+        .set_group_first_ctx("Z", {}, 600, 610);
+    auto const tv = std::move(b).build();
+    std::vector<std::uint16_t> const under_nop{601};
+    ASSERT_TRUE(tv.wire_group_resolve("M", {}, 601).registered) << "premise: 601 at M's root";
+    ASSERT_FALSE(tv.wire_group_resolve("M", under_nop, 600).registered)
+        << "premise: 600 is not registered under [601] at M";
+    ASSERT_NE(tv.group_first_field("M", under_nop, 600), 0)
+        << "premise: the context overload's bare fallback would walk 600 as a group";
+    EXPECT_EQ(run(tv,
+                  "35=M\x01"
+                  "601=1\x01"
+                  "600=2\x01"
+                  "611=x\x01")
+                  .first,
+              kPass)
+        << "600 opens the NoP instance as its plain delimiter";
+}
+
+// A record's required members: the frame omits the one member the record requires, so the
+// instance is refused naming that member.
+TEST(W2ValidatorGroupRegistration, RequiredFromOccurrenceRecord_MissingMemberNamed) {
+    std::vector<std::uint16_t> const under_noa{601};
+    dd::table_view_builder b;
+    for (std::uint16_t const t : {8, 9, 10, 35, 58, 601, 603, 640, 641, 642, 643}) {
+        b.add_valid("M", t);
+    }
+    b.set_group_first(603, 640)
+        .add_group_member(603, 641)
+        .set_group_first_ctx("M", under_noa, 603, 640)
+        .add_group_member_ctx("M", under_noa, 603, 641)
+        .add_occurrence_group(
+            "M", {}, 603,
+            dd::group_record{.delimiter = 642, .members = {642, 643}, .required = {643}});
+    auto const tv = std::move(b).build();
+    EXPECT_EQ(run(tv,
+                  "35=M\x01"
+                  "603=1\x01"
+                  "642=a\x01"
+                  "58=t\x01")
+                  .first,
+              (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 643}));
+}
+TEST(W2ValidatorGroupRegistration, RequiredFromSectionRecord_MissingMemberNamed) {
+    dd::table_view_builder b;
+    for (std::uint16_t const t : {8, 9, 10, 35, 58, 630, 631, 632, 633, 634}) {
+        b.add_valid("M", t);
+    }
+    b.set_group_first(630, 631).add_group_member(630, 632).add_section_group(
+        {}, 630, dd::group_record{.delimiter = 633, .members = {633, 634}, .required = {634}});
+    auto const tv = std::move(b).build();
+    EXPECT_EQ(run(tv,
+                  "35=M\x01"
+                  "630=1\x01"
+                  "633=a\x01"
+                  "58=t\x01")
+                  .first,
+              (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 634}));
+}
+
 }  // namespace

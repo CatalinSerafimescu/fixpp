@@ -1890,6 +1890,8 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §5.5 item 5's enveloped arm, 627 half | pin (for step 2b's removal; item 10 is the witness) | P10b's fix | — |
 | §5.5 item 6's 100 comparison cells (`test_100_registration_records.cpp`) | control | P9's fix | — |
 | §5.5 item 6, the resolver's empty definition | pin (the record-key-bit mutant) | P9's fix | — |
+| P9's `W2ValidatorGroupRegistration.DelimiterProbe_UnregisteredCountTagOpensTheInstanceAsAPlainField` (D-666-1's delimiter-position nested probe) | pin (the mutant that restores the context-overload probe at the delimiter position) | none: added after P9's fix; read on the commit that adds it | — |
+| P9's `W2ValidatorGroupRegistration.RequiredFromOccurrenceRecord_MissingMemberNamed`, `RequiredFromSectionRecord_MissingMemberNamed` (R-W2-2's `required` span from each record store) | pin (each: the mutant that drops `.required` on that store's branch of `wire_group_resolve`) | none: added after P9's fix; read on the commit that adds them | — |
 | §5.5 item 6, `validate()` and the read, and the loader twin | pin (the early-return mutant); the twin is dropped if unreachable (its own text) | P9's fix | — |
 | §5.5 item 8 | pin (the step-1b mutant) | P10b's fix | — |
 | §5.5 item 8's `W17Overload.NoHopsMetadata_ExactlyOnFilesWhoseHeaderDoesNotDeclareIt` and `W5PerShape.MalformedNoHops*` | control | P10b's fix | — |
