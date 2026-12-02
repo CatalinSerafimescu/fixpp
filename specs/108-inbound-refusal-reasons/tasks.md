@@ -1434,13 +1434,13 @@ T133's binaries.
 
 ### RED cells (write first)
 
-- [X] T129 [US5] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts`
+- [X] T129 [US5] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts`
   (TEST_P, suite `Manifest/Refusal108TooLowLogout`, whose rows are T014's site manifest, one row per Logout write the caller census reaches, each row
   naming its entry; the option set through the TOML key so the base reading compiles) and
   `Refusal108.SessionStatus1409_TomlKey` (the key loads into the config). **RED-first** (base: the key unknown, no
   1409).
-- [X] T130 [US5] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.SessionStatus1409_Off_ByteIdentical` — **pin** (base: no 1409; teeth M-14
-  second arm); `Refusal108.SessionStatus1409_Fix44_Absent` — **control** (base: no 1409; teeth M-14 first arm); both over the
+- [X] T130 [US5] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical` — **pin** (base: no 1409; teeth M-14
+  second arm); `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent` — **control** (base: no 1409; teeth M-14 first arm); both over the
   manifest's rows, in T129's suite; and `Refusal108.SessionStatus1409_OtherLogouts_Absent` (the option on, FIXT.1.1: the resend gap
   deadline's Logout and the reply to a Logout at NextNumIn carry no 1409; C-7.2's last sentence) — **control** (base: no 1409).
   T135 adds `Refusal108.SessionStatus1409_DoesNotFit_StillEnds` (the fit it computes; the spec's edge case) — **RED-first**
@@ -1643,7 +1643,7 @@ nothing.
 - [ ] T164 `src/session/session.cpp`: M-13, the mark drops its reason (the claim writes 99). RED:
   `Refusal108.MarkVeto_OwedRejectCarriesReason`.
 - [ ] T165 `src/session/session.cpp` / `src/session/admin_messages.cpp`: M-14, two arms: 1409 on a FIX.4.4 session → RED
-  `Refusal108.SessionStatus1409_Fix44_Absent`; 1409 with the option off → RED `Refusal108.SessionStatus1409_Off_ByteIdentical`.
+  `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent`; 1409 with the option off → RED `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical`.
 - [ ] T166 `src/session/session.cpp`: M-15, two arms: delete the null-clock test in `open()` → RED
   `Refusal108.Open_NullClock_ClockNotSet`; the test reads `EngineConfig::clock` only, ignoring `clock_override` (the
   second arm contract C-9 names as `Open_ClockOverrideOnly_Succeeds`'s teeth) → RED `Refusal108.Open_ClockOverrideOnly_Succeeds`.
@@ -1737,9 +1737,9 @@ nothing.
 - [ ] T202 `src/session/session.cpp`: M-45, stage 1's FR-025 read hoisted to `on_inbound_active_poss_dup_`'s entry. RED:
   `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`.
 - [ ] T202a `src/session/session.cpp`, `src/config/scalar_mappers.cpp`: M-46 (row 13's 1409 half), two arms: the option
-  never reaches the too-low Logout writers → RED every row of `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts`; the
+  never reaches the too-low Logout writers → RED every row of `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts`; the
   TOML scalar's mapper dropped → RED `Refusal108.SessionStatus1409_TomlKey` and the rows of
-  `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts`.
+  `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts`.
 - [ ] T202b `src/session/session.cpp`: M-47 (rows 17 and 19), two arms: `on_inbound_active_from_admin_failed_` writes a fixed
   3 → RED `Refusal108.AdminVeto_ReasonFromError`, `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject`; the Reset-mode
   veto passes a fixed 3 → RED `Refusal108.SequenceResetVeto_DerivedReason_NotApplied`.
@@ -1874,7 +1874,7 @@ One build or ctest at a time throughout.
 - [ ] T219 Line-citation gate: `python3 tools/check_line_citations.py --range origin/main..HEAD` and
   `--shift-audit origin/main..HEAD`. The feature's own `specs/` bundle is charged.
 - [ ] T220 The censuses at the head: C-1 (SC-005: no call site passes 3), C-6 (every manifest entry has a row of
-  `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts` and every row an entry), E-1's leaves and C-9a's grid regenerated
+  `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts` and every row an entry), E-1's leaves and C-9a's grid regenerated
   (T011's recipe; a cell that moved since the bundle goes to the orchestrator), SC-009's recipe (every hit
   re-pinned or a pin). Each first shows its known positive.
 - [ ] T221 T017's list re-read at the head (`$T`, `linux-clang-debug`), plus every pin task's cells: T021, T035, T036,

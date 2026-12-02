@@ -312,9 +312,9 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | 11 | CONFORMS | `PossDupValidationTest.ArmD_OrigSendingTimeAfter52` | pin |
 | 12 | IN | `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`, `Refusal108.PossDupLogout_Empty52_Reject4`, `Refusal108.PossDupLogout_Absent52_Reason1`, `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4` (`58=` before an empty 52) | RED-first (base: falls through, processed as a Logout; the last one's teeth M-34) |
 | 13 | CONFORMS (reply) | `CapiC7Witness.Row6_TooLowHeartbeatWithoutPossDup_EndsTheSessionWithTheTooLowLogout` and the 107 too-low cells (`tests/session/test_107_too_low_peer_logout.cpp`) | pin |
-| 13 | IN (1409) | `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts` (TEST_P whose rows are quickstart C-6's site manifest: one row per Logout write the caller census reaches), `Refusal108.SessionStatus1409_TomlKey` | RED-first (base: no option, no 1409; the key unknown) |
-| | | `Refusal108.SessionStatus1409_Off_ByteIdentical` | pin (base: no 1409; teeth M-14 second arm) |
-| | | `Refusal108.SessionStatus1409_Fix44_Absent` | control (base: no 1409; teeth M-14 first arm) |
+| 13 | IN (1409) | `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts` (TEST_P whose rows are quickstart C-6's site manifest: one row per Logout write the caller census reaches), `Refusal108.SessionStatus1409_TomlKey` | RED-first (base: no option, no 1409; the key unknown) |
+| | | `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical` | pin (base: no 1409; teeth M-14 second arm) |
+| | | `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent` | control (base: no 1409; teeth M-14 first arm) |
 | | | `Refusal108.SessionStatus1409_OtherLogouts_Absent` (C-7.2's last sentence: the resend gap deadline's Logout and the reply at NextNumIn) | control (base: no 1409) |
 | | | `Refusal108.SessionStatus1409_DoesNotFit_StillEnds` (CompIDs at which the Logout fits its buffer without 1409 only: not sent, the session ends) | RED-first (base: written without 1409) |
 | 13a | CONFORMS | `ResendStateReconnect103.Control_FreshSession_TooHighFrameDrawsTheSameResendRequest` (`tests/session/test_103_resend_state_reconnect.cpp`); the branches handled first (data-model E-1 10b1, 10b2): `Capi537Witness.GapOpeningHeartbeat_AnswersTheTestRequest`, `TooHighResendRequest103.Arm1_NoResendOutstanding_AnsweredThenOneResendRequestFromN` (`tests/session/test_103_too_high_resend_request.cpp`) | pin |

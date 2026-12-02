@@ -107,7 +107,7 @@ function, its callers (`git grep -n '<function>(' -- src/session`), repeated unt
 parameter, which is followed the same way; (3) the list of (builder caller → Logout write) pairs is the site manifest.
 Known positive: 107's too-low peer-Logout reply, reached through `on_inbound_active_too_low_logout_`'s `text` parameter
 from `on_inbound_active_out_of_sequence_`; a census that does not reach it is broken. Each manifest entry is one row of
-`Refusal108.SessionStatus1409_OnFixt_TooLowLogouts` (a TEST_P), and the row names its entry; at the head, an entry with
+`Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts` (a TEST_P), and the row names its entry; at the head, an entry with
 no row, or a row with no entry, fails the census.
 
 ## 2. RED on the base (`43b56978`)
@@ -164,8 +164,8 @@ edit), checked before the run.
 - **M-12** two arms: GapFill applies NewSeqNo despite a veto → `Refusal108.GapFillVeto_NewSeqNoNotApplied`; the GapFill's
   `fromAdmin` call removed → `Refusal108.GapFill_FromAdminOnce` (its `fromAdmin` count).
 - **M-13** the mark drops its reason (claim writes 99) → `Refusal108.MarkVeto_OwedRejectCarriesReason`.
-- **M-14** 1409 on a FIX.4.4 session → `Refusal108.SessionStatus1409_Fix44_Absent`; 1409 with the option off →
-  `Refusal108.SessionStatus1409_Off_ByteIdentical`.
+- **M-14** 1409 on a FIX.4.4 session → `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent`; 1409 with the option off →
+  `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical`.
 - **M-15** two arms: delete the null-clock test in `open()` → `Refusal108.Open_NullClock_ClockNotSet`; the test reads
   `EngineConfig::clock` only, ignoring `clock_override` → `Refusal108.Open_ClockOverrideOnly_Succeeds` (S-R36).
 - **M-16** RC#1 back to 1 → `Refusal108.PossDup_Malformed122_Reason6`; Arm D's fall-through restored →
@@ -256,9 +256,9 @@ non-validating instances).
 - **M-45** stage 1's FR-025 read hoisted to `on_inbound_active_poss_dup_`'s entry → `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`
   (Arm C's Reject 1 or Arm D's Reject 10 missing, or no Disconnected at the frame).
 - **M-46** (class row 13's 1409 half) two arms: the option never reaches the too-low Logout writers (every write in
-  quickstart C-6's manifest passes no SessionStatus) → every row of `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts`;
+  quickstart C-6's manifest passes no SessionStatus) → every row of `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts`;
   the TOML scalar's mapper dropped (the key unknown again) → `Refusal108.SessionStatus1409_TomlKey` and the rows of
-  `Refusal108.SessionStatus1409_OnFixt_TooLowLogouts` (which set the option through the key).
+  `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts` (which set the option through the key).
 - **M-47** (rows 17 and 19, the veto's reason) two arms: `on_inbound_active_from_admin_failed_` writes a fixed 3 in place of
   the mapped reason → `Refusal108.AdminVeto_ReasonFromError` and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject`;
   the Reset-mode veto in `on_inbound_active_sequence_reset_` passes a fixed 3 →
