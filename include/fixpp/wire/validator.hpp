@@ -303,12 +303,29 @@ public:
         return {};
     }
 
+    // W2 R-W2-35 (2): the pre-W2 public signatures, kept as forwarders so a caller that names them
+    // through this installed header still compiles. `consume_group` consumes one group occurrence
+    // with the resolver walk (D-666-1); `validate_group_level` scans one level with no envelope.
+    // Both run the walks `validate()` runs, documented on the private templates below.
+    [[nodiscard]] core::expected_t<std::size_t> consume_group(
+        std::span<OffsetTable::entry const> ents, group_context const& ctx,
+        std::byte const* frame_base, std::size_t pos, std::size_t end,
+        std::uint16_t* ref_tag_out) const noexcept {
+        return consume_group<group_walk::resolver>(ents, ctx, frame_base, pos, end, ref_tag_out);
+    }
+
+    [[nodiscard]] core::expected_t<std::size_t> validate_group_level(
+        std::span<OffsetTable::entry const> ents, group_context const& ctx,
+        std::byte const* frame_base, std::size_t begin, std::size_t end,
+        std::uint16_t* ref_tag_out) const noexcept {
+        return validate_group_level<false>(ents, ctx, frame_base, begin, end, ref_tag_out, nullptr);
+    }
+
 private:
     // W2 D-666-2 (§5.4): the two walks `consume_group` runs: the resolver walk (D-666-1) and the
     // base walk the base-verdict step starts (R-W2-17).
     enum class group_walk : std::uint8_t { resolver, base };
 
-public:
     // 072 FR-010 (L-063-3), Gate B r2 fix: consumes EXACTLY ONE group occurrence
     // — the group whose count field sits at `ents[pos]` — validating its
     // declared instances and recursing into nested children via `consume_group`
@@ -599,6 +616,7 @@ public:
         return i;
     }
 
+public:
     // Single-field check: enum + type, no msg_type context.
     [[nodiscard]] core::expected_t<void> validate_field(
         std::uint16_t tag, std::span<const std::byte> value) const noexcept override {

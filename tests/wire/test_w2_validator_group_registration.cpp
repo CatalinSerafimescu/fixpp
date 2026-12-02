@@ -1440,4 +1440,91 @@ TEST(W2ValidatorGroupRegistration, Item5_AgreementSweep_Enveloped) {
     sweep::report("enveloped", runs);
 }
 
+// ── R-W2-35 (2): the public overloads with the pre-W2 signatures ─────────────────────────────────
+// `consume_group` and `validate_group_level` keep their pre-W2 public signatures as forwarders to
+// the walks `validate()` runs. Each cell parses one frame with the table and calls the overload
+// directly on the parsed entries, at the root context.
+template <typename Fn>
+void with_entries(dd::table_view const& tv, std::string const& body, Fn&& fn) {
+    dictionary_driven_validator const v{tv};
+    std::vector<std::byte> const buf = wire(body);
+    std::array<std::byte, 16384> stack{};
+    std::pmr::monotonic_buffer_resource arena{stack.data(), stack.size(),
+                                              std::pmr::null_memory_resource()};
+    auto fv = fixpp::wire::test::make_frame_view(buf);
+    ASSERT_TRUE(fv.has_value()) << "setup: the frame view";
+    Parser<access_mode::Index> parser{v.table()};
+    auto mv = parser.parse(*fv, &arena);
+    ASSERT_TRUE(mv.has_value()) << "setup: the parse";
+    fn(v, mv->offsets().entries(), mv->bytes().data());
+}
+std::size_t index_of(std::span<fixpp::wire::OffsetTable::entry const> ents, std::uint16_t tag) {
+    auto const it = std::ranges::find_if(ents, [tag](auto const& e) { return e.tag == tag; });
+    return static_cast<std::size_t>(it - ents.begin());
+}
+
+// Item 3's occurrence record defines 603 at M's root with delimiter 642; the bare store (and so
+// the base walk's context overloads) says 640. Consuming the occurrence at 603 must end at 58,
+// one past the second instance.
+TEST(W2ValidatorGroupRegistration,
+     Forwarder_ConsumeGroup_PreW2SignatureWalksTheResolverDefinition) {
+    auto const tv = hand_built_occurrence_record();
+    with_entries(tv,
+                 "35=M\x01"
+                 "603=2\x01"
+                 "642=a\x01"
+                 "643=b\x01"
+                 "642=c\x01"
+                 "643=d\x01"
+                 "58=t\x01",
+                 [](dictionary_driven_validator const& v, auto ents, std::byte const* base) {
+                     fixpp::wire::group_context const root{.msg_type = "M"};
+                     std::size_t const pos = index_of(ents, 603);
+                     ASSERT_LT(pos, ents.size()) << "setup: 603 is parsed";
+                     std::uint16_t ref = 0;
+                     auto const r = v.consume_group(ents, root, base, pos, ents.size(), &ref);
+                     ASSERT_TRUE(r.has_value())
+                         << "the occurrence record's definition consumes both instances; ref_tag="
+                         << ref << " err=" << static_cast<int>(r.error());
+                     EXPECT_EQ(*r, index_of(ents, 58)) << "one past the second instance";
+                     EXPECT_EQ(ref, 0) << "no tag named on success";
+                 });
+}
+
+// The pre-W2 `validate_group_level` scans a level with no envelope, as `validate()`'s root scan
+// does: on the same record a count that is not met names the record's delimiter (642), and on
+// item 9's table a context-only count tag at M's root is refused naming it (step 4).
+TEST(W2ValidatorGroupRegistration, Forwarder_ValidateGroupLevel_PreW2SignatureRunsTheRootScanner) {
+    auto const occ = hand_built_occurrence_record();
+    with_entries(occ,
+                 "35=M\x01"
+                 "603=2\x01"
+                 "642=a\x01"
+                 "643=b\x01"
+                 "58=t\x01",
+                 [](dictionary_driven_validator const& v, auto ents, std::byte const* base) {
+                     fixpp::wire::group_context const root{.msg_type = "M"};
+                     std::uint16_t ref = 0;
+                     auto const r = v.validate_group_level(ents, root, base, 0, ents.size(), &ref);
+                     ASSERT_FALSE(r.has_value()) << "603=2 with one instance";
+                     EXPECT_EQ(r.error(), error::wire_required_field_missing);
+                     EXPECT_EQ(ref, 642) << "the record's delimiter, not the bare store's";
+                 });
+    auto b = context_only_count_tag_builder();
+    auto const ctx_only = std::move(b).build();
+    with_entries(ctx_only,
+                 "35=M\x01"
+                 "601=1\x01"
+                 "620=x\x01"
+                 "58=t\x01",
+                 [](dictionary_driven_validator const& v, auto ents, std::byte const* base) {
+                     fixpp::wire::group_context const root{.msg_type = "M"};
+                     std::uint16_t ref = 0;
+                     auto const r = v.validate_group_level(ents, root, base, 0, ents.size(), &ref);
+                     ASSERT_FALSE(r.has_value()) << "601 is not registered at M's root";
+                     EXPECT_EQ(r.error(), error::wire_unexpected_tag);
+                     EXPECT_EQ(ref, 601);
+                 });
+}
+
 }  // namespace
