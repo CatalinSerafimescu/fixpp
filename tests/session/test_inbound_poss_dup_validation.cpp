@@ -598,7 +598,8 @@ TEST_F(PossDupValidationTest, AtExpected_OutOfRangeOrigSendingTime_ArmC) {
 // when the message reaches Stage-1, an unparseable 52 next to a parseable 122 takes the
 // fall-through (L-509-1): never a comparison against a wrapped 52. 108 (B65) FR-009 supersedes
 // Guard 3's exemption of Reject(35=3): this PossDup Reject below NextNumIn is answered by Guard 3
-// before Stage-1, with Reject 10 naming 52 and the SendingTime Logout (contract C-9a pair R5).
+// before Stage-1, with Reject 10 naming 52 and the SendingTime Logout (contract C-9a's pair for a
+// too-low PossDup Reject).
 
 TEST_F(PossDupValidationTest, AdminPossDup_OutOfRangeSendingTime_FallsThrough) {
     auto cfg = make_cfg();

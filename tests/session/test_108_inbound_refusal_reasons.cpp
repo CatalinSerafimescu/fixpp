@@ -2354,8 +2354,7 @@ constexpr std::chrono::seconds kStale{-600};
                << "want a Reject then a Logout; the frame drew " << s.written(mark);
     }
     std::string const& rj = s.sent[mark];
-    std::string const want =
-        "45=" + std::to_string(ref_seq) + " 371=52 372=3 373=10 58=";
+    std::string const want = "45=" + std::to_string(ref_seq) + " 371=52 372=3 373=10 58=";
     std::string const got = "45=" + rg::field(rj, 45) + " 371=" + rg::field(rj, 371) +
                             " 372=" + rg::field(rj, 372) + " 373=" + rg::field(rj, 373) +
                             " 58=" + rg::field(rj, 58);
@@ -2472,8 +2471,8 @@ TEST(Refusal108, InboundReject_EmptyRefusedBeforeFromAdmin) {
     }
 }
 
-// [RED-first] tasks.md T062 (S-R30; contract C-8.4): a Text longer than 15 bytes: the record holds
-// its first 15 bytes and its full length.
+// [RED-first] tasks.md T062 (spec D-20; contract C-8.4): a Text longer than 15 bytes: the record
+// holds its first 15 bytes and its full length.
 TEST(Refusal108, Tc7_InboundReject_LongText_PrefixAndLength) {
     fixpp::test_support::LogCapture cap;
     auto s = rj_active(cap, {});
@@ -2504,7 +2503,7 @@ class Refusal108InboundRejectNoDelivery : public ::testing::TestWithParam<NoDeli
 
 }  // namespace
 
-// [RED-first] tasks.md T062 (S-R29; spec D-19; contract C-3.2): with no Application in Active, and
+// [RED-first] tasks.md T062 (spec D-19; contract C-3.2): with no Application in Active, and
 // in LogonReceived, an inbound Reject at N is logged and consumed: the record, NextNumIn N + 1,
 // nothing written, nothing delivered, the state unchanged.
 TEST_P(Refusal108InboundRejectNoDelivery, InboundReject_NoApplication_Logged) {
@@ -2552,7 +2551,7 @@ class Refusal108InboundRejectLateParse : public ::testing::TestWithParam<LatePar
 
 }  // namespace
 
-// [RED-first] tasks.md T062 (S-R29; spec D-19; data-model E-7 step 3; contract C-3.2): a session
+// [RED-first] tasks.md T062 (spec D-19; data-model E-7 step 3; contract C-3.2): a session
 // without a validator (its gate runs no parse) whose inbound entry cap is lowered, as
 // TooLowPeerLogout107.LateParseFailure_NoReset lowers it, so the inbound Reject at N fails the late
 // parse. No Application: the record with every field absent and Text's length 0, the session up,
@@ -2594,8 +2593,8 @@ INSTANTIATE_TEST_SUITE_P(Cases, Refusal108InboundRejectLateParse,
 
 namespace {
 
-// T062's InboundReject_Record_AbsentVsZeroVsNonNumeric instances (S-R41): the inbound Reject's
-// fields and the record's six arguments they give.
+// T062's InboundReject_Record_AbsentVsZeroVsNonNumeric instances (contract C-8.4): the inbound
+// Reject's fields and the record's six arguments they give.
 struct RecordCase {
     const char* name;
     const char* fields;
@@ -2623,7 +2622,7 @@ class Refusal108InboundRejectRecord : public ::testing::TestWithParam<RecordCase
 
 }  // namespace
 
-// [RED-first] tasks.md T062 (S-R41; contract C-8.4): on a session without a validator (so 373=X
+// [RED-first] tasks.md T062 (contract C-8.4): on a session without a validator (so 373=X
 // reaches the record), each inbound Reject at N is delivered and its record encodes 45, 371 and 373
 // as a number when present and numeric, as an empty inline string when absent, and as their first
 // 15 bytes inline otherwise (a value past the u64 range included), so an absent field never reads
@@ -2675,8 +2674,8 @@ TEST(Refusal108, LogoutStaleSendingTime_ProcessedNoReject10) {
     expect_processed_logout(*s, mark);
 }
 
-// ── tasks.md T064: Refusal108Stale52.Precedence_InboundRejectStale52 (contract C-9a pairs R1
-// to R9, RK, RKn) ──
+// ── tasks.md T064: Refusal108Stale52.Precedence_InboundRejectStale52 (contract C-9a's pairs
+// for an inbound Reject with a stale SendingTime) ──
 //
 // Each row sends a Reject(35=3) with a SendingTime outside the bound in its pair's shape, on the
 // precedence rig's validating session, and asserts the pair's "After" and "NextNumIn after" cells.
@@ -2704,7 +2703,7 @@ bool past_gap_deadline(rg::Scene& s, rg::Gap const& g) {
     return true;
 }
 
-// R1: 34=0. Today: the silent ending.
+// MsgSeqNumZero: 34=0. Today: the silent ending.
 void r1_msg_seq_num_zero() {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2715,7 +2714,7 @@ void r1_msg_seq_num_zero() {
     EXPECT_EQ(s->next_in(), n) << "kept";
 }
 
-// R2: above NextNumIn, no resend outstanding. Today: fixpp's ResendRequest.
+// TooHigh: above NextNumIn, no resend outstanding. Today: fixpp's ResendRequest.
 void r2_too_high() {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2727,8 +2726,9 @@ void r2_too_high() {
     EXPECT_EQ(s->next_in(), n) << "kept";
 }
 
-// R3: 43=Y at N with a stale 52 and the OrigSendingTime(122) field orig_122 makes. Today: stage 1
-// passes (processed), Arm C's Reject 1 naming 122, or Arm D's Reject 10 naming 122 and the Logout.
+// PossDupStage1: 43=Y at N with a stale 52 and the OrigSendingTime(122) field orig_122 makes.
+// Today: stage 1 passes (processed), Arm C's Reject 1 naming 122, or Arm D's Reject 10 naming 122
+// and the Logout.
 void r3(std::string (*orig_122)(rg::Scene const&)) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2770,7 +2770,7 @@ void r3_gap_deadline() {
     EXPECT_EQ(s->next_in(), g.n) << "kept";
 }
 
-// R4: below NextNumIn. Today: the too-low Logout.
+// TooLow: below NextNumIn. Today: the too-low Logout.
 void r4_too_low() {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2783,7 +2783,7 @@ void r4_too_low() {
     EXPECT_EQ(s->next_in(), n + 1) << "kept";
 }
 
-// R5: below NextNumIn, 43=Y. Today: ignored.
+// TooLowPossDup: below NextNumIn, 43=Y. Today: ignored.
 void r5_too_low_poss_dup() {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2802,7 +2802,7 @@ void r5_too_low_poss_dup() {
     EXPECT_EQ(s->next_in(), n + 1) << "kept";
 }
 
-// R6: above NextNumIn with a resend outstanding. Today: ignored.
+// TooHighResendOutstanding: above NextNumIn with a resend outstanding. Today: ignored.
 void r6_too_high_resend_outstanding() {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2815,7 +2815,7 @@ void r6_too_high_resend_outstanding() {
     EXPECT_EQ(s->next_in(), g.n) << "kept";
 }
 
-// R7: LogonReceived. Today: persisted. After: Reject 10, then Disconnected with no Logout.
+// LogonReceived: Today: persisted. After: Reject 10, then Disconnected with no Logout.
 void r7_logon_received() {
     auto s = prec_logon_received();
     ASSERT_TRUE(s);
@@ -2826,7 +2826,7 @@ void r7_logon_received() {
     EXPECT_EQ(s->next_in(), 3U) << "consumed";
 }
 
-// R8: at the expected number when NextNumIn cannot advance. Today and After (a pin, S-R53):
+// Overflow: at the expected number when NextNumIn cannot advance. Today and After (a pin):
 // Disconnected, nothing written, store_seqnum_overflow.
 void r8_overflow() {
     auto s = prec_active({});
@@ -2842,7 +2842,8 @@ void r8_overflow() {
     EXPECT_EQ(s->state(), fsm_state::Disconnected);
 }
 
-// R9: off NextNumIn with a resend outstanding past its bound. Today: the deadline's Logout.
+// GapDeadline: off NextNumIn with a resend outstanding past its bound. Today: the deadline's
+// Logout.
 void r9_gap_deadline() {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2900,8 +2901,9 @@ class Refusal108Stale52 : public ::testing::TestWithParam<Stale52Row> {};
 
 }  // namespace
 
-// [RED-first; Overflow a pin (S-R53); teeth M-30] tasks.md T064 (contract C-9a pairs R1 to R9, RK,
-// RKn): each instance is one pair row; its base reading is the pair's "Today" cell.
+// [RED-first; Overflow a pin; teeth M-30] tasks.md T064 (contract C-9a's pairs for an
+// inbound Reject with a stale SendingTime): each instance is one pair row; its base reading is the
+// pair's "Today" cell.
 TEST_P(Refusal108Stale52, Precedence_InboundRejectStale52) { GetParam().run(); }
 
 INSTANTIATE_TEST_SUITE_P(Rows, Refusal108Stale52, ::testing::ValuesIn(kStale52Rows),
