@@ -47,6 +47,7 @@
 #include "session/resend_gap_scene.hpp"
 #include "session/scan_frame_header.hpp"
 #include "session/test_099_fixt_support.hpp"
+#include "session/test_104_rigs.hpp"
 #include "support/log_capture.hpp"
 #include "support/r2_wait_reading.hpp"
 #include "support/recording_store.hpp"
@@ -313,7 +314,8 @@ enum class KindMode : std::uint8_t {
     gate_empty,
     gate_format,
     veto_reject,
-    veto_gap_fill
+    veto_gap_fill,
+    comp_id
 };
 struct RejectKind {
     const char* name;
@@ -364,6 +366,10 @@ const RejectKind kGateFormat{"gate_format",
                              KindMode::gate_format};
 const RejectKind kVetoReject99{"veto_reject_99", 99, 0, "3", "", "Other", KindMode::veto_reject};
 const RejectKind kVetoGapFill99{"veto_gap_fill_99", 99, 0, "4", "", "Other", KindMode::veto_gap_fill};
+// Phase 8b (tasks.md T078): a Heartbeat whose SenderCompID(49) is not the peer's draws Reject 9 naming
+// 49, then the identity Logout, so it joins T020's kinds only (T019's cell counts one frame).
+const RejectKind kCompId9{"comp_id_9",        9, 49, "0", "CompID problem", "CompID problem",
+                          KindMode::comp_id};
 // The kinds a tree may write no reply for last (the unsupported kind, then the later phases'): their
 // reply-count ASSERT ends the loop, so every kind before them is still read.
 const RejectKind* const kKinds[] = {&kGateEnum,    &kOrder,      &kVeto99,
@@ -421,6 +427,7 @@ std::unique_ptr<rg::Scene> kind_scene(
         case KindMode::refuse:
         case KindMode::gate_empty:
         case KindMode::gate_format:
+        case KindMode::comp_id:
             break;
     }
     return version_scene(v, tweak);
@@ -449,6 +456,8 @@ std::vector<std::byte> kind_frame(RejectKind const& k, Version const& v, rg::Sce
             return vframe(v, s, "3", n, "45=1\x01");
         case KindMode::veto_gap_fill:
             return vframe(v, s, "4", n, "123=Y\x01" "36=" + std::to_string(n + 5) + "\x01");
+        case KindMode::comp_id:
+            return vframe(v, s, "0", n, {}, "XX");
         case KindMode::unsupported_type:
             break;
     }
@@ -565,7 +574,9 @@ TEST_P(Refusal108, FixppPair_NoRejectOfOwnReject) {
                             "ISLD", "TW"));
     ASSERT_EQ(peer->state(), fsm_state::Active)
         << "setup: the receiving session did not reach Active: " << peer->written();
-    for (RejectKind const* k : kKinds) {
+    std::vector<RejectKind const*> kinds{std::begin(kKinds), std::end(kKinds)};
+    kinds.push_back(&kCompId9);
+    for (RejectKind const* k : kinds) {
         SCOPED_TRACE(std::string{v.label} + " " + k->name);
         auto s = kind_scene(*k, v);
         ASSERT_TRUE(version_active(*s, v)) << "setup: the session did not reach Active: "
@@ -3288,3 +3299,313 @@ TEST_P(Refusal108Tc2iAdvance, Tc2i_BeginStringMismatch_AdvancesWhatever34And35) 
 
 INSTANTIATE_TEST_SUITE_P(Frames, Refusal108Tc2iAdvance, ::testing::ValuesIn(kAdvanceCases),
                          advance_case_name);
+
+// ── Phase 8b (tasks.md T078 to T082): a present wrong CompID, and the identity arm's claim ──────
+
+namespace {
+
+namespace t104 = fixpp::test_support::t104;
+
+// The two frames written since mark are Reject 9 naming tag for the frame of this MsgType numbered
+// ref_seq, with the Text C-4.2 gives, then a Logout whose Text(58) is logout_text.
+::testing::AssertionResult reject9_then_logout(rg::Scene const& s, std::size_t mark,
+                                               seqnum_t ref_seq, std::string_view msg_type,
+                                               std::uint32_t tag, std::string_view logout_text) {
+    if (s.sent.size() - mark != 2U || rg::field(s.sent[mark], 35) != "3" ||
+        rg::field(s.sent[mark + 1], 35) != "5") {
+        return ::testing::AssertionFailure()
+               << "want a Reject then a Logout; the frame drew " << s.written(mark);
+    }
+    std::string const& rj = s.sent[mark];
+    std::string const want = "45=" + std::to_string(ref_seq) + " 371=" + std::to_string(tag) +
+                             " 372=" + std::string{msg_type} + " 373=9 58=CompID problem";
+    std::string const got = "45=" + rg::field(rj, 45) + " 371=" + rg::field(rj, 371) +
+                            " 372=" + rg::field(rj, 372) + " 373=" + rg::field(rj, 373) +
+                            " 58=" + rg::field(rj, 58);
+    if (got != want) {
+        return ::testing::AssertionFailure() << "the Reject reads " << got << ", want " << want;
+    }
+    if (rg::field(s.sent[mark + 1], 58) != logout_text) {
+        return ::testing::AssertionFailure()
+               << "the Logout's Text reads \"" << rg::field(s.sent[mark + 1], 58) << "\", want \""
+               << logout_text << "\"";
+    }
+    return ::testing::AssertionSuccess();
+}
+
+// "<35>;" of each frame written since mark.
+std::string types_since(rg::Scene const& s, std::size_t mark) {
+    std::string out;
+    for (auto i = mark; i < s.sent.size(); ++i) out += rg::field(s.sent[i], 35) + ";";
+    return out;
+}
+
+// A Heartbeat on rg::Scene (FIX.4.2) from the peer with 8=FIXT.1.1.
+std::vector<std::byte> fixt_heartbeat(rg::Scene const& s, std::uint32_t seq) {
+    return vframe(wrong_begin_string(version_named("FIX42")), s, "0", seq);
+}
+
+// A Heartbeat on rg::Scene from a SenderCompID(49) that is not the peer's.
+std::vector<std::byte> other_49_heartbeat(rg::Scene const& s, std::uint32_t seq) {
+    return rg::Scene::raw("0", seq, "XX", s.sending_time());
+}
+
+// A Rol104 (reset_on_logout on) whose peer's too-high Logout at N + gap left 103's mark pending.
+// Its fromAdmin accepts the Logout, so the claim owes the reset.
+[[nodiscard]] bool mark_pending(t104::Rol104& r, seqnum_t n, std::uint32_t gap) {
+    (void)r.s.feed(r.s.logout(n + gap));
+    return r.phase() == t104::kPending && r.app->from_admin_count("5") == 1;
+}
+
+struct ClaimCase {
+    const char* name;
+    bool comp_id;
+};
+const ClaimCase kClaimCases[] = {{"CompId", true}, {"BeginString", false}};
+std::string claim_case_name(::testing::TestParamInfo<ClaimCase> const& i) { return i.param.name; }
+void PrintTo(ClaimCase const& c, std::ostream* os) { *os << c.name; }
+class Refusal108ClaimsMark : public ::testing::TestWithParam<ClaimCase> {};
+
+struct NotConsumedCase {
+    const char* name;
+    const char* msg_type;
+    bool gap_fill;
+};
+const NotConsumedCase kNotConsumedCases[] = {
+    {"GapFill", "4", true}, {"SequenceReset", "4", false}, {"Logon", "A", false}};
+std::string not_consumed_name(::testing::TestParamInfo<NotConsumedCase> const& i) {
+    return i.param.name;
+}
+void PrintTo(NotConsumedCase const& c, std::ostream* os) { *os << c.name; }
+class Refusal108Tc2kNotConsumed : public ::testing::TestWithParam<NotConsumedCase> {};
+
+enum class FitCase : std::uint8_t { configured_comp_ids, received_comp_id };
+std::string fit_case_name(::testing::TestParamInfo<FitCase> const& i) {
+    return i.param == FitCase::configured_comp_ids ? "ConfiguredCompIds" : "ReceivedCompId";
+}
+class Refusal108DoesNotFit : public ::testing::TestWithParam<FitCase> {};
+
+// A hold the cells below wait for at most, well inside HookedStore's own bound.
+constexpr auto kIdentityHoldWindow =
+    std::chrono::duration_cast<std::chrono::milliseconds>(fixpp::test_support::kHoldBound) / 4;
+
+}  // namespace
+
+// [RED-first] tasks.md T078 (class row 6; TC 2(k); User Story 3 scenario 2; contract C-4.2): an Active
+// FIX.4.4 session, check_comp_id on, a Heartbeat at N whose SenderCompID(49) is XX: Reject 45=N,
+// 371=49, 372=0, 373=9, Text "CompID problem"; then a Logout whose Text names the field and the
+// received value; NextNumIn N + 1, persisted; Active through the wait and Disconnected at its bound.
+TEST(Refusal108, Tc2k_CompIdMismatch_Reject9With371_Logout) {
+    Version const& v = version_named("FIX44");
+    auto s = version_scene(
+        v, {},
+        rg::Options{.validate = true, .recording_store = true, .recording_store_persistent = true});
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    seqnum_t const n = s->next_in();
+    s->log->arm();
+    auto const at = s->log->mark();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(vframe(v, *s, "0", n, {}, "XX"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(reject9_then_logout(*s, mark, n, "0", 49, "Incorrect SenderCompID: received XX"));
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_TRUE(advance_persisted(*s, at));
+    fixpp::test_support::expect_r2_wait(s->read_r2_wait(), "the CompID Logout");
+}
+
+// [RED-first] tasks.md T078 (contract C-4.2): both CompIDs wrong; the Reject names 49 and the Logout
+// SenderCompID.
+TEST(Refusal108, Tc2k_BothWrong_371Is49) {
+    Version const& v = version_named("FIX44");
+    auto s = version_scene(v);
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(vframe(v, *s, "0", n, {}, "XX", "YY"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(reject9_then_logout(*s, mark, n, "0", 49, "Incorrect SenderCompID: received XX"));
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(s->state(), fsm_state::Active) << "the wait was not armed";
+}
+
+// [RED-first] tasks.md T078 (FR-013; spec D-14, D-16; data-model E-6 step 0a): reset_on_logout on and
+// 103's mark pending (the peer's too-high Logout at N + 3, accepted by fromAdmin). A frame at N that
+// fails an identity check: the identity Logout (after Reject 9 for the CompID kind) claims the
+// mark, and the claim's owed reset follows that Logout, once. The BeginString instance is a
+// Heartbeat with 8=FIXT.1.1, the CompID one a Heartbeat with 49=XX.
+TEST_P(Refusal108ClaimsMark, IdentityLogout_ClaimsPendingMark) {
+    bool const comp_id = GetParam().comp_id;
+    t104::Rol104 r{fixpp::session::session_role::initiator};
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    seqnum_t const n = s.next_in();
+    ASSERT_TRUE(mark_pending(r, n, 3)) << "setup: no pending mark";
+    auto const mark = s.sent.size();
+    auto const res = s.feed(comp_id ? other_49_heartbeat(s, n) : fixt_heartbeat(s, n));
+    EXPECT_TRUE(res.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(r.phase(), t104::kNone) << "the identity Logout did not claim the mark";
+    EXPECT_EQ(types_since(s, mark), comp_id ? "3;5;" : "5;") << "the frame drew " << s.written(mark);
+    EXPECT_EQ(r.reset_tos().size(), 1U) << "the claim's owed reset, once";
+    EXPECT_EQ(r.store_numbers(t104::store_kind::hooked), (t104::Rol104::Numbers{.in = 1, .out = 1}))
+        << "the store after the owed reset";
+}
+
+INSTANTIATE_TEST_SUITE_P(Kinds, Refusal108ClaimsMark, ::testing::ValuesIn(kClaimCases),
+                         claim_case_name);
+
+// [RED-first] tasks.md T079 (S-R19; contract C-4.2; teeth M-27): a Logout at N whose SenderCompID(49)
+// is XX, reset_on_logout on, an Application registered: Reject 9 (372=5), then the reply Logout,
+// Disconnected at the frame with the mock clock not moved (no wait), NextNumIn N + 1 (a reset would
+// read 1), no fromAdmin for the Logout.
+TEST(Refusal108, Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed) {
+    Version const& v = version_named("FIX44");
+    auto s = version_scene(
+        v, [](fixpp::session::SessionConfig& c) { c.reset_on_logout = true; },
+        rg::Options{.validate = true, .app = std::make_shared<FromAdminCounter>()});
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(vframe(v, *s, "5", n, {}, "XX"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(reject9_then_logout(*s, mark, n, "5", 49, "Incorrect SenderCompID: received XX"));
+    EXPECT_EQ(s->state(), fsm_state::Disconnected) << "the reply Logout left the session waiting";
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(counter(*s).from_admin_count("5"), 0) << "the wrong-CompID Logout was processed";
+}
+
+// [RED-first] tasks.md T079 (S-R27; contract C-4.2): a GapFill, a Reset-mode SequenceReset and a Logon
+// at N whose TargetCompID(56) is YY: Reject 9 naming 56, then the Logout; NextNumIn kept (a Reject
+// does not consume a SequenceReset's or a Logon's number); the wait armed (Active).
+TEST_P(Refusal108Tc2kNotConsumed, Tc2k_SequenceResetAndLogon_NotConsumed) {
+    NotConsumedCase const& c = GetParam();
+    Version const& v = version_named("FIX44");
+    auto s = version_scene(v);
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    std::string const extra = std::string_view{c.msg_type} == "A"
+                                  ? std::string{"98=0\x01" "108=30\x01"}
+                                  : (c.gap_fill ? std::string{"123=Y\x01"} : std::string{}) +
+                                        "36=" + std::to_string(n + 5) + "\x01";
+    auto const r = s->feed(vframe(v, *s, c.msg_type, n, extra, "TW", "YY"));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(
+        reject9_then_logout(*s, mark, n, c.msg_type, 56, "Incorrect TargetCompID: received YY"));
+    EXPECT_EQ(s->next_in(), n) << "NextNumIn";
+    EXPECT_EQ(s->state(), fsm_state::Active) << "the wait was not armed";
+}
+
+INSTANTIATE_TEST_SUITE_P(Frames, Refusal108Tc2kNotConsumed, ::testing::ValuesIn(kNotConsumedCases),
+                         not_consumed_name);
+
+// [RED-first] tasks.md T081 (spec D-14; data-model E-6 step 0a; contract C-4.3): reset_on_logout on;
+// 103's mark pending at S = N + 3 (the peer's too-high Logout), and a GapFill at N to S, so
+// NextNumIn is S and the mark still pending. A Heartbeat at S whose SenderCompID(49) is XX: its
+// advance passes S, and its persist is held. While held: nothing written, the mark claimed and its
+// bound gone, Active (a claim taken only after the advance would let the woken bound acknowledge
+// the mark meanwhile). After the release: Reject 9 (45=S), one Logout, the owed reset once.
+TEST(Refusal108, Identity_AdvanceWakesBound_Reject9ThenOneLogout) {
+    t104::Rol104 r{fixpp::session::session_role::initiator};
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    seqnum_t const n = s.next_in();
+    ASSERT_TRUE(mark_pending(r, n, 3)) << "setup: no pending mark";
+    (void)s.feed(s.gap_fill(n, n + 3, /*poss_dup=*/false));
+    ASSERT_EQ(s.next_in(), n + 3) << "setup: NextNumIn is not the mark's number";
+    ASSERT_EQ(r.phase(), t104::kPending) << "setup: the GapFill claimed the mark";
+    ASSERT_EQ(r.bound_count(), 1) << "setup: no bound";
+    auto const mark = s.sent.size();
+    r.ctl.hold_next_persist = true;
+    auto fut = s.feed_spawn(other_49_heartbeat(s, n + 3));
+    bool const held = s.pump_until([&] { return !r.ctl.hold_next_persist; }, kIdentityHoldWindow);
+    (void)s.pump_until([&] { return r.bound_count() == 0; }, kIdentityHoldWindow);
+    std::size_t const written_while_held = s.sent.size() - mark;
+    int const phase_while_held = r.phase();
+    int const bound_while_held = r.bound_count();
+    fsm_state const state_while_held = s.state();
+    r.ctl.released = true;
+    bool const done = s.pump_until([&] { return rg::Scene::ready(fut); });
+    EXPECT_TRUE(held) << "the identity advance's persist was not held";
+    EXPECT_EQ(written_while_held, 0U) << "written while the persist was held: " << s.written(mark);
+    EXPECT_EQ(phase_while_held, t104::kNone) << "the mark was not claimed at the arm's entry";
+    EXPECT_EQ(bound_while_held, 0) << "the bound still ran while the persist was held";
+    EXPECT_EQ(state_while_held, fsm_state::Active) << "the session left Active while held";
+    EXPECT_TRUE(done) << "the frame's delivery did not return";
+    EXPECT_FALSE(r.log().hold_timed_out) << "the hold ended by its bound, not its release";
+    EXPECT_TRUE(reject9_then_logout(s, mark, n + 3, "0", 49, "Incorrect SenderCompID: received XX"));
+    EXPECT_EQ(r.reset_tos().size(), 1U) << "the claim's owed reset, once";
+}
+
+// [RED-first] tasks.md T081 (B-104-2; contract C-4.3): reset_on_logout on, an unvetoed mark pending, a
+// Heartbeat at N whose SenderCompID(49) is XX, its advance's persist held; close(terminal) begun
+// while held does not return before the release, then returns after the claim's reset, made once.
+TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
+    t104::Rol104 r{fixpp::session::session_role::initiator};
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    seqnum_t const n = s.next_in();
+    ASSERT_TRUE(mark_pending(r, n, 3)) << "setup: no pending mark";
+    r.ctl.hold_next_persist = true;
+    auto fut = s.feed_spawn(other_49_heartbeat(s, n));
+    bool const held = s.pump_until([&] { return !r.ctl.hold_next_persist; }, kIdentityHoldWindow);
+    r.spawn_close(fixpp::session::close_mode::terminal);
+    bool const close_before_release =
+        s.pump_until([&] { return r.close_run.done; }, kIdentityHoldWindow);
+    r.ctl.released = true;
+    bool const close_returned = r.close_returned_within(t104::kReleaseBudget);
+    auto const at_return = r.store_numbers(t104::store_kind::hooked);
+    (void)s.pump_until([&] { return rg::Scene::ready(fut); }, t104::kReleaseBudget);
+    EXPECT_TRUE(held) << "the identity advance's persist was not held";
+    EXPECT_FALSE(close_before_release) << "close() returned while the persist was held";
+    EXPECT_TRUE(close_returned) << "close() did not return after the release";
+    EXPECT_FALSE(r.log().hold_timed_out) << "the hold ended by its bound, not its release";
+    EXPECT_EQ(r.reset_tos().size(), 1U) << "the claim's reset, once";
+    EXPECT_EQ(at_return, (t104::Rol104::Numbers{.in = 1, .out = 1}))
+        << "the store when close() returned";
+}
+
+// tasks.md T082 (contract C-4.3's last sentence; research R4; S-R55 (10)). ConfiguredCompIds [pin]:
+// CompIDs of 80 bytes each, so the session's Logon still fits its builder's buffer and the
+// BeginString identity Logout does not; a Heartbeat with 8=FIXT.1.1: nothing written, Disconnected.
+// ReceivedCompId [RED-first]: a SenderCompID(49) of 240 bytes, so the CompID identity Logout's Text
+// does not fit: Reject 9 written, then Disconnected; the frame is not counted as garbled.
+TEST_P(Refusal108DoesNotFit, IdentityLogout_DoesNotFit_StillDisconnected) {
+    bool const configured = GetParam() == FitCase::configured_comp_ids;
+    Version const& v = version_named("FIX44");
+    std::string const ours = configured ? std::string(80, 'S') : std::string{"ISLD"};
+    std::string const theirs = configured ? std::string(80, 'T') : std::string{"TW"};
+    auto s = version_scene(v, [&](fixpp::session::SessionConfig& c) {
+        c.sender_comp_id = ours;
+        c.target_comp_id = theirs;
+    });
+    {
+        auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
+                                  s->session->open(), asio::use_future);
+        ASSERT_TRUE(s->pump_until([&] { return rg::Scene::ready(fut); }));
+        ASSERT_TRUE(fut.get().has_value()) << "setup: open()";
+        (void)s->feed(vframe(v, *s, "A", 1, "98=0\x01" "108=30\x01", theirs, ours));
+        ASSERT_EQ(s->state(), fsm_state::Active) << "setup: " << s->written();
+    }
+    seqnum_t const n = s->next_in();
+    auto const garbled = s->session->garbled_frame_count();
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(configured ? vframe(wrong_begin_string(v), *s, "0", n, {}, theirs, ours)
+                           : vframe(v, *s, "0", n, {}, std::string(240, 'X'), ours));
+    EXPECT_EQ(s->session->garbled_frame_count(), garbled) << "the frame was counted as garbled";
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    if (configured) {
+        EXPECT_EQ(s->sent.size(), mark) << "the frame drew " << s->written(mark);
+    } else {
+        auto const rejects = s->of_type("3", mark);
+        EXPECT_EQ(s->sent.size() - mark, 1U) << "the frame drew " << s->written(mark);
+        ASSERT_EQ(rejects.size(), 1U) << "the frame drew " << s->written(mark);
+        EXPECT_EQ(rg::field(rejects.front(), 373), "9") << rejects.front();
+        EXPECT_EQ(rg::field(rejects.front(), 371), "49") << rejects.front();
+    }
+    EXPECT_EQ(s->state(), fsm_state::Disconnected);
+}
+
+INSTANTIATE_TEST_SUITE_P(Instances, Refusal108DoesNotFit,
+                         ::testing::Values(FitCase::configured_comp_ids, FitCase::received_comp_id),
+                         fit_case_name);
