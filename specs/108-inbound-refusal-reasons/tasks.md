@@ -587,37 +587,37 @@ labelled push happens between Phase 5a and Phase 5b (S-R38).
 
 ### RED cells (write first)
 
-- [ ] T051 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc14d_NonValidating` (TEST_P
+- [X] T051 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc14d_NonValidating` (TEST_P
   over FIX.4.2, FIX.4.4, FIXT.1.1; User Story 1 scenario 5: the same Reject as the validating 14d, the order not
   delivered) and `Refusal108.Row4b_FirstEmptyInWireOrder` (two empty fields: 371 names the first). **RED-first** (base:
   accepted and processed).
-- [ ] T052 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Row4b_LogoutExempt` (a Logout with an empty field on a session
+- [X] T052 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Row4b_LogoutExempt` (a Logout with an empty field on a session
   without a validator is processed as a Logout per 107): **control** (base: processed as a Logout; teeth M-22).
   `Refusal108.Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout` (class row 4's 35=5 half, FR-009, F-5):
   **pin** (base: processed as a Logout; teeth M-18).
-- [ ] T053 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R17; C-2.4): `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35` (Reject 4,
+- [X] T053 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R17; C-2.4): `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35` (Reject 4,
   371=35, no 372, consumed at the expected number): **RED-first** (base: dispatched by an empty MsgType, no Reject 4).
   `Refusal108.EmptyMsgType_Validating_Reason11`: **pin** (base: Reject 11, no 371).
-- [ ] T054 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (class rows 2 and 4b; spec D-7; quickstart §2.3;
+- [X] T054 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (class rows 2 and 4b; spec D-7; quickstart §2.3;
   S-R36): `Refusal108.Row2_PairFaultKeepsReason5` (an empty Length followed by a non-empty Data: 092's 373=5, 371 = the
   Length): **pin** (base: 5). `Refusal108.Scan_EmptyLengthAndEmptyData_ReadWithoutFault` (`95=<SOH>96=<SOH>` on a
   session without a validator; it asserts only what holds on both trees: the scan records no fault, no Reject 5 names
   95, the garbled-frame count does not move): **pin** (base: no fault); it confirms F-5 before D-7's code relies on it.
   `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` (the same frame: Reject 4, 371=95, consumed, not processed):
   **RED-first** (base: no fault, the frame reaches dispatch; teeth M-4).
-- [ ] T054a [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (contract C-2.4; spec Edge Cases):
+- [X] T054a [US1] `tests/session/test_108_inbound_refusal_reasons.cpp` (contract C-2.4; spec Edge Cases):
   `Refusal108.EmptyMsgSeqNumOnly_NonValidating_Row8Ending` (a session without a validator, a frame whose only empty
   field is 34: row 8's silent ending, F-1, no Reject 4): **pin** (base: row 8's ending).
   `Refusal108.EmptyFramingField_NeverReason4` (an empty 8, 9 or 10 on a session without a validator: the framer's
   answer, no Reject 4 written): **pin** (base: garbled, nothing written).
-- [ ] T056 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4a`). Read T051 to T054a on
+- [X] T056 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4a`). Read T051 to T054a on
   `$B`; record kinds, reasons, counts.
-- [ ] T055 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: instantiate `Refusal108Precedence.Precedence_EmptyValue`'s **non-validating** kind for every row of
+- [X] T055 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: instantiate `Refusal108Precedence.Precedence_EmptyValue`'s **non-validating** kind for every row of
   T045 and T046 (E2's instance with an absent 56 and an empty field is 5b × 5c), and the non-validating-only
   BeginSeqNo(7)-absent instances (S-R45): E5b (`…/TooHighResendRequestBeginSeqNoAbsent`), E9b
   (`…/TooHighResendRequestResendOutstandingBeginSeqNoAbsent`), E13 (`…/ResendRequestBeginSeqNoAbsent`). **RED-first**
   (base: each pair's "Today" cell).
-- [ ] T056a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4b`). Read T055 on `$B`;
+- [X] T056a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C4b`). Read T055 on `$B`;
   record kinds, reasons, counts.
 
 ### Re-pins (before the code)
@@ -629,13 +629,13 @@ labelled push happens between Phase 5a and Phase 5b (S-R38).
   answered as 7=1, B-103-5); the non-validating hits of T012's "an empty value" precedence sub-list (S-R45: base,
   Reject 10 and the Logout for an empty 52; after, Reject 4; T012 found none at `13917459`); and the "empty MsgType"
   sub-list's hits. Each re-pin is listed with its binary and filter.
-- [ ] T057a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The non-validating side of the
+- [X] T057a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The non-validating side of the
   "precedence pairs' later steps" sub-list, committed before T059 because T059 moves it (the re-pins-before-the-code
   rule). Each re-pin is listed with its binary and filter.
 
 ### Implementation (the scan's members only)
 
-- [ ] T058 [US1] `src/session/scan_frame_header.hpp` (data-model E-3; research D6): `FrameHeader` members *(proposed
+- [X] T058 [US1] `src/session/scan_frame_header.hpp` (data-model E-3; research D6): `FrameHeader` members *(proposed
   names as E-3)* `first_empty_tag` (set once, at the first field read without a fault whose value is empty and whose tag
   is none of 8, 9, 10, 34; 35 recorded), `sending_time_present`, `orig_sending_time_present`, `sender_comp_id_present` and
   `target_comp_id_present` (each set in the branch that already stores its view, whatever the value, no comparison
