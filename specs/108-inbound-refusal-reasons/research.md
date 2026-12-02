@@ -339,7 +339,7 @@ of Guard (2) in Active.
    between the arm's suspensions; the owed outcome rides with the identity Logout, or, if the arm stands down, with the
    Logout in flight (107 R27/R28's hand-off). With the claim, under `reset_on_logout` and an unvetoed moved claim, the
    arm takes the pending receipt owner (`pending_receipt_owner`), which `send_ending_logout_` takes only for a claim of
-   its own, so a `close()` begun during the arm's suspensions waits for the reset (B-104-2). On any exit before its
+   its own, so a `close()` begun during the arm's suspensions waits for the reset (B-104-2) [narrowed by S-R56: not a terminal `close()` begun before the identity Logout has its MsgSeqNum, which writes nothing further and owes nothing; contract C-4.3]. On any exit before its
    Logout (a stand-down, an overflow), the arm releases the receipt and drops the owed record
    (`drop_owed_claim_unless_in_flight_`, as `end_session_silently_` does): a bare `record_state_transition_` would leave
    the record set.

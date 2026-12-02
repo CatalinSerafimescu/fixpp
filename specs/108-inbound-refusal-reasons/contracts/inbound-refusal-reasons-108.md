@@ -106,7 +106,10 @@ has its owner taken (`logout_in_flight_`), its ending wait armed from Active, or
 and as the last statement before its Reject leaf's call; a
 Reject numbered before a Logout begun later reaches the wire before that Logout (the stores keep number order), which
 is the order FIX 4.4 Vol. 2 p. 25 asks for. The refusal's other effects stand
-(the frame is not processed; a number consumed at the expected number stays consumed). Guard (3)'s site, whose refusal also ends
+(the frame is not processed; a number consumed at the expected number stays consumed). S-R56: each such site also reads, after each of
+its own suspensions and as the last statement before its leaf's call, whether the session has recorded Disconnected (a
+terminal `close()` begun meanwhile, or any ending); holding, it writes nothing and owes nothing. The leaves themselves
+do not read it: they also serve writers outside 108 and 107's owed-claim Rejects written after Disconnected by design. Guard (3)'s site, whose refusal also ends
 the session (the identity arm's rule is C-4.3), calls no ending while the predicate holds (spec D-23): the frame does not end the
 session, and the ending of fixpp's own Logout (its wait, its bound, or `close()`'s) governs. 107's owed-claim Rejects keep
 107's routing (they answer a peer Logout received first, so FIX 4.4 Vol. 2 p. 25's bar on the logout initiator does
@@ -133,7 +136,9 @@ today, except that C-4.5 still answers an absent CompID.
 C-4.3. Both Logouts are endings of fixpp's in 107's sense. The identity arm claims a pending too-high mark at its
 entry, before its first suspension (spec D-14, S-R20), so 103's bound cannot acknowledge between the arm's advance and
 its writes; under `reset_on_logout` the arm holds the pending receipt from that claim, so a `close()` begun meanwhile
-waits for the reset (B-104-2); the identity Logout carries the claim's owed outcome (its reset under the knob unless
+waits for the reset (B-104-2), except a terminal `close()` begun before the identity Logout has its MsgSeqNum: the session
+is then Disconnected when the arm resumes, the arm writes nothing further and owes nothing, and the close waits only for
+the arm's exit (S-R56); the identity Logout carries the claim's owed outcome (its reset under the knob unless
 vetoed, its owed Reject with the stored reason, after the Logout as 107 routes it; spec D-16, S-R22) once it has its
 MsgSeqNum. While fixpp's own Logout is on the wire or about to be (C-3.7's predicate, `close()`'s phase-1 Logout
 included), a frame failing an identity check is absorbed: NextNumIn kept, no Reject, no Logout, the wait (or, while only
@@ -141,7 +146,9 @@ included), a frame failing an identity check is absorbed: NextNumIn kept, no Rej
 because Guard (2)'s `end_session_silently_` tests only `ending_in_progress_()` (C-9a recipe step 5(b), window (b3)). The
 arm reads the predicate at its entry, after each of its own suspensions (the persist of its advance), and as the last
 statement before its Reject leaf's call and before `send_ending_logout_`; once it holds, the arm writes nothing
-further (C-3.7: no Reject is numbered after the Logout owner is taken). **The identity Logout's wait** (S-R26) ends at
+further (C-3.7: no Reject is numbered after the Logout owner is taken). At each read after its own suspensions it also reads
+whether the session has recorded Disconnected (S-R56: a terminal `close()` begun meanwhile, or any ending); holding, the
+same. **The identity Logout's wait** (S-R26) ends at
 the first peer Logout (35=5) that arrives, whatever its MsgSeqNum, or at its bound (B-105-2); then the disconnect. The
 end test checks the peer Logout's identity itself, ahead of C-4.1 and C-4.2, with the checks the session runs
 (BeginString always; CompIDs only with `check_comp_id` on), comparing the received views, so an absent 49 or 56 reads
@@ -289,6 +296,7 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | | | `Refusal108DoesNotFit.IdentityLogout_DoesNotFit_StillDisconnected` (C-4.3's last sentence; research R4; S-R36, S-R55 (10). Configured CompIDs long enough that the BeginString identity Logout cannot be built: nothing written, NextNumIn N + 1, Disconnected. A received SenderCompID(49) long enough that the CompID identity Logout's Text does not fit: Reject 9 written, NextNumIn N + 1, then Disconnected) | RED-first (base: silent Disconnected, NextNumIn kept, nothing written) |
 | | | `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a pending too-high mark whose number the identity advance passes, with a store whose persist suspends: one Reject 9, one Logout, the bound acknowledges nothing; D-14) | RED-first (base: silent Disconnected) |
 | | | `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset` (`reset_on_logout` on, an unvetoed pending mark, a CompID failure, `close()` begun during the arm's suspension: `close()` waits for the reset) | RED-first (base: silent Disconnected, no reset) |
+| | | `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing` (S-R56: `reset_on_logout` on, an unvetoed pending mark, a Heartbeat at N with 49=XX, the arm's advance persist held. `/TerminalClose`: `close(terminal)` begun during the hold: after the release nothing written, NextNumOut unchanged, NextNumIn N + 1, no reset, `close()` returned. `/NoClose`: the same window with no close: Reject 9, the identity Logout, the claim's reset) | `/TerminalClose` RED-first (base: on its precondition, no persist to hold; at Phase 9's code, Reject 9 written after `close()`'s Disconnected); `/NoClose` control; teeth M-56 |
 | | | `Refusal108.IdentityFailureDuringWait_Absorbed` (a wait armed from Active) and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed` (the liveness give-up's Logout write held by a store whose persist suspends) | control (base: absorbed, nothing written: `end_session_silently_` returns while `ending_in_progress_()` holds, and it holds in both windows, C-9a recipe step 5(b); teeth M-11). Both send their frame at NextNumIn and assert NextNumIn and its persisted value unchanged: with E-6 step 0 deleted, step 1 advances and persists, step 1b's re-read then stops the arm, and `send_ending_logout_` would absorb anyway, so NextNumIn is M-11's only observable in these windows |
 | | | `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed` (TEST_P: a wrong BeginString and a wrong 56, each on a Heartbeat at NextNumIn and on a Logout, while `close()`'s phase-1 Logout is held in flight by a store whose persist suspends, C-9a's window (b3) rig. Asserted before the store is released: nothing written, NextNumIn kept, no Disconnected at the frame, and for the Logout no `fromAdmin` (an Application that counts it) and no reset (`reset_on_logout` on); then the close's own ending. Its post-persist instance: the frame first, at NextNumIn with a wrong 56, its advance's persist suspended, `close()` begun then: no Reject 9 and no identity Logout; and the same with a wrong BeginString: no identity Logout and no Disconnected at the frame, the only observable there, since the Logout leaf writes nothing while the owner is held) | RED-first (base: Guard (2)'s `end_session_silently_` records Disconnected at the frame, because only `close()`'s phase 1 holds the owner and `ending_in_progress_()` is false; teeth M-23); both post-persist instances are RED-first (on the base, on their precondition: its silent ending makes no persist to hold; the wrong-56 one also RED at Phase 8b's code, Reject 9 written after close()'s Logout); teeth M-44 for both. The windows are re-derived by C-9a recipe step 5(b) |
 | 7 | IN | `Refusal108.InboundReject_SendingTimeChecked`, `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId` | RED-first (base: 35=3 exempt; CompID first and silent) |

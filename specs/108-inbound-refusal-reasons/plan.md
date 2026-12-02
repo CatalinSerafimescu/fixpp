@@ -374,7 +374,7 @@ B&L). Recommendation first.
 - **S-R20 (spec D-14; the identity arm and a pending too-high mark).** Recommend: the arm claims the mark at entry,
   synchronously, before its advance, takes the pending receipt owner with an unvetoed claim under `reset_on_logout`,
   and hands claim and receipt to `send_ending_logout_` (which gains a parameter for them) so a `close()` begun meanwhile
-  waits for the reset (B-104-2); on an exit before its Logout it releases both. It keeps TC 2(k)'s Reject 9 ahead of the Logout and FR-013's "the identity
+  waits for the reset (B-104-2) [narrowed by S-R56: not a terminal `close()` begun before the identity Logout has its MsgSeqNum, which writes nothing further and owes nothing; contract C-4.3]; on an exit before its Logout it releases both. It keeps TC 2(k)'s Reject 9 ahead of the Logout and FR-013's "the identity
   Logout claims the mark", and makes the order deterministic. Alternative: let 103's bound go first and re-test for
   `acking` after every suspension; it drops Reject 9 whenever the bound wins.
 - **S-R21 (spec D-15; where S-R18's test sits).** Recommend: in each IN arm's own site (data-model E-15), not in the

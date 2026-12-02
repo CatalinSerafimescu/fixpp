@@ -9,7 +9,7 @@ round 3)"): spec.md (US1 to US7, FR-001 to FR-026, SC-001 to SC-010, the class t
 follow-ups F-1 to F-10), plan.md (Summary, Constitution Check, Project Structure, "B&L and brain", "## Gate A"), research.md (research findings F-1 to
 F-18, D1 to D19, Supersession, Risks R1 to R7), data-model.md (E-1 to E-16), contracts/inbound-refusal-reasons-108.md
 (C-1 to C-8, C-9's class table with its cells and kinds, C-9a's precedence grid and pair table) and quickstart.md
-(§1 censuses, §2 RED on the base, §3 cells by step, §4 mutants M-1 to M-55, §5 scope, §6 benches, §7 close-out).
+(§1 censuses, §2 RED on the base, §3 cells by step, §4 mutants M-1 to M-56, §5 scope, §6 benches, §7 close-out).
 Binding rulings: PARENT `research/G19-fix-fpml-iso20022/decisions/speckit/108-inbound-refusal-reasons-owner-rulings.md`,
 S-R1 to S-R44, under the owner's end-to-end delegation of 2026-12-01 (S-R36: `/tasks`'s proposed cells; S-R37: the
 `/speckit-analyze` remediation, which split Phases 4, 5, 8 and 12 into sub-phases and kept every task ID, adding
@@ -928,7 +928,7 @@ too-high mark at its entry and hands the claim and its receipt to the Logout.
 - [X] T081 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (spec D-14, S-R20): `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a
   pending too-high mark whose number the identity advance passes, a store whose persist suspends: one Reject 9, one Logout,
   the bound acknowledges nothing) and `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset` (`reset_on_logout` on, an
-  unvetoed pending mark, a CompID failure, `close()` begun during the arm's suspension: `close()` waits for the reset).
+  unvetoed pending mark, a CompID failure, `close()` begun during the arm's suspension: `close()` waits for the reset) [narrowed by S-R56: not a terminal `close()` begun before the identity Logout has its MsgSeqNum, which writes nothing further and owes nothing; contract C-4.3].
   The suspending store is `HoldingStore`'s pattern (`tests/session/test_536_close_and_logout_wait.cpp`). **RED-first**
   (base: silent Disconnected, no reset).
 - [X] T082 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3's last sentence; research R4; S-R55 (10)):
@@ -1044,6 +1044,40 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
 - [X] T096 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`, `-L 107`, `-L 104` GREEN. Comment-claim check. Commit
   `H9`; `codegraph sync`.
 
+### Phase 9's close-out (S-R56)
+
+- [ ] T096a [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R56 (1); contract C-4.3):
+  `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing` (its own suite, as Phase
+  8a's TEST_Ps; `reset_on_logout` on, an unvetoed too-high mark pending, a Heartbeat at N with 49=XX, the identity arm's
+  advance persist held). `/TerminalClose`: `close(terminal)` begun during the hold; asserted after the release:
+  nothing written, the store's NextNumOut unchanged and its NextNumIn N + 1 (the advance stands), no reset, `close()`
+  returned and not before the release; **RED-first** (base: on its precondition, the silent ending makes no persist to
+  hold; at `H9`'s code: Reject 9 written after `close()`'s Disconnected). `/NoClose`: the same window with no close,
+  Reject 9 then the identity Logout and the claim's reset once; **control** (the arm runs in the window). Teeth M-56.
+- [ ] T096b [US3] `tests/session/test_105_connection_close.cpp` (S-R56 (3); T087c):
+  `ConnectionClose105.EngineStopRacesEndingClose_OneClose`'s precondition is deterministic through `onLogout`: the
+  stop's coroutine begins inside it, inside the frame, before the pump can exit and the role loop unpublish (`co_spawn`
+  on the io_context's executor dispatches, and `onLogout` runs inside that io_context's run). The cell asserts that it
+  began there (`body_inside_hook`) and that `live_transport_published` read there is true, both with ASSERT after the
+  rig's stop (an assertion before the engine has stopped aborts in `~Engine`). Read with `--gtest_repeat=50`,
+  uncontended and under one busy loop pinned per core; the non-vacuity arm re-read (rc 1, no abort).
+- [ ] T096c [US3] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (S-R56 (1); data-model E-6 steps 1b
+  and 3, E-15): S-R56's read, whether the session has recorded Disconnected (`disconnected_recorded_()`), alongside
+  `own_logout_on_the_wire_()` at the identity arm's reads after its own suspensions (step 1b, after the persist; step
+  3's, after Reject 9's write and before `send_ending_logout_`); holding, the arm writes nothing further, drops the owed
+  record (`drop_owed_claim_unless_in_flight_`) and releases the receipt. Not in a shared leaf: every Reject leaf also
+  serves writers outside 108 (B51's class, S-R56) and 107's owed-claim Rejects, which `close()` and the reply Logout's
+  writer write after Disconnected by design. The arm's comment on the receipt states S-R56's exception.
+- [X] T096d [US3] Phases 12a to 12d (S-R56 (1), "alongside FR-025's own-Logout check"): T121 to T124 also read S-R56's
+  predicate at each read they make after the site's own suspension and as the last statement before the site's leaf;
+  each sub-case of their TEST_P whose site suspends before its write gains a terminal-close instance (the site's persist
+  held, `close(terminal)` begun there: nothing written after the release), RED-first at the code before the read, with
+  M-56's arm for that site.
+- [ ] T096e [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C8b`); read T096a on `$B` and
+  at `H9`'s code, and T096b's runs. Commit `H9b` (T096c); at the head `ctest -L 108`, `-L 105`, `-L 107` GREEN. The
+  B51 issue gains a comment with a reproduction of the same class on a pre-existing writer, read on `$B`. Comment-claim
+  check. `codegraph sync`.
+
 ---
 
 ## Phase 10: User Story 3 (part c) — an absent CompID draws Reject 1 and the session stays up (Priority: P1) (FR-026; S-R33, S-R34; spec D-22; data-model E-1 step 5c, E-16; contract C-4.5; class row 6a; C-9a pair A)
@@ -1150,7 +1184,9 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
 
 **Goal**: every 108 IN site reads `own_logout_on_the_wire_()` at its entry, after each of its own suspensions, and as the
 last statement before its Reject leaf's call; holding, it writes no Reject (nor BusinessMessageReject), its other effects
-standing; Guard (3)'s site calls no ending either (D-23). CONFORMS rows' writers are unchanged (follow-up F-7). Each task
+standing; Guard (3)'s site calls no ending either (D-23). S-R56 (T096d): each read after the site's own suspension, and
+the last read before its leaf, also tests whether the session has recorded Disconnected. CONFORMS rows' writers are
+unchanged (follow-up F-7). Each task
 carries the story of the site it reads at. Phases 12a to 12d take one site each (S-R37's split, by the sites
 T121 to T124 read at); each keeps its cells before its fix and ends GREEN at its own `H12a` to `H12d`; T125's
 re-derivation is the last task of Phase 12d.
@@ -1543,7 +1579,7 @@ nothing.
 
 ---
 
-## Phase 18: Polish part 2 — mutants M-23 to M-55 and the spurious-hit arms (quickstart §4; SC-001)
+## Phase 18: Polish part 2 — mutants M-23 to M-56 and the spurious-hit arms (quickstart §4; SC-001)
 
 - [ ] T176 `src/session/session.cpp`: M-23, the identity arm's entry test narrowed to `ending_in_progress_()`. RED:
   `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed` (not the give-up twin or the wait cell, whose teeth are M-11).
@@ -1638,6 +1674,9 @@ nothing.
   `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
 - [ ] T202j `src/session/session.cpp`: M-55 (S-R41, the record's encoding), an absent 45, 371 or 373 written by
   `from_u64(0)` (the encoding before S-R41). RED: `Refusal108InboundRejectRecord.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance.
+- [ ] T202k `src/session/session.cpp`: M-56 (S-R56), S-R56's read removed from the identity arm's reads after its persist
+  (`own_logout_on_the_wire_()` kept). RED: `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing/TerminalClose`;
+  one arm per Phase 12 site (T096d), each RED at that site's terminal-close instance.
 - [ ] T203 The spurious-hit arms (quickstart §4): for every cell that waits on a frame or an ending (the identity
   Logout and its wait's bound: the `Tc2i_*`, `Tc2k_*`, `IdentityWait_*`, `*_ReplyNoWait_*` and
   `Precedence_OwnLogoutOnWire` (b1) cells), delete the mechanism under test in `$M` and assert RED; each bounded wait's
@@ -1800,7 +1839,7 @@ One build or ctest at a time throughout.
      pending where the merge has not happened);
   2. the traceability tables below hold: every FR and SC maps to a landed cell and a landed implementation (re-read cell by
      cell against `--gtest_list_tests`); every class-table IN row and every moving C-9a pair maps to a GREEN cell that was
-     RED on the base; every mutant M-1 to M-55 (with M-16b, M-16c, M-16d and each lettered arm) and the spurious-hit arms
+     RED on the base; every mutant M-1 to M-56 (with M-16b, M-16c, M-16d and each lettered arm) and the spurious-hit arms
      map to a recorded RED or a named ruling; and, row by row, every class-table IN row (row 30 aside) and every moving
      C-9a pair has at least one mutant whose recorded RED set holds one of its witness cells (re-derived from quickstart
      §4 against contract C-9 and C-9a, not read from T204's table alone); every contract clause maps to a landed cell or its named instrument;
@@ -1927,7 +1966,7 @@ One build or ctest at a time throughout.
 | M-47 | T202b | M-30 | T183 | M-48 | T202c |
 | M-49 | T202d | M-50 | T202e | M-51 | T202f |
 | M-52 | T202g | M-53 | T202h | M-54 | T202i |
-| M-55 | T202j | — | — | spurious-hit arms | T203 |
+| M-55 | T202j | M-56 | T202k | spurious-hit arms | T203 |
 
 ## Traceability: contract clauses → tasks
 

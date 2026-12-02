@@ -281,6 +281,10 @@ non-validating instances).
 - **M-55** (row 18, S-R41's record encoding; contract C-8.4) an absent 45, 371 or 373 written by `from_u64(0)` (the
   encoding before S-R41) → `Refusal108InboundRejectRecord.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance (an absent field reads as a
   received 0).
+- **M-56** (S-R56) S-R56's read removed from the identity arm's reads after its persist (`own_logout_on_the_wire_()` kept)
+  → `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing/TerminalClose` (Reject 9
+  written after `close()`'s Disconnected); one arm per Phase 12 site (tasks.md T096d), each RED at that site's
+  terminal-close instance.
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the
