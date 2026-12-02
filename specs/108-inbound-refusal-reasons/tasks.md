@@ -531,7 +531,7 @@ RED: the branch is unpushed, and no labelled push happens between Phase 4a and P
   `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm`, `tests/wire/validator_enum_domain_test.cpp`; (renamed at H4a to `ValidatorEnumDomain.EmptyValueStringRejectedAsEmpty_Reason4` and `ValidatorEnumDomain.EmptyValueCharRejectedAsEmpty_Reason4`, S-R52; the old names hold on `$B`)) and the
   vectors of `tests/wire/conformance/w014_validate.csv` whose expected reason moves. Each re-pin is listed with its
   binary and filter.
-- [ ] T048a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The session half, committed before
+- [X] T048a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The session half, committed before
   T049 because T049 moves it (the re-pins-before-the-code rule): the remaining validating-session hits of T012's "rows 4,
   4b" sub-list, the validating arm of
   `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (`7=` → 4, `7=X` → 6;
@@ -556,7 +556,7 @@ their filters.
 
 ### Implementation
 
-- [ ] T049 [US1] `include/fixpp/wire/validator.hpp` (and `include/fixpp/dict/table_view.hpp`'s `enum_valid` only if D5's
+- [X] T049 [US1] `include/fixpp/wire/validator.hpp` (and `include/fixpp/dict/table_view.hpp`'s `enum_valid` only if D5's
   read requires; `include/fixpp/wire/errors.hpp` if the helpers are used): `check_fields` (and the envelope branch) per
   field in wire order: has-value (`wire_field_value_empty`), format through `check_field_type` (`wire_invalid_field_format`;
   Boolean Y or N), Float precision loss `wire_field_value_truncated` (6), `decimal_overflow` to
@@ -565,10 +565,10 @@ their filters.
   (required fields, groups) are unchanged (spec D-17). Keep the hunks inside `check_fields`, `check_field_type` and
   `validate_field` (W2 edits `consume_group` and `validate_group_level`; plan "Merge order"). Comments: "108 D5 supersedes
   101 D2's membership-first walk" and "… supersedes 075's type arm and enum arm both → 5".
-- [ ] T050 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`,
+- [X] T050 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`,
   `wire_dict_tests`, `wire_pure_tests` and every binary of T048 and T048a GREEN. Comment-claim check. Commit `H4b`;
   `codegraph sync`.
-- [ ] T050a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At `H4b`: T044, T046a and T045 and
+- [X] T050a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At `H4b`: T044, T046a and T045 and
   T046's validating instances GREEN, each by T047a's filter. A Phase 4a cell RED at `H4b` goes to the orchestrator.
 
 **Checkpoint**: TC 14d, 14e and 14f hold on validating sessions on FIX.4.2, FIX.4.4 and FIXT.1.1.
