@@ -48,6 +48,7 @@
 #include "session/scan_frame_header.hpp"
 #include "session/test_099_fixt_support.hpp"
 #include "support/log_capture.hpp"
+#include "support/r2_wait_reading.hpp"
 #include "support/recording_store.hpp"
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
@@ -3064,3 +3065,171 @@ TEST(Refusal108, GapFillVeto_NewSeqNoNotApplied) {
     EXPECT_TRUE(s->resend_outstanding()) << "the resend state changed";
     EXPECT_EQ(s->state(), fsm_state::Active);
 }
+
+// ── Phase 8a (tasks.md T076, T077, T080): a wrong BeginString is answered, and the guard order is
+// QuickFIX C++'s ──
+//
+// TC 2(i)'s cells run on the Phase 2 rig (version_scene, vframe) on FIX.4.4; the order pairs on
+// the precedence rig (FIX.4.2). A wrong BeginString's frame is the session's frame with
+// 8=FIXT.1.1. Each pair with a LogonReceived instance is a TEST_P of its own suite, as
+// Refusal108Precedence.
+
+namespace {
+
+// v with BeginString(8) FIXT.1.1: vframe on it writes the frames of a peer whose BeginString is
+// wrong for v's session.
+Version wrong_begin_string(Version const& v) {
+    return Version{.label = "FIXT11_on_wire", .begin_string = "FIXT.1.1", .dict_file = v.dict_file,
+                   .fixt = false};
+}
+
+// The one frame written since mark is a Logout whose Text(58) is text.
+::testing::AssertionResult only_identity_logout(rg::Scene const& s, std::size_t mark,
+                                                std::string_view text) {
+    if (s.sent.size() - mark != 1U || s.count("5", mark) != 1U) {
+        return ::testing::AssertionFailure() << "want one Logout; the frame drew " << s.written(mark);
+    }
+    if (rg::field(s.sent.back(), 58) != text) {
+        return ::testing::AssertionFailure()
+               << "the Logout's Text reads \"" << rg::field(s.sent.back(), 58) << "\", want \"" << text
+               << "\"";
+    }
+    return ::testing::AssertionSuccess();
+}
+
+// The two frames written since mark are Reject 10 naming SendingTime(52) for the frame of this
+// MsgType numbered ref_seq, then a Logout; with logout false, the Reject alone.
+::testing::AssertionResult reject10_for(rg::Scene const& s, std::size_t mark, seqnum_t ref_seq,
+                                        std::string_view msg_type, bool logout) {
+    std::size_t const want_frames = logout ? 2U : 1U;
+    if (s.sent.size() - mark != want_frames || rg::field(s.sent[mark], 35) != "3" ||
+        (logout && rg::field(s.sent[mark + 1], 35) != "5")) {
+        return ::testing::AssertionFailure()
+               << (logout ? "want a Reject then a Logout" : "want one Reject") << "; the frame drew "
+               << s.written(mark);
+    }
+    std::string const& rj = s.sent[mark];
+    std::string const want = "45=" + std::to_string(ref_seq) + " 371=52 372=" +
+                             std::string{msg_type} + " 373=10";
+    std::string const got = "45=" + rg::field(rj, 45) + " 371=" + rg::field(rj, 371) +
+                            " 372=" + rg::field(rj, 372) + " 373=" + rg::field(rj, 373);
+    if (got != want) {
+        return ::testing::AssertionFailure() << "the Reject reads " << got << ", want " << want;
+    }
+    return ::testing::AssertionSuccess();
+}
+
+enum class OrderState : std::uint8_t { active, logon_received };
+struct OrderCase {
+    const char* name;
+    OrderState state;
+};
+const OrderCase kOrderCases[] = {{"Active", OrderState::active},
+                                 {"LogonReceived", OrderState::logon_received}};
+std::string order_case_name(::testing::TestParamInfo<OrderCase> const& i) { return i.param.name; }
+void PrintTo(OrderCase const& c, std::ostream* os) { *os << c.name; }
+
+std::unique_ptr<rg::Scene> order_scene(OrderCase const& c) {
+    return c.state == OrderState::active ? prec_active({}) : prec_logon_received();
+}
+
+class Refusal108OrderBeginString : public ::testing::TestWithParam<OrderCase> {};
+class Refusal108OrderSendingTime : public ::testing::TestWithParam<OrderCase> {};
+
+}  // namespace
+
+// [RED-first] tasks.md T076 (class row 5; TC 2(i); User Story 3 scenarios 1 and 3; contract C-4.1;
+// quickstart §2 step 4): an Active FIX.4.4 session, a Heartbeat at N with 8=FIXT.1.1. The frame is
+// not counted as garbled (the first assertion); then a Logout whose Text names the received and the
+// expected BeginString, no Reject, NextNumIn N + 1 persisted, Active through the wait and
+// Disconnected at its bound.
+TEST(Refusal108, Tc2i_BeginStringMismatch_LogoutWaitDisconnect) {
+    Version const& v = version_named("FIX44");
+    auto s = version_scene(
+        v, {},
+        rg::Options{.validate = true, .recording_store = true, .recording_store_persistent = true});
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    seqnum_t const n = s->next_in();
+    auto const garbled = s->session->garbled_frame_count();
+    s->log->arm();
+    auto const at = s->log->mark();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(vframe(wrong_begin_string(v), *s, "0", n));
+    EXPECT_EQ(s->session->garbled_frame_count(), garbled) << "the frame was counted as garbled";
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(only_identity_logout(*s, mark,
+                                     "Incorrect BeginString: received FIXT.1.1, expected FIX.4.4"));
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_TRUE(advance_persisted(*s, at));
+    fixpp::test_support::expect_r2_wait(s->read_r2_wait(), "the BeginString Logout");
+}
+
+// [RED-first] tasks.md T076 (pairs B1, B2; contract C-4.1, C-4.4; teeth M-8): a validating session,
+// a Heartbeat at N with 8=FIXT.1.1 and an empty SenderSubID(50), a fault the validate gate answers.
+// Active: the BeginString Logout alone, NextNumIn N + 1, the wait armed (Active). LogonReceived:
+// the silent ending, nothing written, NextNumIn kept.
+TEST_P(Refusal108OrderBeginString, Order_BeginStringBeforeValidation) {
+    bool const active = GetParam().state == OrderState::active;
+    auto s = order_scene(GetParam());
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    (void)s->feed(vframe(wrong_begin_string(prec_version()), *s, "0", n, kEmpty));
+    if (active) {
+        EXPECT_TRUE(only_identity_logout(
+            *s, mark, "Incorrect BeginString: received FIXT.1.1, expected FIX.4.2"));
+        EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+        EXPECT_EQ(s->state(), fsm_state::Active) << "the wait was not armed";
+    } else {
+        EXPECT_EQ(s->sent.size(), mark) << "the frame drew " << s->written(mark);
+        EXPECT_EQ(s->next_in(), n) << "NextNumIn";
+        EXPECT_EQ(s->state(), fsm_state::Disconnected);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(States, Refusal108OrderBeginString, ::testing::ValuesIn(kOrderCases),
+                         order_case_name);
+
+// [RED-first] tasks.md T077 (S-R19; contract C-4.1; teeth M-27): a Logout at N with 8=FIXT.1.1,
+// reset_on_logout on, an Application registered: the BeginString Logout as the reply, Disconnected
+// at the frame with the mock clock not moved (no wait), NextNumIn N + 1 (a reset would read 1), no
+// fromAdmin for the Logout.
+TEST(Refusal108, Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed) {
+    Version const& v = version_named("FIX44");
+    auto s = version_scene(
+        v, [](fixpp::session::SessionConfig& c) { c.reset_on_logout = true; },
+        rg::Options{.validate = true, .app = std::make_shared<FromAdminCounter>()});
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(vframe(wrong_begin_string(v), *s, "5", n));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(only_identity_logout(*s, mark,
+                                     "Incorrect BeginString: received FIXT.1.1, expected FIX.4.4"));
+    EXPECT_EQ(s->state(), fsm_state::Disconnected) << "the reply Logout left the session waiting";
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(counter(*s).from_admin_count("5"), 0) << "the wrong-BeginString Logout was processed";
+}
+
+// [RED-first] tasks.md T080 (pairs T1, T2; User Story 3 scenario 5; contract C-4.4; teeth M-9): a
+// Heartbeat at N with a SendingTime outside the bound and a wrong TargetCompID(56). Active: Reject
+// 10 naming 52, the Logout, Active through the wait and Disconnected at its bound; consumed.
+// LogonReceived: Reject 10, then Disconnected with no Logout; consumed.
+TEST_P(Refusal108OrderSendingTime, Order_SendingTimeBeforeCompId) {
+    bool const active = GetParam().state == OrderState::active;
+    auto s = order_scene(GetParam());
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    (void)s->feed(pframe(prec_version(), "0", std::to_string(n), "", s->sending_time(kStale), "XX"));
+    EXPECT_TRUE(reject10_for(*s, mark, n, "0", /*logout=*/active));
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    if (active) {
+        fixpp::test_support::expect_r2_wait(s->read_r2_wait(), "the SendingTime Logout");
+    } else {
+        EXPECT_EQ(s->state(), fsm_state::Disconnected);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(States, Refusal108OrderSendingTime, ::testing::ValuesIn(kOrderCases),
+                         order_case_name);
