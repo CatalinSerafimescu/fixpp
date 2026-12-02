@@ -709,12 +709,12 @@ record and the advance only.
   draws Reject 372=3, 371=373, 373=4, NextNumIn N + 1, no `fromAdmin`). Add the Reject-of-Reject to T020's
   kinds. **RED-first** (base: no `fromAdmin`, no record, 35=3 exempt from the gate).
 - [ ] T062 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R29, S-R30; C-8.4): `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength` (a Text
-  longer than 15 bytes: the record holds its first 15 bytes and its full length), `Refusal108.InboundReject_NoApplication_Logged`
+  longer than 15 bytes: the record holds its first 15 bytes and its full length), `Refusal108InboundRejectNoDelivery.InboundReject_NoApplication_Logged`
   (TEST_P: Active with no Application, and LogonReceived: the record and the advance, nothing delivered) and
-  `Refusal108.InboundReject_LateParseFailure_RecordFieldsAbsent` (TEST_P: no Application, the record with its fields
+  `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent` (TEST_P: no Application, the record with its fields
   absent and the session up; an Application in Active, the record then the late-parse close
   (`close_on_late_parse_failure_`, 093 contract C-3 I-4); the rig of
-  `TooLowPeerLogout107.LateParseFailure_NoReset`) and `Refusal108.InboundReject_Record_AbsentVsZeroVsNonNumeric` (S-R41; TEST_P on a
+  `TooLowPeerLogout107.LateParseFailure_NoReset`) and `Refusal108InboundRejectRecord.InboundReject_Record_AbsentVsZeroVsNonNumeric` (S-R41; TEST_P on a
   Reject that parses: 371 and 373 absent, the record holds an empty inline string for each; 371=0 and 373=0, the number 0
   for each; 373=X, the inline "X"; contract C-8.4). The record is read through the session logger's test sink. **RED-first**
   (base: no record).
@@ -722,7 +722,7 @@ record and the advance only.
   (an inbound Reject at N with a SendingTime outside the bound: Reject 373=10, 371=52, then the Logout, as for any other
   MsgType): **RED-first** (base: 35=3 exempt). `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10` (row 7's 35=5
   half, F-5): **pin** (base: processed, no Reject 10; teeth M-18).
-- [ ] T064 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108.Precedence_InboundRejectStale52` (TEST_P; contract C-9a pairs; teeth M-30),
+- [ ] T064 [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`. `Refusal108Stale52.Precedence_InboundRejectStale52` (TEST_P; contract C-9a pairs; teeth M-30; each TEST_P of Phase 6 has its own suite, since `Refusal108` is the `Version`-parameterised fixture, as S-R52's `Refusal108Precedence`),
   one row per pair: R1 (`…/MsgSeqNumZero`), R2 (`…/TooHigh`), R3 (`…/PossDupStage1`, an instance per base reading, the resend gap deadline's at 10c1d among them, S-R45), R4
   (`…/TooLow`), R5 (`…/TooLowPossDup`), R6 (`…/TooHighResendOutstanding`), R7 (`…/LogonReceived`), R8 (`…/Overflow`), R9
   (`…/GapDeadline`), RK (`…/KnobOff`), RKn (`…/KnobOffNoApplication`). Each sends a 35=3 with a stale 52 in its pair's
@@ -1478,7 +1478,7 @@ nothing.
   validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row, and the String-like instances of
   `ValueChecks108.EmptyValue_EveryType_Reason4`.
 - [ ] T183 `src/session/session.cpp`: M-30, Guard (3)'s 35=3 exemption restored. RED: every row of
-  `Refusal108.Precedence_InboundRejectStale52` and `Refusal108.InboundReject_SendingTimeChecked`.
+  `Refusal108Stale52.Precedence_InboundRejectStale52` and `Refusal108.InboundReject_SendingTimeChecked`.
 - [ ] T184 `src/session/session.cpp`: M-31, E-1 step 15's return removed (a 35=3 falls through to `fromApp`). RED:
   `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`, `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (their `fromApp`
   count).
@@ -1492,8 +1492,8 @@ nothing.
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4`, `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4`.
 - [ ] T188 `src/session/session.cpp`: M-35, four arms: the record's Text length dropped → RED
   `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength`; the record-only parse removed (no Application) → RED
-  `Refusal108.InboundReject_NoApplication_Logged`; a failed parse writes no record → RED both instances of
-  `Refusal108.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on every path → RED that cell's
+  `Refusal108InboundRejectNoDelivery.InboundReject_NoApplication_Logged`; a failed parse writes no record → RED both instances of
+  `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on every path → RED that cell's
   no-Application instance (the session must stay up).
 - [ ] T189 `src/session/session.cpp`: M-36, step 3a's correct-identity branch processes nothing. RED:
   `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and its reset).
@@ -1552,7 +1552,7 @@ nothing.
   `ValueChecks108.EmptyValue_EveryType_Reason4`, `Refusal108Tc14.Tc14_Validating`'s 14d instances,
   `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
 - [ ] T202j `src/session/session.cpp`: M-55 (S-R41, the record's encoding), an absent 45, 371 or 373 written by
-  `from_u64(0)` (the encoding before S-R41). RED: `Refusal108.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance.
+  `from_u64(0)` (the encoding before S-R41). RED: `Refusal108InboundRejectRecord.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance.
 - [ ] T203 The spurious-hit arms (quickstart §4): for every cell that waits on a frame or an ending (the identity
   Logout and its wait's bound: the `Tc2i_*`, `Tc2k_*`, `IdentityWait_*`, `*_ReplyNoWait_*` and
   `Precedence_OwnLogoutOnWire` (b1) cells), delete the mechanism under test in `$M` and assert RED; each bounded wait's
@@ -1811,7 +1811,7 @@ One build or ctest at a time throughout.
 | T1, T2 | `Refusal108.Order_SendingTimeBeforeCompId` | T080, T085, T160 |
 | E1, E2, E3, KS, E10, KG, E11, E12, E12m, E13, E14, E15, E16, E17 | `Refusal108Precedence.Precedence_EmptyValue` | T045, T055, T049, T059, T182, T155 |
 | E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a, E9b, E9m, E9n, K1, K1m, K1n, K2, K2n, E18 | `Refusal108Precedence.Precedence_EmptyValue` | T046, T055, T049, T059, T155, T181, T182 |
-| R1 to R9, RK, RKn | `Refusal108.Precedence_InboundRejectStale52` | T064, T067, T183 |
+| R1 to R9, RK, RKn | `Refusal108Stale52.Precedence_InboundRejectStale52` | T064, T067, T183 |
 | S1 to S5 | `Refusal108.Precedence_PossDupLogoutUnparseable52` | T107, T110, T167 |
 | A | `Refusal108.Precedence_AbsentCompId` | T099, T102, T191, T193 |
 | W1, W3, W4, W5, W6, W7 | `Refusal108.Precedence_OwnLogoutOnWire` | T116, T121, T194, T195 |

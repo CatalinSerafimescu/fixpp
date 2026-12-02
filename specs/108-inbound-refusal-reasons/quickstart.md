@@ -196,7 +196,7 @@ non-validating instances).
 - **M-29** the validator's has-value test skipped for String, Boolean and Data fields (today's acceptance) → the
   validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row, and the String-like instances of
   `ValueChecks108.EmptyValue_EveryType_Reason4`.
-- **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108.Precedence_InboundRejectStale52` and
+- **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108Stale52.Precedence_InboundRejectStale52` and
   `Refusal108.InboundReject_SendingTimeChecked`.
 - **M-31** E-1 step 15's return removed (a 35=3 falls through to `fromApp`) → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
   and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (their `fromApp` count).
@@ -211,8 +211,8 @@ non-validating instances).
 - **M-34** stage 1 keyed on `first_empty_tag` instead of the presence bits →
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4` and `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4`.
 - **M-35** four arms: the record's Text length dropped → `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength`; the
-  record-only parse removed (no Application) → `Refusal108.InboundReject_NoApplication_Logged`; a failed parse writes no
-  record → both instances of `Refusal108.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on
+  record-only parse removed (no Application) → `Refusal108InboundRejectNoDelivery.InboundReject_NoApplication_Logged`; a failed parse writes no
+  record → both instances of `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on
   every path (not only where `fromAdmin` was owed) → that cell's no-Application instance (the session must stay up).
 - **M-36** step 3a's correct-identity branch processes nothing (S-R26's literal reading: `resolve_ending_wait_` and
   Disconnected only) → `Refusal108.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and
@@ -278,7 +278,7 @@ non-validating instances).
 - **M-54** (row 4) the validator's has-value test deleted for every type → `ValueChecks108.EmptyValue_EveryType_Reason4`,
   `Refusal108Tc14.Tc14_Validating`'s 14d instances and `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
 - **M-55** (row 18, S-R41's record encoding; contract C-8.4) an absent 45, 371 or 373 written by `from_u64(0)` (the
-  encoding before S-R41) → `Refusal108.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance (an absent field reads as a
+  encoding before S-R41) → `Refusal108InboundRejectRecord.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance (an absent field reads as a
   received 0).
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
