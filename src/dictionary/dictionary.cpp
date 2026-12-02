@@ -235,6 +235,20 @@ MsgFieldsRun dict_metadata_handle::msg_group_ctx_delim_run(
     return run;
 }
 
+// W2 D-666-2 (fixpp#666). Same run-lookup shape as msg_group_ctx_delim_run above.
+std::span<std::uint16_t const> dict_metadata_handle::msg_root_tags_impl(
+    std::string_view msg_type) const noexcept {
+    auto const idx = find_msg_index(messages_, msg_type);
+    if (idx == SIZE_MAX || idx >= per_msg_root_tag_offsets_.size()) {
+        return {};
+    }
+    auto const run = per_msg_root_tag_offsets_[idx];
+    if (run.count == 0 || !run_fits(run.start, run.count, root_tag_pool_.size())) {
+        return {};
+    }
+    return std::span<std::uint16_t const>{root_tag_pool_.data() + run.start, run.count};
+}
+
 std::span<GroupCtxDelim const> dict_metadata_handle::msg_group_ctx_delims_impl(
     std::string_view msg_type) const noexcept {
     auto const run = msg_group_ctx_delim_run(msg_type);
@@ -682,6 +696,20 @@ table_view Dictionary::build_table_view(
         // Last, so that a pair here displaces one of the dictionary's own that shares a tag.
         for (auto const& pair : extra) {
             b.set_length_pair_data_tag(pair.length_tag, pair.data_tag);
+        }
+    }
+
+    // ── W2 D-666-2 (fixpp#666, R-W2-10, R-W2-15): the root-scalar store. Each message's root-level
+    // tags as its expansion emitted them (`msg_root_tags_impl`), never `message_fields(mt)`
+    // filtered on `group_no_tag == 0`: that run keeps one FieldRef per tag, so for a tag declared
+    // both at the root and in a group the survivor would decide. After every population step
+    // above has set its group bits, so the filter sees each tag's final answer; the filter keeps
+    // only count tags somewhere in this table, the only tags the validator asks the store about.
+    for (auto const& msg_entry : msgs) {
+        for (auto const tag : handle_->msg_root_tags_impl(msg_entry.msg_type)) {
+            if (b.count_tag_anywhere(tag)) {
+                b.add_root_scalar(msg_entry.msg_type, tag);
+            }
         }
     }
 

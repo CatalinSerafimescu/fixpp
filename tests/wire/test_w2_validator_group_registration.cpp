@@ -675,6 +675,23 @@ TEST(W2ValidatorGroupRegistration, Item9_ContextOnlyCountTagAtAnUnregisteredRoot
               (Verdict{.ok = false, .err = error::wire_unexpected_tag, .ref_tag = 601}));
 }
 
+// The same table with 601 declared a root-level field of M through the builder's root-scalar
+// method: a plain field at M's root.
+TEST(W2ValidatorGroupRegistration, Item9_RootScalarMethodDeclaresTheTag_Accepted) {
+    auto b = context_only_count_tag_builder();
+    b.add_root_scalar("M", 601);
+    auto const tv = std::move(b).build();
+    ASSERT_TRUE(tv.is_root_scalar("M", 601));
+    ASSERT_FALSE(tv.is_root_scalar("M", 600)) << "only the declared tag";
+    EXPECT_EQ(run(tv,
+                  "35=M\x01"
+                  "601=1\x01"
+                  "620=x\x01"
+                  "58=t\x01")
+                  .first,
+              kPass);
+}
+
 // ── §5.5 item 5: the agreement sweep ─────────────────────────────────────────────────────────────
 // For every shipped dictionary, table form and message: every count tag the message declares (and,
 // on a form with a framing surface, every framing count tag; under an envelope, every tag the
@@ -688,15 +705,9 @@ TEST(W2ValidatorGroupRegistration, Item9_ContextOnlyCountTagAtAnUnregisteredRoot
 //   step 4 (root only): wire_unexpected_tag naming the tag.
 namespace sweep {
 
-// The root-scalar probe where the table has one; a table without the store answers "not a root
-// scalar" (R-W2-14's answer for a table that states none).
-template <class Table>
-bool root_scalar(Table const& tv, std::string_view mt, std::uint16_t t) {
-    if constexpr (requires { tv.is_root_scalar(mt, t); }) {
-        return tv.is_root_scalar(mt, t);
-    } else {
-        return false;
-    }
+// The root-scalar probe (R-W2-14: a table that fills no store answers "not a root scalar").
+bool root_scalar(dd::table_view const& tv, std::string_view mt, std::uint16_t t) {
+    return tv.is_root_scalar(mt, t);
 }
 
 enum class walk { resolver, base };
@@ -1167,8 +1178,8 @@ void report(char const* arm, std::vector<std::pair<std::string, result_counts>> 
 
 }  // namespace sweep
 
-// The plain form of every shipped dictionary. Known positive: FIX 4.4 D, NoPartySubIDs (802) at the
-// root is a step-4 case.
+// The plain form of every shipped dictionary. Known positive: the order refuses NoPartySubIDs
+// (802) at FIX 4.4 D's root (asserted first).
 TEST(W2ValidatorGroupRegistration, Item5_AgreementSweep_PlainForm) {
     auto const& d44 = shipped("FIX44.xml");
     auto const tv44 = d44.as_table_view();

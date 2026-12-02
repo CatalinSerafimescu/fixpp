@@ -517,6 +517,12 @@ public:
     // `validate()` for the whole message (ctx = root, [0, ents.size())); it is
     // never called recursively to "consume a nested group" — that is
     // `consume_group`'s job — so there is no double-duty and no over-run.
+    // W2 D-666-2 (fixpp#666, .specify/665-736-group-context.md §5.4): as the root scanner it also
+    // ends a count tag at the wrong level. A tag the resolver does not register at the root is a
+    // plain field when it is a count tag nowhere in the table (step 2) or when the message declares
+    // it at its root (step 3, the root-scalar store); any other is refused with
+    // `wire_unexpected_tag` naming it (step 4, R-W2-1). Inside an instance `consume_group`'s member
+    // loop keeps its own rule, so these steps apply only here.
     [[nodiscard]] core::expected_t<std::size_t> validate_group_level(
         std::span<OffsetTable::entry const> ents, group_context const& ctx,
         std::byte const* frame_base, std::size_t begin, std::size_t end,
@@ -524,9 +530,15 @@ public:
         std::span<std::uint16_t const> const parent_path{ctx.parent_path.data(), ctx.depth};
         std::size_t i = begin;
         while (i < end) {
-            if (!dict_.wire_group_resolve(ctx.msg_type, parent_path, ents[i].tag).registered) {
-                ++i;
-                continue;  // not a group count field at this nesting level
+            std::uint16_t const tag = ents[i].tag;
+            if (!dict_.wire_group_resolve(ctx.msg_type, parent_path, tag).registered) {
+                if (!dict_.count_tag_anywhere(tag) || dict_.is_root_scalar(ctx.msg_type, tag)) {
+                    ++i;
+                    continue;  // steps 2 and 3: a plain field at this level
+                }
+                set_ref_tag(ref_tag_out, tag);  // step 4: a count tag at the wrong level
+                return core::expected_t<std::size_t>{std::unexpect,
+                                                     core::error::wire_unexpected_tag};
             }
             auto const consumed = consume_group(ents, ctx, frame_base, i, end, ref_tag_out);
             if (!consumed) {

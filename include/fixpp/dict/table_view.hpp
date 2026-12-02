@@ -724,6 +724,17 @@ public:
         return group_bit(no_tag) || ctx_key_bit(no_tag) || record_key_bit(no_tag);
     }
 
+    // W2 D-666-2 (fixpp#666, R-W2-10, R-W2-15): whether `msg_type` declares `tag` at its root
+    // level (header, body or trailer), as the root-scalar store records it. The validator asks it
+    // at the root for a count tag the resolver does not register there: a declared root tag is a
+    // plain field, any other is refused. `Dictionary::as_table_view()` fills the store with the
+    // count tags among each message's root-level tags; a table that never fills it answers false
+    // for every tag (R-W2-14), and `table_view_builder::add_root_scalar` fills it by hand. One
+    // transparent hash probe with a depth-0 query, no allocation.
+    [[nodiscard]] bool is_root_scalar(std::string_view msg_type, std::uint16_t tag) const noexcept {
+        return root_scalars_.contains(make_ctx_query(msg_type, {}, tag));
+    }
+
     // 100: the delimiter twin of `wire_group_member_tags`, by the same lookup order.
     // Read by `wire::dict_hooks::for_table_view`'s delimiter lambda.
     [[nodiscard]] std::uint16_t wire_group_first_field(std::string_view msg_type,
@@ -1164,6 +1175,13 @@ private:
         add_record(section_records_, make_group_ctx_key({}, parent_path, no_tag), record);
     }
 
+    // W2 D-666-2 (R-W2-10): records that `msg_type` declares `tag` at its root. See
+    // `is_root_scalar`.
+    void add_root_scalar(std::string_view msg_type, std::uint16_t tag) {
+        mark_defined(tag);
+        root_scalars_.insert(make_group_ctx_key(msg_type, {}, tag));
+    }
+
     // Stores `record` without repeats at `key` unless `store` already holds the key;
     // the members and required members are copied only when the key is new. Strong
     // guarantee: the record is built before it is inserted, so a `std::bad_alloc` leaves
@@ -1436,6 +1454,11 @@ private:
     std::unordered_map<group_ctx_key, group_record, group_ctx_hash, group_ctx_equal>
         section_records_;
 
+    // W2 D-666-2 (R-W2-15): the root-scalar store, `(msg_type, tag)` as a depth-0 key with the tag
+    // as `no_tag`, probed through `make_ctx_query` with `group_ctx_`'s transparent hash and
+    // equality. Written only while the table is built.
+    std::unordered_set<group_ctx_key, group_ctx_hash, group_ctx_equal> root_scalars_;
+
     // 063 Defect-A context-scoped store: (msg_type, parent_path, no_tag) →
     // {group_first, members}. Populated EXCLUSIVELY by
     // Dictionary::as_table_view() via add_group_member_ctx/set_group_first_ctx
@@ -1526,7 +1549,7 @@ private:
 // REMOVED, per the disposition `.specify/456-table-view-seal.md` §3.2/§7 wrote in
 // advance for exactly this outcome. `L-456-2` records what it costs and names the
 // members. The Microsoft STL does not declare its `unordered_map`/`unordered_set`
-// move constructors `noexcept`, and this class holds ten of them; `std::vector`,
+// move constructors `noexcept`, and this class holds such containers; `std::vector`,
 // `std::string`, the hash/equal functors and the allocator are all fine, so it is
 // the hash containers themselves, not anything this class does to them.
 //
@@ -1664,6 +1687,13 @@ public:
         return *this;
     }
 
+    // W2 D-666-2 (R-W2-14): declares `tag` a root-level field of `msg_type`, so the validator
+    // takes it as a plain field at that root where the table registers no group for it there.
+    table_view_builder& add_root_scalar(std::string_view msg_type, std::uint16_t tag) {
+        tv_.add_root_scalar(msg_type, tag);
+        return *this;
+    }
+
     table_view_builder& add_fixt_framing_tag(std::uint16_t tag, field_type ft) {
         tv_.add_fixt_framing_tag(tag, ft);
         return *this;
@@ -1699,6 +1729,12 @@ public:
     }
 
     [[nodiscard]] bool has_nonstandard_pair() const noexcept { return tv_.has_nonstandard_pair(); }
+
+    // W2 D-666-2: `table_view::count_tag_anywhere` on the table built so far.
+    // `Dictionary::as_table_view()` filters the root-scalar store with it.
+    [[nodiscard]] bool count_tag_anywhere(std::uint16_t no_tag) const noexcept {
+        return tv_.count_tag_anywhere(no_tag);
+    }
 
     // Consumes the builder. The move is a member-to-return move, so NRVO cannot
     // apply; C++17 guaranteed elision then makes the caller's own return free.

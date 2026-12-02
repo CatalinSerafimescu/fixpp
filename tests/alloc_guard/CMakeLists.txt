@@ -138,6 +138,9 @@ target_include_directories(test_validate_gate_alloc_guard PRIVATE
 set_target_properties(test_validate_gate_alloc_guard PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+# W2 (fixpp#666, D-666-2): W2WrongLevelEndingNoGlobalHeapAlloc loads FIX44.xml.
+target_compile_definitions(test_validate_gate_alloc_guard PRIVATE
+  "FIXPP_DICT_DATA_DIR=\"${CMAKE_SOURCE_DIR}/dictionaries\"")
 # ── fixpp#448: the malloc POSITIVE CONTROL for the mallocnesia population ─────
 # Eighteen gates reporting "no allocations detected" cannot tell a clean tree from a
 # dead interceptor. This one allocates on purpose and must be CAUGHT; if interception

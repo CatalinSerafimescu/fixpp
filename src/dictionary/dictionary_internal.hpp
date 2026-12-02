@@ -317,6 +317,10 @@ struct DelimCapture {
     std::vector<std::vector<std::uint16_t>> required;
     std::vector<std::uint16_t> required_pool;
     std::vector<CapturedDelim> out;  // this message's records
+    // W2 D-666-2 (fixpp#666, R-W2-10): every tag the expansion emits at the message's root
+    // level (header, body and trailer; a group's own count tag included), repeats kept.
+    // `flush_group_ctx_delims` writes it to the handle, sorted and unique.
+    std::vector<std::uint16_t> root;
 };
 
 // The FIRST emission at the currently-open group's level wins. Called at every
@@ -336,9 +340,14 @@ inline void capture_first_emission(DelimCapture* cap, std::uint16_t tag) noexcep
 // included (it is emitted at the outer level, before the descent). Called beside
 // `capture_first_emission` at the same sites, so it runs before `append_run`
 // de-duplicates the message's run; a tag the run later drops as a duplicate is still
-// a member here. A repeat is kept: the table's record stores drop it.
+// a member here. A repeat is kept: the table's record stores drop it. W2 D-666-2 (R-W2-10): with no
+// group open, the emission is at the message's root and goes to `root`.
 inline void capture_member_emission(DelimCapture* cap, std::uint16_t tag) {
-    if (cap == nullptr || cap->open_levels == 0) {
+    if (cap == nullptr) {
+        return;
+    }
+    if (cap->open_levels == 0) {
+        cap->root.push_back(tag);
         return;
     }
     cap->members[cap->open_levels - 1].push_back(tag);
@@ -497,6 +506,8 @@ public:
           per_msg_group_required_offsets_(mr),
           group_ctx_delim_pool_(mr),
           per_msg_group_ctx_delim_offsets_(mr),
+          root_tag_pool_(mr),
+          per_msg_root_tag_offsets_(mr),
           group_ctx_member_runs_(mr),
           group_ctx_member_pool_(mr),
           group_ctx_required_runs_(mr),
@@ -580,6 +591,11 @@ public:
     // 083 T025 (Entity 2): every per-context delimiter record this message's
     // own expansion produced, sorted by `group_ctx_delim_less`.
     [[nodiscard]] std::span<GroupCtxDelim const> msg_group_ctx_delims_impl(
+        std::string_view msg_type) const noexcept;
+
+    // W2 D-666-2 (fixpp#666, R-W2-10): every tag `msg_type`'s expansion emits at its root level,
+    // sorted and unique; empty for a message the handle does not hold.
+    [[nodiscard]] std::span<std::uint16_t const> msg_root_tags_impl(
         std::string_view msg_type) const noexcept;
 
     // 100: the run of `group_ctx_delim_pool_` that `msg_group_ctx_delims_impl` returns,
@@ -697,6 +713,13 @@ public:
     // no setter anywhere in `include/fixpp/dict/`.
     std::pmr::vector<GroupCtxDelim> group_ctx_delim_pool_;
     std::pmr::vector<MsgFieldsRun> per_msg_group_ctx_delim_offsets_;
+
+    // W2 D-666-2 (fixpp#666, R-W2-10): each message's root-level tags (`DelimCapture::root`,
+    // sorted and unique), one run per message, pushed beside `per_msg_group_ctx_delim_offsets_`
+    // by `flush_group_ctx_delims`. Read by `Dictionary::as_table_view()`, which keeps the count
+    // tags among them as the table's root-scalar store.
+    std::pmr::vector<std::uint16_t> root_tag_pool_;
+    std::pmr::vector<MsgFieldsRun> per_msg_root_tag_offsets_;
 
     // 100 (research D2 "Arm-1 records"): one member run per delimiter record, parallel
     // to `group_ctx_delim_pool_`, into `group_ctx_member_pool_`. Written by
@@ -827,8 +850,8 @@ struct canonical_group_def {
 // ancestor chains differ collapse to one key past `kMaxGroupContextDepth` (#264). `definition`:
 // two occurrences reach one key with different canonical definitions. Each loader throws its own
 // type (FR-006c) with `describe_group_ctx_clash`'s text. W2 D-686-1 (fixpp#686):
-// `ancestor_delimiter`: an occurrence's delimiter equals the delimiter of an enclosing occurrence on
-// its unclamped path, which the flat instance splitter cannot tell apart; both loaders throw
+// `ancestor_delimiter`: an occurrence's delimiter equals the delimiter of an enclosing occurrence
+// on its unclamped path, which the flat instance splitter cannot tell apart; both loaders throw
 // `group_delimiter_collision_error` for it (`throw_group_ctx_clash`).
 enum class group_ctx_clash_kind : std::uint8_t { clamp, definition, ancestor_delimiter };
 
@@ -943,9 +966,9 @@ template <class ParseError>
         std::span<std::uint16_t const> const chain{c.full_path};
         for (std::size_t i = 0; i < chain.size(); ++i) {
             auto const ancestor_path = chain.first(i);
-            auto const [lo, hi] = std::ranges::equal_range(
-                cap.out, make_group_ctx_delim(ancestor_path, chain[i], 0), group_ctx_delim_less,
-                &CapturedDelim::rec);
+            auto const [lo, hi] =
+                std::ranges::equal_range(cap.out, make_group_ctx_delim(ancestor_path, chain[i], 0),
+                                         group_ctx_delim_less, &CapturedDelim::rec);
             auto const ancestor = std::ranges::find_if(lo, hi, [&](CapturedDelim const& a) {
                 return std::ranges::equal(a.full_path, ancestor_path);
             });
@@ -973,6 +996,11 @@ template <class ParseError>
                      captured.required.start, captured.required.count));
     }
     h.per_msg_group_ctx_delim_offsets_.push_back(run);
+    // W2 D-666-2 (R-W2-10): the message's root-level tags, sorted and unique, unfiltered: whether a
+    // tag is a count tag somewhere is known only after the last message is expanded.
+    std::ranges::sort(cap.root);
+    cap.root.erase(std::ranges::unique(cap.root).begin(), cap.root.end());
+    push_run(h.per_msg_root_tag_offsets_, h.root_tag_pool_, cap.root);
     return std::nullopt;
 }
 
@@ -998,8 +1026,8 @@ public:
             return;
         }
         // W2 D-686-1: the record's unclamped chain (`path`, then `no_tag`) and its delimiter, for
-        // `flush`'s ancestor check. Kept before the key lookup, so a record whose clamped key another
-        // record holds still has its own chain. The first record at a chain is kept.
+        // `flush`'s ancestor check. Kept before the key lookup, so a record whose clamped key
+        // another record holds still has its own chain. The first record at a chain is kept.
         std::vector<std::uint16_t> chain{path.begin(), path.end()};
         chain.push_back(no_tag);
         chains_.emplace(std::move(chain), members.front());

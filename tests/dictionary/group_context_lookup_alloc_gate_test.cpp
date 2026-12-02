@@ -274,3 +274,18 @@ TEST(GroupContextLookupAllocGate, CountTagAnywhereZeroAlloc) {
               0)
         << "count_tag_anywhere must not allocate";
 }
+
+// W2 D-666-2 (fixpp#666; §12 item 11): `table_view::is_root_scalar`, the root-scalar probe, on a
+// declared root tag and on a tag the message does not declare, with the 32-character message type.
+TEST(GroupContextLookupAllocGate, RootScalarProbeZeroAlloc) {
+    fixpp::dict::table_view_builder b;
+    b.set_group_first_ctx(kMsgType32, {}, 700, 701).add_root_scalar(kMsgType32, 750);
+    auto const tv = std::move(b).build();
+    ASSERT_TRUE(tv.is_root_scalar(kMsgType32, 750)) << "sanity: declared";
+    ASSERT_FALSE(tv.is_root_scalar(kMsgType32, 751)) << "sanity: not declared";
+    EXPECT_EQ(allocations_of([&tv] {
+                  return tv.is_root_scalar(kMsgType32, 750) && !tv.is_root_scalar(kMsgType32, 751);
+              }),
+              0)
+        << "is_root_scalar must not allocate";
+}
