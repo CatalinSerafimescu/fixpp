@@ -4029,11 +4029,14 @@ TEST(UnparseableFrameDisposition, Disclosed_L4_LogonReceived_MalformedSignatureP
 // must fail.
 
 // 108 (B106, #738) FR-010 adds identity_logout: in Active a wrong BeginString draws the identity
-// Logout and its wait (data-model E-6), where it ended the session silently.
+// Logout and its wait (data-model E-6), where it ended the session silently. FR-011 adds
+// comp_id_reject_logout: a present wrong TargetCompID(56) draws Reject 9 naming 56, then the
+// identity Logout and its wait.
 enum class GuardAction : std::uint8_t {
     silent_disconnect,
     sending_time_reject_logout,
-    identity_logout
+    identity_logout,
+    comp_id_reject_logout
 };
 
 // The header of a NewOrderSingle at 34=2, then its order fields, then `tail`.
@@ -4098,6 +4101,20 @@ void run_guard_precedence_cell(std::string_view begin_string, std::string_view t
         }
         return;
     }
+    if (control == GuardAction::comp_id_reject_logout) {
+        EXPECT_EQ(types, " 35=3 35=5") << ctl << ": expected Reject 9, then the identity Logout";
+        auto const rejects = k.fix.sent_of_type("3");
+        if (!rejects.empty()) {
+            EXPECT_EQ(extract_tag(rejects.front(), 373), "9") << ctl << ": Reject 373";
+            EXPECT_EQ(extract_tag(rejects.front(), 371), "56") << ctl << ": Reject 371";
+        }
+        auto const logouts = k.fix.sent_of_type("5");
+        if (!logouts.empty()) {
+            EXPECT_EQ(extract_tag(logouts.front(), 58), "Incorrect TargetCompID: received WRONG")
+                << ctl << ": Logout Text";
+        }
+        return;
+    }
     EXPECT_EQ(types, " 35=3 35=5") << ctl << ": expected the SendingTime Reject, then a Logout";
     auto const rejects = k.fix.sent_of_type("3");
     if (!rejects.empty()) {
@@ -4112,7 +4129,7 @@ TEST(UnparseableFrameDisposition, GuardPrecedence_WrongBeginString_D5RejectOnly)
 }
 TEST(UnparseableFrameDisposition, GuardPrecedence_WrongTargetCompId_D5RejectOnly) {
     run_guard_precedence_cell("FIX.4.2", "WRONG", "20240101-00:00:00.000",
-                              GuardAction::silent_disconnect, "56=WRONG");
+                              GuardAction::comp_id_reject_logout, "56=WRONG");
 }
 TEST(UnparseableFrameDisposition, GuardPrecedence_SendingTimeOutsideThreshold_D5RejectOnly) {
     run_guard_precedence_cell("FIX.4.2", "ISLD", "20200101-00:00:00.000",

@@ -222,15 +222,36 @@ TEST_P(ConnectionClose105, BeginStringGuard_IdentityLogoutThenEofAtTheBound) {
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF at the wait's bound";
 }
 
-TEST_P(ConnectionClose105, PumpSilentEnding_CompIdGuard_PeerSeesEofAtOnce) {
+// 108 (B106, #738) FR-011 supersedes this guard's silent ending in Active: a present wrong CompID
+// draws Reject 9 and the identity Logout, then its wait (data-model E-6), so the peer reads the
+// two, then EOF once the mock clock passes the wait's bound.
+TEST_P(ConnectionClose105, CompIdGuard_Reject9AndIdentityLogoutThenEofAtTheBound) {
     Cell c;
-    auto const r = run_silent(
-        c, c.cfg(GetParam()), nullptr,
-        [](Cell& x) {
-            return pr::message(x.rig.begin_string, "0", 2, "XX", "ISLD", x.rig.sending_time());
-        },
-        "CompIdGuard");
-    expect_silent_eof(r, "CompIdGuard");
+    auto cfg = c.cfg(GetParam());
+    auto const bound = std::chrono::milliseconds{cfg.logout_disconnect_timeout_ms};
+    bool const active = c.start_active(std::move(cfg));
+    bool logout = false;
+    bool eof = false;
+    std::string after;
+    fsm_state during_wait = fsm_state::Disconnected;
+    if (active) {
+        auto const mark = c.rig.peer.received.size();
+        c.rig.peer.send(
+            pr::message(c.rig.begin_string, "0", 2, "XX", "ISLD", c.rig.sending_time()));
+        logout =
+            c.rig.run_until([&] { return !pr::frames_of_type(c.wire_since(mark), "5").empty(); });
+        during_wait = c.rig.state();
+        (void)t105::advance_and_drive(*c.rig.clock, c.rig.ioc, bound + 1ms, 256);
+        eof = c.eof_at_once("CompIdGuard");
+        after = c.wire_since(mark);
+    }
+    c.rig.stop();
+    EXPECT_TRUE(active) << "setup, the session did not reach Active";
+    EXPECT_TRUE(logout) << "no identity Logout: " << after;
+    EXPECT_EQ(pr::frames_of_type(after, "3").size(), 1U) << "Reject 9: " << after;
+    EXPECT_EQ(pr::frames_of_type(after, "5").size(), 1U) << after;
+    EXPECT_EQ(during_wait, fsm_state::Active) << "the session did not wait for the peer's Logout";
+    EXPECT_TRUE(eof) << "the peer's read did not end in EOF at the wait's bound";
 }
 
 TEST_P(ConnectionClose105, PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce) {
@@ -1144,8 +1165,10 @@ TEST(ConnectionClose105Direct, DirectInitiator_EndingThenDriveReconnect_Reconnec
     ASSERT_TRUE(first && first->has_value()) << "setup: the first drive_reconnect()";
     (void)d.s.feed(d.s.logon(1));
     ASSERT_EQ(d.s.state(), fsm_state::Active) << "setup: not Active on the first connection";
-    // The CompID guard ends the session (a class P ending; a direct Session has no pump).
-    (void)d.s.feed(rg::Scene::raw("0", 2, "XX", d.s.sending_time()));
+    // A MsgSeqNum(34) of 0 ends the session (a class P ending; a direct Session has no pump). 108
+    // (B106, #738) FR-011 answers the CompID guard this cell used with Reject 9 and a Logout, so
+    // the stimulus is a silent ending 108 keeps (data-model E-1 step 10a).
+    (void)d.s.feed(rg::Scene::raw("0", 0, "TW", d.s.sending_time()));
     EXPECT_EQ(d.s.state(), fsm_state::Disconnected) << "setup: the frame did not end the session";
     static constexpr char kPayload[] = "35=D\x01";
     auto const sent =

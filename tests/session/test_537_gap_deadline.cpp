@@ -539,18 +539,30 @@ TEST(GapDeadlineValidateGateSite, V2_InvalidFrameFromAnotherCompIdDrawsTheLogout
 // traffic, because the first one at or after the bound draws the deadline's Logout before
 // the frame under test arrives.
 
-TEST(GapDeadlineGuards, G1_WrongCompIdAfterTheBound_EndsSilently) {
+// 108 (B106, #738) FR-011 supersedes the CompID guard's silent ending in Active: Reject 9 naming
+// SenderCompID(49), then the identity Logout and its wait (data-model E-6). The frame is above
+// NextNumIn, so its number is not consumed, and the CompID guard answers it ahead of the deadline.
+TEST(GapDeadlineGuards, G1_WrongCompIdAfterTheBound_Reject9ThenIdentityLogout) {
     Scene s{Options{.validate = true}};
     const Gap g = open_gap(s);
     ASSERT_NE(g.n, 0U);
     ASSERT_NE(answered_test_request_past_the_bound(s, g), 0U);
 
     const auto mark = s.sent.size();
-    const auto r = s.feed(s.order_from_other_comp_id(g.n + kGapWidth + 1));
+    const std::uint32_t seq = g.n + kGapWidth + 1;
+    const auto r = s.feed(s.order_from_other_comp_id(seq));
     EXPECT_TRUE(r.has_value());
-    EXPECT_EQ(s.state(), fsm_state::Disconnected);
-    EXPECT_EQ(s.sent.size(), mark)
-        << "the CompID guard's ending is silent; the session wrote " << s.written(mark);
+    ASSERT_EQ(s.sent.size(), mark + 2U)
+        << "the CompID guard writes a Reject and a Logout; the session wrote " << s.written(mark);
+    EXPECT_EQ(field(s.sent[mark], 35), "3");
+    EXPECT_EQ(field(s.sent[mark], 45), std::to_string(seq)) << "RefSeqNum(45) of the guard's Reject";
+    EXPECT_EQ(field(s.sent[mark], 371), "49") << "RefTagID(371) of the guard's Reject";
+    EXPECT_EQ(field(s.sent[mark], 373), "9") << "SessionRejectReason(373) of the guard's Reject";
+    EXPECT_EQ(field(s.sent[mark + 1], 35), "5");
+    EXPECT_EQ(field(s.sent[mark + 1], 58), "Incorrect SenderCompID: received OTHER")
+        << "the identity Logout's Text(58)";
+    EXPECT_EQ(s.next_in(), g.n) << "a frame above NextNumIn was consumed";
+    fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "the CompID guard's Logout");
 }
 
 TEST(GapDeadlineGuards, G1_SendingTimeOutsideTheThresholdAfterTheBound_RejectThenLogout) {

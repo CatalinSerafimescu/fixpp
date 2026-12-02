@@ -4103,15 +4103,18 @@ TEST(TooHighLogout107,
     return h.s.state() == fsm_state::Active;
 }
 
-// [guard] U-13: a CompID-mismatch frame while the mark is pending ends the session silently; the
-// numbers are kept, and nothing is owed to connection 2 (a new Session over the same store).
+// [guard] U-13: a frame with MsgSeqNum(34) 0 while the mark is pending ends the session silently;
+// the numbers are kept, and nothing is owed to connection 2 (a new Session over the same store).
+// 108 (B106, #738) FR-011 answers the CompID mismatch this cell used with Reject 9 and a Logout, so
+// the stimulus is a silent ending 108 keeps (data-model E-1 step 10a), through the same
+// end_session_silently_.
 TEST(TooHighLogout107, SilentEndingWhilePending_NoOwedResetLater) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));
         High107 h{role, kMarkT};
         ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
         ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
-        (void)h.s.feed(h.s.order_from_other_comp_id(2));
+        (void)h.s.feed(h.s.heartbeat(0));
         auto const got = h.read(t107::ending::eof_at_once, h.s.state() == fsm_state::Disconnected);
         // The ResendRequest at 2 brought NextNumOut to 3; NextNumIn 2 kept.
         t107::expect_o5(got,
@@ -4685,8 +4688,10 @@ TEST(TooHighLogout107, EngineStopWhilePending_Vetoed_NothingWritten) {
 namespace rc103 = fixpp::test_support::t103_reconnect;
 
 // ResendStateReconnect103.ArmD_MarkClearedAcrossAReconnectThroughDisconnected's route on its
-// lifted Rig, the knob on and a GateStore: the mark at 5, a CompID-mismatch frame ends connection
-// 1 silently, then Session::drive_reconnect() on the same Session (the install clears the mark's
+// lifted Rig, the knob on and a GateStore: the mark at 5, a frame with MsgSeqNum(34) 0 ends
+// connection 1 silently (108 (B106, #738) FR-011 answers the CompID mismatch this cell used with
+// Reject 9 and a Logout; data-model E-1 step 10a's ending is kept), then Session::drive_reconnect()
+// on the same Session (the install clears the mark's
 // phase, not its veto), the peer's 141=Y acknowledgement, and row D1's in-sequence Logout at 2.
 // A veto left over from connection 1's mark would read R kept and a Reject naming its S there.
 void silent_ending_then_reconnect_in_place(bool vetoed) {
@@ -4710,7 +4715,7 @@ void silent_ending_then_reconnect_in_place(bool vetoed) {
     ASSERT_EQ(session_test_access::peer_logout_phase(*r.s.session), 1) << "setup: no pending mark";
     ASSERT_EQ(r.s.count("2", mark), 1U) << "setup: no ResendRequest: " << r.s.written(mark);
     int const lo1 = static_cast<int>(r.app->logout_states.size());
-    (void)r.s.feed(r.s.order_from_other_comp_id(r.s.next_in()));
+    (void)r.s.feed(r.s.heartbeat(0));
     // Connection 1: the silent ending; the ResendRequest at 2 brought NextNumOut to 3, NextNumIn 2.
     t107::O5 got1;
     got1.R = gate_out_in(*st);
@@ -6621,18 +6626,16 @@ TEST(Parity107, MsgSeqNumInvalid_SameReadingOnEveryRoute) {
                 return pr::message(w.begin_string, "5", 5, w.sender, "ISLD", c.rig.sending_time());
             },
             "Parity107Identity");
-        // 108 (B106, #738) FR-010 supersedes the BeginString row's silent ending: the identity
-        // Logout as the reply to this Logout (no wait), NextNumIn + 1, no reset (data-model E-6).
-        if (w.begin_string != "FIX.4.2") {
-            rows.push_back(prow_of(w.row, o, 1U, 0,
-                                   ended_with_event(o, 0) && o.run.got.W == t107::written::text,
-                                   "the identity Logout as the reply: EOF at once, a Logout with "
-                                   "Text, no event"));
-            continue;
-        }
-        rows.push_back(prow_of(w.row, o, 0U, 0,
-                               ended_with_event(o, 0) && o.run.got.W == t107::written::none,
-                               "the silent ending: EOF at once, nothing written, no event"));
+        // 108 (B106, #738) FR-010 and FR-011 supersede both rows' silent ending: the identity
+        // Logout as the reply to this Logout (no wait), NextNumIn + 1, no reset (data-model E-6);
+        // for the CompIDs, Reject 9 first.
+        bool const comp_id = w.begin_string == "FIX.4.2";
+        rows.push_back(prow_of(w.row, o, 1U, comp_id ? 1 : 0,
+                               ended_with_event(o, 0) && o.run.got.W == t107::written::text,
+                               comp_id ? "Reject 9, then the identity Logout as the reply: EOF at "
+                                         "once, a Logout with Text, no event"
+                                       : "the identity Logout as the reply: EOF at once, a Logout "
+                                         "with Text, no event"));
     }
     if (role == session_role::initiator) {
         bool refused = false;
