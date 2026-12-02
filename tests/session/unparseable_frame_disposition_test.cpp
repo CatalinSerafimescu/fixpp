@@ -1398,10 +1398,11 @@ TEST(UnparseableFrameDisposition, TwoMalformedFields_MalformedTagFirst) {
 // opens with a faulty Heartbeat, then answers each fixpp Reject with a malformed Reject
 // (45 = that Reject's MsgSeqNum) at the next in-sequence number, for kPeerRounds
 // rounds. Each fixpp Reject must answer exactly one peer frame, so the counts match.
-// The peer then sends a well-formed Reject, which must draw nothing: that last step is
-// a control (the no-reject-loop exemption for a well-formed frame, unchanged by 092).
-// To check the control, force the Active arm's fault test to true in a scratch copy:
-// the well-formed Reject then draws a Reject and this step must fail.
+// The peer then sends a well-formed Reject: that last step is a control (unchanged by 092,
+// a well-formed frame is not disposed of as a faulty one). 108 (B65) FR-009 supersedes its
+// "draws nothing": an inbound Reject in Active is validated like any frame, and the validation
+// test dictionary defines no MsgType 3, so it draws exactly one Reject, reason 11. To check the
+// control, force the Active arm's fault test to true in a scratch copy: this step must fail.
 TEST(UnparseableFrameDisposition, RejectLoop_EachFixppRejectAnswersOnePeerFrame) {
     constexpr int kPeerRounds = 3;
     StateCell c{At::active};
@@ -1443,9 +1444,12 @@ TEST(UnparseableFrameDisposition, RejectLoop_EachFixppRejectAnswersOnePeerFrame)
     ++peer_seq;
     c.fix.feed(*c.sess,
                make_raw_frame("3", peer_seq, "45=" + last_reject_seq + "\x01" + "373=0\x01"));
-    EXPECT_TRUE(c.fix.transport.sent_frames().empty())
-        << "control: a well-formed Reject must draw nothing; Rejects="
-        << c.fix.sent_of_type("3").size();
+    auto const control_rejects = c.fix.sent_of_type("3");
+    ASSERT_EQ(control_rejects.size(), 1U) << "control: a well-formed Reject draws one Reject";
+    EXPECT_EQ(c.fix.transport.sent_frames().size(), 1U) << "control: the Reject alone";
+    EXPECT_EQ(extract_tag(control_rejects.front(), 45), std::to_string(peer_seq));
+    EXPECT_EQ(extract_tag(control_rejects.front(), 372), "3");
+    EXPECT_EQ(extract_tag(control_rejects.front(), 373), "11");
     EXPECT_EQ(c.sess->state(), fsm_state::Active) << "state after the well-formed Reject";
 }
 

@@ -594,11 +594,11 @@ TEST_F(PossDupValidationTest, AtExpected_OutOfRangeOrigSendingTime_ArmC) {
     EXPECT_EQ(app->from_app_calls, 0) << "a rejected possdup must not reach fromApp";
 }
 
-// A 52 outside that range is unparseable too. Guard 3 exempts Reject(35=3) and
-// Logout(35=5), so on those MsgTypes, when the message reaches Stage-1, an
-// unparseable 52 next to a parseable 122 takes the fall-through (L-509-1): never a
-// comparison against a wrapped 52. Pins L-509-1's fall-through; flips if L-509-1 is
-// resolved.
+// A 52 outside that range is unparseable too. Guard 3 exempts Logout(35=5), so on a Logout,
+// when the message reaches Stage-1, an unparseable 52 next to a parseable 122 takes the
+// fall-through (L-509-1): never a comparison against a wrapped 52. 108 (B65) FR-009 supersedes
+// Guard 3's exemption of Reject(35=3): this PossDup Reject below NextNumIn is answered by Guard 3
+// before Stage-1, with Reject 10 naming 52 and the SendingTime Logout (contract C-9a pair R5).
 
 TEST_F(PossDupValidationTest, AdminPossDup_OutOfRangeSendingTime_FallsThrough) {
     auto cfg = make_cfg();
@@ -622,12 +622,11 @@ TEST_F(PossDupValidationTest, AdminPossDup_OutOfRangeSendingTime_FallsThrough) {
         sent += std::string(extract_field(f, 35).value_or("?")) + ' ';
     }
     const auto rj = find_last_reject();
-    EXPECT_FALSE(any_reject()) << "L-509-1: an unparseable 52 is not compared against 122; "
-                               << "last Reject 371=" << rj.ref_tag_id << " 373=" << rj.reason
-                               << "; sent: " << sent;
-    EXPECT_FALSE(any_logout()) << "L-509-1: no Logout; sent: " << sent;
-    EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Active)
-        << "L-509-1: the session stays Active; sent: " << sent;
+    ASSERT_TRUE(any_reject()) << "Guard 3's Reject 10; sent: " << sent;
+    EXPECT_EQ(rj.ref_tag_id, "52") << "sent: " << sent;
+    EXPECT_EQ(rj.reason, "10") << "sent: " << sent;
+    EXPECT_TRUE(any_logout()) << "the SendingTime Logout; sent: " << sent;
+    EXPECT_EQ(sent, "A 3 5 ") << "the Reject, then the Logout";
 }
 
 }  // namespace

@@ -512,8 +512,10 @@ TEST(ValidateGateLogonArm, Row_Ciii_PresentMalformed52_LogonSent_LogoutOnly) {
 //
 // Even with validation enabled, an inbound Reject(35=3) that violates the dict
 // must NOT produce a validate-first Reject back — the no-reject-loop exemption
-// (FR-004) is preserved.
-TEST(ValidateGateLogonArm, Row_F_InboundReject_NoRejectLoop) {
+// (FR-004) is preserved. 108 (B65) FR-009 supersedes that exemption: an inbound Reject in
+// Active is validated like any frame, so this one draws one Reject. The validation test
+// dictionary defines no MsgType 3, so the gate answers it as an undefined MsgType (11).
+TEST(ValidateGateLogonArm, Row_F_InboundReject_ValidatedLikeAnyFrame) {
     LogonArmFixture fix;
     auto cfg = fix.make_cfg_with_validation();
     Session sess{fix.engine, cfg};
@@ -522,10 +524,10 @@ TEST(ValidateGateLogonArm, Row_F_InboundReject_NoRejectLoop) {
     // Open to Active.
     auto fut = asio::co_spawn(fix.ioc, sess.open(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, fut, 200ms)) {
-        fixpp::test_support::cancel_and_drain_or_report(fix.ioc, *fix.clock,
-                                                        "Row_F_InboundReject_NoRejectLoop/open");
+        fixpp::test_support::cancel_and_drain_or_report(
+            fix.ioc, *fix.clock, "Row_F_InboundReject_ValidatedLikeAnyFrame/open");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
-                      << "Row_F_InboundReject_NoRejectLoop/open";
+                      << "Row_F_InboundReject_ValidatedLikeAnyFrame/open";
         return;
     }
     ASSERT_TRUE(fut.get().has_value());
@@ -535,9 +537,9 @@ TEST(ValidateGateLogonArm, Row_F_InboundReject_NoRejectLoop) {
     auto fut2 = asio::co_spawn(fix.ioc, sess.on_inbound_frame(logon_ack), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, fut2, 200ms)) {
         fixpp::test_support::cancel_and_drain_or_report(
-            fix.ioc, *fix.clock, "Row_F_InboundReject_NoRejectLoop/logon-ack");
+            fix.ioc, *fix.clock, "Row_F_InboundReject_ValidatedLikeAnyFrame/logon-ack");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
-                      << "Row_F_InboundReject_NoRejectLoop/logon-ack";
+                      << "Row_F_InboundReject_ValidatedLikeAnyFrame/logon-ack";
         return;
     }
     ASSERT_TRUE(fut2.get().has_value());
@@ -570,16 +572,16 @@ TEST(ValidateGateLogonArm, Row_F_InboundReject_NoRejectLoop) {
     auto fut3 = asio::co_spawn(fix.ioc, sess.on_inbound_frame(reject_frame), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, fut3, 200ms)) {
         fixpp::test_support::cancel_and_drain_or_report(
-            fix.ioc, *fix.clock, "Row_F_InboundReject_NoRejectLoop/reject-frame");
+            fix.ioc, *fix.clock, "Row_F_InboundReject_ValidatedLikeAnyFrame/reject-frame");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
-                      << "Row_F_InboundReject_NoRejectLoop/reject-frame";
+                      << "Row_F_InboundReject_ValidatedLikeAnyFrame/reject-frame";
         return;
     }
     (void)fut3.get();
 
-    EXPECT_FALSE(fix.has_any_reject())
-        << "Row(f): inbound 35=3 with validation enabled must NOT produce another Reject "
-           "(no-reject-loop exemption preserved per FR-004)";
+    EXPECT_TRUE(fix.has_reject_with_reason(11))
+        << "Row(f): inbound 35=3 with validation enabled is validated (108 FR-009)";
+    EXPECT_EQ(sess.state(), fsm_state::Active);
 }
 
 // ── Row (f) variant: inbound 35=5 (Logout) → no-reject-loop ─────────────────
