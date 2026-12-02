@@ -277,7 +277,8 @@ assert over. Each census first shows its known positive. **Blocks every later ph
 - [X] T016 Record the targeted set (Test scope above): quickstart §3's binaries (`session_108_tests`,
   `wire_dict_tests`, `wire_pure_tests`, `session_pure_tests`, `session_inbound_poss_dup_validation`,
   `session_validate_gate_inbound`, `session_106_tests`, `session_107_tests`, `application_business_reject_019_test`,
-  `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`), the binaries
+  `capi_pure_tests`, `capi_inbound_frame_dispositions_test`, `error_101_completeness`, `config_044_tests`, and, S-R57 (1),
+  `session_563_564_callback_send` and `capi_group_cursor_shell_exhaustion_test`), the binaries
   of every pin contract C-9 names (each mapped from its file to its ctest entry), and every binary T012 found. Each
   phase that touches a new binary appends it to this record; T211 and T213 diff it against a re-derivation at the head.
 - [X] T017 The CONFORMS and OUT pins (FR-022; SC-009): read on `$B`, each in its binary with its filter, every pin
@@ -1106,7 +1107,8 @@ both session kinds write the same Reject.
   `check_comp_id` on and off, LogonReceived for row 17; for a 35=5 row a validating instance too; each asserts pair A's
   "After": Reject 1, not processed, the session up; past the resend gap deadline that deadline's Logout; at overflow E18's
   ending). **RED-first** (base: `check_comp_id` on, Guard (2)'s silent ending; off, the row's own answer; teeth M-38,
-  M-40). Its own suite, as Phase 8a's TEST_Ps; instances `<Row>_Check<On|Off>_<Validating|NonValidating>`. Row 8 (105's
+  M-40), except `GapDeadline`, `PossDupStage1GapDeadline` and `Overflow` with `_CheckOff_NonValidating`, **pins** (S-R57
+  (6): the row's own answer equals pair A's "After"). Its own suite, as Phase 8a's TEST_Ps; instances `<Row>_Check<On|Off>_<Validating|NonValidating>`. Row 8 (105's
   and 107's ending response) is not a row here: its frame arrives with fixpp's own Logout on the wire, so its "After" is
   FR-025's, the rows of pairs W8 and W9 (T118).
 - [X] T100 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C9`). Read T097 to T099 on `$B`; record kinds, reasons, counts.
@@ -1182,6 +1184,15 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
 
 **Checkpoint**: US4 complete; L-509-1 can close (Phase 16).
 
+### Phases 10 and 11's close-out (S-R57, S-R58)
+
+- [X] T111a [US3] `tests/session/test_563_564_callback_send.cpp`, `tests/capi/group_cursor_shell_arena_exhaustion_capi_test.cpp`,
+  `tests/capi/inbound_frame_dispositions_capi_support.hpp` (S-R57 (1)): the cells T101's census found outside T016's set. The
+  13 of `session_563_564_callback_send` used another BeginString only to reach a silent ending: re-target to MsgSeqNum 0
+  (Guard (4)), the 12 `CallbackSend` cells renamed `OnLogoutAfterMsgSeqNumZeroStartsClose_*`. The capi cell's frame is padded
+  with empty fields, which FR-004 answers before any parse: its filler is `2=x`, S-R53's form. Both binaries join T016's set;
+  every binary that includes the edited support header runs whole; the re-targeted cells are read on `$B`.
+
 ---
 
 ## Phase 12a: No Reject once fixpp's own Logout is on the wire — the validate gate's slow path (FR-025; S-R18, S-R21, S-R28; spec D-15; data-model E-15; contract C-3.7, C-9a dimension (b) and pairs W1, W3 to W9)
@@ -1206,7 +1217,7 @@ liveness give-up's Logout write held by a store whose persist suspends; (b3) `cl
 sub-case asserts no Reject and no BusinessMessageReject reaches the store or the transport while the window's write is
 held.
 
-- [ ] T112 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.OwnLogoutOnWire_NoReject` (TEST_P
+- [ ] T112 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject` (TEST_P
   over E-15's sites × each window; created here, extended by T113, T112a, T113a, T115 and T115a), the validate gate's
   sub-cases: a validating session's empty Int field (base: Reject 5 written); row 3's two-MsgType frame (base: Reject 13
   or 14 written) — **RED-first**; the empty value on a session without a validator (base: no arm) — **control** (teeth
@@ -1215,7 +1226,7 @@ held.
   transport first) — **pin** (base: the same order; teeth M-32).
 - [ ] T114 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the US3 sub-case: an absent 56 (step 5c; base: Guard (2)'s silent ending, nothing
   written) — **control** (teeth M-25).
-- [ ] T116 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Precedence_OwnLogoutOnWire` (TEST_P over pair, row, window and timing; contract
+- [ ] T116 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire` (TEST_P over pair, row, window and timing; contract
   C-9a "Dimension (b)'s witnesses"), the rows at 108's empty-value and gate sites: W1 (`…/EmptyValueWrongCompId`), W3
   (`…/MismatchedTestReqId`), W4 (`…/EmptyValueStaleSendingTime`), W5 (`…/EmptyValueMsgSeqNumZero`), W6
   (`…/EmptyValuePossDupOrigSendingTimeLater`), W7 (`…/EmptyValueTooLow`). Each row asserts, while the window's write is
@@ -1302,8 +1313,9 @@ are Phase 12a's.
 
 ## Phase 12d: No Reject once fixpp's own Logout is on the wire — stage 1's IN branches (FR-025; S-R18; data-model E-8, E-15; contract C-3.7, C-9a pair W10)
 
-**Goal**: stage 1's IN branches each read the predicate in their own branch; Arm C's absent-122 Reject 1 and Arm D
-(rows 9, 11) are unchanged. The windows are Phase 12a's. T125 closes Phase 12.
+**Goal**: stage 1 reads the predicate for each refusing E-8 row that is IN (an empty or unparseable 122; an absent, empty
+or unparseable 52), a condition on the row's tag and reason (S-R57 (2)); Arm C's absent-122 Reject 1 (the condition
+(122, 1)) and Arm D (rows 9, 11) are unchanged. The windows are Phase 12a's. T125 closes Phase 12.
 
 **Independent test**: `ctest -L 108`.
 
@@ -1323,9 +1335,13 @@ are Phase 12a's.
 
 ### Implementation
 
-- [ ] T124 [US4] `src/session/session.cpp`: `on_inbound_active_poss_dup_`'s IN branches (the 52 leg, the unparseable 122, the empty
-  122) each read the predicate in their own branch, not at the function's entry, so Arm C's absent-122 Reject 1 and Arm D
-  (rows 9, 11) are unchanged.
+- [ ] T124 [US4] `src/session/session.cpp`: `on_inbound_active_poss_dup_` reads the predicate (and S-R56's, T096d) under
+  E-8's rows, one condition per refusing row (S-R57 (2): H11 has one refusal block, keyed on the tag and the reason), not
+  at the function's entry:
+  - (122, 1), an absent 122 (Arm C, row 9): no read, its Reject 1 is written (CONFORMS);
+  - (122, 4) and (122, 6), an empty and an unparseable 122; (52, 1), (52, 4) and (52, 6), an absent, empty and unparseable
+    52: the read at the block's entry, after its consume and as the last statement before its Reject leaf's call;
+  - Arm D (122 later than 52, row 11): no read (CONFORMS).
 - [ ] T125 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` GREEN. Re-derive E-15's sites with the class table's two-pass recipe (T010's method) and record that each IN
   site reads the predicate. Comment-claim check. Commit `H12d`; `codegraph sync`.
@@ -1589,7 +1605,7 @@ nothing.
   `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed` (not the give-up twin or the wait cell, whose teeth are M-11).
 - [ ] T177 `src/session/session.cpp`: M-24, the identity arm claims the mark after its advance, with a store whose persist
   suspends long enough for the bound to run. RED: `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout`.
-- [ ] T178 `src/session/session.cpp`: M-25, E-15's test removed from every site. RED: `Refusal108.OwnLogoutOnWire_NoReject`,
+- [ ] T178 `src/session/session.cpp`: M-25, E-15's test removed from every site. RED: `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject`,
   its control sub-cases included.
 - [ ] T179 `src/session/admin_messages.cpp`: M-26, the public `build_reject_with_text` routed through the shaping step. RED:
   `Refusal108.PublicBuildRejectWithText_ByteIdentical`.
@@ -1625,13 +1641,14 @@ nothing.
 - [ ] T190 `src/session/session.cpp`: M-37, step 3a's identity test removed. RED:
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset).
 - [ ] T191 `src/session/session.cpp`: M-38, E-1 step 5c removed. RED: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp` (its
-  non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`.
+  non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` except T099's
+  three pins (S-R58 (2)).
 - [ ] T192 `src/session/session.cpp`: M-39, step 5c keyed on the empty view instead of the presence bits. RED:
   `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9`.
 - [ ] T193 `src/session/session.cpp`: M-40, step 5c moved behind Guard (3). RED: `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`'s row
   at step 6.
 - [ ] T194 `src/session/session.cpp`: M-41a, step 5a's branch at the validate gate's slow path. Arm 1: its FR-025 test
-  deleted → RED the timing (i) rows of W1, W3 to W7 of `Refusal108.Precedence_OwnLogoutOnWire`. Arm 2: every read after the
+  deleted → RED the timing (i) rows of W1, W3 to W7 of `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire`. Arm 2: every read after the
   branch's own suspension deleted (the post-consume and the pre-leaf read) → RED its timing (ii) rows. Where the
   implementation shares one read between branches, the shared read's mutant names every branch's rows, and the PR says so.
 - [ ] T195 `src/session/session.cpp`: M-41b, step 5b's branch, the same two arms over the same pairs' non-validating rows.
@@ -1639,11 +1656,12 @@ nothing.
 - [ ] T197 `src/session/session.cpp`: M-42, Guard (3)'s site, three arms: its FR-025 test deleted → RED the timing (i) rows of
   W2 and W11 to W14; every read after its own suspension deleted → RED the timing (ii) rows of W2 and W12; its ending
   called while the predicate holds (spec D-23 reverted) → RED the (b3) rows of W2 and W11 to W14 and the (b3) instances of
-  `Refusal108.OwnLogoutOnWire_NoReject`'s stale-52 sub-case.
-- [ ] T198 `src/session/session.cpp`: M-43a, stage 1's absent-52 branch, two arms: its FR-025 test deleted → RED the W10
-  rows with an absent 52; every read after its own suspension deleted → RED W10's timing (ii) row at 12 with that 52.
-- [ ] T199 `src/session/session.cpp`: M-43b, the empty-52 branch, the same two arms.
-- [ ] T200 `src/session/session.cpp`: M-43c, the unparseable-52 branch, the same two arms.
+  `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject`'s stale-52 sub-case.
+- [ ] T198 `src/session/session.cpp`: M-43a, stage 1's refusal of an absent 52 (the condition (52, 1), S-R57 (2)), two arms:
+  its FR-025 reads skipped under that condition → RED the W10 rows with an absent 52; every read after its own suspension
+  skipped under it → RED W10's timing (ii) row at 12 with that 52.
+- [ ] T199 `src/session/session.cpp`: M-43b, the same two arms for an empty 52 (the condition (52, 4)).
+- [ ] T200 `src/session/session.cpp`: M-43c, the same two arms for an unparseable 52 (the condition (52, 6)).
 - [ ] T201 `src/session/session.cpp`: M-44, the identity arm's reads after its persist deleted (E-6 step 1b, with step 2's
   pre-leaf read for a CompID and step 3's read before `send_ending_logout_` for a BeginString). RED:
   `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed`'s post-persist instances.
@@ -1942,10 +1960,10 @@ One build or ctest at a time throughout.
 | R1 to R9, RK, RKn | `Refusal108Stale52.Precedence_InboundRejectStale52` | T064, T067, T183 |
 | S1 to S5 | `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52` | T107, T110, T167 |
 | A | `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` | T099, T102, T191, T193 |
-| W1, W3, W4, W5, W6, W7 | `Refusal108.Precedence_OwnLogoutOnWire` | T116, T121, T194, T195 |
-| W2, W11, W12, W13, W14 | `Refusal108.Precedence_OwnLogoutOnWire` | T117, T122, T197 |
-| W8, W9 | `Refusal108.Precedence_OwnLogoutOnWire` | T118, T121, T196 |
-| W10 | `Refusal108.Precedence_OwnLogoutOnWire` | T119, T124, T198, T199, T200 |
+| W1, W3, W4, W5, W6, W7 | `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire` | T116, T121, T194, T195 |
+| W2, W11, W12, W13, W14 | `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire` | T117, T122, T197 |
+| W8, W9 | `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire` | T118, T121, T196 |
+| W10 | `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire` | T119, T124, T198, T199, T200 |
 
 ## Traceability: mutants → tasks
 

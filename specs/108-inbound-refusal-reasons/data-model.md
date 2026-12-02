@@ -425,8 +425,9 @@ for an await before `assign_outbound`. The cell `Refusal108.RejectNumberedBefore
 absent CompID (E-1 step 5c), and row 3's `refuse_active_frame_` refusals, which take the same path), Guard (3)'s (`on_inbound_active_sending_time_reject_`:
 Reject 10 for every MsgType it checks, row 7), the veto sites (`on_inbound_active_from_admin_failed_`, the GapFill veto
 in `on_inbound_active_gap_fill_`, the Reset-mode veto in `on_inbound_active_sequence_reset_`), the unsupported arm
-(`on_inbound_active_unsupported_`, rows 23 and 24b), stage 1 (`on_inbound_active_poss_dup_`, FR-016, FR-017: its IN branches of E-8, the 52 leg, the unparseable 122 and the
-empty 122, each reading the predicate in its own branch, not at the function's entry, so Arm C's absent-122 Reject 1
+(`on_inbound_active_unsupported_`, rows 23 and 24b), stage 1 (`on_inbound_active_poss_dup_`, FR-016, FR-017: its IN rows of E-8, the 52 leg, the unparseable 122 and the
+empty 122, read as conditions on the row's tag and reason, (122, 4), (122, 6), (52, 1), (52, 4) and (52, 6) (S-R57 (2):
+one refusal block serves every refusing row), not at the function's entry, so Arm C's absent-122 Reject 1, (122, 1),
 and Arm D, CONFORMS rows 9 and 11, are not suppressed) and the
 identity sub-arm (E-6). Not the shared leaves: CONFORMS rows 2, 20 and 22 keep their behaviour, as rows 9, 11 and 28 do (F-7), and 107's
 owed-claim Rejects keep 107's routing (spec D-16, S-R22). Re-derive the sites with the class table's two-pass recipe.

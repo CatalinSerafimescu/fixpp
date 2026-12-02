@@ -186,7 +186,7 @@ edit), checked before the run.
   under M-23; their teeth are M-11).
 - **M-24** the identity arm claims the mark after its advance, with a store whose persist suspends long enough for the
   bound to run → `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout`.
-- **M-25** E-15's test removed from every site → `Refusal108.OwnLogoutOnWire_NoReject` (its control sub-cases included).
+- **M-25** E-15's test removed from every site → `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject` (its control sub-cases included).
 - **M-26** the public `build_reject_with_text` routed through the shaping step → `Refusal108.PublicBuildRejectWithText_ByteIdentical`.
 - **M-27** a 35=5 identity failure answered with the R-2 kind (a wait) → `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed`
   and `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed`; each asserts the disconnect before the wait's bound
@@ -222,14 +222,16 @@ non-validating instances).
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset under
   `reset_on_logout`).
 - **M-38** E-1 step 5c removed (an absent CompID read as a mismatch again) → `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp`
-  (its non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`.
+  (its non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`
+  except its three pins, `GapDeadline`, `PossDupStage1GapDeadline` and `Overflow` with `_CheckOff_NonValidating` (S-R57 (6),
+  S-R58 (2): without 5c the row's own answer equals pair A's "After" there).
 - **M-39** step 5c keyed on the empty view instead of the presence bits → `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9`.
 - **M-40** step 5c moved behind Guard (3) → `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`'s row at step 6 (a stale 52 and an
   absent 56: Reject 10 and the Logout instead of Reject 1).
 - **M-41a**, **M-41b**, **M-41c** step 5a's, 5b's and 5c's refusals at the validate gate's slow path (one mutant per branch;
   where the implementation shares one read between branches, the shared read's mutant names every branch's rows, and the PR
   says so). Each has two arms. Arm 1: the branch's FR-025 test deleted turns its timing (i) rows of
-  `Refusal108.Precedence_OwnLogoutOnWire` RED (a Reject 4 or 1 appears): W1, W3 to W7 for 5a and 5b, W8 and W9 for 5c.
+  `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire` RED (a Reject 4 or 1 appears): W1, W3 to W7 for 5a and 5b, W8 and W9 for 5c.
   Arm 2: every read after the branch's own suspension deleted (the post-consume read and the pre-leaf read, which no
   suspension separates: the consume, a synchronous stamp, then the leaf) turns its timing (ii) rows RED; deleting only the
   post-consume read leaves the pre-leaf read to withhold the Reject. Arm 2 needs a timing (ii) row: in timing (i) the
@@ -240,8 +242,10 @@ non-validating instances).
   - every read after its own suspension deleted (the post-consume read and the pre-leaf read, as M-41's arm 2) → the
     timing (ii) rows of W2 and W12;
   - its ending called while the predicate holds (spec D-23 reverted) → the (b3) rows of W2 and W11 to W14, and the (b3)
-    instances of `Refusal108.OwnLogoutOnWire_NoReject`'s stale-52 sub-case (Disconnected at the frame).
-- **M-43a**, **M-43b**, **M-43c** the absent-52, empty-52 and unparseable-52 branch of stage 1's 52 leg, two arms each:
+    instances of `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject`'s stale-52 sub-case (Disconnected at the frame).
+- **M-43a**, **M-43b**, **M-43c** stage 1's refusal with an absent, an empty and an unparseable 52 (E-8's three rows of a
+  parseable 122; S-R57 (2): conditions on the tag and the reason the one refusal block computes, (52, 1), (52, 4) and
+  (52, 6), not branches of the source), two arms each, the arm's edit excluding that condition from the reads:
   - its FR-025 test deleted → the W10 rows with that 52 (a Reject 1, 4 or 6 appears);
   - every read after its own suspension deleted (the post-consume read and the pre-leaf read, as M-41's arm 2) → W10's
     timing (ii) row at 12 with that 52.
