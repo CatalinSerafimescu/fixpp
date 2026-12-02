@@ -3165,7 +3165,9 @@ TEST(Refusal108, Tc2i_BeginStringMismatch_LogoutWaitDisconnect) {
 }
 
 // [RED-first] tasks.md T076 (pairs B1, B2; contract C-4.1, C-4.4; teeth M-8): a validating session,
-// a Heartbeat at N with 8=FIXT.1.1 and an empty SenderSubID(50), a fault the validate gate answers.
+// a Heartbeat at N with 8=FIXT.1.1 and ClOrdID(11), which the dictionary does not define for a
+// Heartbeat: a fault the validate gate answers on the base and the head alike (an empty String value
+// is not one on the base).
 // Active: the BeginString Logout alone, NextNumIn N + 1, the wait armed (Active). LogonReceived:
 // the silent ending, nothing written, NextNumIn kept.
 TEST_P(Refusal108OrderBeginString, Order_BeginStringBeforeValidation) {
@@ -3174,7 +3176,7 @@ TEST_P(Refusal108OrderBeginString, Order_BeginStringBeforeValidation) {
     ASSERT_TRUE(s);
     seqnum_t const n = s->next_in();
     auto const mark = s->sent.size();
-    (void)s->feed(vframe(wrong_begin_string(prec_version()), *s, "0", n, kEmpty));
+    (void)s->feed(vframe(wrong_begin_string(prec_version()), *s, "0", n, "11=ORD1\x01"));
     if (active) {
         EXPECT_TRUE(only_identity_logout(
             *s, mark, "Incorrect BeginString: received FIXT.1.1, expected FIX.4.2"));
