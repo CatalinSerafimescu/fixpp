@@ -375,7 +375,7 @@ TEST_F(PossDupValidationTest, TooHigh_EngineParity_Pin) {
 
 // ── Test 8: present-but-unparseable 122 → Reject 6, survive (108 FR-017, superseding RC#1) ──
 //
-// A non-empty but malformed 122 draws Reject 371=122/373=6, never a fall-through as "validated":
+// A non-empty but malformed 122 draws Reject 6 naming 122, never a fall-through as "validated":
 // the session stays Active and, off NextNumIn, nothing is consumed (108 data-model E-8).
 
 TEST_F(PossDupValidationTest, ArmC_MalformedOrigSendingTime) {
