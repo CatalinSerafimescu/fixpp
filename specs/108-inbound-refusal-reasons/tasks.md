@@ -916,13 +916,13 @@ too-high mark at its entry and hands the claim and its receipt to the Logout.
 - [ ] T078 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 6; TC 2(k); User Story 3 scenario 2): `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`
   (`check_comp_id` on, a Heartbeat at N with a wrong 49: Reject 45=N, 371=49, 372, 373=9, Text "CompID problem", NextNumIn
   N + 1, then a Logout whose Text names the field and the received value, the wait, the disconnect),
-  `Refusal108.Tc2k_BothWrong_371Is49` and `Refusal108.IdentityLogout_ClaimsPendingMark` (FR-013: a pending too-high mark is
+  `Refusal108.Tc2k_BothWrong_371Is49` and `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark` (FR-013: a pending too-high mark is
   claimed by the identity Logout; its owed outcome rides with it, 107 R27/R28; a CompID and a BeginString instance, since
   T086a's step 0a claims for both kinds). Add Reject 9 to T020's kinds.
   **RED-first** (base: silent Disconnected).
 - [ ] T079 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed` (a Logout with a wrong CompID:
   Reject 9, the reply Logout, the disconnect with no wait; budget as T077) and
-  `Refusal108.Tc2k_SequenceResetAndLogon_NotConsumed` (TEST_P over a GapFill, a Reset-mode SequenceReset and a 35=A at N
+  `Refusal108Tc2kNotConsumed.Tc2k_SequenceResetAndLogon_NotConsumed` (TEST_P over a GapFill, a Reset-mode SequenceReset and a 35=A at N
   with a wrong 56: Reject 9, the Logout, NextNumIn kept; S-R27). **RED-first** (base: silent Disconnected; M-27).
 - [ ] T081 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (spec D-14, S-R20): `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a
   pending too-high mark whose number the identity advance passes, a store whose persist suspends: one Reject 9, one Logout,
@@ -931,13 +931,16 @@ too-high mark at its entry and hands the claim and its receipt to the Logout.
   The suspending store is `HoldingStore`'s pattern (`tests/session/test_536_close_and_logout_wait.cpp`). **RED-first**
   (base: silent Disconnected, no reset).
 - [ ] T082 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3's last sentence; research R4; S-R55 (10)):
-  `Refusal108.IdentityLogout_DoesNotFit_StillDisconnected`, two instances. CONFIGURED CompIDs long enough that the
+  `Refusal108DoesNotFit.IdentityLogout_DoesNotFit_StillDisconnected`, two instances. CONFIGURED CompIDs long enough that the
   BeginString identity Logout cannot be built while the Logon still fits, and a wrong BeginString: nothing written, the
   session ends Disconnected; a **pin** (base: silent Disconnected). A RECEIVED SenderCompID(49) long enough that the
   CompID identity Logout's Text does not fit: Reject 9 written (it fits), then the Logout's build failure ends the
   session Disconnected, the frame not counted as garbled; **RED-first** (base: silent Disconnected, nothing written).
   It covers the build-failure exit plan IX §1 names. (A CompID kind on long configured CompIDs writes its Reject 9
   through the inbound reply slot, so only the BeginString kind writes nothing.)
+  Each TEST_P of Phase 8b has its own suite, as Phase 8a's: `Refusal108ClaimsMark` (instances `/CompId`, `/BeginString`),
+  `Refusal108Tc2kNotConsumed` (`/GapFill`, `/SequenceReset`, `/Logon`), `Refusal108DoesNotFit` (`/ConfiguredCompIds`,
+  `/ReceivedCompId`).
 - [ ] T083a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7b`). Read T078, T079, T081
   and T082 on `$B`; record kinds, reasons, counts.
 
@@ -1616,10 +1619,10 @@ nothing.
   `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`; with both CompIDs wrong, 371 names 56 → RED
   `Refusal108.Tc2k_BothWrong_371Is49`.
 - [ ] T202g `src/session/session.cpp`: M-52 (FR-013's claim), two arms: the step 0a claim not handed to
-  `send_ending_logout_` (no re-claim) → RED both instances of `Refusal108.IdentityLogout_ClaimsPendingMark`; the pending
+  `send_ending_logout_` (no re-claim) → RED both instances of `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark`; the pending
   receipt not taken → RED `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset`.
 - [ ] T202h `src/session/session.cpp`: M-53 (S-R27 on the CompID arm), the CompID arm consumes a 35=4 or a 35=A too. RED:
-  `Refusal108.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
+  `Refusal108Tc2kNotConsumed.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
 - [ ] T202i `include/fixpp/wire/validator.hpp`: M-54 (row 4), the has-value test deleted for every type. RED:
   `ValueChecks108.EmptyValue_EveryType_Reason4`, `Refusal108Tc14.Tc14_Validating`'s 14d instances,
   `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
@@ -1704,7 +1707,7 @@ One build or ctest at a time throughout.
 - [ ] T212 Coverage of added lines (Article IX §1, diff coverage 95/85, no uncovered error path), from fresh
   per-binary profraw of the targeted set. Every uncovered added line or branch is tested or waived with a one-line
   rationale; the identity Logout's and the shaped Text's build-failure exits are named (covered by
-  `Refusal108.IdentityLogout_DoesNotFit_StillDisconnected`, or assessed here).
+  `Refusal108DoesNotFit.IdentityLogout_DoesNotFit_StillDisconnected`, or assessed here).
 - [ ] T213 **(orchestrator)** windows-msvc-debug in PARENT `/mnt/c/temp/fixpp`: take `.sandbox-lock` (PARENT
   `research/G19-fix-fpml-iso20022/msvc-local-build-procedure.md` Step 0; a lock held by someone else, W2 included, means
   stop and ask the owner); build with `-k 0`, before the first labelled push: `fixpp`, `fixpp_capi`, every binary of

@@ -272,10 +272,10 @@ non-validating instances).
   `Refusal108.Tc2k_BothWrong_371Is49`.
 - **M-52** (FR-013, the arm's claim) two arms: the claim made at step 0a is not handed to `send_ending_logout_` (the new
   parameter ignored, no re-claim), so the identity Logout carries no owed outcome →
-  `Refusal108.IdentityLogout_ClaimsPendingMark` (both instances); the pending receipt not taken with the claim →
+  `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark` (both instances); the pending receipt not taken with the claim →
   `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset`.
 - **M-53** (S-R27 on the CompID arm) the CompID arm consumes a 35=4 or a 35=A too (S-R27's exception bypassed) →
-  `Refusal108.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
+  `Refusal108Tc2kNotConsumed.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
 - **M-54** (row 4) the validator's has-value test deleted for every type → `ValueChecks108.EmptyValue_EveryType_Reason4`,
   `Refusal108Tc14.Tc14_Validating`'s 14d instances and `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
 - **M-55** (row 18, S-R41's record encoding; contract C-8.4) an absent 45, 371 or 373 written by `from_u64(0)` (the
