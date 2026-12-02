@@ -1550,7 +1550,7 @@ phases read them.
   recipe. Never clang-format `include/fix/c_api/*.h`. Move any in-repository version pin the bump touches (bindings,
   packaging), found by `git grep -nE 'C_ABI_VERSION|1\.19' -- bindings packaging tests` (known positive: `version.h`'s own
   1.19 entry).
-- [ ] T145 Final reading of `Refusal108.FixppPair_NoRejectOfOwnReject` at the head with every Reject kind the
+- [X] T145 Final reading of `Refusal108.FixppPair_NoRejectOfOwnReject` at the head with every Reject kind the
   phases added (the gate's 4, 5, 6, 1; 9; 10; 11; 13 and 14; the veto's mapped reason and 99; the Reject-of-Reject; the
   GapFill and Reset-mode vetoes; stage 1's 1, 4, 6; the BusinessMessageReject 380=3): GREEN on every BeginString and the
   FIX50SP2-over-FIXT11 case (SC-010). Re-derive the kinds from census C-1 at the head (each Reject call site's reason is

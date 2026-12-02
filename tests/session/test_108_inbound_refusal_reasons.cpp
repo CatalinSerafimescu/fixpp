@@ -6519,6 +6519,8 @@ namespace {
         (void)s.feed(s.order(2));
         (void)s.feed(s.heartbeat(3));
     }) {
+    // The child inherits the cell's failures so far, which are not this call's.
+    bool const failed_before = ::testing::Test::HasFailure();
     int rc = 0;
     {
         rg::Scene s{
@@ -6532,7 +6534,7 @@ namespace {
         rest(s);
         if (!s.app->delivered.empty()) rc = 3;
     }
-    return rc != 0 ? rc : (::testing::Test::HasFailure() ? 4 : 0);
+    return rc != 0 ? rc : (!failed_before && ::testing::Test::HasFailure() ? 4 : 0);
 }
 
 }  // namespace
