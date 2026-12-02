@@ -1369,7 +1369,7 @@ TEST(LogonCloseDuringSuspension, AcceptorCloseDuringHydrateBuildsNoRefusal) {
     expect_no_admin_after_close(o);
 }
 
-// 108 (fixpp#727; S-R64): the peer's Logon carries a tag the dictionary does not declare, so the arm
+// 108 (fixpp#727; D14): the peer's Logon carries a tag the dictionary does not declare, so the arm
 // would answer it with the validate-first Reject, whose number is the store's next outbound one.
 // close(graceful) is posted from the store's read of that number, which is held until close() has
 // begun; the store's flush keeps close() under way while the arm resumes. Asserts no Reject reaches

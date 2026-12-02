@@ -673,7 +673,7 @@ TEST(IdentityFirst106, ValidateFirst_Acceptor_RefusedLogonResets_727) {
     run_next_logon_after_reject_727(kOut727, /*refused_resets=*/true);
 }
 
-// 108 (T127b; S-R64 (2)): refresh_on_logon. A refused Logon, then a second connection of the same
+// 108 (T127b; D14): refresh_on_logon. A refused Logon, then a second connection of the same
 // Session whose store's next outbound number moved in between, as another process of a shared
 // store moves it. Each validate-first Reject takes the store's number at its own connection, as
 // QuickFIX C++'s Session::setResponder refreshes before next() validates. The first connection
@@ -707,7 +707,7 @@ TEST(IdentityFirst106, ValidateFirst_Acceptor_RefreshOnLogon_SecondConnection_72
     }
 }
 
-// 108 (T127b; S-R64 (3)): the read of the store's next outbound number fails before the
+// 108 (T127b; D14): the read of the store's next outbound number fails before the
 // validate-first Reject. The arm returns the store's error and ends Disconnected with nothing
 // written and no number changed, as a failed hydrate read does (029 C2.3). The store's next
 // outbound number is the one an unhydrated manager holds, so a Reject written without the read

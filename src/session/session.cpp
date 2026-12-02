@@ -4846,6 +4846,33 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_not_connected
                     record_state_transition_(fsm_state::Disconnected);
                     co_return fixpp::core::expected_t<void>{};
                 }
+                // 108 (B65) D14 (fixpp#727): the Reject is numbered from the store's next outbound
+                // number, which is read alone: NextNumIn and hydrated_ stay as they are, so a Logon
+                // after a Reject that stays in the arm decides for itself whether to take the
+                // store's NextNumIn (029 C2.4), as it does below. The gate is that of the arm's own
+                // ensure_hydrated_ call. While hydrated_ is written by ensure_hydrated_ alone,
+                // whose success in this arm leads out of NotConnected, the gate's first half is
+                // true here; re-derive with D14's recipe.
+                bool const refresh_active =
+                    cfg_.refresh_on_logon &&
+                    cfg_.reset_seqnum_policy_field !=
+                        fixpp::session::reset_seqnum_policy::bilateral_strict;
+                if (store_is_persistent_ && (!hydrated_ || refresh_active)) {
+                    auto const out_r = co_await store_->next_seqnum(direction_t::outbound, false);
+                    if (!out_r) {
+                        // As ensure_hydrated_ ends a failed read (029 C2.3; 093 OD-26).
+                        disconnect_unless_superseded_(fsm_state::NotConnected);
+                        co_return std::unexpected(out_r.error());
+                    }
+                    if (auto const set_r = co_await seqnum_mgr_.set_next_outbound(*out_r); !set_r) {
+                        disconnect_unless_superseded_(fsm_state::NotConnected);
+                        co_return std::unexpected(set_r.error());
+                    }
+                    // fixpp#518: a close() may have run while the read or the lock yielded.
+                    if (logon_arm_superseded_(fsm_state::NotConnected)) {
+                        co_return fixpp::core::expected_t<void>{};
+                    }
+                }
                 auto rj = co_await emit_session_reject_(parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
                                                         v.reject.reason, v.reject.ref_tag_id,
                                                         session_reject_reason_text(v.reject.reason),
