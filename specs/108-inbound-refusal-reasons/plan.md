@@ -214,7 +214,7 @@ tests/fuzz/fuzz_session_recovery_admin_parse.cpp     # the new member's invarian
 tests/fuzz/fuzz_wire_validator.cpp     # empty and malformed values (VII §7)
 tests/fuzz/corpus/...                  # seeds for both harnesses
 tests/capi/expected_error_map.csv, tests/core/test_101_error_completeness.cpp, tests/capi/error_surface_test.cpp   # the new slot
-tests/config/test_quickfix_parity_table.cpp          # the 1409 key's parity row
+tests/config/test_quickfix_parity_table.cpp          # the 1409 key's entry ("no QuickFIX key")
 (every cell quickstart §1's recipes find)            # re-pinned before the code
 bench/session/                         # no change; the paired run uses the existing benches
 spec/behaviors-and-limitations.md      # the B&L delta below (live file only)

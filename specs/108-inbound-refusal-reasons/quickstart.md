@@ -81,8 +81,9 @@ old answer is re-pinned in the commit before the code, and named in tasks.
   Run the touched session binaries with step 5c in place (C-4's method) and read every cell that fails having sent a
   frame without 49 or 56. Prove the run can report: seed one cell that omits 56 on a session without a validator; the
   run must list it. The seed is removed before the census's result is recorded.
-- FIXT11's 1409 values (research D12): `git grep -nE 'FIXT11' -- tests/dictionary tests/wire tools`, each hit read for a
-  per-file count or an enumeration pin. Known positive: `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row.
+- FIXT11's 1409 values (research D12): `git grep -nE 'FIXT11|fixt11' -- tests python bindings tools ci .github cmake`, each hit
+  read for a count, a hash, a frozen copy or an enumeration pin. Known positives:
+  `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row, `tests/session/test_099_msg_type_default.cpp`'s `W25Dictionary` cell.
 - The C ABI error map: `tests/capi/expected_error_map.csv`, `tests/core/test_101_error_completeness.cpp`,
   `tests/capi/error_surface_test.cpp` (one new `core::error` slot).
 - SC-009's own recipe (spec): `git grep -nE 'I-5|NoRejectLoop|InboundReject|wire_field_value_out_of_range|FallsThrough' -- tests`.

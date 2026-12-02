@@ -450,9 +450,10 @@ Logout, no `fromAdmin`, no reset. The comment "only 35=3/5 reach here since Guar
 - **FIXT11.xml**: 1409 gains 9 and 10 (SL §11.12); generated code and goldens are regenerated, never hand-edited.
   Re-derive what moves: regenerate, then `git status --porcelain` over the generated and golden trees,
   `git grep -lE 'SessionStatus|1409' -- tests/codegen`, and, for the count and enum pins that live outside the
-  codegen trees, `git grep -nE 'FIXT11' -- tests/dictionary tests/wire tools`, each hit read for a per-file count or an
-  enumeration pin. Known positive: `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row (its code total moves);
-  a recipe that does not find it is broken. `ctest -L dictionary` joins the targeted set.
+  codegen trees, `git grep -nE 'FIXT11|fixt11' -- tests python bindings tools ci .github cmake`, each hit read for a count,
+  a hash, a frozen copy or an enumeration pin, and `git grep -lE 'dictionary_sha1' -- tools` (goldens keyed on the file's
+  hash; S-R66 (5)). Known positives: `tests/dictionary/xml_enum_codeset_test.cpp`'s FIXT11 row (its code total moves) and
+  `tests/session/test_099_msg_type_default.cpp`'s `W25Dictionary` cell; a recipe that does not find it is broken. `ctest -L dictionary` joins the targeted set.
 - **Vendoring record (Gate A round 1, N-6).** `dictionaries/README.md` states FIXT11.xml's exceptions to its upstream
   copy and re-applies them in its Refresh recipe; 1409's values 9 and 10 are a second exception beside 099's
   MsgTypeGrp, so the README gains the exception's text and its step in the Refresh recipe (099 FR-032's precedent),
