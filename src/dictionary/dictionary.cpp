@@ -203,25 +203,8 @@ std::span<std::uint16_t const> dict_metadata_handle::group_required_members_impl
     return std::span<std::uint16_t const>{group_required_pool_.data() + run.start, run.count};
 }
 
-// Gate B r1 F1 (fixpp#201): reuses `find_msg_index`'s message-row lookup (SAME
-// index as `per_msg_field_offsets_`) but indexes the parallel
-// `per_msg_group_required_offsets_`/`msg_group_required_pool_` pair store.
-std::span<std::pair<std::uint16_t, std::uint16_t> const>
-dict_metadata_handle::msg_group_required_pairs_impl(std::string_view msg_type) const noexcept {
-    auto const idx = find_msg_index(messages_, msg_type);
-    if (idx == SIZE_MAX || idx >= per_msg_group_required_offsets_.size()) {
-        return {};
-    }
-    auto const run = per_msg_group_required_offsets_[idx];
-    if (run.count == 0 || !run_fits(run.start, run.count, msg_group_required_pool_.size())) {
-        return {};
-    }
-    return std::span<std::pair<std::uint16_t, std::uint16_t> const>{
-        msg_group_required_pool_.data() + run.start, run.count};
-}
-
-// 083 T025 (Entity 2). Same run-lookup shape as msg_group_required_pairs_impl
-// above — the message scoping IS the run.
+// 083 T025 (Entity 2). `find_msg_index`'s message-row lookup, then the parallel
+// per-message run table: the message scoping IS the run.
 MsgFieldsRun dict_metadata_handle::msg_group_ctx_delim_run(
     std::string_view msg_type) const noexcept {
     auto const idx = find_msg_index(messages_, msg_type);
@@ -235,27 +218,11 @@ MsgFieldsRun dict_metadata_handle::msg_group_ctx_delim_run(
     return run;
 }
 
-// W2 D-666-2 (fixpp#666). Same run-lookup shape as msg_group_ctx_delim_run above.
+// W2 D-666-2 (fixpp#666). `find_msg_index` answers SIZE_MAX for an unknown message, which
+// `run_at` reads as "no run".
 std::span<std::uint16_t const> dict_metadata_handle::msg_root_tags_impl(
     std::string_view msg_type) const noexcept {
-    auto const idx = find_msg_index(messages_, msg_type);
-    if (idx == SIZE_MAX || idx >= per_msg_root_tag_offsets_.size()) {
-        return {};
-    }
-    auto const run = per_msg_root_tag_offsets_[idx];
-    if (run.count == 0 || !run_fits(run.start, run.count, root_tag_pool_.size())) {
-        return {};
-    }
-    return std::span<std::uint16_t const>{root_tag_pool_.data() + run.start, run.count};
-}
-
-std::span<GroupCtxDelim const> dict_metadata_handle::msg_group_ctx_delims_impl(
-    std::string_view msg_type) const noexcept {
-    auto const run = msg_group_ctx_delim_run(msg_type);
-    if (run.count == 0) {
-        return {};
-    }
-    return std::span<GroupCtxDelim const>{group_ctx_delim_pool_.data() + run.start, run.count};
+    return run_at(per_msg_root_tag_offsets_, root_tag_pool_, find_msg_index(messages_, msg_type));
 }
 
 // 074-orchestra-native-reader (FR-002): enum {value, description} pairs for a

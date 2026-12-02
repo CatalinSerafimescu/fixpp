@@ -321,7 +321,7 @@ private:
     // `component_required`, which threads through group boundaries unchanged
     // because it feeds the MESSAGE-root `required_out`. ANDed with a
     // componentRef's own `required` at every componentRef reached inside the
-    // CURRENT group's own subtree. Gates `group_required_pairs_out`: a field/
+    // CURRENT group's own subtree. Gates `detail::capture_required_member`: a field/
     // group's own `required='Y'` becomes a DIRECT group-required member of its
     // immediately-enclosing group only when this group-relative AND is ALSO
     // true — i.e. `required=="Y" && groupRequired` (QuickFIX `addXMLGroup`):
@@ -332,15 +332,15 @@ private:
     // outer accumulator, seeding fresh from ITS OWN `required=`). See Gate B
     // r1 triage F1 (NoMDStatistics(2474) over-include vs NoSides(552)
     // over-exclude counterexamples) + 081 research.md D-3.
-    void expand_field_list(
-        pugi::xml_node const& parent, std::vector<FieldRef>& out,
-        std::vector<std::uint16_t>& required_out,
-        std::vector<std::pair<std::uint16_t, std::uint16_t>>& group_required_pairs_out,
-        std::uint16_t enclosing_group_no_tag, std::uint32_t enclosing_component_index,
-        // 083 T026/T027: Entity-2 capture. NULL at the component-cache and
-        // group-cache call sites, which are not message-scoped (C-1.1).
-        detail::DelimCapture* delim_cap = nullptr, bool in_group = false,
-        bool component_required = true, bool group_scope_component_required = true);
+    void expand_field_list(pugi::xml_node const& parent, std::vector<FieldRef>& out,
+                           std::vector<std::uint16_t>& required_out,
+                           std::uint16_t enclosing_group_no_tag,
+                           std::uint32_t enclosing_component_index,
+                           // 083 T026/T027: Entity-2 capture. NULL at the component-cache and
+                           // group-cache call sites, which are not message-scoped (C-1.1).
+                           detail::DelimCapture* delim_cap = nullptr, bool in_group = false,
+                           bool component_required = true,
+                           bool group_scope_component_required = true);
 
     std::pmr::memory_resource* mr_;
 
@@ -558,13 +558,12 @@ void LoaderState::collect_messages(pugi::xml_node const& root) {
 // NOLINTBEGIN(misc-no-recursion,bugprone-easily-swappable-parameters) — recursive XML walk by
 // design (component refs expand inline); the group's no_tag and the component index params name
 // different domains and aren't interchangeable.
-void LoaderState::expand_field_list(
-    pugi::xml_node const& parent, std::vector<FieldRef>& out,
-    std::vector<std::uint16_t>& required_out,
-    std::vector<std::pair<std::uint16_t, std::uint16_t>>& group_required_pairs_out,
-    std::uint16_t enclosing_group_no_tag, std::uint32_t enclosing_component_index,
-    detail::DelimCapture* delim_cap, bool in_group, bool component_required,
-    bool group_scope_component_required) {
+void LoaderState::expand_field_list(pugi::xml_node const& parent, std::vector<FieldRef>& out,
+                                    std::vector<std::uint16_t>& required_out,
+                                    std::uint16_t enclosing_group_no_tag,
+                                    std::uint32_t enclosing_component_index,
+                                    detail::DelimCapture* delim_cap, bool in_group,
+                                    bool component_required, bool group_scope_component_required) {
     for (auto const& child : parent.children()) {
         // 098 (research R-5): one step per child node, the unit the overlay path's
         // pre-walk predicts. Armed only on that path; there, a count past the limit
@@ -607,7 +606,6 @@ void LoaderState::expand_field_list(
             // (reset at THIS group's own boundary), independent of the
             // message-root `component_required` above.
             if (req && group_scope_component_required && enclosing_group_no_tag != 0) {
-                group_required_pairs_out.emplace_back(enclosing_group_no_tag, info.tag);
                 detail::capture_required_member(delim_cap, info.tag);  // W2 D-665-1
             }
         } else if (tag_name == "component") {
@@ -627,9 +625,8 @@ void LoaderState::expand_field_list(
             // level, so the same capture frame carries through unchanged —
             // that is what makes a component's first field eligible to be the
             // enclosing group's delimiter (FR-004) with no extra machinery.
-            expand_field_list(def.node, out, required_out, group_required_pairs_out,
-                              enclosing_group_no_tag, cit->second + 1U, delim_cap, in_group,
-                              component_required && comp_req,
+            expand_field_list(def.node, out, required_out, enclosing_group_no_tag, cit->second + 1U,
+                              delim_cap, in_group, component_required && comp_req,
                               group_scope_component_required && comp_req);
         } else if (tag_name == "group") {
             auto const gname = std::string{child.attribute("name").as_string("")};
@@ -663,7 +660,6 @@ void LoaderState::expand_field_list(
             // OUTER group's own group-relative AND (this group's own `greq` is
             // handled separately, once we recurse into ITS scope below).
             if (greq && group_scope_component_required && enclosing_group_no_tag != 0) {
-                group_required_pairs_out.emplace_back(enclosing_group_no_tag, no_tag);
                 detail::capture_required_member(delim_cap, no_tag);  // W2 D-665-1
             }
             // FR-023 (082) is NOT implemented here. It is satisfied by 083's
@@ -711,7 +707,7 @@ void LoaderState::expand_field_list(
             // B r1 F1 "RESETS to true" rule below): group_scope_component_
             // required RESETS to `greq` — THIS group's own `required=` — not
             // unconditionally `true`. A direct member of an OPTIONAL group must
-            // NOT enter `group_required_pairs_out` even when its own
+            // NOT be captured as group-required even when its own
             // `required='Y'` (QuickFIX `addXMLGroup`'s
             // `required=="Y" && groupRequired`; research.md D-3). This is NOT
             // an AND across ancestor groups — each group's own boundary reset
@@ -728,8 +724,8 @@ void LoaderState::expand_field_list(
                 delim_cap->pending.push_back(0);
                 detail::open_member_level(*delim_cap);  // 100: this occurrence's members
             }
-            expand_field_list(child, out, required_out, group_required_pairs_out, no_tag,
-                              enclosing_component_index, delim_cap,
+            expand_field_list(child, out, required_out, no_tag, enclosing_component_index,
+                              delim_cap,
                               /*in_group=*/true, component_required,
                               /*group_scope_component_required=*/greq);
             if (delim_cap != nullptr) {
@@ -1250,10 +1246,6 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
 
         std::vector<FieldRef> msg_fields;
         std::vector<std::uint16_t> msg_required;
-        // Gate B r1 F1 (fixpp#201): context-exact group-relative required
-        // (no_tag,tag) pairs, accumulated across header+body+trailer exactly
-        // like msg_fields/msg_required above.
-        std::vector<std::pair<std::uint16_t, std::uint16_t>> msg_group_required;
         // 083 T026 (C-1.1): the ONLY message-scoped expansion, and therefore
         // the only one that may emit Entity-2 records. One capture state spans
         // header + body + trailer, since all three contribute to the same
@@ -1261,27 +1253,15 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         detail::DelimCapture delim_cap;
         // Header fields first, then message-specific, then trailer.
         if (header_node_ != nullptr) {
-            expand_field_list(header_node_, msg_fields, msg_required, msg_group_required, 0, 0,
-                              &delim_cap);
+            expand_field_list(header_node_, msg_fields, msg_required, 0, 0, &delim_cap);
         }
-        expand_field_list(md.node, msg_fields, msg_required, msg_group_required, 0, 0, &delim_cap);
+        expand_field_list(md.node, msg_fields, msg_required, 0, 0, &delim_cap);
         if (trailer_node_ != nullptr) {
-            expand_field_list(trailer_node_, msg_fields, msg_required, msg_group_required, 0, 0,
-                              &delim_cap);
+            expand_field_list(trailer_node_, msg_fields, msg_required, 0, 0, &delim_cap);
         }
         auto const [field_run, req_run] = append_run(msg_fields, msg_required);
         h.per_msg_field_offsets_.push_back(field_run);
         h.per_msg_required_offsets_.push_back(req_run);
-
-        std::ranges::sort(msg_group_required);
-        auto const grlast = std::ranges::unique(msg_group_required).begin();
-        msg_group_required.erase(grlast, msg_group_required.end());
-        detail::MsgFieldsRun group_req_run{
-            .start = static_cast<std::uint32_t>(h.msg_group_required_pool_.size()),
-            .count = static_cast<std::uint32_t>(msg_group_required.size())};
-        h.msg_group_required_pool_.insert(h.msg_group_required_pool_.end(),
-                                          msg_group_required.begin(), msg_group_required.end());
-        h.per_msg_group_required_offsets_.push_back(group_req_run);
 
         // 083 T025/T027 (Entity 2): flush this message's per-context delimiter
         // records. Sorted by `group_ctx_delim_less` so the accessor can binary
@@ -1389,10 +1369,7 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         // append to the flat component_fields_ table.
         std::vector<FieldRef> comp_fields;
         std::vector<std::uint16_t> comp_required;  // discard — component required-sets unused
-        std::vector<std::pair<std::uint16_t, std::uint16_t>> comp_group_required;  // discard —
-        // any group reached here is ALSO reached (and correctly captured) via
-        // its own standalone GroupDef walk below.
-        expand_field_list(def.node, comp_fields, comp_required, comp_group_required,
+        expand_field_list(def.node, comp_fields, comp_required,
                           /*enclosing_group_no_tag=*/0,
                           /*enclosing_component_index=*/static_cast<std::uint32_t>(i + 1),
                           // 083 C-1.1: NOT message-scoped — a record emitted
@@ -1458,8 +1435,7 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         std::vector<std::uint16_t> grp_required;
         if (g.node) {
             // Expand the group's inner fields into the flat group_fields_ table.
-            std::vector<std::pair<std::uint16_t, std::uint16_t>> grp_group_required;  // discard
-            expand_field_list(g.node, grp_fields, grp_required, grp_group_required,
+            expand_field_list(g.node, grp_fields, grp_required,
                               /*enclosing_group_no_tag=*/g.no_tag,
                               /*enclosing_component_index=*/0,
                               // 083 C-1.1: the group cache is not

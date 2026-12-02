@@ -172,6 +172,14 @@ template <class T>
     return {pool.data() + run.start, run.count};
 }
 
+// Sorts `tags` ascending and drops its repeats.
+inline void sort_unique(std::vector<std::uint16_t>& tags) {
+    std::ranges::sort(tags);
+    // `unique`'s subrange iterates `tags` itself, so both iterators are into one container.
+    // cppcheck-suppress mismatchingContainerExpression
+    tags.erase(std::ranges::unique(tags).begin(), tags.end());
+}
+
 // Lookup helper: a name (slice into the pool) bound to a payload index.
 struct NamedIndex {
     // cppcheck-suppress unusedStructMember  // read via lambda in dictionary.cpp component_impl
@@ -203,9 +211,8 @@ struct FieldNameEntry {
 // SOURCE OF TRUTH for delimiter resolution.
 //
 // `msg_type` is deliberately NOT a member: records live in a per-message run
-// (`per_msg_group_ctx_delim_offsets_`, parallel to `messages_`), exactly as
-// `msg_group_required_pool_` does, so the message scoping IS the run and there
-// is no second copy of the msg_type to keep in sync.
+// (`per_msg_group_ctx_delim_offsets_`, parallel to `messages_`), so the message
+// scoping IS the run and there is no second copy of the msg_type to keep in sync.
 struct GroupCtxDelim {
     // Ancestor count tags, OUTERMOST FIRST, EXCLUDING this group's own
     // `no_tag` (C-1.3 / Entity 1's invariant). Same convention as
@@ -354,9 +361,10 @@ inline void capture_member_emission(DelimCapture* cap, std::uint16_t tag) {
 }
 
 // W2 D-665-1 (fixpp#665): a direct member that is required relative to the
-// currently-open group (the predicate that feeds the loaders'
-// `group_required_pairs_out`, called beside it). A nested group's own count tag is a
-// member of the OUTER level, so the call for it precedes the descent.
+// currently-open group: its own required= / presence, ANDed with each component
+// reference's since that group's boundary and with the group reference's own (each
+// loader's `group_scope_component_required`, 081 D-3). A nested group's own count tag is
+// a member of the OUTER level, so the call for it precedes the descent.
 inline void capture_required_member(DelimCapture* cap, std::uint16_t tag) {
     if (cap == nullptr || cap->open_levels == 0) {
         return;
@@ -393,8 +401,7 @@ inline ClosedMemberLevel close_member_level(DelimCapture& cap) {
                                .count = static_cast<std::uint32_t>(level.size())};
     cap.member_pool.insert(cap.member_pool.end(), level.begin(), level.end());
     auto& req = cap.required[cap.open_levels];
-    std::ranges::sort(req);
-    req.erase(std::ranges::unique(req).begin(), req.end());
+    sort_unique(req);
     MsgFieldsRun const required{.start = static_cast<std::uint32_t>(cap.required_pool.size()),
                                 .count = static_cast<std::uint32_t>(req.size())};
     cap.required_pool.insert(cap.required_pool.end(), req.begin(), req.end());
@@ -502,8 +509,6 @@ public:
           group_fields_(mr),
           group_required_pool_(mr),
           group_required_offsets_(mr),
-          msg_group_required_pool_(mr),
-          per_msg_group_required_offsets_(mr),
           group_ctx_delim_pool_(mr),
           per_msg_group_ctx_delim_offsets_(mr),
           root_tag_pool_(mr),
@@ -579,27 +584,15 @@ public:
     [[nodiscard]] std::span<std::uint16_t const> group_required_members_impl(
         std::uint16_t no_tag) const noexcept;
 
-    // Gate B r1 F1 (fixpp#201): the CONTEXT-exact (per-message) twin — every
-    // (enclosing group no_tag, tag) pair this message's own expansion reached
-    // with `own_req && group-scope-component-AND-since-nearest-enclosing-
-    // group-boundary` true, a union over the message's occurrences. W2 D-665-1:
-    // `Dictionary::as_table_view()` registers each occurrence's own required run
-    // (`for_each_group_ctx_record`) rather than this union.
-    [[nodiscard]] std::span<std::pair<std::uint16_t, std::uint16_t> const>
-    msg_group_required_pairs_impl(std::string_view msg_type) const noexcept;
-
-    // 083 T025 (Entity 2): every per-context delimiter record this message's
-    // own expansion produced, sorted by `group_ctx_delim_less`.
-    [[nodiscard]] std::span<GroupCtxDelim const> msg_group_ctx_delims_impl(
-        std::string_view msg_type) const noexcept;
-
     // W2 D-666-2 (fixpp#666, R-W2-10): every tag `msg_type`'s expansion emits at its root level,
     // sorted and unique; empty for a message the handle does not hold.
     [[nodiscard]] std::span<std::uint16_t const> msg_root_tags_impl(
         std::string_view msg_type) const noexcept;
 
-    // 100: the run of `group_ctx_delim_pool_` that `msg_group_ctx_delims_impl` returns,
-    // as indices; `count == 0` when it returns an empty span.
+    // 083 T025 (Entity 2), 100: the run of `group_ctx_delim_pool_` holding every
+    // per-context delimiter record `msg_type`'s own expansion produced, sorted by
+    // `group_ctx_delim_less`; `count == 0` for a message with none, or one the handle
+    // does not hold, or a run that overruns the pool.
     [[nodiscard]] MsgFieldsRun msg_group_ctx_delim_run(std::string_view msg_type) const noexcept;
 
     // 100: calls `fn(record, members, required)` for each delimiter record of `msg_type`,
@@ -695,12 +688,6 @@ public:
     // `groups_`/`group_fields_`, so no separate sort/lookup key is needed).
     std::pmr::vector<std::uint16_t> group_required_pool_;
     std::pmr::vector<MsgFieldsRun> group_required_offsets_;
-
-    // Gate B r1 F1 (fixpp#201): per-message context-exact group-required
-    // (no_tag,tag) pairs. `per_msg_group_required_offsets_[i]` is the run for
-    // the i-th message in `messages_` (SAME index as `per_msg_field_offsets_`).
-    std::pmr::vector<std::pair<std::uint16_t, std::uint16_t>> msg_group_required_pool_;
-    std::pmr::vector<MsgFieldsRun> per_msg_group_required_offsets_;
 
     // 083 T025 (Entity 2 — C-2.1/C-2.3): per-message per-context delimiter
     // records. `per_msg_group_ctx_delim_offsets_[i]` is the run for the i-th
@@ -839,10 +826,8 @@ struct canonical_group_def {
     canonical_group_def def{.delimiter = delimiter,
                             .members = {members.begin(), members.end()},
                             .required = {required.begin(), required.end()}};
-    for (auto* tags : {&def.members, &def.required}) {
-        std::ranges::sort(*tags);
-        tags->erase(std::ranges::unique(*tags).begin(), tags->end());
-    }
+    sort_unique(def.members);
+    sort_unique(def.required);
     return def;
 }
 
@@ -998,8 +983,7 @@ template <class ParseError>
     h.per_msg_group_ctx_delim_offsets_.push_back(run);
     // W2 D-666-2 (R-W2-10): the message's root-level tags, sorted and unique, unfiltered: whether a
     // tag is a count tag somewhere is known only after the last message is expanded.
-    std::ranges::sort(cap.root);
-    cap.root.erase(std::ranges::unique(cap.root).begin(), cap.root.end());
+    sort_unique(cap.root);
     push_run(h.per_msg_root_tag_offsets_, h.root_tag_pool_, cap.root);
     return std::nullopt;
 }
@@ -1175,8 +1159,7 @@ public:
                 intrinsic.push_back(e.tag);
             }
         }
-        std::ranges::sort(intrinsic);
-        intrinsic.erase(std::ranges::unique(intrinsic).begin(), intrinsic.end());
+        sort_unique(intrinsic);
         group_refs_.emplace(std::pair{def, path},
                             walked_group{.greq = greq, .intrinsic_nonempty = !intrinsic.empty()});
         sink.record(path, no_tag, std::move(members),
