@@ -3929,12 +3929,19 @@ TEST(ResetOnLogout104, LivenessHeartbeatAcrossBoundUnit_OneEnding_StoreHeld_RolO
 
 namespace {
 
-enum class held_persist_arm : std::uint8_t { from_admin_reject, gap_fill_above, gap_fill_below };
+enum class held_persist_arm : std::uint8_t {
+    from_admin_reject,
+    resend_request,
+    gap_fill_above,
+    gap_fill_below
+};
 
 std::string_view held_persist_arm_name(held_persist_arm const arm) {
     switch (arm) {
         case held_persist_arm::from_admin_reject:
             return "Heartbeat, fromAdmin rejects";
+        case held_persist_arm::resend_request:
+            return "ResendRequest, no BeginSeqNo(7)";
         case held_persist_arm::gap_fill_above:
             return "GapFill, NewSeqNo above NextNumIn";
         case held_persist_arm::gap_fill_below:
@@ -3944,8 +3951,10 @@ std::string_view held_persist_arm_name(held_persist_arm const arm) {
 }
 
 // reset_on_logout off and no Logout received, so nothing waits in close(). The frame's inbound
-// persist is held. A Heartbeat whose fromAdmin rejects is persisted before its Reject's
-// assign_outbound (emit_session_reject_); an in-sequence GapFill is persisted before
+// persist is held. A ResendRequest with no BeginSeqNo(7) is persisted before its Reject's
+// assign_outbound (emit_session_reject_). 108 (B65) FR-025 and its data-model E-15 supersede that
+// step for a Heartbeat whose fromAdmin rejects: with Disconnected recorded during the persist the
+// veto site writes no Reject and the frame returns success. An in-sequence GapFill is persisted before
 // apply_inbound_sequence_reset, whose NewSeqNo above NextNumIn calls set_next_inbound and whose
 // NewSeqNo below it calls its Reject's assign_outbound.
 void close_during_held_persist(session_role const role, held_persist_arm const arm,
@@ -3959,7 +3968,9 @@ void close_during_held_persist(session_role const role, held_persist_arm const a
     seqnum_t const n = s.next_in();
     auto const mark = s.sent.size();
     std::vector<std::byte> f = arm == held_persist_arm::from_admin_reject ? s.heartbeat(n)
-                               : arm == held_persist_arm::gap_fill_above  ? s.gap_fill(n, n + 5)
+                               : arm == held_persist_arm::resend_request
+                                   ? s.frame("2", n, "16=0\x01")
+                               : arm == held_persist_arm::gap_fill_above ? s.gap_fill(n, n + 5)
                                                                           : s.gap_fill(n, n);
     r.ctl.hold_next_persist = true;
     auto fut = s.feed_spawn(std::move(f));
@@ -3997,8 +4008,10 @@ void close_during_held_persist(session_role const role, held_persist_arm const a
         return;
     }
     EXPECT_TRUE(close_during_hold) << "close() did not return during the hold";
-    EXPECT_TRUE(!result->has_value() &&
-                result->error() == fixpp::core::error::session_already_closed)
+    bool const refused = !result->has_value() &&
+                         result->error() == fixpp::core::error::session_already_closed;
+    bool const want_refused = arm != held_persist_arm::from_admin_reject;
+    EXPECT_TRUE(want_refused ? refused : result->has_value())
         << "the frame's return: "
         << (result->has_value() ? std::string{"success"}
                                 : std::to_string(static_cast<int>(result->error())));
@@ -4063,8 +4076,8 @@ void too_high_resend_request_close_during_answer(session_role const role, bool c
 TEST(ResetOnLogout104, CloseDuringHeldPersist_Refused_OneDisconnected) {
     for (auto const role : kRoles) {
         for (auto const arm :
-             {held_persist_arm::from_admin_reject, held_persist_arm::gap_fill_above,
-              held_persist_arm::gap_fill_below}) {
+             {held_persist_arm::from_admin_reject, held_persist_arm::resend_request,
+              held_persist_arm::gap_fill_above, held_persist_arm::gap_fill_below}) {
             close_during_held_persist(role, arm, true);
         }
     }
@@ -4074,8 +4087,8 @@ TEST(ResetOnLogout104, CloseDuringHeldPersist_Refused_OneDisconnected) {
 TEST(ResetOnLogout104, CloseDuringHeldPersist_Refused_OneDisconnected_NoClose) {
     for (auto const role : kRoles) {
         for (auto const arm :
-             {held_persist_arm::from_admin_reject, held_persist_arm::gap_fill_above,
-              held_persist_arm::gap_fill_below}) {
+             {held_persist_arm::from_admin_reject, held_persist_arm::resend_request,
+              held_persist_arm::gap_fill_above, held_persist_arm::gap_fill_below}) {
             close_during_held_persist(role, arm, false);
         }
     }

@@ -1317,6 +1317,14 @@ are Phase 12a's.
 - [X] T120b [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11c`). Read T112a, T113a and
   T115 on `$B`; record each sub-case with its window, kind and base reading.
 
+### Re-pins (before the code)
+
+- [X] T123r [US1] `tests/session/test_104_reset_on_logout.cpp` (S-R62 (2)), committed before T123's code:
+  `ResetOnLogout104.CloseDuringHeldPersist_Refused_OneDisconnected` (and `…_NoClose`): the arm "Heartbeat, fromAdmin
+  rejects" returns success, its veto site withholding the Reject once Disconnected is recorded (S-R56); the new arm
+  "ResendRequest, no BeginSeqNo(7)" (class row 20, CONFORMS) is the witness of `emit_session_reject_`'s failed number
+  assignment (104's T108-3232).
+
 ### Implementation
 
 - [ ] T123 [US1] `src/session/session.cpp`: the veto sites — `on_inbound_active_from_admin_failed_` (the inbound Reject's veto
