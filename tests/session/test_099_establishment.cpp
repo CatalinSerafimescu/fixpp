@@ -39,7 +39,8 @@ namespace {
 // MsgSeqNum only once it is admitted, so every Logon-arm refusal keeps NextNumIn ("k").
 const KeyedRow kNotConnected[] = {
     {.cell = "NC-e", .input = "Logon 1137 absent", .t = "R 1/1137 A 45=1 | Disc | k | app=0 adm=0"},
-    {.cell = "NC-e", .input = "Logon 1137=empty", .t = "R 5/1137 A 45=1 | Disc | k | app=0 adm=0"},
+    // 108 D5 (B106), S-R51: an empty value draws Reject 4 at the establishment Logon's gate too.
+    {.cell = "NC-e", .input = "Logon 1137=empty", .t = "R 4/1137 A 45=1 | Disc | k | app=0 adm=0"},
     {.cell = "NC-e", .input = "Logon 1137=99", .t = "R 5/1137 A 45=1 | Disc | k | app=0 adm=0"},
     {.cell = "NC-e", .input = "Logon 1137=abc", .t = "R 5/1137 A 45=1 | Disc | k | app=0 adm=0"},
     {.cell = "NC-e", .input = "Logon 1137=4", .t = "R 5/1137 A 45=1 | Disc | k | app=0 adm=0"},
@@ -122,7 +123,8 @@ const KeyedRow kNotConnected[] = {
 
 const KeyedRow kLogonSent[] = {
     {.cell = "LS-e", .input = "Logon 1137 absent", .t = "R 1/1137 A 45=1 | Disc | k | app=0 adm=0"},
-    {.cell = "LS-e", .input = "Logon 1137=empty", .t = "R 5/1137 A 45=1 | Disc | k | app=0 adm=0"},
+    // 108 D5 (B106), S-R51: an empty value draws Reject 4 at the establishment Logon's gate too.
+    {.cell = "LS-e", .input = "Logon 1137=empty", .t = "R 4/1137 A 45=1 | Disc | k | app=0 adm=0"},
     {.cell = "LS-e", .input = "Logon 1137=99", .t = "R 5/1137 A 45=1 | Disc | k | app=0 adm=0"},
     {.cell = "LS-e", .input = "Logon 1137=abc", .t = "R 5/1137 A 45=1 | Disc | k | app=0 adm=0"},
     {.cell = "LS-e", .input = "Logon 1137=4", .t = "R 5/1137 A 45=1 | Disc | k | app=0 adm=0"},
