@@ -878,14 +878,13 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
   **RED-first** (base: nothing written).
 - [ ] T087c [US3] `tests/session/test_105_connection_close.cpp` (S-R55 (4); 105 contract C-1.a):
   `ConnectionClose105.EngineStopRacesEndingClose_OneClose` re-designed so that it reaches its race: `Engine::stop()` is
-  started inside the spawn of the ending's close frame (`session_test_access::set_close_frame_spawn_fails`, whose
-  selector returns false), so the stop and that frame are in flight together. The ending is the silent one a
-  MsgSeqNum(34) of 0 draws. The cell asserts that the selector ran once, that the close frame's counter
-  (`session_test_access::connection_close_count`) read 1 there, that the stop returned with the counter at 0 in the
-  handler in which it returned, and that the peer's read ended in EOF. A regression cell of 105 C-1.a (base and head:
-  GREEN). Its non-vacuity arm: with the stimulus T084 replaced (a wrong BeginString, which at the head ends no session
-  at the frame) it reads RED at the head. A dedupe mutant that reddens it is recorded in the evidence file, or that none
-  does.
+  started from `onLogout`, which the ending's Disconnected edge calls inside the frame, so the stop is in flight before
+  the pump has taken the ending's latch and closed the connection. The ending is the silent one a MsgSeqNum(34) of 0
+  draws (the pump's close: a pump-delivered frame's ending is closed by the pump, never by the session's close frame).
+  The cell asserts that the stop began once, that the connection was still open there, that the stop returned and that
+  the peer's read ended in EOF. A regression cell of 105 C-1.a (base and head: GREEN). Its non-vacuity arm: with the
+  stimulus T084 replaced (a wrong BeginString, which at the head ends no session at the frame) it reads RED at the
+  head. A dedupe mutant that reddens it is recorded in the evidence file, or that none does.
 - [ ] T087d [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R55 (7); contract C-4.1; teeth M-10):
   `Refusal108Tc2iAdvance.Tc2i_BeginStringMismatch_AdvancesWhatever34And35` (its own suite, as Phase 8a's TEST_Ps;
   instances `/SequenceResetAtN` (a Reset-mode SequenceReset at N), `/HeartbeatAboveN` (a Heartbeat at N + 5) and
