@@ -32,7 +32,7 @@ old answer is re-pinned in the commit before the code, and named in tasks.
   `git grep -nE 'wire_field_value_out_of_range|EmptyValue|373=5|"373", *"5"|reason.{0,12}5\b' -- tests/wire tests/session tests/capi tests/interop`
   and the conformance vectors `tests/wire/conformance/w014_validate.csv`. Known positives:
   `ValidatorEnumDomain.EmptyValueStringAcceptsViaBypassedEnumCheck` and
-  `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm` (`tests/wire/validator_enum_domain_test.cpp`).
+  `ValidatorEnumDomain.EmptyValueCharRejectsViaTypeArmNotEnumArm` (`tests/wire/validator_enum_domain_test.cpp`) (renamed at H4a to `ValidatorEnumDomain.EmptyValueStringRejectedAsEmpty_Reason4` and `ValidatorEnumDomain.EmptyValueCharRejectedAsEmpty_Reason4`, S-R52; the old names hold on `$B`).
 - Row 4b on ResendRequest (an empty 7 answered as 7=1 without a validator):
   `git grep -nE '7=\\x01' -- tests/session`. Known positive:
   `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne`
@@ -147,7 +147,7 @@ edit), checked before the run.
 - **M-2** reinstate an implicit 3 in `inbound_reject_best_effort_leaf_` → `Refusal108.LogoutVeto_RejectCarriesReason`.
 - **M-3** map default back to 3 → `Refusal108.AdminVeto_UnmappedError_Reason99` and `ValueChecks108.ReasonMap_FormatIs6_Default99`.
 - **M-4** two arms: drop the scan's empty test → `Refusal108.Tc14d_NonValidating`,
-  `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108.Precedence_EmptyValue`;
+  `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`;
   `first_empty_tag` set at every empty field (the last one wins) → `Refusal108.Row4b_FirstEmptyInWireOrder`.
 - **M-5** has-value after membership → `ValueChecks108.OrderPerField_FirstFaultDecides` and
   `ValueChecks108.UndefinedEmpty_Reason4`.
@@ -190,11 +190,11 @@ edit), checked before the run.
 - **M-27** a 35=5 identity failure answered with the R-2 kind (a wait) → `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed`
   and `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed`; each asserts the disconnect before the wait's bound
   (`logout_disconnect_timeout_ms`) with no peer Logout sent, its budget derived from that bound.
-- **M-28** FR-004's test moved behind the sequence checks → the C-9a rows of `Refusal108.Precedence_EmptyValue` at the
+- **M-28** FR-004's test moved behind the sequence checks → the C-9a rows of `Refusal108Precedence.Precedence_EmptyValue` at the
   sequence leaves (E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a, E9m, E9n, E9b, K1, K1m, K1n, K2, K2n; its
 non-validating instances).
 - **M-29** the validator's has-value test skipped for String, Boolean and Data fields (today's acceptance) → the
-  validating instances of every `Refusal108.Precedence_EmptyValue` row, and the String-like instances of
+  validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row, and the String-like instances of
   `ValueChecks108.EmptyValue_EveryType_Reason4`.
 - **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108.Precedence_InboundRejectStale52` and
   `Refusal108.InboundReject_SendingTimeChecked`.
@@ -264,7 +264,7 @@ non-validating instances).
 - **M-49** (FIXT11's 1409 values) `dictionaries/FIXT11.xml`'s 1409 values 9 and 10 removed and the generated code
   regenerated (a dictionary edit, not a `src/` edit) → `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted`.
 - **M-50** (row 4, the format slot) the validator's format check reports the base's `wire_field_value_out_of_range` in
-  place of `wire_invalid_field_format` → `ValueChecks108.BadFormat_Reason6` and `Refusal108.Tc14_Validating`'s 14f
+  place of `wire_invalid_field_format` → `ValueChecks108.BadFormat_Reason6` and `Refusal108Tc14.Tc14_Validating`'s 14f
   instances.
 - **M-51** (row 6) two arms: the identity sub-arm's step 2 (the Reject 9) deleted →
   `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`; with both CompIDs wrong, 371 names 56 →
@@ -276,7 +276,7 @@ non-validating instances).
 - **M-53** (S-R27 on the CompID arm) the CompID arm consumes a 35=4 or a 35=A too (S-R27's exception bypassed) →
   `Refusal108.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
 - **M-54** (row 4) the validator's has-value test deleted for every type → `ValueChecks108.EmptyValue_EveryType_Reason4`,
-  `Refusal108.Tc14_Validating`'s 14d instances and `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
+  `Refusal108Tc14.Tc14_Validating`'s 14d instances and `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
 - **M-55** (row 18, S-R41's record encoding; contract C-8.4) an absent 45, 371 or 373 written by `from_u64(0)` (the
   encoding before S-R41) → `Refusal108.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance (an absent field reads as a
   received 0).
