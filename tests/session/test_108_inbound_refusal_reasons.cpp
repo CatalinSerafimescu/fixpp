@@ -4875,7 +4875,18 @@ TEST_P(Refusal108PrecedenceAbsentCompId, Precedence_AbsentCompId) {
             EXPECT_EQ(s.state(), fsm_state::Disconnected);
             return;
         case AAfter::deadline_logout:
-            EXPECT_TRUE(rg::deadline_logout_written(s, mark, r));
+            if (std::string_view{c.row.type} == "5") {
+                // send_ending_logout_ answers a 35=5 frame with the reply kind: the deadline's
+                // Logout, no wait, Disconnected.
+                EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+                EXPECT_EQ(s.sent.size() - mark, 1U) << "the frame drew " << s.written(mark);
+                auto const logouts = s.of_type("5", mark);
+                EXPECT_EQ(logouts.size(), 1U) << "the frame drew " << s.written(mark);
+                if (!logouts.empty()) EXPECT_FALSE(rg::field(logouts.front(), 58).empty());
+                EXPECT_EQ(s.state(), fsm_state::Disconnected);
+            } else {
+                EXPECT_TRUE(rg::deadline_logout_written(s, mark, r));
+            }
             EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
             EXPECT_EQ(after.from_admin, before.from_admin) << "fromAdmin reached";
             EXPECT_EQ(s.next_in(), p.want_next_in) << "NextNumIn: a reset or a consume";
