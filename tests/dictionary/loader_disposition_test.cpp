@@ -319,10 +319,13 @@ std::vector<DictFile> const kAllTen{
 };
 
 // ── fixpp#264 fixture: a COMPLETE dictionary whose deepest group context has an
-// ancestor chain one longer than `kMaxGroupContextDepth`. Past the clamp is the
-// only region where the FR-023 completeness probe and the registration path can
+// ancestor chain one longer than `kMaxGroupContextDepth`. Past the clamp was the
+// only region where the FR-023 completeness probe and the registration path could
 // build different keys for the same context, and one-past is the minimum that
-// reaches it.
+// reaches it. Since W2 D-665-1 neither builds a key from the parent relation: the
+// registration path keys each capture by its own path, and the narrowed check asks
+// each count tag for a capture in its message (R-W2-7); the fixture still pins that
+// a complete deep dictionary loads and resolves.
 //
 // Shape: `NoA<i>` count tags nested one inside the next, each declaring its own
 // scalar `D<i>` BEFORE its nested child group so document order gives every one
@@ -1044,10 +1047,12 @@ TEST(LoaderDisposition, ContextWithoutDelimiterRecordTolerantModeSkipsGroup) {
 }
 
 // ============================================================================
-// fixpp#264 — the FR-023 completeness probe and the registration path must
-// build the SAME key for the same group context.
+// fixpp#264 — the FR-023 completeness probe and the registration path had to
+// build the SAME key for the same group context. Since W2 D-665-1 (R-W2-7)
+// neither walks the parent relation, so the history below is the reason this
+// fixture exists, and the pin (loads and resolves) is what still holds.
 //
-// Both walk a group's ancestor chain outward and reverse it to outermost-first.
+// Both walked a group's ancestor chain outward and reversed it to outermost-first.
 // The K=16 clamp belongs to `make_group_ctx_delim` / `make_group_ctx_key`,
 // which keep the OUTERMOST `kMaxGroupContextDepth` entries. The probe used to
 // clamp DURING its walk instead, which keeps the INNERMOST 16 — the same 16

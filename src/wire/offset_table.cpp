@@ -830,18 +830,17 @@ group_slices_result OffsetTable::group_slices_status(std::uint16_t no_tag) const
                 // tests/wire/offset_table_test.cpp
                 // `GroupSlicesKeepsWireDelimiterWhenDelimStoreAnswersZero`).
                 // A LOADED dictionary cannot reach it, and the reason is
-                // TWO loader facts, neither of them the one that comes to
-                // mind first (`as_table_view()` does NOT read the capture
-                // directly — it does a store lookup and writes back whatever
-                // it gets, including 0):
+                // TWO loader facts:
                 //   (1) neither loader ever STORES a record with delimiter
                 //       0 — both guard the push on `captured != 0`
                 //       (xml_loader.cpp / orchestra_loader.cpp, 083 T036 /
-                //       FR-006 / C-6.1), so a 0 from the lookup can only
-                //       mean NO RECORD; and
-                //   (2) the FR-023 / C-3.4 completeness sweep in both
-                //       loaders' finalize() THROWS if a context
-                //       as_table_view() will register has no record.
+                //       FR-006 / C-6.1); and
+                //   (2) since W2 D-665-1 `as_table_view()` registers a context
+                //       key only from a capture record, writing that record's
+                //       delimiter (before W2 it did a store lookup and wrote
+                //       back whatever it got, including 0, and the FR-023 /
+                //       C-3.4 sweep was the brace that kept a registered
+                //       context from missing its record).
                 // (1)+(2) => the delimiter written is non-zero. ⚠️ An earlier
                 // version of this comment said the FR-023 sweep was NOT
                 // load-bearing "because it never inspects delimiter" — that

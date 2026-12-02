@@ -1311,9 +1311,17 @@ seeds may omit: the loaders refuse or skip an undeclared tag.
 2. **RED, nested scalar reuse:** a custom XML whose group `H` declares count tag `G` as a plain member (census seed
    `seed_lvl.xml`'s message `B`), with `G=2` inside an `H` instance: passes. RED on the base. Orchestra twin
    (`seed_orch_lvl.xml`).
-3. **RED, a definition that differs from the bare one:** 100's `Divergent100` / `test_100_section_divergent.cpp`
-   fixtures (a header group whose occurrence definition differs from the bare store's), a frame valid under the
-   occurrence's definition: accepted. RED on the base.
+3. **RED, a definition that differs from the bare one** (re-designed at P9, R-W2-34 (1)): a frame valid under a record's
+   definition, where `group_ctx_` holds no key for the count tag at that level and the record does, is accepted, and
+   the read splits it the same way. After D-665-1 every capture's key is in `group_ctx_`, so on the base (P5's
+   D-665-1 in) the base validator's context overloads already answer 100's `Divergent100` (A) at its declared message,
+   and a loader builds no record-only key at a declared message whose frame Step 1 admits. The RED cells therefore use
+   two hand-built tables (`table_view_builder`): one whose occurrence record holds the key (C)'s condition of
+   `test_100_section_divergent.cpp`, and its section-record twin
+   (`W2ValidatorGroupRegistration.Item3_OccurrenceRecordDefinition_AcceptedAsTheReadSplitsIt`,
+   `Item3_SectionRecordDefinition_AcceptedAsTheReadSplitsIt`). The shape as first written, (A) at its declared message
+   restated with the framing fields, is kept as two controls (`Item3_Control_DivergentAHeaderGroupAtDeclaredMessageXml`,
+   `…Orchestra`). §11.2 classes each.
 4. **The endings, FIX 4.4 `D`, one cell each, each pinning error, RefTagID and the reason through
    `wire_error_to_session_reject_reason` (Codex C-8, Opus C-1):**
    - `802=2|523=x` at the root (802 is `NoPartySubIDs`, registered only under 453): `wire_unexpected_tag`, ref 802.
@@ -1456,7 +1464,7 @@ seeds may omit: the loaders refuse or skip an undeclared tag.
   `Config` admitted and the root's caps do not now returns `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` where it returned
   `FIXPP_ERR_OK`, and one that exceeded the default caps within the root's (the D7i shapes) now returns
   `FIXPP_ERR_OK` with the instances where it returned `FIXPP_ERR_WIRE_LIMIT_EXCEEDED`. `message.h`'s row 2 and its
-  "defensive" paragraph are amended and marked with W2's one C-ABI minor, 1.21 (S-R16 in the 108 rulings, which
+  "defensive" paragraph are amended and marked with W2's one C-ABI minor, the next one after `origin/main`'s (1.20 at P11, R-W2-33; v0.8 said 1.21 under S-R16 in the 108 rulings, which
   assumes 108 merges first; R-W2-5: whichever of 108 and W2 merges second takes the next number, so re-read
   `include/fix/c_api/version.h` after merging `origin/main`), BREAKING by §X.7's definition: a caller that read
   the nested getter's `OK` under tighter root caps now gets `WIRE_LIMIT_EXCEEDED`. The amended text states the
@@ -1656,13 +1664,17 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
   `grep -n -i 'validat' include/fix/c_api/version.h`); D-665-2 and D-686-1 (`fixpp_dict_load_from_xml`
   / `_with_overlay` refuse a custom dictionary they loaded); R-W2-4 and the FR-023 narrowing (a dictionary they
   refused now loads). No envelope-route line: R-W2-16 keeps the verdict of every tag step 2b covers (§5.4).
-  The minor is 1.21 (S-R16, which assumes 108 merges first; re-read `version.h` after merging `origin/main`).
+  The minor is the next one after `origin/main`'s: 1.20 while 108 has not merged (R-W2-33; v0.8 said 1.21 under
+  S-R16, which assumed 108 merges first); re-read `version.h` after merging `origin/main` (P8). *(P11:)* the entry and
+  `message.h`'s paragraph also name D-665-1's read change (a count tag a declared message reaches under two parents,
+  or at two paths with different definitions, is split at each occurrence's own definition), which the C group
+  getters observe on custom dictionaries; this list did not name it.
 - **Per-declaration BREAKING marks (v0.7; analyze D1, `[const §X.7]`):** each affected declaration's own doc comment
   carries the mark, not only `version.h`:
   - `include/fix/c_api/message.h`: the group-getter row 2 paragraph (D-667-1, §6.2);
   - `include/fix/c_api/session.h`: the validation clause (D-666-1 / D-666-2);
   - `include/fix/c_api/dict.h`: `fixpp_dict_load_from_xml` and `fixpp_dict_load_from_xml_with_overlay` each gain a
-    `BREAKING (C-ABI 1.21, [const §X.7]; W2)` paragraph, in the form of their existing 1.8 / 1.9 / 1.16 paragraphs,
+    `BREAKING (C-ABI 1.20, [const §X.7]; W2)` paragraph (the minor as above), in the form of their existing 1.8 / 1.9 / 1.16 paragraphs,
     naming the new refusals (D-665-2's definition clash, R-W2-21's included; D-686-1's ancestor delimiter collision)
     and the loads that used to fail (R-W2-4's deleted first-seen guard; the FR-023 narrowing).
 
@@ -1712,7 +1724,7 @@ Each list comes from a recipe, re-run at implementation; every hit is dispositio
 | Threading / concurrency | **yes** | D-736-1 (a shared object's writes removed) |
 | Wire format / parser | **yes** | offset-table semantics: D-667-1, D-668-1, D-736-1; validator change: D-666-1, D-666-2 |
 | Codegen layout (dictionary loader) | **yes** | D-665-1, D-665-2 (with R-W2-21's change to the shared `SectionWalk`, v0.7, and the component replay, R-W2-22 and R-W2-24, v0.8), D-685-1, D-686-1 (loader output and refusals; no generated header is expected to change, §12 item 5) |
-| ABI surface / error semantics | **yes**: C-ABI documented results, and a C++ public-header layout change | C-ABI: D-667-1 (`message.h` row 2), D-666-1 / D-666-2 (session Reject verdicts), D-665-2 and D-686-1 (new load refusals), R-W2-4 and the FR-023 narrowing (loads that used to fail), all under one minor, 1.21 (§8, R-W2-5, S-R16), each marked BREAKING in its own declaration's docs: `message.h`, `session.h`, and `dict.h`'s two load declarations (§8; v0.7, analyze D1); no symbol, constant or error code is added. C++: `group_record`, `table_view`, `table_view_builder` (`B-665-3`) |
+| ABI surface / error semantics | **yes**: C-ABI documented results, and a C++ public-header layout change | C-ABI: D-667-1 (`message.h` row 2), D-666-1 / D-666-2 (session Reject verdicts), D-665-2 and D-686-1 (new load refusals), R-W2-4 and the FR-023 narrowing (loads that used to fail), D-665-1's per-occurrence split (added at P11), all under one minor, the next after `origin/main`'s (1.20 at P11; §8, R-W2-5, R-W2-33), each marked BREAKING in its own declaration's docs: `message.h`, `session.h`, and `dict.h`'s two load declarations (§8; v0.7, analyze D1); no symbol, constant or error code is added. C++: `group_record`, `table_view`, `table_view_builder` (`B-665-3`), including `table_view::group_store_bit` and `table_view_builder::count_tag_anywhere` (R-W2-35 (3)); `dictionary_driven_validator`'s public `consume_group` and `validate_group_level` keep their pre-W2 signatures as forwarders (R-W2-35 (2)) |
 | a new `.specify/` document | **yes** | this note |
 
 All four Appendix A controls apply: Codex Gate A on this note; `/clarify` by hand (the rulings record holds
@@ -1730,6 +1742,9 @@ scoped Codex re-review before implementation.
   value in `occurrence_records_` and `section_records_`; `wire_group_resolution` and `wire_group_def` gain a
   `required` span; `table_view` gains the record-key bitset and the root-scalar store (an `std::unordered_set` of depth-0
   `group_ctx_key`s, R-W2-15) and the public three-bit accessor; `table_view_builder` gains the root-scalar method.
+  *(P11, R-W2-35 (3):)* two further public accessors the implementation needed: `table_view::group_store_bit` (the bare
+  store's bit, step 1b's condition, P10b) and `table_view_builder::count_tag_anywhere` (a read-back of the bits set so
+  far, which `build_table_view` filters the root-scalar run with, P10a).
   One layout change, recorded once in `B-665-3`.
 - **The ABI check, as a procedure (Codex C-7).** Build `linux-clang-debug` (DWARF) at the base and at the
   candidate, and run `abidiff` over the two builds of each library that compiles `table_view.hpp` into an exported
@@ -1765,7 +1780,8 @@ v0.7 (analyze F4) calls the peer lane by one name, **108** (lane S3, batch B106)
 - **W2 cells that can move when 108 lands:** §5.5 item 4 (the endings: their reason goes through
   `wire_error_to_session_reject_reason`, which 108 edits); any cell pinning a reject on a group member's type or
   enum (108 changes those endings). §5.5 items 1–3 assert acceptance and should not move.
-- **C-ABI version (R-W2-5, S-R16):** one minor for W2, 1.21, which assumes 108 merges first at 1.20. Whichever of 108
+- **C-ABI version (R-W2-5, S-R16, R-W2-33):** one minor for W2. v0.8 planned 1.21, assuming 108 merges first at 1.20;
+  R-W2-33 lets W2 go first, and P11 took 1.20, the next one after `origin/main`'s 1.19. Whichever of 108
   and W2 merges second takes the next number, so `include/fix/c_api/version.h` is re-read after every
   `git merge origin/main`.
 - **If 108 has not merged** when P9 is ready, P9–P10b wait for it rather than the reverse.
@@ -1823,7 +1839,7 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 - **P10b, D-666-2's FIXT steps.** Pins: §5.5 items 8 and 10, and item 5's enveloped arm. Fix: steps 1b and 2b, the
   base-walk mode, the shared envelope-predicate helper (108's `check_fields`, above). Their mutants; the second dump
   literal (§2.6 item 9.3); item 7's run-based enumerator over every validator-bearing entry.
-- **P11, contracts and docs.** C-ABI 1.21: the `version.h` entry and the MINOR define (re-read first). The BREAKING
+- **P11, contracts and docs.** C-ABI: the next minor after `origin/main`'s (1.20 at P11, R-W2-33): the `version.h` entry and the MINOR define (re-read first). The BREAKING
   marks in `message.h`, `session.h` and `dict.h` (§8). The B&L delta with fixpp#748–#750 and the `L-100-1`
   amendment (§8); the brain pages; `.specify/2b-wire.md`. §9's recipe; `check-comment-claims.py`.
 - **P12, verification (§12).** Targeted ctest on clang-debug and gcc-release, then one full ctest. TSan with

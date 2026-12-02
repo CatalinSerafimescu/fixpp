@@ -1253,7 +1253,8 @@ private:
 
 // FR-023 / C-3.4 completeness sweep over every message. Returns the FIRST
 // violation as `(message index, offending NumInGroup tag)`, or `nullopt` when
-// every context `as_table_view()` will register has a delimiter record.
+// every count tag each message's run marks as a group with members owns a capture
+// record in that message (W2 D-665-1, R-W2-7; the per-message check above).
 //
 // Returns rather than throws so each loader keeps its OWN exception type
 // (FR-006c: `xml_parse_error` vs `orchestra_parse_error`, discriminated by

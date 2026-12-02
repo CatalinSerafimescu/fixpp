@@ -1242,7 +1242,8 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         // #264 review: same clamp-collision refusal as xml_loader.cpp — FR-005 /
         // C-1.5, a one-loader fix is a half-restructure. Only the exception type
         // differs (FR-006c), which is why the shared helper returns.
-        // W2 D-686-1: the same ancestor delimiter refusal, thrown as group_delimiter_collision_error.
+        // W2 D-686-1: the same ancestor delimiter refusal, thrown as
+        // group_delimiter_collision_error.
         if (auto const clash = detail::flush_group_ctx_delims(h, delim_cap); clash) {
             detail::throw_group_ctx_clash<orchestra_parse_error>(
                 *clash, "dict::orchestra_parse_error: ", md.msg_type);
@@ -1265,7 +1266,9 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     }
 
     // ── 083 T041 (FR-023 / C-3.4): Entity-2 completeness invariant ──────────
-    // Every context `as_table_view()` will register must have a record. Runs
+    // Every count tag a message's run marks as a group with members must own a
+    // capture record in that message, at any path (W2 D-665-1, R-W2-7:
+    // `as_table_view()` registers the capture records' own keys). Runs
     // AFTER the projection above (so `first_field_tag` is final) and at
     // finalize() rather than at as_table_view(), which is contractually
     // non-throwing and stays so -- that is what makes a consumer-side miss
@@ -1279,7 +1282,7 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     // FR-023a: a tolerantly-skipped group never reaches here as a violation --
     // `captured == 0` means no FieldRef was emitted at that group's level, so
     // no FieldRef carries its `group_no_tag`, so the `!members.empty()` leg
-    // excludes it from the registered set in the first place.
+    // excludes it from the checked set in the first place.
     //
     // Gate B r1 F1: the sweep's candidate source is now STRUCTURAL, symmetric
     // with xml_loader.cpp — see that file's finalize() for the full rationale

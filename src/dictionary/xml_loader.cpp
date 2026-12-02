@@ -1296,8 +1296,8 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         // W2 D-686-1 (fixpp#686): the flush also refuses an ancestor delimiter collision, thrown as
         // group_delimiter_collision_error (R-W2-31 item 4).
         if (auto const clash = detail::flush_group_ctx_delims(h, delim_cap); clash) {
-            detail::throw_group_ctx_clash<xml_parse_error>(*clash, "dict::xml_parse_error: ",
-                                                           md.msg_type);
+            detail::throw_group_ctx_clash<xml_parse_error>(*clash,
+                                                           "dict::xml_parse_error: ", md.msg_type);
         }
     }
 
@@ -1329,7 +1329,9 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     }
 
     // ── 083 T041 (FR-023 / C-3.4): Entity-2 completeness invariant ──────────
-    // Every context `as_table_view()` will register must have a record. Runs
+    // Every count tag a message's run marks as a group with members must own a
+    // capture record in that message, at any path (W2 D-665-1, R-W2-7:
+    // `as_table_view()` registers the capture records' own keys). Runs
     // AFTER the projection above (so `first_field_tag` is final) and at
     // finalize() rather than at as_table_view(), which is contractually
     // non-throwing and stays so -- that is what makes a consumer-side miss
@@ -1343,10 +1345,10 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     // FR-023a: a tolerantly-skipped group never reaches here as a violation --
     // `captured == 0` means no FieldRef was emitted at that group's level, so
     // no FieldRef carries its `group_no_tag`, so the `!members.empty()` leg
-    // excludes it from the registered set in the first place.
+    // excludes it from the checked set in the first place.
     //
-    // Gate B r1 F1: the sweep's candidate source is now STRUCTURAL, matching
-    // `as_table_view()` (`group_first_field(t) != 0`) rather than
+    // The sweep's candidate source is STRUCTURAL (a loader-side group with a
+    // non-zero `first_field_tag`) rather than
     // `fr.type == NumInGroup` — this loader-side `groups_` table IS final at
     // this point (the first-seen projection above just completed), unlike the
     // handle-side `h.groups_`, which is not filled until its own reserve/push_back loop further
