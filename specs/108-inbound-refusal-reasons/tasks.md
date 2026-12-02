@@ -1327,11 +1327,11 @@ are Phase 12a's.
 
 ### Implementation
 
-- [ ] T123 [US1] `src/session/session.cpp`: the veto sites — `on_inbound_active_from_admin_failed_` (the inbound Reject's veto
+- [X] T123 [US1] `src/session/session.cpp`: the veto sites — `on_inbound_active_from_admin_failed_` (the inbound Reject's veto
   included), the GapFill veto in `on_inbound_active_gap_fill_`, the Reset-mode veto in `on_inbound_active_sequence_reset_`
   — and `on_inbound_active_unsupported_` (rows 23 and 24b): the same reads; the Reset-mode veto reads
   `own_logout_on_the_wire_()` only (S-R60 (7), E-15). 107's owed-claim Rejects keep 107's routing (spec D-16).
-- [ ] T123a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
+- [X] T123a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` GREEN. Comment-claim check. Commit `H12c`; `codegraph sync`.
 
 ---
@@ -1346,28 +1346,28 @@ or unparseable 52), a condition on the row's tag and reason (S-R57 (2)); Arm C's
 
 ### RED cells (write first)
 
-- [ ] T115a [US4] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, stage 1's sub-cases: stage 1 on
+- [X] T115a [US4] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, stage 1's sub-cases: stage 1 on
   a Heartbeat with 43=Y and a malformed 122 (base: RC#1's Reject 1 written); stage 1 on a PossDup Logout at NextNumIn
   with an empty 122, in windows (b2) and (b3) only (base: Arm C's Reject 1, the empty value read as absent; in (b1) step
   8 takes the 35=5 first on both sides, `=`) — **RED-first**. `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`
   (window (b3); each asserts the Reject IS written: a Heartbeat at NextNumIn with 43=Y and an absent 122 draws Arm C's
   Reject 1 (row 9); one with a 122 later than its 52 draws Arm D's Reject 10, then Disconnected at the frame (row 11)) —
   **control** (base: the same; teeth M-45).
-- [ ] T119 [US4] Same TEST_P, the stage 1 rows: W10 (`…/PossDupLogoutUnusable52`, each 52 state, rows 12, 10hb and
+- [X] T119 [US4] Same TEST_P, the stage 1 rows: W10 (`…/PossDupLogoutUnusable52`, each 52 state, rows 12, 10hb and
   10i, windows (b2) and (b3); timing (ii) at 12). Kinds as T116 (teeth M-43a to M-43c).
-- [ ] T120c [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11d`). Read T115a and T119 on
+- [X] T120c [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11d`). Read T115a and T119 on
   `$B`; record each sub-case and row with its window, timing, kind and base reading.
 
 ### Implementation
 
-- [ ] T124 [US4] `src/session/session.cpp`: `on_inbound_active_poss_dup_` reads the predicate (and S-R56's, T096d) under
+- [X] T124 [US4] `src/session/session.cpp`: `on_inbound_active_poss_dup_` reads the predicate (and S-R56's, T096d) under
   E-8's rows, one condition per refusing row (S-R57 (2): H11 has one refusal block, keyed on the tag and the reason), not
   at the function's entry:
   - (122, 1), an absent 122 (Arm C, row 9): no read, its Reject 1 is written (CONFORMS);
   - (122, 4) and (122, 6), an empty and an unparseable 122; (52, 1), (52, 4) and (52, 6), an absent, empty and unparseable
     52: the read at the block's entry, after its consume and as the last statement before its Reject leaf's call;
   - Arm D (122 later than 52, row 11): no read (CONFORMS).
-- [ ] T125 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
+- [X] T125 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` GREEN. Re-derive E-15's sites with the class table's two-pass recipe (T010's method) and record that each IN
   site reads the predicate. Comment-claim check. Commit `H12d`; `codegraph sync`.
 
