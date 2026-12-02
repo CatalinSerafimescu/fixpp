@@ -1656,11 +1656,12 @@ void expect_refused(std::string_view text, std::vector<std::string> const& needl
     }
 }
 
-// The section record `table_view` holds at the key ([], no_tag), or null.
-[[nodiscard]] fixpp::dict::group_record const* section_record_at_root(
-    fixpp::dict::table_view const& tv, std::uint16_t no_tag) {
+// The section record `table_view` holds at the key (parent_path, no_tag), or null.
+[[nodiscard]] fixpp::dict::group_record const* section_record_at(
+    fixpp::dict::table_view const& tv, std::span<std::uint16_t const> parent_path,
+    std::uint16_t no_tag) {
     auto const& store = fixpp::dict::table_view_test_access::section_records(tv);
-    auto const it = store.find(fixpp::dict::make_group_ctx_key({}, {}, no_tag));
+    auto const it = store.find(fixpp::dict::make_group_ctx_key({}, parent_path, no_tag));
     return it == store.end() ? nullptr : &it->second;
 }
 
@@ -2114,7 +2115,7 @@ TEST(LoaderDisposition, W2SectionReferenceScopeControlEmptyIntrinsicOrchestra) {
     auto const tv = load_table<fixpp::dict::OrchestraLoader>(
         w2_section_reference_orchestra(/*own_required=*/false, /*required_in_header=*/true));
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 603);
+    auto const* rec = section_record_at(*tv, {}, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
     EXPECT_EQ(rec->delimiter, 610);
 }
@@ -2122,7 +2123,7 @@ TEST(LoaderDisposition, W2SectionReferenceScopeControlEmptyIntrinsicOrchestra) {
 TEST(LoaderDisposition, W2SectionComponentScopeControlXml) {
     auto const tv = load_table<fixpp::dict::XmlLoader>(kW2ComponentScopeXml);
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 600);
+    auto const* rec = section_record_at(*tv, {}, 600);
     ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
     EXPECT_EQ(rec->delimiter, 610);
 }
@@ -2154,13 +2155,13 @@ TEST(LoaderDisposition, W2OrderAndRepeatsOnlyLoadsOrchestra) {
 TEST(LoaderDisposition, W2SectionDelimiterIsDeclarationFirst) {
     auto const xml = load_table<fixpp::dict::XmlLoader>(kW2SectionDelimiterXml);
     ASSERT_TRUE(xml.has_value());
-    auto const* xrec = section_record_at_root(*xml, 600);
+    auto const* xrec = section_record_at(*xml, {}, 600);
     ASSERT_NE(xrec, nullptr) << "XML: no section record at ([], 600)";
     EXPECT_EQ(xrec->delimiter, 650) << "XML: the section delimiter is the declaration-first member";
 
     auto const orch = load_table<fixpp::dict::OrchestraLoader>(w2_section_delimiter_orchestra());
     ASSERT_TRUE(orch.has_value());
-    auto const* orec = section_record_at_root(*orch, 603);
+    auto const* orec = section_record_at(*orch, {}, 603);
     ASSERT_NE(orec, nullptr) << "Orchestra: no section record at ([], 603)";
     EXPECT_EQ(orec->delimiter, 650)
         << "Orchestra: the section delimiter is the declaration-first member";
@@ -2171,7 +2172,7 @@ TEST(LoaderDisposition, W2SectionDelimiterIsDeclarationFirst) {
 TEST(LoaderDisposition, W2SectionRequiredSetEmptyUnderOptionalReference) {
     auto const tv = load_table<fixpp::dict::XmlLoader>(kW2SectionOptionalReferenceXml);
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 600);
+    auto const* rec = section_record_at(*tv, {}, 600);
     ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
     EXPECT_EQ(rec->delimiter, 610);
     EXPECT_TRUE(rec->required.empty()) << "the reference is required='N'";
@@ -2184,7 +2185,7 @@ TEST(LoaderDisposition, W2SectionRequiredSetEmptyUnderOptionalReferenceOrchestra
     auto const tv =
         load_table<fixpp::dict::OrchestraLoader>(w2_section_optional_reference_orchestra());
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 603);
+    auto const* rec = section_record_at(*tv, {}, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
     EXPECT_EQ(rec->delimiter, 610);
     EXPECT_TRUE(rec->required.empty()) << "the groupRef has no presence";
@@ -2199,7 +2200,7 @@ TEST(LoaderDisposition, W2SectionGroupTwiceEqualPresenceLoadsOrchestra) {
     auto const tv =
         load_table<fixpp::dict::OrchestraLoader>(w2_section_group_twice_equal_presence_orchestra());
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 603);
+    auto const* rec = section_record_at(*tv, {}, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
     EXPECT_EQ(rec->delimiter, 610);
     EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{610}));
@@ -2308,7 +2309,7 @@ void expect_replayed_required_xml(bool optional_first) {
     auto const tv =
         load_table<fixpp::dict::XmlLoader>(w2_replay_component_twice_xml(optional_first));
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 600);
+    auto const* rec = section_record_at(*tv, {}, 600);
     ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
     EXPECT_EQ(rec->delimiter, 609);
     EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{610}))
@@ -2322,7 +2323,7 @@ void expect_replayed_required_orchestra(bool optional_first) {
     auto const tv = load_table<fixpp::dict::OrchestraLoader>(
         w2_replay_component_twice_orchestra(optional_first));
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 603);
+    auto const* rec = section_record_at(*tv, {}, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
     EXPECT_EQ(rec->delimiter, 610);
     EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{611}))
@@ -2335,7 +2336,7 @@ void expect_replayed_required_orchestra(bool optional_first) {
 TEST(LoaderDisposition, W2SectionComponentReplayedIntoSecondDefinitionLoads) {
     auto const tv = load_table<fixpp::dict::XmlLoader>(w2_replay_second_definition_xml());
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 600);
+    auto const* rec = section_record_at(*tv, {}, 600);
     ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
     EXPECT_EQ(rec->delimiter, 609);
     EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{609, 610}));
@@ -2346,7 +2347,7 @@ TEST(LoaderDisposition, W2SectionComponentReplayedIntoSecondDefinitionLoadsOrche
     auto const tv = load_table<fixpp::dict::OrchestraLoader>(w2_replay_second_definition_orchestra(
         R"(<fixr:fieldRef id='610'/><fixr:componentRef id='9'/>)"));
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 603);
+    auto const* rec = section_record_at(*tv, {}, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
     EXPECT_EQ(rec->delimiter, 610);
     EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{610, 611}));
@@ -2398,7 +2399,7 @@ TEST(LoaderDisposition, W2SectionComponentTwiceBothOptionalRequiredSetEmpty) {
     text.replace(at, req.size(), "<component name='C' required='N'/>");
     auto const tv = load_table<fixpp::dict::XmlLoader>(text);
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 600);
+    auto const* rec = section_record_at(*tv, {}, 600);
     ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
     EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{609, 610}));
     EXPECT_TRUE(rec->required.empty()) << "T1 is required only inside an optional component";
@@ -2414,7 +2415,7 @@ TEST(LoaderDisposition, W2SectionComponentTwiceBothOptionalRequiredSetEmptyOrche
     text.replace(at, req.size(), "<fixr:componentRef id='9'/>");
     auto const tv = load_table<fixpp::dict::OrchestraLoader>(text);
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 603);
+    auto const* rec = section_record_at(*tv, {}, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
     EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{610, 611}));
     EXPECT_TRUE(rec->required.empty()) << "611 is required only inside an optional component";
@@ -2752,7 +2753,7 @@ TEST(LoaderDisposition, W2PoolOrderShapeLoadsOrchestra) {
 TEST(LoaderDisposition, W2SiblingDelimitersLoad) {
     auto const tv = load_table<fixpp::dict::XmlLoader>(w2_delim_siblings_xml());
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 607);
+    auto const* rec = section_record_at(*tv, {}, 607);
     ASSERT_NE(rec, nullptr) << "the section walk recorded NoH at ([], 607)";
     EXPECT_EQ(rec->delimiter, 615);
 }
@@ -2760,7 +2761,7 @@ TEST(LoaderDisposition, W2SiblingDelimitersLoad) {
 TEST(LoaderDisposition, W2SiblingDelimitersLoadOrchestra) {
     auto const tv = load_table<fixpp::dict::OrchestraLoader>(w2_delim_siblings_orchestra());
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 607);
+    auto const* rec = section_record_at(*tv, {}, 607);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5001 at ([], 607)";
     EXPECT_EQ(rec->delimiter, 615);
 }
@@ -2914,15 +2915,6 @@ constexpr std::uint16_t kChainNoTag0 = 701;
     return p;
 }
 
-// The section record table_view holds at the key (parent_path, no_tag), or null.
-[[nodiscard]] fixpp::dict::group_record const* section_record_at(
-    fixpp::dict::table_view const& tv, std::span<std::uint16_t const> parent_path,
-    std::uint16_t no_tag) {
-    auto const& store = fixpp::dict::table_view_test_access::section_records(tv);
-    auto const it = store.find(fixpp::dict::make_group_ctx_key({}, parent_path, no_tag));
-    return it == store.end() ? nullptr : &it->second;
-}
-
 }  // namespace
 
 TEST(LoaderDisposition, W2SectionDefinitionClashTwoHeaderComponentsNoMessageXml) {
@@ -2942,7 +2934,7 @@ TEST(LoaderDisposition, W2SectionDefinitionClashTwoHeaderComponentsNoMessageOrch
 TEST(LoaderDisposition, W2SectionTwoHeaderComponentsEqualDefinitionLoadsXml) {
     auto const tv = load_table<fixpp::dict::XmlLoader>(w2_two_header_components_xml("T610"));
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 600);
+    auto const* rec = section_record_at(*tv, {}, 600);
     ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
     EXPECT_EQ(rec->delimiter, 610);
 }
@@ -2951,7 +2943,7 @@ TEST(LoaderDisposition, W2SectionTwoHeaderComponentsEqualDefinitionLoadsOrchestr
     auto const tv =
         load_table<fixpp::dict::OrchestraLoader>(w2_two_header_components_orchestra("610"));
     ASSERT_TRUE(tv.has_value());
-    auto const* rec = section_record_at_root(*tv, 603);
+    auto const* rec = section_record_at(*tv, {}, 603);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
     EXPECT_EQ(rec->delimiter, 610);
 }

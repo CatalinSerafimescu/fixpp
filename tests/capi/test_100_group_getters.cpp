@@ -664,6 +664,8 @@ TEST(GroupGetters100, US2_5_NestedRecordMissModeA_TypeMismatch) {
 }
 
 // ── D5 top level (FR-011): an instance past the per-instance cap ───────────────────
+using fixpp::test100::d7_data_split_frame;
+using fixpp::test100::kD7RootEntryCap;
 using fixpp::test100::kPastInstanceCap;
 using fixpp::test100::oversized_instance;
 
@@ -705,27 +707,6 @@ fixpp::dict::table_view d7_data_split_tv() {
     b.set_group_first(700, 701).add_group_member(700, 701);
     return std::move(b).build();
 }
-std::vector<std::byte> d7_data_split_frame() {
-    std::string value = std::string{"a\x01"} +
-                        "700=1\x01"
-                        "701=x\x01";
-    for (int i = 0; i < 10; ++i) {
-        value += "58=f\x01";
-    }
-    value += "58=g";
-    return frame44(std::string{"35=U\x01"
-                               "690=2\x01"
-                               "96=x\x01"
-                               "95="} +
-                   std::to_string(value.size()) +
-                   "\x01"
-                   "96=" +
-                   value +
-                   "\x01"
-                   "58=t\x01");
-}
-// The root's entry cap: at least the root's own entries, fewer than the sub-table's.
-constexpr std::size_t kD7RootEntryCap = 10;
 // The nested getter for `tag` in instance 1 of 690 under `entry_cap`, read twice when `repeat`;
 // `then_700`, when non-null, receives a read of 700 made on the same cursor after those reads.
 read_out d7_data_split_read(std::uint16_t tag, bool repeat, std::size_t entry_cap,

@@ -11,6 +11,8 @@
 //     arena.
 //   - `oversized_instance(members, tail)` and `kPastInstanceCap`: a NewOrderSingle body whose
 //     one NoPartyIDs(453) instance is as large as the caller asks.
+//   - `d7_data_split_frame()` and `kD7RootEntryCap`: D7's frame, whose second 690 instance the root
+//     reads whole and a nested sub-table over that instance alone splits (R-W2-28).
 //   - `recording_resource`: forwards to an upstream resource and records every allocation request
 //     (bytes, alignment, whether it succeeded), so an arena-stepping cell can name which
 //     allocation of a read was the first to fail.
@@ -120,6 +122,32 @@ struct parsed44 {
 // An instance member count past the default per-instance entry cap.
 inline constexpr std::size_t kPastInstanceCap =
     fixpp::wire::default_max_group_entries_per_instance + 8U;
+
+// D7 (R-W2-28): message U whose group 690 has two instances; instance 1 carries RawDataLength(95)
+// for the RawData(96) that opens instance 2. A root whose 690 is delimited by 96 with 95 a member
+// reads that 96 value whole; a sub-table over instance 2 alone splits it at each SOH, into 700=1,
+// 701=x and a run of 58s. The cells' own tables declare the groups.
+[[nodiscard]] inline std::vector<std::byte> d7_data_split_frame() {
+    std::string value = std::string{"a\x01"} +
+                        "700=1\x01"
+                        "701=x\x01";
+    for (int i = 0; i < 10; ++i) {
+        value += "58=f\x01";
+    }
+    value += "58=g";
+    return frame44(std::string{"35=U\x01"
+                               "690=2\x01"
+                               "96=x\x01"
+                               "95="} +
+                   std::to_string(value.size()) +
+                   "\x01"
+                   "96=" +
+                   value +
+                   "\x01"
+                   "58=t\x01");
+}
+// The root's entry cap for that frame: at least the root's own entries, fewer than the sub-table's.
+inline constexpr std::size_t kD7RootEntryCap = 10;
 
 class recording_resource final : public std::pmr::memory_resource {
 public:

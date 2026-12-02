@@ -262,6 +262,8 @@ TEST(GroupReadStatus100, D11_NestedRecordMissModeA_NotFailed) {
 // split value carries, and 9000 is in no definition. On an ample arena, so the only failure is the
 // sub-build's; each read checks, through the test seam, that the sub-table it was served is the
 // one whose build failed on that cap.
+using fixpp::test100::d7_data_split_frame;
+using fixpp::test100::kD7RootEntryCap;
 using fixpp::test100::kPastInstanceCap;
 fixpp::dict::table_view d7_data_split_tv() {
     fixpp::dict::table_view_builder b;
@@ -272,27 +274,6 @@ fixpp::dict::table_view d7_data_split_tv() {
     b.set_group_first(720, 721).add_group_member(720, 721);
     return std::move(b).build();
 }
-std::vector<std::byte> d7_data_split_frame() {
-    std::string value = std::string{"a\x01"} +
-                        "700=1\x01"
-                        "701=x\x01";
-    for (int i = 0; i < 10; ++i) {
-        value += "58=f\x01";
-    }
-    value += "58=g";
-    return frame44(std::string{"35=U\x01"
-                               "690=2\x01"
-                               "96=x\x01"
-                               "95="} +
-                   std::to_string(value.size()) +
-                   "\x01"
-                   "96=" +
-                   value +
-                   "\x01"
-                   "58=t\x01");
-}
-// The root's entry cap: at least the root's own entries, fewer than the sub-table's.
-constexpr std::size_t kD7RootEntryCap = 10;
 wire_read d7_nested(std::uint16_t tag, bool repeat = false) {
     auto const tv = d7_data_split_tv();
     auto const buf = d7_data_split_frame();

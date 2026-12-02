@@ -1194,6 +1194,8 @@ private:
             return;
         }
         group_record stored{.delimiter = record.delimiter, .members = {}, .required = {}};
+        stored.members.reserve(record.members.size());
+        stored.required.reserve(record.required.size());
         for (auto const t : record.members) {
             push_unique(stored.members, t);
         }

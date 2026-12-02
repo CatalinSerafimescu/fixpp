@@ -454,6 +454,7 @@ table_view Dictionary::build_table_view(
     }
 
     auto const msgs = messages();
+    std::vector<std::uint16_t> ascending;  // the context pass's sort buffer, reused per record
 
     for (auto const& msg_entry : msgs) {
         auto const mt = msg_entry.msg_type;
@@ -537,7 +538,7 @@ table_view Dictionary::build_table_view(
                     std::span<std::uint16_t const> required) {
                 std::span<std::uint16_t const> const path{rec.parent_path.data(), rec.depth};
                 b.set_group_first_ctx(mt, path, rec.no_tag, rec.delimiter);
-                std::vector<std::uint16_t> ascending(members.begin(), members.end());
+                ascending.assign(members.begin(), members.end());
                 std::ranges::sort(ascending);
                 for (auto const member_tag : ascending) {
                     b.add_group_member_ctx(mt, path, rec.no_tag, member_tag);
