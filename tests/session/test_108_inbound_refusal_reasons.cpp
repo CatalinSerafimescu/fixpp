@@ -270,6 +270,25 @@ std::vector<std::byte> vframe(Version const& v, rg::Scene const& s, std::string_
     return out;
 }
 
+// The same frame as vframe's from the peer, with TargetCompID(56) left out.
+std::vector<std::byte> vframe_no56(Version const& v, rg::Scene const& s, std::string_view msg_type,
+                                   std::uint32_t seq) {
+    std::string body = "35=" + std::string{msg_type} + "";
+    body += "34=" + std::to_string(seq) + "";
+    body += "49=TW";
+    body += "52=" + s.sending_time() + "";
+    std::string full =
+        "8=" + std::string{v.begin_string} + "" + "9=" + std::to_string(body.size()) + "" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    full += "10=" + std::string{csbuf.data()} + "";
+    std::vector<std::byte> out(full.size());
+    std::memcpy(out.data(), full.data(), full.size());
+    return out;
+}
+
 // open(), then the peer's Logon at 1: Active, NextNumIn 2.
 [[nodiscard]] bool version_active(rg::Scene& s, Version const& v) {
     auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
@@ -316,7 +335,8 @@ enum class KindMode : std::uint8_t {
     gate_format,
     veto_reject,
     veto_gap_fill,
-    comp_id
+    comp_id,
+    absent_comp_id
 };
 struct RejectKind {
     const char* name;
@@ -371,6 +391,11 @@ const RejectKind kVetoGapFill99{"veto_gap_fill_99", 99, 0, "4", "", "Other", Kin
 // 49, then the identity Logout, so it joins T020's kinds only (T019's cell counts one frame).
 const RejectKind kCompId9{"comp_id_9",        9, 49, "0", "CompID problem", "CompID problem",
                           KindMode::comp_id};
+// Phase 10 (tasks.md T097): a Heartbeat without TargetCompID(56), on a session without a validator
+// so that step 5c answers it: Reject 1 naming 56. It joins T020's kinds only, as kCompId9 does.
+const RejectKind kAbsent1{
+    "absent_comp_id_1",      1, 56, "0", "Required tag missing", "Required tag missing",
+    KindMode::absent_comp_id};
 // The kinds a tree may write no reply for last (the unsupported kind, then the later phases'): their
 // reply-count ASSERT ends the loop, so every kind before them is still read.
 const RejectKind* const kKinds[] = {&kGateEnum,    &kOrder,      &kVeto99,
@@ -415,6 +440,11 @@ std::unique_ptr<rg::Scene> kind_scene(
                                  rg::Options{.validate = true,
                                              .app = std::make_shared<VetoApp>(
                                                  "4", fixpp::core::error::app_do_not_send)});
+        case KindMode::absent_comp_id:
+            return version_scene(v, [&tweak](fixpp::session::SessionConfig& c) {
+                if (tweak) tweak(c);
+                c.validate_inbound_messages = false;
+            });
         case KindMode::undefined_type:
         case KindMode::unsupported_type:
             return version_scene(
@@ -459,6 +489,8 @@ std::vector<std::byte> kind_frame(RejectKind const& k, Version const& v, rg::Sce
             return vframe(v, s, "4", n, "123=Y\x01" "36=" + std::to_string(n + 5) + "\x01");
         case KindMode::comp_id:
             return vframe(v, s, "0", n, {}, "XX");
+        case KindMode::absent_comp_id:
+            return vframe_no56(v, s, "0", n);
         case KindMode::unsupported_type:
             break;
     }
@@ -577,6 +609,7 @@ TEST_P(Refusal108, FixppPair_NoRejectOfOwnReject) {
         << "setup: the receiving session did not reach Active: " << peer->written();
     std::vector<RejectKind const*> kinds{std::begin(kKinds), std::end(kKinds)};
     kinds.push_back(&kCompId9);
+    kinds.push_back(&kAbsent1);
     for (RejectKind const* k : kinds) {
         SCOPED_TRACE(std::string{v.label} + " " + k->name);
         auto s = kind_scene(*k, v);
@@ -4175,3 +4208,661 @@ INSTANTIATE_TEST_SUITE_P(
                       CloseWindowCase::comp_id_heartbeat, CloseWindowCase::comp_id_logout,
                       CloseWindowCase::post_persist_comp_id, CloseWindowCase::post_persist_bs),
     close_window_name);
+
+// ── Phase 10 (tasks.md T097 to T099): an absent CompID draws Reject 1 and the session stays up
+// (contract C-4.5; data-model E-1 step 5c, E-16) ──────────────────────────────────────────────
+
+namespace {
+
+constexpr std::string_view kText1 = "Required tag missing";
+
+enum class AbsentTag : std::uint8_t { sender, target, both };
+
+// The tag C-4.5 names: 49 when 49 is absent (alone or with 56), else 56.
+std::uint16_t absent_tag_named(AbsentTag a) { return a == AbsentTag::target ? 56 : 49; }
+
+// A frame on prec_version(): 35, 34, 49 unless absent, 52, 56 unless absent, then extra.
+std::vector<std::byte> absent_frame(std::string_view msg_type, std::string_view seq,
+                                    std::string_view extra, std::string const& sending_time,
+                                    AbsentTag a) {
+    std::string body = "35=" + std::string{msg_type} + "\x01";
+    body += "34=" + std::string{seq} + "\x01";
+    if (a == AbsentTag::target) body += "49=TW\x01";
+    body += "52=" + sending_time + "\x01";
+    if (a == AbsentTag::sender) body += "56=ISLD\x01";
+    body += std::string{extra};
+    std::string full = "8=" + std::string{prec_version().begin_string} + "\x01" +
+                       "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    full += "10=" + std::string{csbuf.data()} + "\x01";
+    std::vector<std::byte> out(full.size());
+    std::memcpy(out.data(), full.data(), full.size());
+    return out;
+}
+
+// A Scene on prec_version() for this phase's cells: validating or not, check_comp_id as given,
+// the Application o.app (none when null), and the too-high Logout's bound T when given.
+struct AbsentOpts {
+    bool validating = false;
+    bool check_comp_id = true;
+    std::shared_ptr<rg::GapApp> app = std::make_shared<FromAdminCounter>();
+    bool seq_validation = true;
+    bool redeliver_poss_dup = false;
+    std::optional<std::uint32_t> logout_timeout_ms = std::nullopt;
+    fixpp::session::session_role role = fixpp::session::session_role::initiator;
+};
+std::unique_ptr<rg::Scene> absent_scene(AbsentOpts const& o) {
+    rg::Options opt{.role = o.role,
+                    .validate = true,
+                    .redeliver_poss_dup = o.redeliver_poss_dup,
+                    .validate_sequence_numbers = o.seq_validation,
+                    .app = o.app,
+                    .logout_timeout_ms = o.logout_timeout_ms,
+                    .test_request_threshold = std::chrono::milliseconds{rg::kHeartBtInt}};
+    bool const validating = o.validating;
+    bool const check = o.check_comp_id;
+    return version_scene(
+        prec_version(),
+        [validating, check](fixpp::session::SessionConfig& c) {
+            c.validate_inbound_messages = validating;
+            c.check_comp_id = check;
+        },
+        opt, /*with_app=*/o.app != nullptr);
+}
+std::unique_ptr<rg::Scene> absent_active(AbsentOpts const& o) {
+    auto s = absent_scene(o);
+    if (!version_active(*s, prec_version())) {
+        ADD_FAILURE() << "setup: the session did not reach Active: " << s->written();
+        return nullptr;
+    }
+    return s;
+}
+// Acceptor left in LogonReceived as prec_logon_received() leaves it; NextNumIn 2.
+std::unique_ptr<rg::Scene> absent_logon_received(AbsentOpts o) {
+    auto app = std::make_shared<StopOnReplyLogon>();
+    o.app = app;
+    o.role = fixpp::session::session_role::acceptor;
+    auto s = absent_scene(o);
+    app->session = s->session.get();
+    auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
+                              s->session->open(), asio::use_future);
+    if (!s->pump_until([&] { return rg::Scene::ready(fut); }) || !fut.get().has_value()) {
+        ADD_FAILURE() << "setup: open() failed";
+        return nullptr;
+    }
+    (void)s->feed(pf(*s, "A", 1,
+                     "98=0\x01"
+                     "108=30\x01"));
+    if (s->state() != fsm_state::LogonReceived ||
+        !session_test_access::engine_stop_requested(*s->session) || s->next_in() != 2U) {
+        ADD_FAILURE() << "setup: not left in LogonReceived: " << rg::state_name(s->state());
+        return nullptr;
+    }
+    app->session = nullptr;
+    return s;
+}
+
+// fromAdmin and fromApp calls the Scene's Application has seen.
+struct AppCalls {
+    int from_admin = 0;
+    std::size_t from_app = 0;
+};
+AppCalls app_calls(rg::Scene const& s) {
+    AppCalls c;
+    if (auto const* fa = dynamic_cast<FromAdminCounter const*>(s.app.get())) {
+        c.from_admin = static_cast<int>(fa->from_admin_types.size());
+    }
+    if (s.app) c.from_app = s.app->delivered.size();
+    return c;
+}
+
+// The Reject a frame drew, with SendingTime(52) and CheckSum(10) taken out, the other fields in
+// their order: what C-4.5 requires two session kinds to write alike.
+std::string without_52_and_10(std::string const& frame) {
+    std::string out;
+    std::size_t i = 0;
+    while (i < frame.size()) {
+        std::size_t const end = frame.find('\x01', i);
+        std::size_t const stop = end == std::string::npos ? frame.size() : end + 1;
+        std::string_view const f{frame.data() + i, stop - i};
+        if (!f.starts_with("52=") && !f.starts_with("10=")) out += f;
+        i = stop;
+    }
+    return out;
+}
+
+// ── T097 ──
+enum class AbsentMsg : std::uint8_t { heartbeat, order, logout };
+struct AbsentCase {
+    AbsentTag tag;
+    AbsentMsg msg;
+    bool check_comp_id;
+    bool validating;
+    bool logon_received;
+};
+std::string absent_case_name(::testing::TestParamInfo<AbsentCase> const& i) {
+    AbsentCase const& c = i.param;
+    std::string n = c.tag == AbsentTag::sender   ? "No49"
+                    : c.tag == AbsentTag::target ? "No56"
+                                                 : "No49No56";
+    n += c.msg == AbsentMsg::heartbeat ? "_Heartbeat"
+         : c.msg == AbsentMsg::order   ? "_NewOrderSingle"
+                                       : "_Logout";
+    n += c.check_comp_id ? "_CheckOn" : "_CheckOff";
+    n += c.validating ? "_Validating" : "_NonValidating";
+    n += c.logon_received ? "_LogonReceived" : "_Active";
+    return n;
+}
+void PrintTo(AbsentCase const& c, std::ostream* os) {
+    *os << absent_case_name(::testing::TestParamInfo<AbsentCase>{c, 0});
+}
+std::vector<AbsentCase> absent_cases() {
+    std::vector<AbsentCase> out;
+    for (AbsentTag t : {AbsentTag::sender, AbsentTag::target, AbsentTag::both}) {
+        for (AbsentMsg m : {AbsentMsg::heartbeat, AbsentMsg::order, AbsentMsg::logout}) {
+            for (bool check : {true, false}) {
+                for (bool validating : {true, false}) {
+                    for (bool lr : {false, true}) out.push_back({t, m, check, validating, lr});
+                }
+            }
+        }
+    }
+    return out;
+}
+class Refusal108AbsentCompId : public ::testing::TestWithParam<AbsentCase> {};
+
+// One run of a T097 case on one session kind: the Reject written (empty when none), and what the
+// cell reads after the frame.
+struct AbsentRun {
+    bool setup = false;
+    bool returned_ok = false;
+    std::string reject;
+    std::size_t written = 0;
+    std::string written_types;
+    fsm_state state = fsm_state::NotConnected;
+    fsm_state want_state = fsm_state::Active;
+    seqnum_t n = 0;
+    seqnum_t next_in = 0;
+    AppCalls calls_before;
+    AppCalls calls_after;
+};
+AbsentRun run_absent_case(AbsentCase const& c, bool validating) {
+    AbsentRun out;
+    AbsentOpts const o{.validating = validating, .check_comp_id = c.check_comp_id};
+    auto s = c.logon_received ? absent_logon_received(o) : absent_active(o);
+    if (!s) return out;
+    out.setup = true;
+    out.want_state = c.logon_received ? fsm_state::LogonReceived : fsm_state::Active;
+    out.n = s->next_in();
+    std::string_view const type = c.msg == AbsentMsg::heartbeat ? "0"
+                                  : c.msg == AbsentMsg::order   ? "D"
+                                                                : "5";
+    std::string const extra = c.msg == AbsentMsg::order ? nos_fields("AAPL") : std::string{};
+    out.calls_before = app_calls(*s);
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(absent_frame(type, std::to_string(out.n), extra, s->sending_time(), c.tag));
+    out.returned_ok = r.has_value();
+    out.written = s->sent.size() - mark;
+    out.written_types = s->written(mark);
+    auto const rejects = s->of_type("3", mark);
+    if (!rejects.empty()) out.reject = rejects.front();
+    out.state = s->state();
+    out.next_in = s->next_in();
+    out.calls_after = app_calls(*s);
+    return out;
+}
+
+}  // namespace
+
+// tasks.md T097 (class row 6a; FR-026; contract C-4.5; data-model E-16): a frame without 49, 56
+// or both, on each session kind, check_comp_id on and off, in Active and LogonReceived: Reject 1
+// naming the absent tag (49 when both), 45 = its 34, 372, consumed (rule C), not processed, the
+// session up. A session without a validator also runs the validating twin on the same frame and
+// asserts the two Rejects are the same bytes, 52 and 10 aside. [RED-first] the non-validating
+// instances and the Logout instances of both kinds; [pin] the validating non-Logout instances
+// (the gate's own Reject 1, data-model E-16).
+TEST_P(Refusal108AbsentCompId, AbsentCompId_Reason1_StaysUp) {
+    AbsentCase const& c = GetParam();
+    AbsentRun const run = run_absent_case(c, c.validating);
+    ASSERT_TRUE(run.setup);
+    std::uint16_t const tag = absent_tag_named(c.tag);
+    std::string_view const type = c.msg == AbsentMsg::heartbeat ? "0"
+                                  : c.msg == AbsentMsg::order   ? "D"
+                                                                : "5";
+    EXPECT_TRUE(run.returned_ok) << "on_inbound_frame returned an error";
+    EXPECT_EQ(run.written, 1U) << "the frame drew " << run.written_types;
+    ASSERT_FALSE(run.reject.empty()) << "no Reject; the frame drew " << run.written_types;
+    std::string const want = "45=" + std::to_string(run.n) + " 371=" + std::to_string(tag) +
+                             " 372=" + std::string{type} + " 373=1 58=" + std::string{kText1};
+    std::string const got =
+        "45=" + rg::field(run.reject, 45) + " 371=" + rg::field(run.reject, 371) +
+        " 372=" + rg::field(run.reject, 372) + " 373=" + rg::field(run.reject, 373) +
+        " 58=" + rg::field(run.reject, 58);
+    EXPECT_EQ(got, want);
+    EXPECT_EQ(run.next_in, run.n + 1) << "NextNumIn: consumed at the expected number (rule C)";
+    EXPECT_EQ(run.calls_after.from_admin, run.calls_before.from_admin) << "fromAdmin reached";
+    EXPECT_EQ(run.calls_after.from_app, run.calls_before.from_app) << "fromApp reached";
+    EXPECT_EQ(run.state, run.want_state) << "the session did not stay up";
+    if (!c.validating) {
+        AbsentRun const twin = run_absent_case(c, /*validating=*/true);
+        ASSERT_TRUE(twin.setup);
+        EXPECT_EQ(without_52_and_10(run.reject), without_52_and_10(twin.reject))
+            << "the validating twin wrote a different Reject: " << twin.written_types;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, Refusal108AbsentCompId, ::testing::ValuesIn(absent_cases()),
+                         absent_case_name);
+
+// [RED-first on its precondition; a control for step 5c's presence test, teeth M-39] tasks.md
+// T098 (contract C-4.5: a present but empty CompID is not absent): check_comp_id on, a Logout at N
+// with 56= present and empty: row 6's Reject 9 naming 56 and the reply Logout, not row 6a's
+// Reject 1.
+TEST(Refusal108, AbsentCompId_EmptyCompIdLogout_Reject9) {
+    auto s = absent_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(pframe(prec_version(), "5", std::to_string(n), {}, s->sending_time(), ""));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(reject9_then_logout(*s, mark, n, "5", 56, "Incorrect TargetCompID: received "));
+    EXPECT_EQ(s->state(), fsm_state::Disconnected);
+}
+
+// ── T099: pair A, one row per C-9a cell marked A ──
+
+namespace {
+
+enum class ASetup : std::uint8_t {
+    active,               // Active, an Application that counts fromAdmin
+    tr_pending,           // a TestRequest pending
+    gap,                  // a resend outstanding (fixpp's ResendRequest from N)
+    gap_tr_pending,       // both
+    gap_mark_pending,     // a resend outstanding, 103's mark pending on a Logout above
+    gap_past_deadline,    // a resend outstanding past its bound
+    gap_zero_bound,       // a resend outstanding, the too-high Logout's bound T = 0
+    zero_bound,           // T = 0
+    mark_pending_filled,  // 103's mark pending, the gap below it filled (no resend outstanding)
+    knob_off,             // sequence validation off
+    no_app,               // no Application
+    gap_app,              // an Application that delivers (GapApp)
+    knob_off_gap_app,     // sequence validation off, GapApp
+    knob_off_no_app,      // sequence validation off, no Application
+    redeliver,            // GapApp with redeliver_poss_dup
+    below,                // one frame consumed first, so N - 1 is below NextNumIn
+    logon_received,       // LogonReceived, NextNumIn 2
+    overflow,             // NextNumIn at seqnum_max
+};
+// The too-high Logout's bound T on these rows' sessions (zero_bound's aside).
+constexpr std::uint32_t kAbsentBoundMs = 2000;
+
+enum class ASeq : std::uint8_t { at_n, above, below, zero, mark_above };
+enum class AAfter : std::uint8_t { reject, deadline_logout, overflow };
+
+struct ARow {
+    const char* name;
+    ASetup setup;
+    const char* type;
+    ASeq seq;
+    std::string (*extra)(rg::Scene const& s, seqnum_t at, std::string const& pending_id);
+    bool stale52 = false;
+    AAfter after = AAfter::reject;
+};
+
+std::string x_none(rg::Scene const&, seqnum_t, std::string const&) { return {}; }
+std::string x_reset_above(rg::Scene const&, seqnum_t at, std::string const&) {
+    return "36=" + std::to_string(at + 5) + "\x01";
+}
+std::string x_reset_equal(rg::Scene const&, seqnum_t at, std::string const&) {
+    return "36=" + std::to_string(at) + "\x01";
+}
+std::string x_reset_below(rg::Scene const&, seqnum_t, std::string const&) { return "36=1\x01"; }
+std::string x_gap_fill_above(rg::Scene const&, seqnum_t at, std::string const&) {
+    return "123=Y\x01"
+           "36=" +
+           std::to_string(at + 5) + "\x01";
+}
+std::string x_gap_fill_below(rg::Scene const&, seqnum_t at, std::string const&) {
+    return "123=Y\x01"
+           "36=" +
+           std::to_string(at) + "\x01";
+}
+std::string x_answers(rg::Scene const&, seqnum_t, std::string const& id) {
+    return "112=" + id + "\x01";
+}
+std::string x_earlier(rg::Scene const&, seqnum_t, std::string const&) {
+    return "112=" + earlier_id() + "\x01";
+}
+std::string x_mismatch(rg::Scene const&, seqnum_t, std::string const&) { return "112=XYZ\x01"; }
+std::string x_test_request(rg::Scene const&, seqnum_t, std::string const&) {
+    return "112=PEER\x01";
+}
+std::string x_resend(rg::Scene const&, seqnum_t, std::string const&) {
+    return "7=1\x01"
+           "16=0\x01";
+}
+std::string x_resend_no7(rg::Scene const&, seqnum_t, std::string const&) { return "16=0\x01"; }
+std::string x_poss_dup_no122(rg::Scene const&, seqnum_t, std::string const&) { return "43=Y\x01"; }
+std::string x_poss_dup(rg::Scene const& s, seqnum_t, std::string const&) { return poss_dup(s); }
+std::string x_poss_dup_test_request(rg::Scene const& s, seqnum_t, std::string const&) {
+    return poss_dup(s) + "112=PEER\x01";
+}
+std::string x_poss_dup_order(rg::Scene const& s, seqnum_t, std::string const&) {
+    return poss_dup(s) + nos_fields("AAPL");
+}
+std::string x_order(rg::Scene const&, seqnum_t, std::string const&) { return nos_fields("AAPL"); }
+std::string x_logon(rg::Scene const&, seqnum_t, std::string const&) {
+    return "98=0\x01"
+           "108=30\x01";
+}
+
+// The C-9a cells marked A (contract C-9a's grid, column 5c), in the grid's order. Row 8 (107's and
+// 105's ending response) is not here: its frame arrives with fixpp's own Logout on the wire, so its
+// After is FR-025's, pair W8's and W9's (Phase 12a).
+ARow const kAbsentRows[] = {
+    {"SendingTime", ASetup::active, "0", ASeq::at_n, x_none, true},
+    {"ResetSequenceResetAbove", ASetup::active, "4", ASeq::at_n, x_reset_above},
+    {"ResetSequenceResetEqual", ASetup::active, "4", ASeq::at_n, x_reset_equal},
+    {"ResetSequenceResetBelow", ASetup::active, "4", ASeq::at_n, x_reset_below},
+    {"ResetSequenceResetGapDeadline", ASetup::gap_past_deadline, "4", ASeq::at_n, x_reset_below,
+     false, AAfter::deadline_logout},
+    {"KnobOffResetSequenceReset", ASetup::knob_off, "4", ASeq::at_n, x_reset_above},
+    {"MsgSeqNumZero", ASetup::active, "0", ASeq::zero, x_none},
+    {"TooHighHeartbeatPendingTestRequestAnswers", ASetup::tr_pending, "0", ASeq::above, x_answers},
+    {"TooHighHeartbeatPendingTestRequestEarlier", ASetup::tr_pending, "0", ASeq::above, x_earlier},
+    {"TooHighHeartbeatMismatchedTestReqId", ASetup::tr_pending, "0", ASeq::above, x_mismatch},
+    {"TooHighResendRequest", ASetup::active, "2", ASeq::above, x_resend},
+    {"TooHighResendRequestBeginSeqNoAbsent", ASetup::active, "2", ASeq::above, x_resend_no7},
+    {"TooHighLogout", ASetup::active, "5", ASeq::above, x_none},
+    {"TooHighLogoutAcknowledgedAtOnce", ASetup::zero_bound, "5", ASeq::above, x_none},
+    {"TooHighLogoutMarkPending", ASetup::mark_pending_filled, "5", ASeq::mark_above, x_none},
+    {"TooHighTestRequest", ASetup::active, "1", ASeq::above, x_test_request},
+    {"PossDupStage1Absent122", ASetup::active, "0", ASeq::at_n, x_poss_dup_no122},
+    {"PossDupStage1GapDeadline", ASetup::gap_past_deadline, "0", ASeq::above, x_poss_dup_no122,
+     false, AAfter::deadline_logout},
+    {"PossDupStage1GapDeadlineLogout", ASetup::gap_past_deadline, "5", ASeq::above,
+     x_poss_dup_no122, false, AAfter::deadline_logout},
+    {"Overflow", ASetup::overflow, "0", ASeq::at_n, x_none, false, AAfter::overflow},
+    {"GapDeadline", ASetup::gap_past_deadline, "0", ASeq::above, x_none, false,
+     AAfter::deadline_logout},
+    {"GapDeadlineLogout", ASetup::gap_past_deadline, "5", ASeq::above, x_none, false,
+     AAfter::deadline_logout},
+    {"HeartbeatNoPendingResendOutstanding", ASetup::gap, "0", ASeq::above, x_none},
+    {"HeartbeatAnswersResendOutstanding", ASetup::gap_tr_pending, "0", ASeq::above, x_answers},
+    {"HeartbeatEarlierResendOutstanding", ASetup::gap_tr_pending, "0", ASeq::above, x_earlier},
+    {"HeartbeatMismatchedTestReqIdResendOutstanding", ASetup::gap_tr_pending, "0", ASeq::above,
+     x_mismatch},
+    {"ResendRequestResendOutstanding", ASetup::gap, "2", ASeq::above, x_resend},
+    {"ResendRequestResendOutstandingBeginSeqNoAbsent", ASetup::gap, "2", ASeq::above, x_resend_no7},
+    {"LogoutAboveResendOutstanding", ASetup::gap, "5", ASeq::above, x_none},
+    {"LogoutAboveResendOutstandingAcknowledgedAtOnce", ASetup::gap_zero_bound, "5", ASeq::above,
+     x_none},
+    {"LogoutAboveResendOutstandingMarkPending", ASetup::gap_mark_pending, "5", ASeq::mark_above,
+     x_none},
+    {"KnobOffPossDupLogout", ASetup::knob_off, "5", ASeq::above, x_poss_dup},
+    {"PossDupAdmin", ASetup::below, "1", ASeq::below, x_poss_dup_test_request},
+    {"PossDupApplicationRedeliver", ASetup::redeliver, "D", ASeq::below, x_poss_dup_order},
+    {"PossDupApplicationNoRedeliver", ASetup::gap_app, "D", ASeq::below, x_poss_dup_order},
+    {"KnobOffLogout", ASetup::knob_off, "5", ASeq::above, x_none},
+    {"KnobOffDelivery", ASetup::knob_off_gap_app, "D", ASeq::above, x_order},
+    {"KnobOffNoApplication", ASetup::knob_off_no_app, "D", ASeq::above, x_order},
+    {"TooHighResendOutstanding", ASetup::gap, "1", ASeq::above, x_test_request},
+    {"TooLowLogout", ASetup::below, "5", ASeq::below, x_none},
+    {"TooLow", ASetup::below, "0", ASeq::below, x_none},
+    {"GapFillAbove", ASetup::active, "4", ASeq::at_n, x_gap_fill_above},
+    {"GapFillBelow", ASetup::active, "4", ASeq::at_n, x_gap_fill_below},
+    {"KnobOffGapFill", ASetup::knob_off, "4", ASeq::at_n, x_gap_fill_above},
+    {"Logout", ASetup::active, "5", ASeq::at_n, x_none},
+    {"FromAdmin", ASetup::active, "1", ASeq::at_n, x_test_request},
+    {"HeartbeatNoPending", ASetup::active, "0", ASeq::at_n, x_none},
+    {"HeartbeatPendingAnswers", ASetup::tr_pending, "0", ASeq::at_n, x_answers},
+    {"HeartbeatPendingEarlier", ASetup::tr_pending, "0", ASeq::at_n, x_earlier},
+    {"HeartbeatMismatchedTestReqId", ASetup::tr_pending, "0", ASeq::at_n, x_mismatch},
+    {"TestRequestNoApplication", ASetup::no_app, "1", ASeq::at_n, x_test_request},
+    {"ResendRequest", ASetup::active, "2", ASeq::at_n, x_resend},
+    {"ResendRequestBeginSeqNoAbsent", ASetup::active, "2", ASeq::at_n, x_resend_no7},
+    {"UnsupportedNoApplication", ASetup::no_app, "D", ASeq::at_n, x_order},
+    {"LogonNoApplication", ASetup::no_app, "A", ASeq::at_n, x_logon},
+    {"LogonWithApplication", ASetup::gap_app, "A", ASeq::at_n, x_logon},
+    {"LogonReceived", ASetup::logon_received, "0", ASeq::at_n, x_none},
+};
+
+struct ACell {
+    ARow row;
+    bool check_comp_id;
+    bool validating;
+};
+std::string absent_cell_name(::testing::TestParamInfo<ACell> const& i) {
+    return std::string{i.param.row.name} + (i.param.check_comp_id ? "_CheckOn" : "_CheckOff") +
+           (i.param.validating ? "_Validating" : "_NonValidating");
+}
+void PrintTo(ACell const& c, std::ostream* os) {
+    *os << absent_cell_name(::testing::TestParamInfo<ACell>{c, 0});
+}
+// Each row on a session without a validator, check_comp_id on and off; a Logout row on a
+// validating session too (the gate exempts 35=5, so only step 5c answers it there).
+std::vector<ACell> absent_cells() {
+    std::vector<ACell> out;
+    for (ARow const& r : kAbsentRows) {
+        for (bool check : {true, false}) {
+            out.push_back({r, check, false});
+            if (std::string_view{r.type} == "5") out.push_back({r, check, true});
+        }
+    }
+    return out;
+}
+class Refusal108PrecedenceAbsentCompId : public ::testing::TestWithParam<ACell> {};
+
+// A scene prepared for a row: the frame's number, NextNumIn the frame must leave, the pending
+// TestReqID if any, and the readings the row's frame must not move.
+struct APrepared {
+    APrepared() = default;
+    APrepared(APrepared&&) = default;
+    APrepared& operator=(APrepared&&) = default;
+    APrepared(APrepared const&) = delete;
+    APrepared& operator=(APrepared const&) = delete;
+    // A too-high Logout's bound still running ends at its own deadline before the Session goes.
+    ~APrepared() {
+        if (s && session_test_access::peer_logout_bound_count(*s->session) > 0) {
+            s->pass(std::chrono::milliseconds{kAbsentBoundMs});
+        }
+    }
+    std::unique_ptr<rg::Scene> s;
+    seqnum_t at = 0;
+    seqnum_t want_next_in = 0;
+    std::string pending_id;
+    bool resend_before = false;
+    bool test_request_before = false;
+    int mark_phase_before = 0;
+    fsm_state want_state = fsm_state::Active;
+};
+
+APrepared prepare_absent_row(ARow const& row, bool check, bool validating) {
+    APrepared p;
+    AbsentOpts o{
+        .validating = validating, .check_comp_id = check, .logout_timeout_ms = kAbsentBoundMs};
+    switch (row.setup) {
+        case ASetup::knob_off:
+            o.seq_validation = false;
+            break;
+        case ASetup::no_app:
+            o.app = nullptr;
+            break;
+        case ASetup::gap_app:
+            o.app = std::make_shared<rg::GapApp>();
+            break;
+        case ASetup::knob_off_gap_app:
+            o.seq_validation = false;
+            o.app = std::make_shared<rg::GapApp>();
+            break;
+        case ASetup::knob_off_no_app:
+            o.seq_validation = false;
+            o.app = nullptr;
+            break;
+        case ASetup::redeliver:
+            o.app = std::make_shared<rg::GapApp>();
+            o.redeliver_poss_dup = true;
+            break;
+        case ASetup::zero_bound:
+        case ASetup::gap_zero_bound:
+            o.logout_timeout_ms = 0;
+            break;
+        default:
+            break;
+    }
+    if (row.setup == ASetup::logon_received) {
+        p.s = absent_logon_received(o);
+        p.want_state = fsm_state::LogonReceived;
+    } else {
+        p.s = absent_active(o);
+    }
+    if (!p.s) return p;
+    rg::Scene& s = *p.s;
+    seqnum_t const n = s.next_in();
+    seqnum_t keep = n;  // NextNumIn when the frame is not consumed
+    seqnum_t above = n + 5;
+    switch (row.setup) {
+        case ASetup::tr_pending:
+            p.pending_id = pending_test_request(s);
+            break;
+        case ASetup::gap:
+        case ASetup::gap_tr_pending:
+        case ASetup::gap_zero_bound:
+        case ASetup::gap_mark_pending: {
+            rg::Gap const g = prec_gap(s);
+            if (g.n == 0U) return {};
+            keep = g.n;
+            above = g.n + rg::kGapWidth + 1;
+            if (row.setup == ASetup::gap_tr_pending) p.pending_id = pending_test_request(s);
+            if (row.setup == ASetup::gap_mark_pending) {
+                (void)s.feed(pf(s, "5", above, ""));
+                if (session_test_access::peer_logout_phase(*s.session) != kMarkPending) {
+                    ADD_FAILURE() << "setup: no pending mark";
+                    return {};
+                }
+                above += 1;
+            }
+            break;
+        }
+        case ASetup::gap_past_deadline: {
+            rg::Gap const g = prec_gap(s);
+            if (g.n == 0U || !past_gap_deadline(s, g)) {
+                ADD_FAILURE() << "setup: not past the resend gap's bound";
+                return {};
+            }
+            keep = g.n;
+            above = g.n + rg::kGapWidth + 2;
+            break;
+        }
+        case ASetup::mark_pending_filled:
+            (void)s.feed(pf(s, "5", n + 3, ""));
+            (void)s.feed(pf(s, "4", n,
+                            "123=Y\x01"
+                            "36=" +
+                                std::to_string(n + 2) + "\x01"));
+            if (session_test_access::peer_logout_phase(*s.session) != kMarkPending ||
+                s.next_in() != n + 2 || s.resend_outstanding()) {
+                ADD_FAILURE() << "setup: no pending mark with the gap below it filled";
+                return {};
+            }
+            keep = n + 2;
+            above = n + 6;
+            break;
+        case ASetup::below:
+            (void)s.feed(pf(s, "0", n, ""));
+            if (s.next_in() != n + 1) {
+                ADD_FAILURE() << "setup: the first Heartbeat was not consumed";
+                return {};
+            }
+            keep = n + 1;
+            break;
+        case ASetup::overflow: {
+            auto& mgr = session_test_access::seqnum_mgr(*s.session);
+            fixpp::session::seqnum_manager_test_access::set_counters(
+                mgr, fixpp::session::seqnum_max, mgr.next_outbound_unsafe());
+            keep = fixpp::session::seqnum_max;
+            break;
+        }
+        default:
+            break;
+    }
+    std::string_view const type = row.type;
+    bool const kept_type = type == "4" || type == "A";
+    switch (row.seq) {
+        case ASeq::at_n:
+            p.at = row.setup == ASetup::gap_past_deadline ? keep : s.next_in();
+            p.want_next_in = kept_type ? p.at : p.at + 1;
+            break;
+        case ASeq::above:
+        case ASeq::mark_above:
+            p.at = above;
+            p.want_next_in = keep;
+            break;
+        case ASeq::below:
+            p.at = keep - 1;
+            p.want_next_in = keep;
+            break;
+        case ASeq::zero:
+            p.at = 0;
+            p.want_next_in = keep;
+            break;
+    }
+    p.resend_before = s.resend_outstanding();
+    p.test_request_before = s.test_request_pending();
+    p.mark_phase_before = session_test_access::peer_logout_phase(*s.session);
+    return p;
+}
+
+}  // namespace
+
+// [RED-first; each instance's base reading in the evidence file] tasks.md T099 (contract C-9a,
+// pair A; teeth M-38, M-40): each instance is one cell marked A with TargetCompID(56) absent and no
+// fault before step 5c. After: Reject 1 naming 56, not processed (no fromAdmin, no fromApp, no
+// TestRequest answered, no resend entered or ended, no mark set), the session up, NextNumIn by rule
+// C; past the resend gap deadline, that deadline's Logout and no Reject; at overflow, E18's ending.
+TEST_P(Refusal108PrecedenceAbsentCompId, Precedence_AbsentCompId) {
+    ACell const& c = GetParam();
+    APrepared p = prepare_absent_row(c.row, c.check_comp_id, c.validating);
+    ASSERT_TRUE(p.s) << "setup";
+    rg::Scene& s = *p.s;
+    AppCalls const before = app_calls(s);
+    std::string const st =
+        c.row.stale52 ? s.sending_time(std::chrono::seconds{-600}) : s.sending_time();
+    auto const mark = s.sent.size();
+    auto const r = s.feed(absent_frame(c.row.type, std::to_string(p.at),
+                                       c.row.extra(s, p.at, p.pending_id), st, AbsentTag::target));
+    AppCalls const after = app_calls(s);
+    switch (c.row.after) {
+        case AAfter::overflow:
+            ASSERT_FALSE(r.has_value()) << "on_inbound_frame returned success";
+            EXPECT_EQ(r.error(), fixpp::core::error::store_seqnum_overflow);
+            EXPECT_EQ(s.sent.size(), mark) << "the frame drew " << s.written(mark);
+            EXPECT_EQ(s.state(), fsm_state::Disconnected);
+            return;
+        case AAfter::deadline_logout:
+            EXPECT_TRUE(rg::deadline_logout_written(s, mark, r));
+            EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
+            EXPECT_EQ(after.from_admin, before.from_admin) << "fromAdmin reached";
+            return;
+        case AAfter::reject:
+            break;
+    }
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(only_reject(s, mark, std::to_string(p.at), 56, c.row.type, 1, kText1));
+    EXPECT_EQ(s.state(), p.want_state) << "the session did not stay up";
+    EXPECT_EQ(s.next_in(), p.want_next_in) << "NextNumIn (rule C)";
+    EXPECT_EQ(after.from_admin, before.from_admin) << "fromAdmin reached";
+    EXPECT_EQ(after.from_app, before.from_app) << "fromApp reached";
+    EXPECT_EQ(s.resend_outstanding(), p.resend_before) << "the resend state moved";
+    EXPECT_EQ(s.test_request_pending(), p.test_request_before) << "the TestRequest was answered";
+    EXPECT_EQ(session_test_access::peer_logout_phase(*s.session), p.mark_phase_before)
+        << "the too-high Logout's mark moved";
+}
+
+INSTANTIATE_TEST_SUITE_P(Cells, Refusal108PrecedenceAbsentCompId,
+                         ::testing::ValuesIn(absent_cells()), absent_cell_name);
