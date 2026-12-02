@@ -102,9 +102,11 @@ struct ReadAnswer {
 };
 
 // Parses `body` with `tv`, validates it with a validator holding `tv`, and asks the read for
-// `read_tag` at the root of the same view (0: no read).
+// `read_tag` at the root of the same view (0: no read). With `nested`, the read is also asked for
+// `nested_tag` inside the first instance of `read_tag`, in that instance's own context.
 std::pair<Verdict, ReadAnswer> run(dd::table_view const& tv, std::string const& body,
-                                   std::uint16_t read_tag = 0) {
+                                   std::uint16_t read_tag = 0, std::uint16_t nested_tag = 0,
+                                   ReadAnswer* nested = nullptr) {
     dictionary_driven_validator const v{tv};
     std::vector<std::byte> const buf = wire(body);
     std::array<std::byte, 16384> stack{};
@@ -134,6 +136,15 @@ std::pair<Verdict, ReadAnswer> run(dd::table_view const& tv, std::string const& 
                           .status = g.status,
                           .is_group = g.is_group,
                           .instances = g.slices.size()};
+        if (nested != nullptr && !g.slices.empty()) {
+            auto const n =
+                mv->offsets().nested_group_slices(g.slices[0].data, g.slices[0].len, nested_tag,
+                                                  mv->offsets().group_context_for(read_tag));
+            *nested = ReadAnswer{.parsed = true,
+                                 .status = n.status,
+                                 .is_group = n.is_group,
+                                 .instances = n.slices.size()};
+        }
     }
     return {out, read};
 }
@@ -230,14 +241,30 @@ std::string const kLvlFrame =
     "611=x\x01"
     "600=2\x01";
 
+// Both halves of fixpp#666's comparison, from one frame: the validator takes 600 as a plain field
+// inside NoH's instance, and the read answers "not a group" for it in the same instance.
+void expect_600_plain_in_noh(dd::table_view const& tv) {
+    ReadAnswer nested;
+    auto const [verdict, outer] = run(tv, kLvlFrame, 601, 600, &nested);
+    EXPECT_EQ(verdict, kPass) << "600 is a plain member of NoH in B";
+    ASSERT_TRUE(outer.parsed);
+    EXPECT_EQ(outer.status, group_read_status::ok);
+    EXPECT_TRUE(outer.is_group);
+    EXPECT_EQ(outer.instances, 1U);
+    ASSERT_TRUE(nested.parsed) << "the read was asked for 600 inside NoH's instance";
+    EXPECT_EQ(nested.status, group_read_status::ok);
+    EXPECT_FALSE(nested.is_group) << "the read answers 600 as a plain field there";
+    EXPECT_EQ(nested.instances, 0U);
+    EXPECT_EQ(verdict == kPass, !nested.is_group) << "the validator and the read disagree on 600";
+}
+
 TEST(W2ValidatorGroupRegistration, Item2_NestedScalarReuse_PassesXml) {
     auto const d = load_xml(div::xml_dict(
         kLvlFields, kXmlFramingHeader, kXmlFramingTrailer,
         div::xmsg("A", div::xgroup("NoG", div::xfield("G1"))) +
             div::xmsg("B", div::xfield("NoG") +
                                div::xgroup("NoH", div::xfield("H1") + div::xfield("NoG")))));
-    auto const tv = d.as_table_view();
-    EXPECT_EQ(run(tv, kLvlFrame).first, kPass) << "600 is a plain member of NoH in B";
+    expect_600_plain_in_noh(d.as_table_view());
 }
 TEST(W2ValidatorGroupRegistration, Item2_NestedScalarReuse_PassesOrchestra) {
     auto const d = load_orch(
@@ -246,8 +273,7 @@ TEST(W2ValidatorGroupRegistration, Item2_NestedScalarReuse_PassesOrchestra) {
                            div::ogroup(2601, 601, div::ofield(611) + div::ofield(600)),
                        div::omsg("A", div::ogroupref(2600)) +
                            div::omsg("B", div::ofield(600) + div::ogroupref(2601))));
-    auto const tv = d.as_table_view();
-    EXPECT_EQ(run(tv, kLvlFrame).first, kPass) << "600 is a plain member of NoH in B";
+    expect_600_plain_in_noh(d.as_table_view());
 }
 
 // ── §5.5 item 3: a definition that differs from the bare one ─────────────────────────────────────

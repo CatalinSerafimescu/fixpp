@@ -1332,7 +1332,8 @@ seeds may omit: the loaders refuse or skip an undeclared tag.
    base (`wire_required_field_missing`).
 2. **RED, nested scalar reuse:** a custom XML whose group `H` declares count tag `G` as a plain member (census seed
    `seed_lvl.xml`'s message `B`), with `G=2` inside an `H` instance: passes. RED on the base. Orchestra twin
-   (`seed_orch_lvl.xml`).
+   (`seed_orch_lvl.xml`). *(P15, R-W2-55 (5):)* both cells also read `G` inside that instance through
+   `nested_group_slices` and compare the verdict with the read, as fixpp#666 asks: the read answers not a group.
 3. **RED, a definition that differs from the bare one** (re-designed at P9, R-W2-34 (1)): a frame valid under a record's
    definition, where `group_ctx_` holds no key for the count tag at that level and the record does, is accepted, and
    the read splits it the same way. After D-665-1 every capture's key is in `group_ctx_`, so on the base (P5's
@@ -1930,6 +1931,7 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | §4.5 item 4 (each loader) | RED (throws on the base) | P7's fix | throws (it also exercises D-665-1, P5) |
 | §4.5 items 5, 7 | control | P7's fix | — |
 | §5.5 items 1, 2 (XML and its Orchestra twin), 3 (as re-designed at P9, the next row) | RED | P9's fix | — |
+| §5.5 item 2's read half (P15, R-W2-55 (5)): `Item2_NestedScalarReuse_PassesXml` and `…Orchestra` ask the read for the count tag inside the instance and compare it with the verdict | pin (the mutant whose read-side resolver hook, `dict_hooks::for_table_view`, answers from the bare store on a context miss; the validator asks the table itself, so the verdict half does not move) | none: added after P9's fix; read on the commit that adds it | — |
 | §5.5 item 3, re-designed at P9 (`W2ValidatorGroupRegistration.Item3_OccurrenceRecordDefinition_AcceptedAsTheReadSplitsIt`, `Item3_SectionRecordDefinition_AcceptedAsTheReadSplitsIt`: hand-built tables whose record holds the key `group_ctx_` does not) | RED | P9's fix | — |
 | §5.5 item 3 as first written (`Item3_Control_DivergentAHeaderGroupAtDeclaredMessageXml`, `…Orchestra`: research D9's (A) at its declared message; P5's D-665-1 registers M's key in `group_ctx_`, which the base reads first) | control | P9's fix | — |
 | §5.5 item 4's 802-at-root and `457` cells | RED | P10a's fix (108 merged at P8) | the verdicts its text names as the base's (before 108) |

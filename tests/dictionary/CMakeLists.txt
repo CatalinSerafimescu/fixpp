@@ -712,6 +712,13 @@ set_property(TEST dictionary_101_tests APPEND PROPERTY LABELS w2)
 set_property(TEST dictionary_orchestra_tests APPEND PROPERTY LABELS w2)
 set_property(TEST dictionary_098_header_census_test APPEND PROPERTY LABELS w2)
 set_property(TEST dictionary_group_context_lookup_alloc_gate_test APPEND PROPERTY LABELS w2)
+# Entries whose sources include a tests/ header W2 edits (reused_tag_census.hpp,
+# table_view_test_access.hpp), so a change there is selected by the label too.
+set_property(TEST dictionary_collision_guards_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_dict_enum_census_test APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_overlay_pugi_oom_test APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_overlay_w2_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS w2)
 # The twin exists only where fixpp_add_mallocnesia_test registers it.
 if(TEST dictionary_group_context_lookup_alloc_gate_test_mallocnesia)
   set_property(TEST dictionary_group_context_lookup_alloc_gate_test_mallocnesia APPEND PROPERTY LABELS w2)
