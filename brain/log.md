@@ -6,6 +6,14 @@ status: stable
 
 # Log
 
+- **2026-12-03 — 108-inbound-refusal-reasons, Phase 16 (tasks.md T148), rides 108's PR.** `components/session.md` gains a 108
+  section (the class, the Reject's shape rule, the identity answers, the rejected alternatives of D1, D6 and D8, and the
+  superseded documents flagged in place, the dated 563-564 and 536-537-538 notes among them);
+  `components/inbound-message-path.md` the guard order and the scan's empty-value record, and `L-509-1`'s rejected
+  alternative marked superseded; `components/wire.md` the per-field order and the format slot; `components/errors.md` the
+  new slot under rules 2 and 4; `components/config.md` the 1409 key. `components/quickfix-compat.md` is unchanged: the
+  departures table is B&L's, and the session page points to it.
+
 - **2026-11-30 — 107 (PR #746, squash `07346d11`): `failure-classes.md` gains classes 30–33 (owner-approved close-out row 15).** They are a rig that reads a store it did not write (an empty store reads as a reset), a mutant named by its site but not that site's other mutant, a census scoped to a named set or keyword, and a name check against merged lists. The parent half is in `.claude/agents/phase-implementer.md` ("Four instrument forms from 107"). These land on `main` after the merge, docs only, outside Gate B's reviewed range.
 - **2026-11-29 — lane W1 (PR #739, squash `38f392f2`), the library half of its close-out: `failure-classes.md` class 24 is
   widened.** Its scan becomes the W1 note's trait recipe (`.specify/688-707-559-wire-headroom-token.md` §2.2: the union of

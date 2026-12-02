@@ -1601,7 +1601,7 @@ phases read them.
   validator's per-field order and the format slot; errors.md — the new slot under its rules 2 and 4; c-api.md — a C-ABI
   1.20 section; config.md — the 1409 key, C++ and TOML only. These edits go in the PR before CI; a late brain edit goes
   to `main` after merge.
-- [ ] T149 Check every row of research "Supersession" against the code: each superseded comment names "108" and the
+- [X] T149 Check every row of research "Supersession" against the code: each superseded comment names "108" and the
   decision id (`git grep -n '108' -- src include` read against the list; known positive: the Guard (3) comment
   T067 rewrote). Record each row with the symbol whose comment names it.
 - [ ] T150 Commit `H16` (records and C-ABI). `codegraph sync`.
