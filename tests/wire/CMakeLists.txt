@@ -487,3 +487,4 @@ set_tests_properties(wire_seed_hook_tests PROPERTIES
 # entries.
 set_property(TEST wire_pure_tests APPEND PROPERTY LABELS w2)
 set_property(TEST wire_dict_tests APPEND PROPERTY LABELS w2)
+set_property(TEST wire_seed_hook_tests APPEND PROPERTY LABELS w2)
