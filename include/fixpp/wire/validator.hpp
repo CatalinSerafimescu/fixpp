@@ -561,7 +561,10 @@ private:
     //       the same `envelope_admits` test): the base-verdict step;
     //   3. a tag the message declares at its root (the root-scalar store): a plain field;
     //   4. any other: `wire_unexpected_tag` naming it (R-W2-1).
-    // Step 2 is tested before 1b: a step-1b tag has its group bit, so step 2 never takes one.
+    // Step 2 is tested first, before the resolver (R-W2-41): `count_tag_anywhere` is the condition
+    // of `wire_group_resolve`'s own pre-filter, so a tag step 2 takes is one the resolver answers
+    // "not registered" for, at every key, and a step-1b tag has its group bit, so step 2 never
+    // takes one. Every other tag meets the steps in the order above.
     // The base-verdict step (R-W2-18) asks the base gate, the three-argument
     // `group_first_field` with its bare fallback: non-zero walks the group with the base walk
     // (R-W2-17), zero is a plain field. Inside an instance `consume_group`'s member loop keeps its
@@ -576,6 +579,10 @@ private:
         std::size_t i = begin;
         while (i < end) {
             std::uint16_t const tag = ents[i].tag;
+            if (!dict_.count_tag_anywhere(tag)) {
+                ++i;
+                continue;  // step 2
+            }
             if (dict_.wire_group_resolve(ctx.msg_type, parent_path, tag).registered) {
                 auto const consumed =
                     consume_group<group_walk::resolver>(ents, ctx, frame_base, i, end, ref_tag_out);
@@ -584,10 +591,6 @@ private:
                 }
                 i = *consumed;
                 continue;
-            }
-            if (!dict_.count_tag_anywhere(tag)) {
-                ++i;
-                continue;  // step 2
             }
             bool base_step = dict_.is_fixt_framing_tag(tag) && dict_.group_store_bit(tag);  // 1b
             if constexpr (kEnvelope) {
@@ -666,12 +669,14 @@ private:
         }
     }
 
-    // The walk's nested probe: does `tag` open a group at `(msg_type, path)`?
+    // The walk's nested probe: does `tag` open a group at `(msg_type, path)`? The resolver walk
+    // tests `count_tag_anywhere` first (R-W2-41), the condition of the resolver's own pre-filter.
     template <group_walk kWalk>
     [[nodiscard]] bool opens_group(std::string_view msg_type, std::span<std::uint16_t const> path,
                                    std::uint16_t tag) const noexcept {
         if constexpr (kWalk == group_walk::resolver) {
-            return dict_.wire_group_resolve(msg_type, path, tag).registered;
+            return dict_.count_tag_anywhere(tag) &&
+                   dict_.wire_group_resolve(msg_type, path, tag).registered;
         } else {
             return dict_.group_first_field(msg_type, path, tag) != 0;
         }

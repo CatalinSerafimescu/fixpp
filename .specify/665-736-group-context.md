@@ -188,7 +188,7 @@ The Gate A history sections are records and are not edited.
 | D-665-2 | #665 (N5-1, the section-key bullet); R-W2-2 | One canonical group definition, `{delimiter, sorted-unique direct members, sorted-unique required members}`, built by one shared helper from both capture paths (each loader's message expansion and its section walk). It is a COMPARISON form, never a storage form: a key two occurrences reach with different canonical definitions is refused at load, in `flush_group_ctx_delims` for message keys and in `SectionGroupSink` for section keys, shared by both loaders, each comparing sorted-unique copies; every store keeps today's order (§2.5). At a section key, one group definition that the section walk's visited dedup reaches again by a reference whose required scope gives a different required set is refused at that reference, without walking the definition twice, as the same clash kind (R-W2-21, §2.5). A component the section walk meets again at one path is replayed: its cached direct-level projection is appended to the CURRENT group's member list with the current reference's required scope, so two distinct group definitions sharing a count tag and path each hold the component's members (R-W2-24), and one group referencing a component twice records the union of the references' required bits, as the message expansion does (R-W2-22; §2.5, v0.8). `group_record` gains the required set (R-W2-2), so `add_occurrence_group`, `add_section_group` and `group_ctx_` hold, at a key, the same delimiter and equal member and required sets. A deviation from QuickFIX, recorded in the B&L. |
 | D-685-1 | #685 | Both loaders' per-message de-duplication keeps the first occurrence in expansion order (header, body, trailer; document order): `std::ranges::stable_sort` in one shared helper. No refusal of repeated tags. |
 | D-686-1 | #686; R-W2-3, R-W2-4 | The delimiter guard checks every per-occurrence record against every ANCESTOR occurrence on its unclamped path (each message capture against the captures its `full_path` names; each section record against its enclosing section records), in a helper both loaders share. The 072 first-seen block in both `finalize`s is deleted (R-W2-4). Ancestor width rather than parent only is R-W2-8. A hand-built `table_view` stays the caller's responsibility (R-W2-3; L-063-4's FR-005a residual). |
-| D-666-1 | #666 | The validator's Step-3 walk asks the read's own resolver, `table_view::wire_group_resolve`, for registration, delimiter, members and (R-W2-2) required members, at every level and in both nested probes, except inside D-666-2's two base-verdict walks (steps 1b and 2b), which keep the base's three-argument context-overload probes over W2's stores (R-W2-17, R-W2-18). `wire_group_resolve` gains a pre-filter by construction: a third private bitset, "has a record key", set by both record methods (`add_occurrence_group`, `add_section_group`); the resolver answers "not registered" at once when none of `group_bit`, `ctx_key_bit` and that bit is set (R-W2-9). A registered answer with an empty definition consumes the count field only, as the read does (§5.3). |
+| D-666-1 | #666 | The validator's Step-3 walk asks the read's own resolver, `table_view::wire_group_resolve`, for registration, delimiter, members and (R-W2-2) required members, at every level and in both nested probes, except inside D-666-2's two base-verdict walks (steps 1b and 2b), which keep the base's three-argument context-overload probes over W2's stores (R-W2-17, R-W2-18). `wire_group_resolve` gains a pre-filter by construction: a third private bitset, "has a record key", set by both record methods (`add_occurrence_group`, `add_section_group`); the resolver answers "not registered" at once when none of `group_bit`, `ctx_key_bit` and that bit is set (R-W2-9), and the validator asks the same three bits through `count_tag_anywhere` before it calls the resolver (R-W2-41 (1)). A registered answer with an empty definition consumes the count field only, as the read does (§5.3). |
 | D-666-2 | #666; R-W2-1 | At the root, a tag the resolver does not register, whose any-of-three bits is set (a count tag somewhere in the dictionary), is a plain field when the message declares it as a scalar at its root, and otherwise `wire_unexpected_tag` with RefTagID = that tag. "Declared at its root" is a per-message root-scalar store captured from the expansion's level 0 (R-W2-10), never the de-duplicated run, held as a set of depth-0 `group_ctx_key`s probed allocation-free through `make_ctx_query` (R-W2-15). Two steps keep today's verdict, by one construction, the base-verdict step: the base gate (the three-argument `group_first_field(mt, {}, t)`, its bare fallback included) decides group or plain field, and a group is walked with the base's probes at every level of that group (R-W2-17). They are a FIXT framing count tag (`is_fixt_framing_tag` and `group_bit`) the resolver does not register (step 1b, R-W2-13; its body R-W2-18), and, on a FIXT route, a tag Step 1 admitted through the envelope (the session dictionary's header) that the resolver does not register at the root (step 2b, R-W2-16; before the root-scalar step, R-W2-19). A hand-built table that fills no root-scalar store fails closed (R-W2-14). Inside an instance a non-member ends the instance, as today (§5.4 states which ending each frame reaches). |
 | D-667-1 | #667 | A nested sub-table is built under the root's `Config`: `nested_group_slices` (always a member of the root) passes `cfg_` to `build_nested_subview`. |
 | D-668-1 | #668 | A `nested_cache_` row serves a call by what its sub-table holds: a null row serves only its exact `(slice, bundle, no_tag)` key; a non-null row whose build failed serves every `no_tag` and every context on its `(slice, bundle)`; a healthy row serves only a call whose `ctx` equals the sub-table's stored context, on both the exact-hit and the same-slice-reuse branches. On the reuse branch the candidate is the first `(slice, bundle)` row the context rule does not pass over, a null row included, and a null candidate makes the call build (today's first-row rule). No member is added (§7.3; R-W2-11). |
@@ -1112,12 +1112,21 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   of `group_bit`, `ctx_key_bit` and that bit is set. The answer cannot change: with all three clear,
   `group_ctx_` is not probed today, no record key carries this `no_tag`, and arm 3 answers
   `!ctx_key_bit && group_bit` = false. A public `noexcept` accessor answers the same three-bit OR for the
-  validator ("a count tag somewhere in this dictionary", D-666-2's predicate). The same three bits, in one place,
-  serve the read, the validator's gate and the wrong-level predicate.
-- `validate_group_level` gates on `dict_.wire_group_resolve(msg_type, parent_path, tag).registered`.
+  validator ("a count tag somewhere in this dictionary", D-666-2's predicate). The same three bits
+  serve the read (the resolver's pre-filter), the validator's two probes (the accessor, asked before the resolver:
+  R-W2-41 (1)) and the wrong-level predicate. The condition is written twice, in the resolver and in the accessor; a
+  change to one is a change to both.
+- `validate_group_level` gates on `dict_.wire_group_resolve(msg_type, parent_path, tag).registered`, after the
+  three-bit accessor (`dict_.count_tag_anywhere(tag)`) has admitted the tag (R-W2-41 (1)).
+- **The accessor comes first at both resolver probes (R-W2-41 (1)).** `validate_group_level` and the resolver walk's
+  nested probe (`opens_group<resolver>`) ask `count_tag_anywhere(tag)` and call `wire_group_resolve` only when it is
+  true. No verdict moves: the accessor's condition is the resolver's own pre-filter (the same three bits), and neither
+  depends on `msg_type` or the path, so a false accessor is a "not registered" resolver answer at every key. The
+  resolver keeps its pre-filter: the read calls it without the accessor, and so does `consume_group`, which resolves
+  the definition itself. A registered group's three bits are therefore tested again inside the resolver.
 - `consume_group` takes `delimiter`, `members` and `required` from the same resolution, resolved once per call;
   both nested probes (`delim_opens_nested_group` and the member loop's query-before-push) ask
-  `wire_group_resolve(…, child_path, t).registered`. The three context overloads
+  `count_tag_anywhere(t)`, then `wire_group_resolve(…, child_path, t).registered`. The three context overloads
   (`group_first_field`, `group_member_tags`, `group_required_members` with a path) keep validator callers only inside
   D-666-2's base-verdict walks (§5.4 steps 1b and 2b; R-W2-17, R-W2-18) and lose every other;
   whether they keep other callers is re-derived at implementation
@@ -1141,8 +1150,11 @@ In `tests/dictionary/loader_disposition_test.cpp`:
     twin cell's first assertion (§5.5 item 6).
   That the read answers "present, zero instances" for a count tag a message declares as a root scalar is a read-side
   answer W2 does not change; it is filed against the read as fixpp#748 (v0.7; analyze F3).
-- **The cost, as the code will run (Opus N-4).** A tag with none of the three bits: three bit tests (today's gate
-  tests one, `group_bit`, inside the context overload). A registered count tag: one `group_ctx_` probe, as today.
+- **The cost, as the code runs (Opus N-4; R-W2-41).** A tag with none of the three bits: three bit tests and no call
+  to the resolver (today's gate
+  tests one, `group_bit`, inside the context overload). R-W2-41 (1)'s reason: as P9 to P10b built it, the
+  scanner called the resolver, whose pre-filter tests the three bits, and then tested them again through the
+  accessor, for every top-level field. A registered count tag: one `group_ctx_` probe per resolution, the scanner's and then `consume_group`'s.
   A count tag the level does not register: the two record probes, then D-666-2's root-scalar probe at the root.
   On a valid frame a nested count tag is consumed inside its group and never reaches the root scanner, so the last
   case is malformed or scalar-reuse traffic. `validate_group_bench` (`BM_ValidateGroup_NoGroup`,
@@ -1177,7 +1189,9 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   `wire_unexpected_tag` where the base accepted it as a plain field (the context overload missed, the bare store had
   nothing, so the base gate answered 0). That is R-W2-1's verdict applied to a table that states no root scalar;
   `table_view_builder`'s new root-scalar method is the way to declare one. Recorded in `B-665-3`.
-- **The root scanner's order**, for an entry `t` of `validate_group_level` at the root context:
+- **The root scanner's order**, for an entry `t` of `validate_group_level` at the root context (the code tests step 2
+  first, before step 1, R-W2-41 (1): a tag with none of the three bits can meet neither step 1, by the resolver's
+  pre-filter, nor step 1b, which needs `group_bit`, so the two orders take every tag to the same step):
   1. `wire_group_resolve(mt, {}, t).registered` → `consume_group` (a group).
   1b. else `is_fixt_framing_tag(t) && group_bit(t)` → the base-verdict step (step 2b's *The step* and *The base
      walk* below: the base gate, then the base walk; R-W2-13, its body R-W2-18; the framing step below).
@@ -2162,7 +2176,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-6 — the arm-1 occurrence store stays; its redundancy with `group_ctx_` is recorded | Q-6 | §2.4; §2.6 item 9.4 pins it as an invariant |
 | R-W2-7 — the FR-023 sweep narrowed to "each count tag has at least one capture record in its message" | v0.2 §13.2 (Opus r1 N-1) | §0 C10, §2.4, §2.6 item 3 |
 | R-W2-8 — D-686-1 at every ancestor | v0.2 §13.2 (Opus r1 N-3) | D-686-1, §4.4; §4.5 items 2, 3b, 6; `B-686-1` |
-| R-W2-9 — a private "has a record key" bitset inside `wire_group_resolve` | v0.2 §13.2 (Opus r1 N-4) | D-666-1, §5.3; §5.5 item 6 |
+| R-W2-9 — a private "has a record key" bitset inside `wire_group_resolve`; R-W2-41 (1) adds that the validator's two probes ask `count_tag_anywhere`, the same three bits, before the resolver | v0.2 §13.2 (Opus r1 N-4) | D-666-1, §5.3, §5.4's root-scanner order; §5.5 item 6 |
 | R-W2-10 — the root-scalar record keyed `(msg_type, tag)`, captured at level 0 | v0.2 §13.2 (Codex r1 C-1) | D-666-2, §5.4 (its shape: R-W2-15) |
 | R-W2-11 — the three-case rule for cached nested sub-tables (null / failed / healthy) | v0.2 §13.2 (Codex r1 C-4) | D-668-1, §7.3; §7.4 item 3 |
 | R-W2-12 — the canonical-dump extension lands as W2's first commit | v0.2 §13.2 (Opus r1 N-2) | §2.6 item 9; §11.1 P0 |
