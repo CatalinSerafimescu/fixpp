@@ -1143,41 +1143,41 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
 
 ### RED cells (write first)
 
-- [ ] T104 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 10; User Story 4 scenario 4):
+- [X] T104 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 10; User Story 4 scenario 4):
   `Refusal108.PossDup_Malformed122_Reason6` (**RED-first**, base: 1), `Refusal108.PossDup_Empty122_Reason4` (an empty 122
   on a PossDup Logout; **RED-first**, base: 1, empty read as absent) and
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4` (`58=` before an empty 122, so `first_empty_tag` names 58;
   **RED-first**, base: 1; teeth M-34).
-- [ ] T105 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 12; User Story 4 scenario 3): `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`
+- [X] T105 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 12; User Story 4 scenario 3): `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`
   (a Logout at N, 43=Y, a valid 122, `52=20261301-99:99:99`: Reject 45=N, 372=5, 371=52, 373=6, NextNumIn N + 1, no
   Logout written, no `fromAdmin`, no reset, Active), `Refusal108.PossDupLogout_Empty52_Reject4`,
   `Refusal108.PossDupLogout_Absent52_Reason1` and `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4` (teeth M-34).
   Add the 6 Rejects naming 52 and 122 to T020. **RED-first** (base: falls through, processed as a Logout).
-- [ ] T106 [US4] Pins, unmodified (`tests/session/test_inbound_poss_dup_validation.cpp`): row 9's
+- [X] T106 [US4] Pins, unmodified (`tests/session/test_inbound_poss_dup_validation.cpp`): row 9's
   `PossDupValidationTest.ArmC_MissingOrigSendingTime` and row 11's `PossDupValidationTest.ArmD_OrigSendingTimeAfter52`.
-- [ ] T107 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (as T105): `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52` (TEST_P; teeth M-16's
+- [X] T107 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (as T105): `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52` (TEST_P; teeth M-16's
   second arm), one row per pair: S1 (`…/TooLow`, validation on and off), S2 (`…/TooHighResendOutstanding`, a mark, a
   T = 0 and a mark-pending instance, S-R45), S3 (`…/Overflow`), S4 (`…/GapDeadlineAbove`), S5 (`…/KnobOffAbove`); each asserts its pair's "After" and
   "NextNumIn after". **RED-first** (base: each pair's "Today" cell), except S3, a **pin** (S-R53: its corrected
   "Today" equals its "After", `store_seqnum_overflow`, Disconnected, as E18).
-- [ ] T108 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C10`). Read T104 to T107 on `$B` (the pins in
+- [X] T108 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C10`). Read T104 to T107 on `$B` (the pins in
   `session_inbound_poss_dup_validation` with their filter); record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T109 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "row 10" (known positive
+- [X] T109 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "row 10" (known positive
   `AdminEmitToAdminCoverageTest.Reject_021RC1_Malformed122`) and "row 12" (known positive
   `PossDupValidationTest.AdminPossDup_OutOfRangeSendingTime_FallsThrough`) sub-lists found, and the cells of T012's "a PossDup Logout with an unusable 52" precedence sub-list (S-R45: base, stage 1 falls through
   and the Logout is processed; after, Reject 1, 4 or 6 naming 52), each re-pinned with its binary and filter.
 
 ### Implementation
 
-- [ ] T110 [US4] `src/session/session.cpp` (data-model E-8): `on_inbound_active_poss_dup_` per E-8's table, absent and
+- [X] T110 [US4] `src/session/session.cpp` (data-model E-8): `on_inbound_active_poss_dup_` per E-8's table, absent and
   empty read from `orig_sending_time_present` / `sending_time_present` with their views; each refusal consumed (never 35=A)
   and one Reject; for a Logout no reply, no `fromAdmin`, no reset, Active. The 52 leg's gap-deadline precedence is Arm C's
   (pair S4). Comments: "108 FR-017 supersedes 021 RC#1" and Arm D's fall-through comment (research "Supersession").
   FR-025's reads in these branches are Phase 12d's.
-- [ ] T111 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `session_inbound_poss_dup_validation` and T109's binaries
+- [X] T111 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `session_inbound_poss_dup_validation` and T109's binaries
   GREEN. Comment-claim check. Commit `H11`; `codegraph sync`.
 
 **Checkpoint**: US4 complete; L-509-1 can close (Phase 16).
