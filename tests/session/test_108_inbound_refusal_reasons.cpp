@@ -289,6 +289,33 @@ std::vector<std::byte> vframe_no56(Version const& v, rg::Scene const& s, std::st
     return out;
 }
 
+// A PossDup frame on v from the peer: 35, 34, 43=Y, 49, then pre, then SendingTime(52) as given
+// (absent when nullopt), 56, then OrigSendingTime(122) as given (absent when nullopt), then extra.
+std::vector<std::byte> pd_frame(Version const& v, std::string_view msg_type, seqnum_t seq,
+                                std::optional<std::string> const& f52,
+                                std::optional<std::string> const& f122, std::string_view pre = {},
+                                std::string_view extra = {}) {
+    std::string body = "35=" + std::string{msg_type} + "\x01";
+    body += "34=" + std::to_string(seq) + "\x01";
+    body += "43=Y\x01";
+    body += "49=TW\x01";
+    body += std::string{pre};
+    if (f52) body += "52=" + *f52 + "\x01";
+    body += "56=ISLD\x01";
+    if (f122) body += "122=" + *f122 + "\x01";
+    body += std::string{extra};
+    std::string full = "8=" + std::string{v.begin_string} + "\x01" +
+                       "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    full += "10=" + std::string{csbuf.data()} + "\x01";
+    std::vector<std::byte> out(full.size());
+    std::memcpy(out.data(), full.data(), full.size());
+    return out;
+}
+
 // open(), then the peer's Logon at 1: Active, NextNumIn 2.
 [[nodiscard]] bool version_active(rg::Scene& s, Version const& v) {
     auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
@@ -336,7 +363,9 @@ enum class KindMode : std::uint8_t {
     veto_reject,
     veto_gap_fill,
     comp_id,
-    absent_comp_id
+    absent_comp_id,
+    poss_dup_bad_122,
+    poss_dup_bad_52
 };
 struct RejectKind {
     const char* name;
@@ -396,6 +425,22 @@ const RejectKind kCompId9{"comp_id_9",        9, 49, "0", "CompID problem", "Com
 const RejectKind kAbsent1{
     "absent_comp_id_1",      1, 56, "0", "Required tag missing", "Required tag missing",
     KindMode::absent_comp_id};
+// Phase 11 (tasks.md T105): a PossDup Logout whose OrigSendingTime(122), or whose SendingTime(52),
+// is not a time, on a session without a validator: stage 1's Reject 6. T020's kinds only.
+const RejectKind kPossDup122Bad6{"poss_dup_122_bad_6",
+                                 6,
+                                 122,
+                                 "5",
+                                 "Incorrect data format for value",
+                                 "Incorrect data format for value",
+                                 KindMode::poss_dup_bad_122};
+const RejectKind kPossDup52Bad6{"poss_dup_52_bad_6",
+                                6,
+                                52,
+                                "5",
+                                "Incorrect data format for value",
+                                "Incorrect data format for value",
+                                KindMode::poss_dup_bad_52};
 // The kinds a tree may write no reply for last (the unsupported kind, then the later phases'): their
 // reply-count ASSERT ends the loop, so every kind before them is still read.
 const RejectKind* const kKinds[] = {&kGateEnum,    &kOrder,      &kVeto99,
@@ -441,6 +486,8 @@ std::unique_ptr<rg::Scene> kind_scene(
                                              .app = std::make_shared<VetoApp>(
                                                  "4", fixpp::core::error::app_do_not_send)});
         case KindMode::absent_comp_id:
+        case KindMode::poss_dup_bad_122:
+        case KindMode::poss_dup_bad_52:
             return version_scene(v, [&tweak](fixpp::session::SessionConfig& c) {
                 if (tweak) tweak(c);
                 c.validate_inbound_messages = false;
@@ -491,6 +538,10 @@ std::vector<std::byte> kind_frame(RejectKind const& k, Version const& v, rg::Sce
             return vframe(v, s, "0", n, {}, "XX");
         case KindMode::absent_comp_id:
             return vframe_no56(v, s, "0", n);
+        case KindMode::poss_dup_bad_122:
+            return pd_frame(v, "5", n, s.sending_time(), "NOT-A-TIME");
+        case KindMode::poss_dup_bad_52:
+            return pd_frame(v, "5", n, "20261301-99:99:99", s.sending_time());
         case KindMode::unsupported_type:
             break;
     }
@@ -610,6 +661,8 @@ TEST_P(Refusal108, FixppPair_NoRejectOfOwnReject) {
     std::vector<RejectKind const*> kinds{std::begin(kKinds), std::end(kKinds)};
     kinds.push_back(&kCompId9);
     kinds.push_back(&kAbsent1);
+    kinds.push_back(&kPossDup122Bad6);
+    kinds.push_back(&kPossDup52Bad6);
     for (RejectKind const* k : kinds) {
         SCOPED_TRACE(std::string{v.label} + " " + k->name);
         auto s = kind_scene(*k, v);
@@ -4908,3 +4961,260 @@ TEST_P(Refusal108PrecedenceAbsentCompId, Precedence_AbsentCompId) {
 
 INSTANTIATE_TEST_SUITE_P(Cells, Refusal108PrecedenceAbsentCompId,
                          ::testing::ValuesIn(absent_cells()), absent_cell_name);
+
+// ── Phase 11 (tasks.md T104 to T107): PossDup stage 1 tells absent, empty and unparseable apart
+// (contract C-6; data-model E-3's presence bits, E-8) ───────────────────────────────────────────
+
+namespace {
+
+constexpr std::string_view kBad52 = "20261301-99:99:99";
+
+// A session without a validator, reset_on_logout on (so a processed Logout would reset NextNumIn),
+// an Application that counts fromAdmin; Active.
+std::unique_ptr<rg::Scene> pd_active(AbsentOpts o = {}) {
+    o.reset_on_logout = true;
+    return absent_active(o);
+}
+
+// Stage 1's refusal of a frame at NextNumIn n: one Reject naming tag with reason, the frame
+// consumed, not processed (no fromAdmin; for a Logout no reply and no reset, which would move
+// NextNumIn back), the session Active.
+void expect_stage1_refusal(rg::Scene const& s, std::size_t mark, seqnum_t n,
+                           std::string_view msg_type, std::uint16_t tag, int reason,
+                           std::string_view text, int from_admin_before) {
+    EXPECT_TRUE(only_reject(s, mark, std::to_string(n), tag, msg_type, reason, text));
+    EXPECT_EQ(s.next_in(), n + 1) << "NextNumIn: consumed, and not reset";
+    EXPECT_EQ(static_cast<int>(counter(s).from_admin_types.size()), from_admin_before)
+        << "fromAdmin reached";
+    EXPECT_EQ(s.state(), fsm_state::Active);
+}
+
+}  // namespace
+
+// [RED-first] tasks.md T104 (class row 10; contract C-6.1): a Heartbeat at N, 43=Y, an
+// OrigSendingTime(122) that is not a time: Reject 6 naming 122 (base: 1).
+TEST(Refusal108, PossDup_Malformed122_Reason6) {
+    auto s = pd_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    int const fa = static_cast<int>(counter(*s).from_admin_types.size());
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pd_frame(prec_version(), "0", n, s->sending_time(), "NOT-A-TIME"));
+    EXPECT_TRUE(r.has_value());
+    expect_stage1_refusal(*s, mark, n, "0", 122, 6, kText6, fa);
+}
+
+// [RED-first] tasks.md T104: a PossDup Logout at N with 122 present and empty: Reject 4 naming
+// 122 (base: 1, the empty value read as absent); no reply, no fromAdmin, no reset.
+TEST(Refusal108, PossDup_Empty122_Reason4) {
+    auto s = pd_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    int const fa = static_cast<int>(counter(*s).from_admin_types.size());
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pd_frame(prec_version(), "5", n, s->sending_time(), ""));
+    EXPECT_TRUE(r.has_value());
+    expect_stage1_refusal(*s, mark, n, "5", 122, 4, kText4, fa);
+}
+
+// [RED-first; teeth M-34] tasks.md T104: the same Logout with Text(58) present and empty ahead of
+// the empty 122, so first_empty_tag names 58: Reject 4 still names 122 (base: 1).
+TEST(Refusal108, PossDupLogout_EarlierEmptyField_Empty122_Reason4) {
+    auto s = pd_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    int const fa = static_cast<int>(counter(*s).from_admin_types.size());
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pd_frame(prec_version(), "5", n, s->sending_time(), "", "58=\x01"));
+    EXPECT_TRUE(r.has_value());
+    expect_stage1_refusal(*s, mark, n, "5", 122, 4, kText4, fa);
+}
+
+// [RED-first] tasks.md T105 (class row 12; contract C-6.2): a PossDup Logout at N with a valid
+// 122 and a SendingTime(52) that is not a time: Reject 45=N, 372=5, 371=52, 373=6; NextNumIn
+// N + 1; no Logout written, no fromAdmin, no reset; Active (base: falls through, processed).
+TEST(Refusal108, PossDupLogout_Unparseable52_Reject6_StaysActive) {
+    auto s = pd_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    int const fa = static_cast<int>(counter(*s).from_admin_types.size());
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(pd_frame(prec_version(), "5", n, std::string{kBad52}, s->sending_time()));
+    EXPECT_TRUE(r.has_value());
+    expect_stage1_refusal(*s, mark, n, "5", 52, 6, kText6, fa);
+}
+
+// [RED-first] tasks.md T105: the same with 52 present and empty: Reject 4 naming 52.
+TEST(Refusal108, PossDupLogout_Empty52_Reject4) {
+    auto s = pd_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    int const fa = static_cast<int>(counter(*s).from_admin_types.size());
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pd_frame(prec_version(), "5", n, std::string{}, s->sending_time()));
+    EXPECT_TRUE(r.has_value());
+    expect_stage1_refusal(*s, mark, n, "5", 52, 4, kText4, fa);
+}
+
+// [RED-first] tasks.md T105: the same with 52 absent: Reject 1 naming 52.
+TEST(Refusal108, PossDupLogout_Absent52_Reason1) {
+    auto s = pd_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    int const fa = static_cast<int>(counter(*s).from_admin_types.size());
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pd_frame(prec_version(), "5", n, std::nullopt, s->sending_time()));
+    EXPECT_TRUE(r.has_value());
+    expect_stage1_refusal(*s, mark, n, "5", 52, 1, kText1, fa);
+}
+
+// [RED-first; teeth M-34] tasks.md T105: Text(58) present and empty ahead of an empty 52:
+// Reject 4 still names 52.
+TEST(Refusal108, PossDupLogout_EarlierEmptyField_Empty52_Reason4) {
+    auto s = pd_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    int const fa = static_cast<int>(counter(*s).from_admin_types.size());
+    auto const mark = s->sent.size();
+    auto const r =
+        s->feed(pd_frame(prec_version(), "5", n, std::string{}, s->sending_time(), "58=\x01"));
+    EXPECT_TRUE(r.has_value());
+    expect_stage1_refusal(*s, mark, n, "5", 52, 4, kText4, fa);
+}
+
+// ── T107: pairs S1 to S5 ──
+
+namespace {
+
+enum class S52 : std::uint8_t {
+    too_low_on,
+    too_low_off,
+    too_high_mark,
+    too_high_zero_bound,
+    too_high_mark_pending,
+    overflow,
+    gap_deadline_above,
+    knob_off_above
+};
+std::string s52_name(::testing::TestParamInfo<S52> const& i) {
+    switch (i.param) {
+        case S52::too_low_on:
+            return "TooLow_SeqValidationOn";
+        case S52::too_low_off:
+            return "TooLow_SeqValidationOff";
+        case S52::too_high_mark:
+            return "TooHighResendOutstanding_Mark";
+        case S52::too_high_zero_bound:
+            return "TooHighResendOutstanding_ZeroBound";
+        case S52::too_high_mark_pending:
+            return "TooHighResendOutstanding_MarkPending";
+        case S52::overflow:
+            return "Overflow";
+        case S52::gap_deadline_above:
+            return "GapDeadlineAbove";
+        case S52::knob_off_above:
+            return "KnobOffAbove";
+    }
+    return "Unknown";
+}
+void PrintTo(S52 c, std::ostream* os) { *os << s52_name(::testing::TestParamInfo<S52>{c, 0}); }
+class Refusal108PrecedencePossDup52 : public ::testing::TestWithParam<S52> {};
+
+}  // namespace
+
+// tasks.md T107 (contract C-9a pairs S1 to S5; teeth M-16's second arm): a PossDup Logout with a
+// valid 122 and a SendingTime(52) that is not a time, at each later step. S1 TooLow (sequence
+// validation on and off), S2 TooHighResendOutstanding (a mark set, T = 0, a mark already
+// pending), S4 GapDeadlineAbove and S5 KnobOffAbove [RED-first, each pair's "Today"]: Reject 6
+// naming 52, the frame not processed (no fromAdmin, no mark set or acknowledged, no reply),
+// NextNumIn kept, Active; at S4 the deadline's Logout and the receipt sub-arm without fromAdmin. S3
+// Overflow [pin]: Disconnected, nothing written, store_seqnum_overflow.
+TEST_P(Refusal108PrecedencePossDup52, Precedence_PossDupLogoutUnparseable52) {
+    S52 const c = GetParam();
+    AbsentOpts o{.logout_timeout_ms = kAbsentBoundMs};
+    if (c == S52::too_low_off || c == S52::knob_off_above) o.seq_validation = false;
+    if (c == S52::too_high_zero_bound) o.logout_timeout_ms = 0;
+    APrepared p;
+    p.s = pd_active(o);
+    ASSERT_TRUE(p.s);
+    rg::Scene& s = *p.s;
+    seqnum_t const n = s.next_in();
+    seqnum_t at = n;
+    seqnum_t keep = n;
+    switch (c) {
+        case S52::too_low_on:
+        case S52::too_low_off:
+            (void)s.feed(pf(s, "0", n, ""));
+            ASSERT_EQ(s.next_in(), n + 1) << "setup";
+            keep = n + 1;
+            at = n;
+            break;
+        case S52::too_high_mark:
+        case S52::too_high_zero_bound:
+        case S52::too_high_mark_pending: {
+            rg::Gap const g = prec_gap(s);
+            ASSERT_NE(g.n, 0U);
+            keep = g.n;
+            at = g.n + rg::kGapWidth + 1;
+            if (c == S52::too_high_mark_pending) {
+                (void)s.feed(pf(s, "5", at, ""));
+                ASSERT_EQ(session_test_access::peer_logout_phase(*s.session), kMarkPending)
+                    << "setup: no pending mark";
+                at += 1;
+            }
+            break;
+        }
+        case S52::overflow: {
+            auto& mgr = session_test_access::seqnum_mgr(*s.session);
+            fixpp::session::seqnum_manager_test_access::set_counters(
+                mgr, fixpp::session::seqnum_max, mgr.next_outbound_unsafe());
+            at = fixpp::session::seqnum_max;
+            break;
+        }
+        case S52::gap_deadline_above: {
+            rg::Gap const g = prec_gap(s);
+            ASSERT_NE(g.n, 0U);
+            ASSERT_TRUE(past_gap_deadline(s, g));
+            keep = g.n;
+            at = g.n + rg::kGapWidth + 2;
+            break;
+        }
+        case S52::knob_off_above:
+            at = n + 5;
+            break;
+    }
+    int const phase_before = session_test_access::peer_logout_phase(*s.session);
+    std::size_t const fa = counter(s).from_admin_types.size();
+    auto const mark = s.sent.size();
+    auto const r = s.feed(pd_frame(prec_version(), "5", at, std::string{kBad52}, s.sending_time()));
+    if (c == S52::overflow) {
+        ASSERT_FALSE(r.has_value()) << "on_inbound_frame returned success";
+        EXPECT_EQ(r.error(), fixpp::core::error::store_seqnum_overflow);
+        EXPECT_EQ(s.sent.size(), mark) << "the frame drew " << s.written(mark);
+        EXPECT_EQ(s.state(), fsm_state::Disconnected);
+        return;
+    }
+    if (c == S52::gap_deadline_above) {
+        EXPECT_TRUE(rg::deadline_logout_written(s, mark, r));
+        EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
+        EXPECT_EQ(counter(s).from_admin_types.size(), fa) << "fromAdmin reached";
+        EXPECT_EQ(s.state(), fsm_state::Disconnected);
+        EXPECT_EQ(s.next_in(), 1U) << "the receipt sub-arm's reset under the knob";
+        return;
+    }
+    EXPECT_TRUE(r.has_value());
+    EXPECT_TRUE(only_reject(s, mark, std::to_string(at), 52, "5", 6, kText6));
+    EXPECT_EQ(s.next_in(), keep) << "NextNumIn (kept off NextNumIn)";
+    EXPECT_EQ(counter(s).from_admin_types.size(), fa) << "fromAdmin reached";
+    EXPECT_EQ(session_test_access::peer_logout_phase(*s.session), phase_before)
+        << "the too-high Logout's mark moved";
+    EXPECT_EQ(s.state(), fsm_state::Active);
+}
+
+INSTANTIATE_TEST_SUITE_P(Pairs, Refusal108PrecedencePossDup52,
+                         ::testing::Values(S52::too_low_on, S52::too_low_off, S52::too_high_mark,
+                                           S52::too_high_zero_bound, S52::too_high_mark_pending,
+                                           S52::overflow, S52::gap_deadline_above,
+                                           S52::knob_off_above),
+                         s52_name);
