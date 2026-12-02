@@ -622,7 +622,7 @@ labelled push happens between Phase 5a and Phase 5b (S-R38).
 
 ### Re-pins (before the code)
 
-- [ ] T057 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012 found that move on a
+- [X] T057 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012 found that move on a
   session without a validator through the scan and the gate: the "rows 4, 4b" sub-list's non-validating hits
   (`tests/capi` included: a C session is non-validating by default); the non-validating empty arm of
   `ResendAnswerBeginSeqNo580.SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne` (renamed at H5a to `ResendAnswerBeginSeqNo580.SevenEmptyRejected_NonNumericValidatingRejects_OtherwiseAnsweredAsSevenOne`, S-R53; the old name holds on `$B`) (`7=` → 4; `7=X` still
@@ -673,16 +673,16 @@ rule C, the frame not processed; a Logout is exempt. Phase 5b lands the gate; Ph
 
 ### Implementation
 
-- [ ] T059 [US1] `src/session/session.cpp` (data-model E-1 step 5b; FR-004): in `on_inbound_active_`, only when no validator
+- [X] T059 [US1] `src/session/session.cpp` (data-model E-1 step 5b; FR-004): in `on_inbound_active_`, only when no validator
   runs (`!(cfg_.validate_inbound_messages && session_route_.validator)`), in Active and LogonReceived, not for 35=5: a set
   `first_empty_tag` builds an `InboundValidation` with `validate_outcome::reject`, reason 4 and the tag, and takes the
   existing `validate_failed` slow path (the resend gap deadline first, `consume_rejected_seqnum_`, never for 35=4 or
   35=A, then the shaped Reject). It sits at the validate gate's position; Phase 8a moves the BeginString check ahead of
   both. The comment of `answer_resend_request_` on an empty 7 names "108 FR-001/FR-004 supersedes 103 …" (research
   "Supersession").
-- [ ] T060 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every
+- [X] T060 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every
   binary of T057 and T057a GREEN. Comment-claim check (T058's and T059's comments). Commit `H5b`; `codegraph sync`.
-- [ ] T060a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At `H5b`: T051 to T054a GREEN and
+- [X] T060a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At `H5b`: T051 to T054a GREEN and
   every `Refusal108Precedence.Precedence_EmptyValue` instance GREEN. A Phase 5a cell RED at `H5b` goes to the orchestrator.
 
 **Checkpoint**: US1 complete: TC 14 on both session kinds; the empty value's precedence pairs witnessed.
