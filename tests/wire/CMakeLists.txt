@@ -142,7 +142,8 @@ add_executable(wire_dict_tests
   test_101_validator_reasons.cpp                                      # 101 T008 (W101-6, 7, 14)
   test_100_group_read_status.cpp                                      # 100 T015
   test_100_typed_reads.cpp                                            # 100 T016/T017
-  unknown_fields_dict_test.cpp)                                       # W1 (fixpp#688, R-W1-3)
+  unknown_fields_dict_test.cpp                                        # W1 (fixpp#688, R-W1-3)
+  test_w2_validator_group_registration.cpp)                           # W2 (fixpp#666, D-666-1)
 target_link_libraries(wire_dict_tests PRIVATE
   fixpp_wire
   fixpp_dictionary

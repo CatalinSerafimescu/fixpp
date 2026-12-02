@@ -183,3 +183,71 @@ TEST(GroupContextLookupAllocGate, RepeatedLookupsZeroAlloc) {
            "unordered_map lookup over already-built storage, [pin#3-noalloc])";
 #endif
 }
+
+// W2 (fixpp#666, D-666-1; design note .specify/665-736-group-context.md §12 item 11): the
+// validator's group walk asks table_view::wire_group_resolve at every level, so that resolver is
+// on the validate() path. Three keys on a hand-built table whose message type is longer than any
+// standard library's small-string buffer, so a resolver that built an owned group_ctx_key per call
+// would allocate here: a key group_ctx_ registers, a key only a per-occurrence record holds, and a
+// tag nothing registers. Each key has its own measured window, so a failure names the key.
+namespace {
+
+constexpr std::string_view kMsgType32 = "W2-MSGTYPE-OF-32-CHARACTERS-0001";
+
+fixpp::dict::table_view w2_resolve_table() {
+    fixpp::dict::table_view_builder b;
+    b.set_group_first_ctx(kMsgType32, {}, 700, 701)
+        .add_group_member_ctx(kMsgType32, {}, 700, 702)
+        .add_occurrence_group(
+            kMsgType32, {}, 800,
+            fixpp::dict::group_record{.delimiter = 810, .members = {810}, .required = {}});
+    return std::move(b).build();
+}
+
+// Counts the global allocations of kIterations calls of `probe` (0 under a sanitizer, which owns
+// the allocator; the mallocnesia ctest still intercepts there).
+template <class Probe>
+long allocations_of(Probe probe) {
+#if !FIXPP_SANITIZER_REPLACES_NEW
+    g_alloc_count.store(0, std::memory_order_relaxed);
+#endif
+    if (alloc_guard_start) alloc_guard_start();
+    constexpr int kIterations = 5000;
+    bool all_ok = true;
+    for (int i = 0; i < kIterations; ++i) {
+        all_ok = probe() && all_ok;
+    }
+    if (alloc_guard_end) alloc_guard_end();
+    EXPECT_TRUE(all_ok) << "the probe answered wrongly inside the alloc window";
+#if !FIXPP_SANITIZER_REPLACES_NEW
+    return g_alloc_count.load(std::memory_order_relaxed);
+#else
+    return 0;
+#endif
+}
+
+}  // namespace
+
+TEST(GroupContextLookupAllocGate, WireGroupResolveZeroAlloc) {
+    auto const tv = w2_resolve_table();
+    auto const registered = tv.wire_group_resolve(kMsgType32, {}, 700);
+    ASSERT_TRUE(registered.registered && registered.delimiter == 701)
+        << "sanity: group_ctx_ registers 700";
+    ASSERT_TRUE(tv.wire_group_resolve(kMsgType32, {}, 800).registered)
+        << "sanity: the per-occurrence record registers 800";
+    ASSERT_FALSE(tv.wire_group_resolve(kMsgType32, {}, 900).registered)
+        << "sanity: nothing registers 900";
+
+    EXPECT_EQ(allocations_of([&tv] {
+                  auto const r = tv.wire_group_resolve(kMsgType32, {}, 700);
+                  return r.registered && r.delimiter == 701;
+              }),
+              0)
+        << "wire_group_resolve on a group_ctx_ key must not allocate";
+    EXPECT_EQ(allocations_of([&tv] { return tv.wire_group_resolve(kMsgType32, {}, 800).registered; }),
+              0)
+        << "wire_group_resolve on a record-only key must not allocate";
+    EXPECT_EQ(allocations_of([&tv] { return !tv.wire_group_resolve(kMsgType32, {}, 900).registered; }),
+              0)
+        << "wire_group_resolve on an unregistered tag must not allocate";
+}
