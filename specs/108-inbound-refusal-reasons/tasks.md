@@ -1555,6 +1555,9 @@ phases read them.
   GapFill and Reset-mode vetoes; stage 1's 1, 4, 6; the BusinessMessageReject 380=3): GREEN on every BeginString and the
   FIX50SP2-over-FIXT11 case (SC-010). Re-derive the kinds from census C-1 at the head (each Reject call site's reason is
   one kind) and check the list above against it. A kind missing from the cell goes to the orchestrator.
+  S-R74 extends the cell (`pair_kinds()`): T145's missing kinds through their real routes, and one kind per frame
+  shape (373 after the shaping step, and which of 371, 372 and 58 are present) that no other kind writes. The evidence
+  maps each kind to its shape and sub-case.
 - [ ] T145a **(orchestrator)** QuickFIX C++'s answer per class-table row (spec "What fixpp does today, as one class"):
   for every row whose Authority cell names neither QuickFIX C++ nor a recorded departure, read C++'s answer for the same
   frame in PARENT `reference-engines/quickfix-cpp/src/C++/Session.cpp` at the checkout the spec cites, and record it in

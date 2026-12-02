@@ -438,20 +438,12 @@ const RejectKind kAbsent1{
     KindMode::absent_comp_id};
 // Phase 11 (tasks.md T105): a PossDup Logout whose OrigSendingTime(122), or whose SendingTime(52),
 // is not a time, on a session without a validator: stage 1's Reject 6. T020's kinds only.
-const RejectKind kPossDup122Bad6{"poss_dup_122_bad_6",
-                                 6,
-                                 122,
-                                 "5",
-                                 "Incorrect data format for value",
-                                 "Incorrect data format for value",
-                                 KindMode::poss_dup_bad_122};
-const RejectKind kPossDup52Bad6{"poss_dup_52_bad_6",
-                                6,
-                                52,
-                                "5",
-                                "Incorrect data format for value",
-                                "Incorrect data format for value",
-                                KindMode::poss_dup_bad_52};
+const RejectKind kPossDup122Bad6{
+    "poss_dup_122_bad_6",      6, 122, "5", "", "Incorrect data format for value",
+    KindMode::poss_dup_bad_122};
+const RejectKind kPossDup52Bad6{
+    "poss_dup_52_bad_6",      6, 52, "5", "", "Incorrect data format for value",
+    KindMode::poss_dup_bad_52};
 // The kinds a tree may write no reply for last (the unsupported kind, then the later phases'): their
 // reply-count ASSERT ends the loop, so every kind before them is still read.
 const RejectKind* const kKinds[] = {&kGateEnum,    &kOrder,      &kVeto99,
@@ -591,6 +583,155 @@ std::string c12_text(Shape const& want, RejectKind const& k) {
     return t;
 }
 
+// ── tasks.md T145: the pair cell's kinds beyond KindMode's, one per Reject frame shape no kind
+// above writes (which of 371, 372 and 58 the site gives, and its 373), each by its real route ──
+
+// A frame on `v` from the peer with MsgType `type`, number `n`, SendingTime `s52`, then `extra`;
+// SenderCompID(49) `sender`, TargetCompID(56) left out when `with_56` is false.
+std::vector<std::byte> pair_frame(Version const& v, std::string_view type, seqnum_t n,
+                                  std::string_view s52, std::string_view extra = {},
+                                  std::string_view sender = "TW", bool with_56 = true) {
+    std::string body = "35=" + std::string{type} + "\x01";
+    body += "34=" + std::to_string(n) + "\x01";
+    body += "49=" + std::string{sender} + "\x01";
+    body += "52=" + std::string{s52} + "\x01";
+    if (with_56) body += "56=ISLD\x01";
+    body += std::string{extra};
+    std::string full = "8=" + std::string{v.begin_string} + "\x01" +
+                       "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    full += "10=" + std::string{csbuf.data()} + "\x01";
+    std::vector<std::byte> out(full.size());
+    std::memcpy(out.data(), full.data(), full.size());
+    return out;
+}
+
+// A MsgType the outbound ceiling has no room for: the Reject is sent without RefMsgType(372)
+// (101 D7). Its size is the ceiling's, so the frame with 372 cannot fit.
+std::string const& long_type() {
+    static std::string const t(4096, 'Z');
+    return t;
+}
+
+struct PairKind {
+    std::string name;
+    int reason;             // the site's 373
+    std::uint32_t ref_tag;  // the site's 371, 0 when it names none
+    bool ref_msg_type;      // 372 written where the table declares it
+    bool site_text;         // the site gives a Text of its own
+    bool validating;
+    bool with_app;
+    std::shared_ptr<rg::GapApp> app;  // null: the Scene's own
+    std::function<std::vector<std::byte>(Version const&, rg::Scene const&, seqnum_t)> frame;
+};
+
+std::vector<PairKind> pair_kinds() {
+    using fixpp::core::error;
+    using Frame = std::function<std::vector<std::byte>(Version const&, rg::Scene const&, seqnum_t)>;
+    constexpr std::string_view kStale = "20200101-00:00:00";
+    auto const of = [](std::string type, std::string extra) -> Frame {
+        return [type, extra](Version const& v, rg::Scene const& s, seqnum_t n) {
+            return pair_frame(v, type, n, s.sending_time(), extra);
+        };
+    };
+    auto const pd = [](std::string type, std::optional<std::string> f122) -> Frame {
+        return [type, f122](Version const& v, rg::Scene const& s, seqnum_t n) {
+            return pd_frame(v, type, n, s.sending_time(), f122);
+        };
+    };
+    std::vector<PairKind> ks;
+    // The validate gate's and refuse_active_frame_'s, on a validating session.
+    auto const gate = [&ks](std::string name, int reason, std::uint32_t tag, bool rmt, Frame f) {
+        ks.push_back({std::move(name), reason, tag, rmt, true, true, true, nullptr, std::move(f)});
+    };
+    gate("gate_undefined_tag_0", 0, 9999, true, of("0", "9999=X\x01"));
+    gate("gate_required_missing_1", 1, 112, true, of("1", ""));
+    gate("gate_tag_not_for_type_2", 2, 7, true, of("0", "7=1\x01"));
+    gate("gate_msg_type_11", 11, 0, true, of("ZZ", ""));
+    gate("gate_empty_msg_type_11", 11, 0, false, of("", ""));
+    gate("refuse_repeat_13", 13, 35, true,
+         of("0",
+            "35=1\x01"
+            "112=TR\x01"));
+    gate("refuse_repeat_13_long_type", 13, 35, false,
+         of(long_type(),
+            "35=1\x01"
+            "112=TR\x01"));
+    gate("refuse_order_14_long_type", 14, 35, false,
+         of(long_type(),
+            "112=TR\x01"
+            "35=1\x01"));
+    // Guard (3)'s: the Reject, then the ending's Logout.
+    ks.push_back({"sending_time_10", 10, 52, true, false, true, true, nullptr,
+                  [kStale](Version const& v, rg::Scene const&, seqnum_t n) {
+                      return pair_frame(v, "0", n, kStale);
+                  }});
+    // A fromAdmin veto with each error the reason map names.
+    struct Mapped {
+        error e;
+        int reason;
+    };
+    for (Mapped const m :
+         {Mapped{error::wire_invalid_tag_number, 0}, Mapped{error::wire_required_field_missing, 1},
+          Mapped{error::wire_unexpected_tag, 2}, Mapped{error::wire_field_value_empty, 4},
+          Mapped{error::wire_field_value_out_of_range, 5},
+          Mapped{error::wire_invalid_field_format, 6}, Mapped{error::wire_invalid_msg_type, 11},
+          Mapped{error::wire_header_out_of_order, 14}}) {
+        ks.push_back({"veto_mapped_" + std::to_string(m.reason), m.reason, 0, true, false, true,
+                      true, std::make_shared<VetoApp>("1", m.e), of("1", "112=TR\x01")});
+    }
+    // The Reset-mode SequenceReset: vetoed, and with a NewSeqNo below NextNumIn.
+    ks.push_back({"veto_reset_99", 99, 0, true, false, true, true,
+                  std::make_shared<VetoApp>("4", error::app_do_not_send), of("4", "36=99\x01")});
+    ks.push_back(
+        {"reset_backward_5", 5, 36, true, false, true, true, nullptr, of("4", "36=1\x01")});
+    // On a session without a validator.
+    auto const nv = [&ks](std::string name, int reason, std::uint32_t tag, bool rmt, bool text,
+                          Frame f, bool with_app = true) {
+        ks.push_back(
+            {std::move(name), reason, tag, rmt, text, false, with_app, nullptr, std::move(f)});
+    };
+    // Stage 1 writes no Text of its own. An empty value reaches it on a Logout only: step 5b
+    // answers any other MsgType's, so its 4 has no long-type form.
+    nv("poss_dup_122_absent_1", 1, 122, true, false, pd("5", std::nullopt));
+    nv("poss_dup_122_absent_1_long_type", 1, 122, false, false, pd(long_type(), std::nullopt));
+    nv("poss_dup_122_empty_4", 4, 122, true, false, pd("5", std::string{}));
+    nv("poss_dup_122_bad_6_long_type", 6, 122, false, false,
+       pd(long_type(), std::string{"NOT-A-TIME"}));
+    nv("poss_dup_52_absent_1", 1, 52, true, false,
+       [](Version const& v, rg::Scene const& s, seqnum_t n) {
+           return pd_frame(v, "5", n, std::nullopt, s.sending_time());
+       });
+    nv("poss_dup_52_empty_4", 4, 52, true, false,
+       [](Version const& v, rg::Scene const& s, seqnum_t n) {
+           return pd_frame(v, "5", n, std::string{}, s.sending_time());
+       });
+    nv("empty_msg_type_4", 4, 35, false, true, of("", ""));
+    nv("malformed_tag_0", 0, 0, true, true, of("0", "abc=1\x01"));
+    nv("malformed_tag_0_long_type", 0, 0, false, true, of(long_type(), "abc=1\x01"));
+    nv("length_data_5_long_type", 5, 95, false, true,
+       of(long_type(),
+          "95=\x01"
+          "96=abc\x01"));
+    nv("absent_comp_id_1_long_type", 1, 56, false, true,
+       [](Version const& v, rg::Scene const& s, seqnum_t n) {
+           return pair_frame(v, long_type(), n, s.sending_time(), {}, "TW", /*with_56=*/false);
+       });
+    nv("comp_id_9_long_type", 9, 49, false, true,
+       [](Version const& v, rg::Scene const& s, seqnum_t n) {
+           return pair_frame(v, long_type(), n, s.sending_time(), {}, "XX");
+       });
+    nv("sending_time_10_long_type", 10, 52, false, false,
+       [kStale](Version const& v, rg::Scene const&, seqnum_t n) {
+           return pair_frame(v, long_type(), n, kStale);
+       });
+    nv("undefined_11_long_type", 11, 0, false, false, of(long_type(), ""), /*with_app=*/false);
+    return ks;
+}
+
 class Refusal108 : public ::testing::TestWithParam<Version> {};
 
 }  // namespace
@@ -642,7 +783,8 @@ TEST_P(Refusal108, RejectShape_ByBeginString) {
 // fixpp session writes, with Phase 3's kinds (T031, T034). Each reply is fed to the receiving
 // session's validator for its MsgType, the one its gate (validate_inbound_) uses, through
 // session_test_access::validate_inbound_reason. Each kind must have produced its reply, so an
-// empty list cannot pass.
+// empty list cannot pass. pair_kinds() adds a kind per frame shape kKinds' do not write. Each
+// Reject is held to the shape its kind names, so a misrouted frame cannot stand for its kind.
 TEST_P(Refusal108, FixppPair_NoRejectOfOwnReject) {
     Version const& v = GetParam();
     auto peer = version_scene(v, [](fixpp::session::SessionConfig& c) {
@@ -674,6 +816,29 @@ TEST_P(Refusal108, FixppPair_NoRejectOfOwnReject) {
     kinds.push_back(&kAbsent1);
     kinds.push_back(&kPossDup122Bad6);
     kinds.push_back(&kPossDup52Bad6);
+    auto const peer_accepts = [&peer](std::string const& rj) {
+        auto const verdict = session_test_access::validate_inbound_reason(
+            *peer->session, std::as_bytes(std::span{rj.data(), rj.size()}),
+            fixpp::session::detail::FrameHeader{});
+        EXPECT_EQ(verdict.first, -1)
+            << "the receiving gate refused the reply: reason " << verdict.first << ", RefTagID "
+            << verdict.second << ": " << rj;
+    };
+    // The Reject has the shape its kind names (C-1.3, C-1.2), so the kind's own route wrote it.
+    auto const has_shape = [&v](std::string const& rj, int reason, std::uint32_t ref_tag,
+                                bool ref_msg_type, bool site_text) {
+        Shape const want = c13_shape(v, reason);
+        EXPECT_TRUE(has_field(rj, 45)) << rj;
+        EXPECT_EQ(rg::field(rj, 371),
+                  want.ref_tag && ref_tag > 0 ? std::to_string(ref_tag) : std::string{})
+            << "RefTagID(371): " << rj;
+        EXPECT_EQ(has_field(rj, 372), want.ref_msg_type && ref_msg_type)
+            << "RefMsgType(372)'s presence: " << rj;
+        EXPECT_EQ(rg::field(rj, 373), want.reason ? std::to_string(reason) : std::string{})
+            << "SessionRejectReason(373): " << rj;
+        EXPECT_EQ(has_field(rj, 58), site_text || !want.ref_tag || !want.reason)
+            << "Text(58)'s presence: " << rj;
+    };
     for (RejectKind const* k : kinds) {
         SCOPED_TRACE(std::string{v.label} + " " + k->name);
         auto s = kind_scene(*k, v);
@@ -683,13 +848,29 @@ TEST_P(Refusal108, FixppPair_NoRejectOfOwnReject) {
         (void)s->feed(kind_frame(*k, v, *s, s->next_in()));
         auto const replies = s->of_type(reply_type(*k, v), mark);
         ASSERT_EQ(replies.size(), 1U) << "the kind wrote no reply: " << s->written(mark);
-        std::string const& rj = replies.front();
-        auto const verdict = session_test_access::validate_inbound_reason(
-            *peer->session, std::as_bytes(std::span{rj.data(), rj.size()}),
-            fixpp::session::detail::FrameHeader{});
-        EXPECT_EQ(verdict.first, -1)
-            << "the receiving gate refused the reply: reason " << verdict.first << ", RefTagID "
-            << verdict.second << ": " << rj;
+        if (reply_type(*k, v) == "3") {
+            has_shape(replies.front(), k->reason, k->ref_tag, /*ref_msg_type=*/true,
+                      *k->site_text != '\0');
+        }
+        peer_accepts(replies.front());
+    }
+    for (PairKind const& k : pair_kinds()) {
+        SCOPED_TRACE(std::string{v.label} + " " + k.name);
+        rg::Options opt{.validate = true};
+        if (k.app) opt.app = k.app;
+        auto s = version_scene(
+            v,
+            [&k](fixpp::session::SessionConfig& c) { c.validate_inbound_messages = k.validating; },
+            opt, k.with_app);
+        ASSERT_TRUE(version_active(*s, v))
+            << "setup: the session did not reach Active: " << s->written();
+        auto const mark = s->sent.size();
+        (void)s->feed(k.frame(v, *s, s->next_in()));
+        auto const replies = s->of_type("3", mark);
+        EXPECT_EQ(replies.size(), 1U) << "the kind wrote " << replies.size() << " Rejects";
+        if (replies.size() != 1U) continue;
+        has_shape(replies.front(), k.reason, k.ref_tag, k.ref_msg_type, k.site_text);
+        peer_accepts(replies.front());
     }
 }
 
