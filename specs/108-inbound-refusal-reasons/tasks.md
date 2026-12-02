@@ -771,28 +771,28 @@ unchanged, Active.
 
 ### RED cells (write first)
 
-- [ ] T070 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (User Story 4 scenarios 1 and 2):
+- [X] T070 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (User Story 4 scenarios 1 and 2):
   `Refusal108.GapFill_FromAdminOnce` (accepted: `fromAdmin` once, NextNumIn becomes NewSeqNo, as today) and
   `Refusal108.GapFillVeto_NewSeqNoNotApplied` (Reject 45=N, 372=4, the mapped reason; NextNumIn N + 1 persisted; AwaitingResend
   unchanged; Active). Add the GapFill veto Reject to T020's kinds. **RED-first** (base: no `fromAdmin`).
-- [ ] T071 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 20 pin, unmodified: `InboundSequenceResetTest.NewSeqNoBelowExpectedRejects`
+- [X] T071 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 20 pin, unmodified: `InboundSequenceResetTest.NewSeqNoBelowExpectedRejects`
   (`tests/session/test_inbound_sequence_reset.cpp`).
-- [ ] T072 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C6`). Read T070 and T071 on `$B`; record.
+- [X] T072 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C6`). Read T070 and T071 on `$B`; record.
 
 ### Re-pins (before the code)
 
-- [ ] T073 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "row 21" sub-list found (known positive
+- [X] T073 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The cells T012's "row 21" sub-list found (known positive
   `tests/session/unparseable_frame_disposition_test.cpp`, "GapFill fromAdmin (sequence check off)"), each with its binary
   and filter.
 
 ### Implementation
 
-- [ ] T074 [US4] `src/session/session.cpp`: in `on_inbound_active_gap_fill_`, after the +1 persist, with sequence
+- [X] T074 [US4] `src/session/session.cpp`: in `on_inbound_active_gap_fill_`, after the +1 persist, with sequence
   validation on and an Application registered: `fromAdmin` (parse failure and throw as E-7); a veto writes the Reject
   (372=4, the mapped reason) and returns, NewSeqNo not applied and the resend state untouched; accepted:
   `apply_inbound_sequence_reset` as today. A departure from C++ (which leaves NextNumIn at the vetoed number) is recorded
   by Phase 16.
-- [ ] T075 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and T073's binaries GREEN. Commit `H7`; `codegraph sync`.
+- [X] T075 [US4] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and T073's binaries GREEN. Commit `H7`; `codegraph sync`.
 
 ---
 
