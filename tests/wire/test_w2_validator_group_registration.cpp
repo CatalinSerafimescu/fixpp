@@ -32,6 +32,7 @@
 #include <fixpp/wire/validator.hpp>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <memory_resource>
 #include <optional>
@@ -690,6 +691,177 @@ TEST(W2ValidatorGroupRegistration, Item9_RootScalarMethodDeclaresTheTag_Accepted
                   "58=t\x01")
                   .first,
               kPass);
+}
+
+// ── §5.5 items 8 and 10: D-666-2's two base-verdict steps (FIXT) ─────────────────────────────────
+// Each fixture is a copy of a shipped dictionary's text with elements inserted before a closing
+// tag.
+std::string shipped_text(char const* file) {
+    std::ifstream in{std::filesystem::path{FIXPP_DICT_DATA_DIR} / file, std::ios::binary};
+    return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+}
+std::string insert_before(std::string text, std::string_view closing, std::string const& what) {
+    auto const at = text.find(closing);
+    EXPECT_NE(at, std::string::npos) << "fixture: no " << closing;
+    if (at != std::string::npos) {
+        text.insert(at, what);
+    }
+    return text;
+}
+std::string insert_after(std::string text, std::string_view opening, std::string const& what) {
+    auto const at = text.find(opening);
+    EXPECT_NE(at, std::string::npos) << "fixture: no " << opening;
+    if (at != std::string::npos) {
+        text.insert(at + opening.size(), what);
+    }
+    return text;
+}
+
+// The verdict of 'snippet' after 35 on 'v', with 'envelope' when non-null.
+Verdict fixt_frame(dictionary_driven_validator const& v, dd::table_view const* envelope,
+                   std::string_view mt,
+                   std::vector<std::pair<std::uint16_t, std::string>> const& snippet) {
+    std::vector<std::pair<std::uint16_t, std::string>> fields{{35, std::string{mt}}};
+    fields.insert(fields.end(), snippet.begin(), snippet.end());
+    fields.emplace_back(58, "t");
+    return validate_fields(v, envelope, "FIXT.1.1", fields);
+}
+
+// §5.5 item 8: a copy of FIX50SP2.xml (whose fields declare 627-630) in which message ZW2A
+// references the hop group (627 NoHops {628, 629, 630}); message ZW2B declares Text only. MsgType's
+// domain gains the two message types.
+std::string const& item8_xml() {
+    static std::string const xml = insert_after(
+        insert_before(shipped_text("FIX50SP2.xml"), "</messages>",
+                      "<message name='W2HopsA' msgtype='ZW2A' msgcat='app'>"
+                      "<group name='NoHops' required='N'><field name='HopCompID' required='N' />"
+                      "<field name='HopSendingTime' required='N' />"
+                      "<field name='HopRefID' required='N' /></group></message>"
+                      "<message name='W2HopsB' msgtype='ZW2B' msgcat='app'>"
+                      "<field name='Text' required='N' /></message>"),
+        "<field number='35' name='MsgType' type='STRING'>",
+        "<value enum='ZW2A' description='W2_HOPS_A' />"
+        "<value enum='ZW2B' description='W2_HOPS_B' />");
+    return xml;
+}
+void run_item8(dd::table_view const& tv, char const* form) {
+    ASSERT_TRUE(dd::table_view_test_access::ctx_key_bit(tv, 627))
+        << form << ": premise: ZW2A's capture gives 627 a context key";
+    ASSERT_FALSE(tv.wire_group_resolve("ZW2B", {}, 627).registered)
+        << form << ": premise: the resolver does not register 627 at ZW2B's root";
+    dictionary_driven_validator const v{tv};
+    EXPECT_EQ(fixt_frame(v, nullptr, "ZW2B", {{627, "1"}, {628, "x"}}), kPass)
+        << form << ": the hop group consumed as a group";
+    EXPECT_EQ(fixt_frame(v, nullptr, "ZW2B", {{627, "2"}, {628, "x"}}),
+              (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 628}))
+        << form << ": the count, read by the group walk";
+}
+TEST(W2ValidatorGroupRegistration, Item8_FixtNoHopsAtAnUnregisteredRoot_RouteForm) {
+    auto const d = dd::XmlLoader{}.load_from_string(item8_xml(), shipped_resource());
+    run_item8(d.as_table_view(dd::fixt_framing), "as_table_view(fixt_framing)");
+}
+TEST(W2ValidatorGroupRegistration, Item8_FixtNoHopsAtAnUnregisteredRoot_PlainForm) {
+    auto const d = dd::XmlLoader{}.load_from_string(item8_xml(), shipped_resource());
+    run_item8(d.as_table_view(), "as_table_view()");
+}
+
+// §5.5 item 10: a copy of FIXT11.xml whose header declares the group NoH (9001; delimiter H1 9002;
+// nested NoK 9003, delimiter K1 9004) and the scalar S9 (9005, a string); a copy of FIX50SP2.xml
+// whose message ZW2X nests NoH in its group NoX (9010) and uses 9005 as the count tag of a nested
+// group (delimiter S1 9006). ZW2Y declares none of the three; ZW2Z declares 9005 at its root.
+// MsgType's domain gains the three message types.
+struct Item10 {
+    dd::Dictionary session;
+    dd::Dictionary app;
+};
+Item10 const& item10() {
+    static Item10 const fx = [] {
+        std::string const noh =
+            "<group name='NoH' required='N'><field name='H1' required='N' />"
+            "<group name='NoK' required='N'><field name='K1' required='N' /></group></group>";
+        std::string const session =
+            insert_before(insert_after(shipped_text("FIXT11.xml"), "<header>",
+                                       noh + "<field name='S9' required='N' />"),
+                          "</fields>",
+                          "<field number='9001' name='NoH' type='NUMINGROUP' />"
+                          "<field number='9002' name='H1' type='STRING' />"
+                          "<field number='9003' name='NoK' type='NUMINGROUP' />"
+                          "<field number='9004' name='K1' type='STRING' />"
+                          "<field number='9005' name='S9' type='STRING' />");
+        std::string const app = insert_after(
+            insert_before(
+                insert_before(
+                    shipped_text("FIX50SP2.xml"), "</messages>",
+                    "<message name='W2EnvX' msgtype='ZW2X' msgcat='app'>"
+                    "<group name='NoX' required='N'><field name='X1' required='N' />" +
+                        noh +
+                        "<group name='S9' required='N'><field name='S1' required='N' />"
+                        "</group></group></message>"
+                        "<message name='W2EnvY' msgtype='ZW2Y' msgcat='app'>"
+                        "<field name='Text' required='N' /></message>"
+                        "<message name='W2EnvZ' msgtype='ZW2Z' msgcat='app'>"
+                        "<field name='S9' required='N' /><field name='Text' required='N' />"
+                        "</message>"),
+                "</fields>",
+                "<field number='9001' name='NoH' type='NUMINGROUP' />"
+                "<field number='9002' name='H1' type='STRING' />"
+                "<field number='9003' name='NoK' type='NUMINGROUP' />"
+                "<field number='9004' name='K1' type='STRING' />"
+                "<field number='9005' name='S9' type='NUMINGROUP' />"
+                "<field number='9006' name='S1' type='STRING' />"
+                "<field number='9010' name='NoX' type='NUMINGROUP' />"
+                "<field number='9011' name='X1' type='STRING' />"),
+            "<field number='35' name='MsgType' type='STRING'>",
+            "<value enum='ZW2X' description='W2_ENV_X' />"
+            "<value enum='ZW2Y' description='W2_ENV_Y' />"
+            "<value enum='ZW2Z' description='W2_ENV_Z' />");
+        return Item10{.session = dd::XmlLoader{}.load_from_string(session, shipped_resource()),
+                      .app = dd::XmlLoader{}.load_from_string(app, shipped_resource())};
+    }();
+    return fx;
+}
+TEST(W2ValidatorGroupRegistration, Item10_FixtEnvelopeHeaderTagsKeepTheBaseVerdict) {
+    auto const& fx = item10();
+    auto const session_table = fx.session.as_table_view();
+    auto const tv = fx.app.as_table_view(dd::fixt_framing, dd::header_length_pairs(fx.session));
+    // Premises.
+    for (std::uint16_t const t : {9001, 9002, 9003, 9004, 9005}) {
+        ASSERT_TRUE(session_table.is_header_tag(t)) << "premise: the session header declares " << t;
+        ASSERT_FALSE(t == 35 || t == 1128 || t == 1129 || t == 1156)
+            << "premise: not route-answered";
+    }
+    std::vector<std::uint16_t> const under_h{9001};
+    for (std::uint16_t const t : {9001, 9003, 9005}) {
+        ASSERT_TRUE(dd::table_view_test_access::ctx_key_bit(tv, t)) << "premise: ctx_key_bit " << t;
+    }
+    ASSERT_FALSE(tv.wire_group_resolve("ZW2Y", {}, 9001).registered);
+    ASSERT_FALSE(tv.wire_group_resolve("ZW2Y", {}, 9005).registered);
+    ASSERT_NE(tv.group_first_field("ZW2Y", {}, 9001), 0) << "premise: the base gate walks h";
+    ASSERT_NE(tv.group_first_field("ZW2Y", {}, 9005), 0) << "premise: the base gate walks s";
+    ASSERT_FALSE(tv.wire_group_resolve("ZW2Y", under_h, 9003).registered);
+    ASSERT_NE(tv.group_first_field("ZW2Y", under_h, 9003), 0) << "premise: the base walks k";
+    ASSERT_FALSE(tv.wire_group_resolve("ZW2Z", {}, 9005).registered);
+    ASSERT_NE(tv.group_first_field("ZW2Z", {}, 9005), 0);
+    ASSERT_EQ(tv.group_first_field("ZW2Y", {}, 9005), 9006) << "premise: s's bare delimiter";
+
+    dictionary_driven_validator const v{tv};
+    auto const missing = [](std::uint16_t ref) {
+        return Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = ref};
+    };
+    EXPECT_EQ(fixt_frame(v, &session_table, "ZW2Y", {{9001, "1"}, {9002, "a"}}), kPass) << "(i)";
+    EXPECT_EQ(
+        fixt_frame(v, &session_table, "ZW2Y", {{9001, "1"}, {9002, "a"}, {9003, "1"}, {9004, "b"}}),
+        kPass)
+        << "(ii)";
+    EXPECT_EQ(
+        fixt_frame(v, &session_table, "ZW2Y", {{9001, "1"}, {9002, "a"}, {9003, "2"}, {9004, "b"}}),
+        missing(9004))
+        << "(iii): the nested count, read by the base walk";
+    EXPECT_EQ(fixt_frame(v, &session_table, "ZW2Y", {{9005, "abc"}}), kPass) << "(iv) non-numeric";
+    EXPECT_EQ(fixt_frame(v, &session_table, "ZW2Y", {{9005, "0"}}), kPass) << "(iv) 0";
+    EXPECT_EQ(fixt_frame(v, &session_table, "ZW2Y", {{9005, "2"}}), missing(9006)) << "(v)";
+    EXPECT_EQ(fixt_frame(v, &session_table, "ZW2Z", {{9005, "2"}}), missing(9006))
+        << "(vi): the base walk answers before the root-scalar step";
 }
 
 // ── §5.5 item 5: the agreement sweep ─────────────────────────────────────────────────────────────
