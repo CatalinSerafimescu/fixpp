@@ -2478,6 +2478,16 @@ private:
                 ending_wait_.from_active()) ||
                fsm_state_ == fsm_state::LogoutSent || logout_in_flight_;
     }
+    // 108 (B106; data-model E-15, contract C-3.7): the session has recorded Disconnected. A
+    // terminal close() records it with no suspension after its commit of closing, so a 108 write
+    // site that resumes after a suspension of its own reads this alongside
+    // own_logout_on_the_wire_(), before its number is assigned: holding, it writes nothing further
+    // and owes nothing. The shared leaves do not read it: they also serve writers outside 108 and
+    // 107's owed-claim Rejects, written after Disconnected by design. Re-derive the readers with
+    // `git grep -n 'disconnected_recorded_()' -- src`.
+    [[nodiscard]] bool disconnected_recorded_() const noexcept {
+        return fsm_state_ == fsm_state::Disconnected;
+    }
     // The peer's Logout during a wait armed after Active (research D2 item 3): at NextNumIn the
     // in-sequence route (check_inbound, then on_inbound_active_logout_), off NextNumIn its own.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> on_inbound_ending_response_(

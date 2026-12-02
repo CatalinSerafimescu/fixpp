@@ -935,11 +935,12 @@ TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
 // is in flight before the pump has taken the ending's latch and closed the connection; the cell
 // reads that the connection was still open there, and that the role loop still had it published
 // when the stop's body began. A stimulus that ends no session at the frame never calls onLogout,
-// and the cell then fails on "the stop never began". S-R56 (3): the reading is deterministic because
-// the stop's coroutine begins inside onLogout, inside the frame, before the pump can exit and the
-// role loop unpublish: co_spawn on the io_context's executor dispatches, and onLogout runs inside
-// that io_context's run. The cell asserts that it began there (body_inside_hook), and asserts the
-// reading with ASSERT after the rig's stop, so it fails and never skips.
+// and the cell then fails on "the stop never began". 108 tasks.md T096b: the reading is
+// deterministic because the stop's coroutine begins inside onLogout, inside the frame, before the
+// pump can exit and the role loop unpublish: co_spawn on the io_context's executor dispatches, and
+// onLogout runs inside that io_context's run. The cell asserts that it began there
+// (body_inside_hook), and asserts the reading with ASSERT after the rig's stop, so it fails and
+// never skips.
 TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
     struct StopRun {
         int began = 0;

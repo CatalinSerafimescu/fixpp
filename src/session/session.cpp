@@ -8081,8 +8081,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
     // mark's number, finds nothing to acknowledge; the claim's owed outcome is recorded here and
     // rides with the identity Logout, which is handed the claim (send_ending_logout_'s `taken`).
     // Under reset_on_logout an unvetoed moved claim's reset is a receipt this frame holds pending
-    // from here to the reset point, so a close() begun meanwhile waits for it (B-104-2). The exit
-    // rule: an exit before the Logout drops the record, and the receipt's owner releases it.
+    // from here to the reset point, so a close() begun meanwhile waits for it (B-104-2), except a
+    // terminal close() begun before the identity Logout has its MsgSeqNum (contract C-4.3: the
+    // Disconnected reads below). The exit rule: an exit before the Logout drops the record, and
+    // the receipt's owner releases it.
     auto const claim = claim_peer_logout_none_();
     record_owed_claim_(claim);
     std::optional<pending_receipt_owner> receipt_owner;
@@ -8125,9 +8127,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
     // Step 1b (contract C-4.3): the persist above is this arm's own suspension; once fixpp's own
     // Logout is on the wire or about to be, the arm writes nothing further (C-3.7: no Reject or
     // Logout is numbered after the Logout owner is taken). This is also step 2's read, the last
-    // statement before the Reject leaf's call. The exit rule: the claim's record is dropped unless
-    // the Logout in flight takes it, and the receipt's owner releases it.
-    if (own_logout_on_the_wire_()) {
+    // statement before the Reject leaf's call. Nor once the session has recorded Disconnected (a
+    // terminal close() begun during the persist; contract C-4.3); nothing is then owed. The exit
+    // rule: the claim's record is dropped unless the Logout in flight takes it, and the receipt's
+    // owner releases it.
+    if (own_logout_on_the_wire_() || disconnected_recorded_()) {
         drop_owed_claim_unless_in_flight_();
         co_return fixpp::core::expected_t<void>{};
     }
@@ -8172,8 +8176,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
                           ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                           : SendingTimeStamp{};
     // Step 3's read, the last statement before send_ending_logout_ (after Reject 9's write, the
-    // arm's second suspension, for a CompID), with step 1b's rule.
-    if (own_logout_on_the_wire_()) {
+    // arm's second suspension, for a CompID), with step 1b's rule, its Disconnected read included.
+    if (own_logout_on_the_wire_() || disconnected_recorded_()) {
         drop_owed_claim_unless_in_flight_();
         co_return fixpp::core::expected_t<void>{};
     }

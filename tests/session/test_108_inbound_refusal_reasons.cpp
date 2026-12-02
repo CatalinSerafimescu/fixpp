@@ -3578,12 +3578,12 @@ TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
         << "the store when close() returned";
 }
 
-// S-R56 (contract C-4.3): reset_on_logout on, an unvetoed mark pending, a Heartbeat at N whose
-// SenderCompID(49) is XX; the identity arm's advance persist is held. TerminalClose [RED-first]:
-// close(terminal) is begun during the hold, so the session is Disconnected when the arm resumes:
-// nothing is written after the release, no outbound number is assigned, no reset is owed, and
-// close() returns. NoClose [control]: the same window with no close, Reject 9 then the Logout,
-// and the claim's reset, so "nothing written" cannot pass by the arm not running.
+// tasks.md T096a (contract C-4.3): reset_on_logout on, an unvetoed mark pending, a Heartbeat at N
+// whose SenderCompID(49) is XX; the identity arm's advance persist is held. TerminalClose
+// [RED-first]: close(terminal) is begun during the hold, so the session is Disconnected when the
+// arm resumes: nothing is written after the release, no outbound number is assigned, no reset is
+// owed, and close() returns. NoClose [control]: the same window with no close, Reject 9 then the
+// Logout, and the claim's reset, so "nothing written" cannot pass by the arm not running.
 namespace {
 enum class PersistWindowClose : std::uint8_t { terminal, none };
 std::string persist_window_name(::testing::TestParamInfo<PersistWindowClose> const& i) {
@@ -3613,8 +3613,8 @@ TEST_P(Refusal108TerminalCloseInPersist, Identity_TerminalCloseDuringAdvancePers
     std::size_t const written_while_held = s.sent.size() - mark;
     fsm_state const state_while_held = s.state();
     r.ctl.released = true;
-    bool const close_returned = mode == PersistWindowClose::none ||
-                                r.close_returned_within(t104::kReleaseBudget);
+    bool const close_returned =
+        mode == PersistWindowClose::none || r.close_returned_within(t104::kReleaseBudget);
     bool const done = s.pump_until([&] { return rg::Scene::ready(fut); }, t104::kReleaseBudget);
     auto const after = r.store_numbers(t104::store_kind::hooked);
     EXPECT_TRUE(held) << "the identity advance's persist was not held";
@@ -3628,7 +3628,8 @@ TEST_P(Refusal108TerminalCloseInPersist, Identity_TerminalCloseDuringAdvancePers
         EXPECT_TRUE(close_returned) << "close() did not return after the release";
         EXPECT_EQ(s.sent.size(), mark) << "written after the terminal close: " << s.written(mark);
         ASSERT_TRUE(after.has_value()) << "the store's numbers after the release";
-        EXPECT_EQ(after->out, before->out) << "an outbound number assigned after the terminal close";
+        EXPECT_EQ(after->out, before->out)
+            << "an outbound number assigned after the terminal close";
         EXPECT_EQ(after->in, n + 1) << "the store's NextNumIn: the arm's advance stands";
         EXPECT_TRUE(r.reset_tos().empty()) << "a reset after the terminal close";
     } else {
