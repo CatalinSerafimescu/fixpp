@@ -407,7 +407,12 @@ read before its leaf's call also test whether the session has recorded Disconnec
 terminal `close()` records it with no suspension after its commit of closing, so a site that resumes after one writes
 nothing and owes nothing (the owed record dropped, the receipt released). The leaves do not test it: they also serve
 writers outside 108 (B51's class) and 107's owed-claim Rejects, which `close(graceful)` and the reply Logout's writer
-write after Disconnected by design.
+write after Disconnected by design. One site does not read it (S-R60 (7)): the Reset-mode veto
+(`on_inbound_active_sequence_reset_`), where nothing yields the strand between the frame's entry in Active and the
+Reject's `assign_outbound` (`fromAdmin` runs synchronously and the arm persists nothing before it), so no cell could reach
+it; it reads FR-025's predicate, which can hold at its entry. A suspension added there before the Reject brings the read
+back. Re-derive: read `on_inbound_active_` from its entry to its call of the arm, then the arm to its leaf's call, for a
+`co_await` that can suspend.
 
 **Why no read follows the leaf's own suspensions.** Between that last read and the leaf's `assign_outbound` nothing
 yields the strand: the leaf stamps, peeks and builds synchronously, the split macros' awaits

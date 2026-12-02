@@ -288,7 +288,10 @@ non-validating instances).
 - **M-56** (S-R56) S-R56's read removed from the identity arm's reads after its persist (`own_logout_on_the_wire_()` kept)
   → `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing/TerminalClose` (Reject 9
   written after `close()`'s Disconnected); one arm per Phase 12 site (tasks.md T096d), each RED at that site's
-  terminal-close instance.
+  terminal-close instance. Expected survivor (S-R59 (3)): the `disconnected_recorded_()` half of Guard (3)'s read after
+  Reject 10's write. What follows that read writes nothing once Disconnected is recorded: the Logout leaf returns on the
+  state, its helper records Disconnected only when it is not recorded, and a claim it records is not actionable without a
+  numbered Logout.
 - **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
   application session dictionary (FIX50SP2) and FIXT11 as the transport.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the

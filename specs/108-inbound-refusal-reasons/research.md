@@ -610,6 +610,9 @@ checkouts the spec cites. Re-read the source before relying on a line here.
   7=1 without a validator.
 - `on_inbound_active_`'s "T056 (US5) guard-precedence ordering" comment, whose order lists the CompID/BeginString gate
   before SendingTime: superseded by D7's order (S-R8, FR-012).
+- 107's plan row D14 (iii), "the 105 W-8 absorb cells on the R-2 wait" as pins, for
+  `LogoutWait105.Absorbed_SecondSendingTimeReject_ThenAppMessageAndPeerLogout` only: FR-025 and spec D-23 withhold the second
+  refusal's Reject 10 (S-R59 (1)); `B-108-1` names it.
 - Guard (3)'s comment "No-reject-loop guard: Reject(35=3) and Logout(35=5) are exempt per I-5": 35=5 only (FR-009).
 - Each superseding code comment names "108" and the decision id here; no `.specify/` design note is superseded.
 

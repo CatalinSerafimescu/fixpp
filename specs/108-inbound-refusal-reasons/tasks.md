@@ -1264,12 +1264,28 @@ ending (D-23). The windows are Phase 12a's.
   52 on a Heartbeat (base: Reject 10 written), which also asserts, before the window's store is released, no
   Disconnected at the frame (D-23) and runs in LogonReceived with `close()`'s Logout in flight too (base in (b3): Reject
   10, then `send_ending_logout_` records Disconnected at the frame; teeth M-42) — **RED-first**; an inbound Reject's
-  SendingTime failure (base: 35=3 exempt) — **control** (teeth M-25).
+  SendingTime failure (base: 35=3 exempt) — **control** (teeth M-25). S-R59 (2): `Stale52_CloseDuringRejectStore`,
+  Reject 10 numbered and its store call held, `close(graceful)`'s Logout store call held behind it, both released in
+  order: the Reject, then the Logout, and the site's ending not called (base: Disconnected at the frame) — **RED-first**.
 - [X] T117 [US2] Same TEST_P, the Guard (3) rows: W2 (`…/StaleSendingTimeWrongCompId`, in (b3) also LogonReceived), W11
   (`…/InboundRejectStale52MsgSeqNumZero`), W12 (`…/InboundRejectStale52PossDupArmD`), W13 (`…/InboundRejectStale52TooLow`),
   W14 (`…/InboundRejectStale52GapDeadline`, a 10e1 and a 10c1d instance, S-R45). Kinds as T116 (teeth M-42).
 - [X] T120a [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C11b`). Read T113 and T117 on
   `$B`; record each sub-case and row with its window, timing, kind and base reading.
+
+### Re-pins (before the code)
+
+- [ ] T122r [US2] The cells T122 moves (S-R59 (1), S-R60 (1) to (4)), committed before T122's code and read at H12a's:
+  - `tests/session/test_105_logout_wait.cpp`, `LogoutWait105.Absorbed_SecondSendingTimeReject_ThenAppMessageAndPeerLogout`
+    (both roles): the second refusal writes no Reject (was 1); 107's plan row D14 (iii) is superseded for this cell.
+  - `tests/session/test_103_too_high_logout_state.cpp`, `Lo2.Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s/{Initiator,Acceptor}SendingTimeFatal`:
+    no Reject, LogoutSent, `close()` waiting; the peer's confirming Logout ends it, before `close()`'s own grace
+    (`logout_disconnect_timeout_ms`) can expire.
+  - `tests/session/test_104_reset_on_logout.cpp`, `ResetOnLogout104.InFlightSendingTimeRejectAcrossBound_OneDisconnected_SendingTime_RolOff`:
+    the reach pin is the held persist and the Disconnected recorded in the hold; toAdmin saw no Reject. Its RolOn
+    sibling, and the step its mutant restores (104's T061-W-st3), are re-targeted to
+    `ResetOnLogout104.InFlightSendingTimeEndingLogoutAcrossClose_OneDisconnected_{RolOn,RolOff}` (the ending Logout's store
+    call held, `close(terminal)` recording Disconnected there): both old SendingTime arms survive that mutant with T122.
 
 ### Implementation
 
@@ -1292,7 +1308,8 @@ are Phase 12a's.
 
 - [ ] T112a [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P, the veto and unsupported
   sub-cases: the admin veto of a TestRequest and the Reset-mode veto (base: Reject 3 written); the unsupported MsgType,
-  undefined and defined (base: Reject 3 written) — **RED-first**.
+  undefined and defined, and row 24b's 35=A with no Application (S-R60 (7)) (base: Reject 3 written) — **RED-first**.
+  The Reset-mode veto has no terminal-close instance: no suspension precedes its Reject.
 - [ ] T113a [US2] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P: an inbound Reject's veto
   (base: 35=3 exempt, no `fromAdmin`) — **control** (teeth M-25).
 - [ ] T115 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp`, the same TEST_P: the GapFill veto (base: no
@@ -1304,8 +1321,8 @@ are Phase 12a's.
 
 - [ ] T123 [US1] `src/session/session.cpp`: the veto sites — `on_inbound_active_from_admin_failed_` (the inbound Reject's veto
   included), the GapFill veto in `on_inbound_active_gap_fill_`, the Reset-mode veto in `on_inbound_active_sequence_reset_`
-  — and `on_inbound_active_unsupported_` (rows 23 and 24b): the same reads. 107's owed-claim Rejects keep 107's routing
-  (spec D-16).
+  — and `on_inbound_active_unsupported_` (rows 23 and 24b): the same reads; the Reset-mode veto reads
+  `own_logout_on_the_wire_()` only (S-R60 (7), E-15). 107's owed-claim Rejects keep 107's routing (spec D-16).
 - [ ] T123a [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` GREEN. Comment-claim check. Commit `H12c`; `codegraph sync`.
 
@@ -1506,7 +1523,11 @@ phases read them.
     "the exemption still holds for a well-formed frame that fails validation or SendingTime" no longer holds (FR-009), and
     its witness `RejectLoop_EachFixppRejectAnswersOnePeerFrame` reads its control on the dictionary T069a gives; `B-093-6`'s
     densest layout (`1=<SOH>`) is witnessed on a Logout since T059, its Active witnesses carrying `<tag>=x<SOH>`; the
-    GapFill veto's NextNumIn (N + 1, where QuickFIX C++ keeps the GapFill's number) is in the departures table. Each row cites its witness cells (names
+    GapFill veto's NextNumIn (N + 1, where QuickFIX C++ keeps the GapFill's number) is in the departures table.
+  - **Carried from Phase 12b** (S-R59 (1), S-R60 (5)): B-108-1 names that a SendingTime refusal while fixpp's own Logout is
+    on the wire writes no Reject 10 and ends nothing, superseding 107's plan row D14 (iii) for
+    `LogoutWait105.Absorbed_SecondSendingTimeReject_ThenAppMessageAndPeerLogout`; in `close()`'s phase 1 the peer's Logout
+    or the grace then ends the session. Each row cites its witness cells (names
     checked against the head binaries' `--gtest_list_tests`) and, where a limitation stays open, its follow-up issue
     (T143).
 - [ ] T147 `spec/coverage-index.md` (S-R25; constitution VI §4, §5; plan Constitution Check VI row, NOT YET MET): add a
@@ -1698,7 +1719,8 @@ nothing.
   `from_u64(0)` (the encoding before S-R41). RED: `Refusal108InboundRejectRecord.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance.
 - [ ] T202k `src/session/session.cpp`: M-56 (S-R56), S-R56's read removed from the identity arm's reads after its persist
   (`own_logout_on_the_wire_()` kept). RED: `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing/TerminalClose`;
-  one arm per Phase 12 site (T096d), each RED at that site's terminal-close instance.
+  one arm per Phase 12 site (T096d), each RED at that site's terminal-close instance. Expected survivor: Guard (3)'s read
+  after Reject 10's write (S-R59 (3), quickstart M-56); the Reset-mode veto has no such read (S-R60 (7)).
 - [ ] T203 The spurious-hit arms (quickstart §4): for every cell that waits on a frame or an ending (the identity
   Logout and its wait's bound: the `Tc2i_*`, `Tc2k_*`, `IdentityWait_*`, `*_ReplyNoWait_*` and
   `Precedence_OwnLogoutOnWire` (b1) cells), delete the mechanism under test in `$M` and assert RED; each bounded wait's
