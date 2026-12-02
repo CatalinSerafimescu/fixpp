@@ -483,6 +483,10 @@ first at 1.20 and W2 at 1.21, and whichever merges second takes the next number 
 - **What is not in the C-ABI entry:** the FIXT envelope route keeps every verdict step 2b covers (R-W2-16), and the
   six-argument `nested_group_slices` (D-668-1) and the shared empty view (D-736-1) are C++ surfaces; the C getters
   reach the nested cache through the four-argument overload with the cursor's own context.
+- **Gate files.** `tools/capi_freeze.sha256` is refreshed for the headers that moved (`dict.h`, `message.h`,
+  `session.h`, `version.h`; R-W2-51); the occupancy and error-code history files are unchanged because no code is
+  minted. Any later edit to one of those headers refreshes its line again. `tools/check_capi_freeze.sh` runs in
+  `tier1.yml`'s `python-wheel-build` job, not in `check-layers`, so run it by hand on every C header edit.
 
 Re-derive: `grep -n '1\.20' include/fix/c_api/*.h`.
 

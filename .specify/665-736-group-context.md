@@ -2183,7 +2183,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..47, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope (R-W2-45 is the owner's) and P14a)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..52, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a and P14b; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -2233,7 +2233,12 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-44 — P13's clarifications of R-W2-43 | P13 escalation | (g)'s RED cell and census; the forwarder's root-context-only rule; (h)'s guard ahead of both cache writes |
 | R-W2-45 — the owner's test scope: one full `ctest` per lane, on `linux-clang-debug`, on the final head; every other lane targeted (the feature's label plus the binaries the diff touches) | owner | §12 items 2, 3, 6, 7: P14b's lanes; pytest, buildless Tier 1, the paired benches and abidiff are kept |
 | R-W2-46 — P13 accepted; the order of what is left: the bench trees, the quiet-window run, R-W2-42's lanes; the four binaries without a ctest entry run whole beside the full `ctest` | P13 report | P14a; P14b |
-| R-W2-47 — the bench state of §12 item 4 after P14a: `validator_bench` has no row over the band; `BM_TypedReadGroup_Flat2` is over; `BM_TableView_CopyFix50SP2` is not settled and is treated as over; `BM_TableView_CopyFix44` is treated the same way. All three await the owner, and nothing here accepts them | P14a benches | §12 item 4 (an over-band row); the PR thread; supersedes R-W2-40's list of rows |
+| R-W2-47 — the bench state of §12 item 4 after P14a: `validator_bench` has no row over the band; `BM_TypedReadGroup_Flat2` is over; `BM_TableView_CopyFix50SP2` is not settled and is treated as over; `BM_TableView_CopyFix44` is treated the same way. All three go to the owner | P14a benches | §12 item 4 (an over-band row); the PR thread; supersedes R-W2-40's list of rows; itself superseded by R-W2-49 and R-W2-50 |
+| R-W2-48 — the three rows of R-W2-47 are run again in a window the owner keeps steady, under a rule written before the start, with no repeat after it | owner | P14a's final bench run |
+| R-W2-49 — the final bench run, the reading of record: `BM_TypedReadGroup_Flat2` and `BM_TableView_CopyFix50SP2` are over the band, `BM_TableView_CopyFix44` is not, no row is unsettled; replaces R-W2-47's "not settled" | P14a, final bench run | §12 item 4; the PR thread |
+| R-W2-50 — the owner ratifies those two rows over the +5 % band on R-W2-49's reading at 758ec9f1; a later `src/` or `include/` change on either path measures its row again, and the ratification does not carry to a worse figure | owner | §12 item 4's merge condition: written into the PR thread when the PR opens |
+| R-W2-51 — `tools/capi_freeze.sha256` refreshed for the four C headers C-ABI 1.20 changes; the uncovered added lines of `SectionWalk` accepted as unreachable behind fixpp#650 | P14b-F1 | `tools/capi_freeze.sha256`; §12 item 6; the PR body names the edit |
+| R-W2-52 — the live records that cite the renamed C-ABI version cell name the 1.20 one; `CA-004` gains its W2 clause; `brain/components/c-api.md`'s 1.20 section gains its gate files | P14b-F2 | `B-103-1`, `B-105-7`, `B-106-6`; `CA-004`; the brain page |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 
