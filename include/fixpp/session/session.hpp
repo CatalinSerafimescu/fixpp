@@ -1418,8 +1418,9 @@ private:
     // SYNCHRONOUS — no co_await, no sub-coroutine frame allocated on the pass path.
     // PRECONDITION: cfg_.validate_inbound_messages && session_route_.validator must hold
     // (callers guard this — do NOT call without the guard).
-    // PRECONDITION: hdr.msg_type != "3" && hdr.msg_type != "5" (3/5 exemption
-    // must be checked by the caller before calling).
+    // PRECONDITION: hdr.msg_type != "5" (the Logout's exemption, checked by the caller).
+    // 108 (B65) FR-009 supersedes 041 FR-004 / I-5's 35=3 exemption at the Active arm; the
+    // establishment arms still skip 35=3 before calling.
     // [041 T014; data-model E-4; SC-005 zero-cost default-path; const §VIII.5;
     // 092 data-model E-3]
     struct RejectDecision {

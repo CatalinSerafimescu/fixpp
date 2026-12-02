@@ -657,6 +657,56 @@ asio::awaitable<void> Session::run_receipt_reset_unit_() noexcept {
     }
 }
 
+// ── 108-inbound-refusal-reasons — the inbound Reject's record (FR-008; data-model E-7) ──
+namespace {
+// An inbound Reject's RefSeqNum(45), RefTagID(371) or SessionRejectReason(373) as its record
+// carries it (contract C-8.4): a number when present and numeric (every byte a digit, within the
+// u64 range), an empty inline string when absent, else the value's first 15 bytes inline, so an
+// absent field never reads as a received 0.
+fixpp::log::ArgValue inbound_reject_number_arg(std::optional<std::string_view> v) noexcept {
+    if (!v) {
+        return fixpp::log::ArgValue::from_inline({});
+    }
+    std::uint64_t n = 0;
+    char const* const end = v->data() + v->size();
+    auto const r = std::from_chars(v->data(), end, n);
+    if (!v->empty() && r.ec == std::errc{} && r.ptr == end) {
+        return fixpp::log::ArgValue::from_u64(n);
+    }
+    return fixpp::log::ArgValue::from_inline(*v);
+}
+
+// One FIXPP_SLOG record at warn per inbound Reject that passed its checks, written before
+// fromAdmin, through the session's logger and with its trace_context; its format string is
+// registered in src/log/format_registry.cpp. No rate bound (spec D-9). RefMsgType(372) and
+// Text(58) keep their first 15 bytes (ArgValue::from_inline), and Text's length tells an operator
+// it was cut (spec D-20). mv null: the frame's parse failed, so every field is absent.
+void note_inbound_reject(
+    fixpp::log::Logger* logger, fixpp::otel::trace_context const& tc,
+    fixpp::wire::MessageView<fixpp::wire::access_mode::Index> const* mv) noexcept {
+    auto const field = [mv](std::uint16_t tag) -> std::optional<std::string_view> {
+        if (mv == nullptr) {
+            return std::nullopt;
+        }
+        auto const fv = mv->get(tag);
+        if (!fv) {
+            return std::nullopt;
+        }
+        return fv->as_string();
+    };
+    auto const ref_msg_type = field(372);
+    auto const text = field(58);
+    FIXPP_SLOG(logger, warn, tc, fixpp::log::cat::session,
+               "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={} SessionRejectReason={} "
+               "Text={} TextLength={}",
+               inbound_reject_number_arg(field(45)), inbound_reject_number_arg(field(371)),
+               fixpp::log::ArgValue::from_inline(ref_msg_type.value_or(std::string_view{})),
+               inbound_reject_number_arg(field(373)),
+               fixpp::log::ArgValue::from_inline(text.value_or(std::string_view{})),
+               fixpp::log::ArgValue::from_u64(text ? text->size() : 0U));
+}
+}  // namespace
+
 // ── 093-inbound-frame-dispositions — a frame over L (FR-013; data-model E-12) ──
 // One FIXPP_SLOG record carrying the failure kind and L, through the logger open()
 // resolved and with the session's trace_context; its format string is registered in
@@ -3852,7 +3902,9 @@ Session::inbound_route Session::select_route_(std::span<const std::byte> frame,
 // SYNCHRONOUS — no co_await anywhere. All arenas are stack-local.
 // PRECONDITIONS (callers guard):
 //   • cfg_.validate_inbound_messages && session_route_.validator must hold
-//   • hdr.msg_type != "3" && hdr.msg_type != "5" (FR-004 no-reject-loop)
+//   • hdr.msg_type != "5" (the Logout's exemption). 108 (B65) FR-009 supersedes 041 FR-004 /
+//     I-5's 35=3 exemption at the Active arm; the establishment arms still skip 35=3 before
+//     calling
 //   • no callback of this session is on the stack: this is a parse site over the
 //     session's parse buffer, and on a build with assertions it asserts that before
 //     it builds the resource (fixpp#564, `.specify/563-564-callback-send.md` §2.2)
@@ -4636,7 +4688,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_acceptor_reply_l
 //
 // Guard precedence per data-model.md matrix preamble (T056 adds steps 1/3/5):
 //   (1) parse/type recognised → else session Reject; for a well-formed frame the
-//       no-loop-guard exempts Reject(35=3) and Logout(35=5) from triggering a Reject.
+//       no-loop-guard exempts Logout(35=5) from triggering a Reject, and Reject(35=3) in
+//       the establishment arms (108 (B65) FR-009 supersedes that exemption in the Active
+//       arm, where a Reject is validated and SendingTime-checked).
 //       A faulty frame never reaches step (1): the check above disposes of it under
 //       092 contract C-2 whatever its MsgType, so a faulty Reject or Logout can be
 //       Rejected.
@@ -5436,23 +5490,22 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             }
 
             // ── 041-validation-gate-wiring T014: dictionary-driven validate gate ─
-            // Runs after scan_frame_header (hdr.msg_type available for the 35=3, 35=5 exemption)
+            // Runs after scan_frame_header (hdr.msg_type available for the 35=5 exemption)
             // and BEFORE check_inbound. Erratum fixpp#423: an in-sequence rejected message
             // consumes its MsgSeqNum; 041 C-3's "seqnum NOT advanced" holds only out of
             // sequence. #423's row 4 ("garbled (unparseable) → no Reject, no advance") is
             // superseded by 092 contract C-2 (fixpp#507; research R-13; the owner
             // ruling of 2026-09-27 revising row 4). claim-ok: the date names the ruling
             // A frame the scan cannot read never reaches this gate.
-            // No-reject-loop: 35=3 and 35=5 exempt (FR-004), for a well-formed frame
-            // only; a faulty Reject or Logout is Rejected under C-2. [041 T014; E-4]
+            // 108 (B65) FR-009 supersedes 041 FR-004 / I-5: 35=5 only. A well-formed Logout is
+            // exempt from the validator; a faulty one is Rejected under C-2. [041 T014; E-4]
             // Buffer: the session's parse buffer B(L), as dispatch (093).
             if (cfg_.validate_inbound_messages && session_route_.validator) {
                 // 099 (data-model E-7's A1, A2), widened by 101 D5 to every validating session:
-                // ahead of the exemption of Reject and Logout and of the validator, so a frame with
-                // two MsgTypes is refused whichever its first 35 is.
+                // ahead of the Logout's exemption and of the validator, so a frame with two
+                // MsgTypes is refused whichever its first 35 is.
                 InboundValidation v = refuse_active_frame_(frame, hdr, route);
-                if (v.outcome == validate_outcome::pass && hdr.msg_type != "3" &&
-                    hdr.msg_type != "5") {
+                if (v.outcome == validate_outcome::pass && hdr.msg_type != "5") {
                     v = validate_inbound_(frame, hdr, route);
                 }
                 if (v.outcome != validate_outcome::pass) {
@@ -5507,7 +5560,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
 
             // ── Guard (3): SendingTime MaxLatency (Q3, T055/T056) ─────────────
             // Check |inbound_sending_time − effective_now| ≤ MaxLatency (D-8: 120 s).
-            // No-reject-loop guard: Reject(35=3) and Logout(35=5) are exempt per I-5.
+            // 108 (B65) FR-009 supersedes 041 FR-004 / I-5: 35=5 only. A Logout(35=5) is exempt;
+            // a Reject(35=3) is checked as any other MsgType.
             // Only a well-formed frame reaches this guard; a faulty one was disposed
             // of above under 092 contract C-2.
             // Established session: Reject(reason=10, refTag=52) → Logout → Disconnect.
@@ -5515,7 +5569,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // FR-008: malformed SendingTime (parse failure) → Reject-Logout-Disconnect.
             // T016 [US3] RC#5: both empty AND parse-failure fall through to the path.
             // Note: the Logon-path special case (D-3) is handled in LogonSent below.
-            if (hdr.msg_type != "3" && hdr.msg_type != "5" && effective_clock_) {
+            if (hdr.msg_type != "5" && effective_clock_) {
                 if (!inbound_sending_time_ok_(hdr)) {
                     slow.k = inbound_slow_t::kind::sending_time_reject;
                     break;
@@ -5627,13 +5681,37 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 break;
             }
 
-            // I-5: a well-formed inbound Reject(35=3) is logged and accepted; never
-            // re-rejected. A faulty Reject never reaches here: 092 contract C-2
-            // disposes of it above, and can Reject it.
+            // 108 (B65) FR-008 supersedes 005's I-5 here ("logged and accepted; never
+            // re-rejected", no fromAdmin dispatch): an inbound Reject(35=3) past every check
+            // above (data-model E-1 step 13, E-7) is parsed once on every path. The parse's
+            // callback writes the record (note_inbound_reject), then, in Active with an
+            // Application, returns fromAdmin's answer; a veto or a throw goes to
+            // on_inbound_active_from_admin_failed_ (the veto's Reject: 45 = this frame's 34,
+            // 372=3). A failed parse writes the record with its fields absent and closes the
+            // session only where fromAdmin was owed (spec D-19). A faulty Reject never reaches
+            // here: 092 contract C-2 disposes of it above, and can Reject it.
             if (hdr.msg_type == "3") {  // Reject (35=3)
-                // Active row: session-level log, no Reject-of-a-Reject (I-5).
+                bool const deliver =
+                    fsm_state_ == fsm_state::Active && engine_.application != nullptr;
+                auto cb_r = parse_and_dispatch_(
+                    frame, inbound_parse_buffer, route,
+                    [&](auto& mv, auto& sid) -> fixpp::core::expected_t<void> {
+                        note_inbound_reject(logger_.get(), get_trace_context(), &mv);
+                        if (!deliver) {
+                            return {};
+                        }
+                        return engine_.application->fromAdmin(mv, sid);
+                    });
+                if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+                    note_inbound_reject(logger_.get(), get_trace_context(), nullptr);
+                }
+                if (!cb_r || (deliver && *cb_r == dispatch_outcome::parse_failed)) {
+                    slow.k = inbound_slow_t::kind::from_admin_failed;
+                    slow.cb_r = cb_r;
+                    break;
+                }
                 // 029 T010 — PERSIST: check_inbound advanced next_inbound for the
-                // inbound Reject. No fromAdmin dispatch (I-5). Persist before return.
+                // inbound Reject. Persist before return; a Reject never reaches fromApp.
                 // [029 tasks T010; contracts C3.1; data-model §Persist matrix Reject site]
                 {
                     auto p_r = co_await persist_inbound_advance_();
@@ -5652,8 +5730,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 // that reach this point after FSM + seqnum validation.
                 // Note: Logout(35=5) and SequenceReset(35=4) return early ABOVE
                 // this block; they are NOT dispatched to fromAdmin in this slice
-                // (deferred to US3/US2 wiring). Heartbeat/TestRequest/ResendRequest/
-                // Reject are dispatched here.
+                // (deferred to US3/US2 wiring). Heartbeat/TestRequest/ResendRequest
+                // are dispatched here. 108 (B65) FR-008: a Reject(35=3) returns above,
+                // from its own step, which dispatches it.
                 // [research D3/D4; FR-004; INV-6]
                 if (engine_.application != nullptr && detail::is_admin_msgtype(hdr.msg_type)) {
                     // T019 note: parse_and_dispatch_'s callback_dispatch_scope ends

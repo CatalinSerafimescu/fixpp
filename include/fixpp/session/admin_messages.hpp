@@ -156,9 +156,11 @@ struct logon_interpret_result {
 // ── Reject (35=3) ────────────────────────────────────────────────────────────
 // FR-007, [FIX-SL §4.5.4]. S-007.
 // RefSeqNum(45)/RefTagID(371)/RefMsgType(372)/SessionRejectReason(373).
-// No reject-loop (I-5): a well-formed Reject/Logout that fails validation or
-// SendingTime is never itself rejected. A Reject/Logout whose header scan found a
-// fault is Rejected like any other faulty frame (092 contract C-2).
+// No reject-loop (I-5): a well-formed Logout that fails validation or SendingTime is never
+// itself rejected. 108 (B65) FR-009 supersedes this for an inbound Reject in Active: it is
+// validated and SendingTime-checked like any frame, and fixpp never answers its own write. A
+// Reject/Logout whose header scan found a fault is Rejected like any other faulty frame (092
+// contract C-2).
 
 // Build an outbound session-level Reject.
 // begin_string: negotiated FIX version string for tag 8 (FR-002/RC#4).
