@@ -183,7 +183,7 @@ The Gate A history sections are records and are not edited.
 
 | Id | Issue | Decision |
 |---|---|---|
-| D-736-1 | #736 | No `const` member of `OffsetTable` writes a table that has no entries. The guard sits in each writer: `set_group_context`, the caching tail of `group_slices_status`, and `nested_group_slices` (after its null-slice return and its INV-G6 liveness check, before the cache scan). So both public routes to the shared `kEmpty` view (`group<>()` and `offsets().…`) are covered by one rule, and `MessageView::first_unknown_` already follows it (W1 D-688-2). No per-handle empty view. |
+| D-736-1 | #736 | No `const` member of `OffsetTable` writes a table that has no entries. The guard sits in each writer: `set_group_context`, the caching tail of `group_slices_status`, and `nested_group_slices` (after its null-slice return, its INV-G6 liveness check and its cache scan, and before both of its cache writes; R-W2-43 (h), R-W2-44 (4)). So both public routes to the shared `kEmpty` view (`group<>()` and `offsets().…`) are covered by one rule, and `MessageView::first_unknown_` already follows it (W1 D-688-2). No per-handle empty view. |
 | D-665-1 | #665 (L-100-1 bullets 1, 2), #685's membership effect | `Dictionary::build_table_view` registers each context-keyed group (`group_ctx_`) from the loaders' per-occurrence capture records (the occurrence's own path, delimiter, direct members and group-relative required members), never from the tag-de-duplicated message run. The FR-023 sweep stops deriving context paths from that run (§2.4; R-W2-7). |
 | D-665-2 | #665 (N5-1, the section-key bullet); R-W2-2 | One canonical group definition, `{delimiter, sorted-unique direct members, sorted-unique required members}`, built by one shared helper from both capture paths (each loader's message expansion and its section walk). It is a COMPARISON form, never a storage form: a key two occurrences reach with different canonical definitions is refused at load, in `flush_group_ctx_delims` for message keys and in `SectionGroupSink` for section keys, shared by both loaders, each comparing sorted-unique copies; every store keeps today's order (§2.5). At a section key, one group definition that the section walk's visited dedup reaches again by a reference whose required scope gives a different required set is refused at that reference, without walking the definition twice, as the same clash kind (R-W2-21, §2.5). A component the section walk meets again at one path is replayed: its cached direct-level projection is appended to the CURRENT group's member list with the current reference's required scope, so two distinct group definitions sharing a count tag and path each hold the component's members (R-W2-24), and one group referencing a component twice records the union of the references' required bits, as the message expansion does (R-W2-22; §2.5, v0.8). `group_record` gains the required set (R-W2-2), so `add_occurrence_group`, `add_section_group` and `group_ctx_` hold, at a key, the same delimiter and equal member and required sets. A deviation from QuickFIX, recorded in the B&L. |
 | D-685-1 | #685 | Both loaders' per-message de-duplication keeps the first occurrence in expansion order (header, body, trailer; document order): `std::ranges::stable_sort` in one shared helper. No refusal of repeated tags. |
@@ -323,8 +323,9 @@ nothing to deviate from.
   its row does not fit). The cache scan at the top then reads a vector that is never written.
 - **`OffsetTable::nested_group_slices`** (the 6-argument overload; the 4-argument one forwards): on a root
   with no entries it returns `{.slices = {}, .status = ok, .is_group = false}` after its `slice_data == nullptr`
-  return and after the zero-length INV-G6 liveness check (so a stale token handed to an empty root still traps in
-  debug), and before the cache scan. A table
+  return, after the zero-length INV-G6 liveness check (so a stale token handed to an empty root still traps in
+  debug) and after the cache scan, ahead of both `nested_cache_` writes (R-W2-43 (h), R-W2-44 (4): off the warm-hit
+  path; an empty root's cache never gains a row, so the scan serves it nothing). A table
   with no entries has handed out no instance slice, so any slice passed to it belongs to another table: that
   is outside the overload's documented precondition (a slice of this root's own instance), and the decline
   is the answer a tag the read cannot establish as a group gets. No in-tree caller reaches it: the C getter and
@@ -493,15 +494,16 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
 - The capture state (`detail::DelimCapture`) already records, per group occurrence, its unclamped
   `full_path`, its clamped key, its delimiter and its direct members (100's `open_member_level` /
   `close_member_level`), in both loaders' `expand_field_list`. It gains each direct member's
-  group-relative required bit, by the predicate that feeds `group_required_pairs_out` today
+  group-relative required bit, by the predicate that fed `group_required_pairs_out` at the base
   (`req && group_scope_component_required && enclosing_group_no_tag != 0`, where the scope resets to the group
   reference's own `required=` / `presence` at the group boundary and ANDs each `componentRef`'s inside it, 081 D-3).
   A nested group's own count tag is a direct member of the outer occurrence and carries the outer scope's bit, as
-  `group_required_pairs_out` gives it today.
+  `group_required_pairs_out` gave it at the base. *(R-W2-43 (a):* after D-665-1 nothing read that per-message
+  `(no_tag, tag)` channel; its accessor, pool, offsets and both loaders' out-parameter are deleted.*)*
 - `flush_group_ctx_delims` flushes the required run beside the member run (a third run parallel to
   `group_ctx_delim_pool_` in `dict_metadata_handle`; loader-private, `src/` only). The member run keeps emission
   order, as today (the delimiter is the first emission at the group's level). The required run is stored sorted-unique,
-  the order the per-message `(no_tag, tag)` required pool already has (both loaders' `finalize` sort and de-duplicate
+  the order the base's per-message `(no_tag, tag)` required pool had (both loaders' `finalize` sort and de-duplicate
   it before it is flushed), so `group_ctx_`'s required order does not move. Neither run is re-ordered to D-665-2's
   canonical form, which is a comparison form only (§2.5).
 - `build_table_view`' "063 Defect-A" loop is replaced by one pass over `for_each_group_ctx_record(mt, …)`:
@@ -559,7 +561,7 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   - the record stores (`occurrence_records_`, `section_records_`): the capture's members in emission order,
     delimiter first, repeats dropped by `add_record`'s `push_unique`, which keeps order;
   - `group_ctx_`: the delimiter first, then the other direct members in ascending tag order (§2.4);
-  - required members: ascending, the order the per-message required pool has today (§2.4).
+  - required members: ascending, the order the base's per-message required pool had (§2.4).
 
   The clash checks build sorted-unique copies with the shared helper and compare those. Two reasons the stores are
   not sorted: `canonical_dump` joins each store's members in stored order, so a sorted store would move R-W2-12's
@@ -574,12 +576,15 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   "agree by construction" comment is rewritten to the condition.
 - **Section keys: `SectionGroupSink`.** `record` takes the members as walked (emission order, so the delimiter
   stays the first emission at the group's level, never the front of a re-ordered vector) and the required set, and
-  builds the canonical copy it compares; it keeps that copy per key beside the stored record. On an existing key with
+  builds canonical copies of the kept and the new record only when the key is already held (R-W2-43 (d)). On an existing key with
   a different canonical definition it records a clash, and `flush` reports it the same way. Header-before-trailer
   first-wins stays for equal definitions.
 - **The section walks' required plumbing is new (v0.7; analyze C3).** Neither walk carries a required scope today
   (read: both `collect_section_groups` lambdas take `(self, node, level)`). W2 adds one parameter, `bool scope`, to both
-  lambdas, one plumbing change that also carries R-W2-21's check below:
+  lambdas, one plumbing change that also carries R-W2-21's check below. *(R-W2-43 (b):* every call passed `true`, so the
+  parameter is gone and a bit is `own`; the component and group protocols are `SectionWalk::component` and
+  `SectionWalk::group`, which both loaders call with a walk callback, in the order below. Read `scope` here as
+  `true`.*)*
   - a field, or a nested group's count tag, emitted at an open group's level gets the bit `own && scope`, where `own`
     is its `required="Y"` / `presence="required"` (for a count tag, the group reference's own value);
   - a component reference walks its definition with `scope && own(reference)` (v0.8: the first walk runs at
@@ -601,7 +606,8 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   comparison cannot see its required set. R-W2-21: the clash is detected at the reference, without walking the
   definition twice.
   - `SectionWalk` keeps, per visited group `(def, path)`, the first reference's `greq` and whether the definition's
-    intrinsic required set is non-empty. It is written when that first walk records. No later reference at the same
+    intrinsic required set is non-empty; since R-W2-43 (d) that flag is the entry itself (`group_refs_` holds one only
+    for a non-empty intrinsic set). It is written when that first walk records. No later reference at the same
     `path` can come earlier: a reference inside the definition's own walk is at a longer `path`, and is on the current
     walk anyway.
   - `enter`'s two `false` answers are told apart (a three-way result: entered, on the current walk, visited). Only
@@ -609,8 +615,8 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
     runs the replay below (v0.8), never the check.
   - **Call sites, in both loaders' section walks.** The XML `<group>` branch of `LoaderState::collect_section_groups`
     passes the group node's own `required=` to the group form of `enter`; the `fixr:groupRef` branch of
-    `OrchestraLoaderState::collect_section_groups` passes the reference's `presence`. Each branch reports the
-    intrinsic-set flag to `SectionWalk` when it records. The component branches use the three-way result for the
+    `OrchestraLoaderState::collect_section_groups` passes the reference's `presence` (both through
+    `SectionWalk::group`, R-W2-43 (b), which records the group itself). The component branches use the three-way result for the
     replay (v0.8) and never run the check; the Orchestra walk's 1024 / 1025 root entries use the plain form.
   - **The check:** the later reference's `greq` differs from the stored one AND the stored intrinsic set is non-empty.
     Then the two references give different required sets at one key (`∅` and the intrinsic set), and the walk records
@@ -677,28 +683,20 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   only in order or repeats) must still load, in both loaders.
 - **Branches no fixture reaches (R-W2-31 item 3).** Each is kept for the condition it names. No cell can reach it, so
   none is counted as covered, and a coverage run reports each as unexecuted:
-  - the `scope` parameter's `false` value in both `collect_section_groups` walks: every recursive call passes `true`
-    (a group's interior and a component's walk both start at `scope = true`; the reference's own value is ANDed into
-    the appended range afterwards), so a bit is `own && true`. It becomes reachable only if a call passes another
-    value. Re-derive: read every `self(self, …)` call in both walks;
-  - `SectionWalk::enter_group` finding no `group_refs_` entry for a visited `(def, path)`: `record_group` writes
-    that entry when the walk that entered the definition at that path returns, and another reference at that path is
-    met only after that return (a reference inside the definition's own walk is at a longer path, or is answered "on
-    the current walk"). The lookup's end check stays as the map's guard;
-  - `describe_group_ctx_clash`'s `return {}` after its switch: the switch returns for every
-    `group_ctx_clash_kind` enumerator except `ancestor_delimiter` (P7), whose case breaks to it; its only caller,
-    `throw_group_ctx_clash`, throws that kind before asking for text, so the return is reached only by a direct call
-    with that kind. Re-derive: `git grep -n describe_group_ctx_clash -- src`;
   - `SectionWalk::replay` finding no cached projection for a visited component `(def, path)` (P6b): the projection is
     cached when the walk that entered the component at that path returns, and "visited" at that path is answered
-    only after that return, as for `group_refs_` above. The lookup's end check stays as the map's guard;
-  - both loaders' component branches answered "on the current walk" (P6b's `case`; before P6b it shared the
+    only after that return. The lookup's end check stays as the map's guard;
+  - `SectionWalk::component` answered "on the current walk" (P6b's `case`, in both loaders until R-W2-43 (b); before P6b it shared the
     `continue` with "visited"): a definition on the current walk is a component cycle, and each loader's `finalize`
     expands every declared component and group definition with `expand_field_list`, which has no cycle guard
     (fixpp#650), before `collect_section_groups` runs, so a load with such a cycle ends before the walk. It becomes
     reachable from a loader once that expansion refuses or skips a cycle. Re-derive: the order of the
     `expand_field_list` loops and the `collect_section_groups` call in each `finalize`. `SectionWalk::enter`'s own
     cell (`RegistrationRecords100.SectionWalk_Enter_RefusesOnPathAndVisited`) reaches the answer directly.
+
+  Gone since R-W2-43: the `scope` parameter's `false` value (b); `describe_group_ctx_clash`'s post-switch return,
+  folded into `throw_group_ctx_clash` (d). Reachable since R-W2-43 (d): `enter_group` finding no `group_refs_` entry
+  for a visited group, which now means an empty intrinsic set; §2.6 item 6c.1 witnesses it.
 
 ### 2.6 Tests (RED first)
 
@@ -790,6 +788,12 @@ the alloc-gate entries as well as `dictionary_pure_tests`; a run listing one ent
    reference skipped again): 6d.1–6d.3, 6e.1 and 6e.2 go RED; 6e.3, 4, 5, 6 and 6b stay green. Make the replay
    overwrite the bits of tags already in the level instead of OR-ing them (the last emission wins): 6e.3 goes RED and
    6e.1, 6e.2 stay green. A half whose deletion leaves its own cell green is not pinned.
+   **Anchors since R-W2-43** (all in `src/dictionary/dictionary_internal.hpp`): the sink's comparison is the
+   `make_canonical_group_def(…) != make_canonical_group_def(…)` test in `SectionGroupSink::record`; the reference check
+   is the `it->second != greq` test in `SectionWalk::enter_group`; the raw-`presence` arm emplaces the `group_refs_`
+   entry whatever the intrinsic set; the replay is `SectionWalk::replay`. Two further arms: `and_scope` called with
+   `true`, and `replay` pushing `e.required` alone, each turns
+   `LoaderDisposition.W2SectionComponentTwiceBothOptionalRequiredSetEmpty*` RED.
 9. **The shipped stores, seen by an instrument that can see them (Opus N-2; R-W2-12).**
    `W17NoArgument.CanonicalDumpHash` (`tests/dictionary/test_099_fixt_framing_table_view.cpp`,
    `dictionary_099_tests`) hashes `canonical_dump` of every shipped dictionary's `table_view` against a literal.
@@ -803,12 +807,14 @@ the alloc-gate entries as well as `dictionary_pure_tests`; a run listing one ent
       dictionary changes; a non-zero run blocks the literal until that key is dispositioned. `canonical_dump` reads
       only the built `table_view`, which holds each key's survivor, so it cannot itself tell which keys the axis
       reports.
-   2. Every later W2 commit keeps that literal green: a move is a finding, not a regeneration.
+   2. Every later W2 commit keeps that literal green: a move is a finding, not a regeneration. The second dump's
+      literals (item 3) were re-derived once, by R-W2-43 (g), which removes `root_scalars` entries and nothing else.
    3. The W2-only data (each record's required set, the record-key bitset, the root-scalar store) is emitted by a
       second dump function with its own literal, established once the stores exist. Names (v0.7; analyze C8):
       `canonical_dump_w2` beside `canonical_dump` in `tests/dictionary/test_099_fixt_framing_table_view.cpp`, and the
       cell `W17NoArgument.CanonicalDumpW2Hash`, a `TEST_P` over the same dictionaries as `CanonicalDumpHash`
-      (`dictionary_099_tests`).
+      (`dictionary_099_tests`). Since R-W2-43 (g) the `root_scalars` section of every shipped dump is empty, so this
+      literal no longer sees the store being filled; §5.5 items 1 and 9 do.
    4. A separate cell, `W17NoArgument.OccurrenceAndContextRecordsAgreeAsSets` (same file and entry; v0.7 name), asserts, at every message key of every shipped dictionary, that `occurrence_records_[k]` and
       `group_ctx_[k]` have the same delimiter and equal member and required SETS: R-W2-6's redundancy as an
       invariant. A set comparison, because the two stores keep different member orders (§2.5).
@@ -1174,7 +1180,9 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   delimiter pool: whether a tag is a count tag somewhere is known only after the last message is expanded.
   `build_table_view` copies the run into a new `table_view` store of `(msg_type, tag)` keys through a new
   `table_view_builder` method, after the bare, context and record loops have set their bits, keeping only tags
-  whose three-bit OR is set (a size filter only: the store is probed only after that test passes). Its source is the
+  whose three-bit OR is set (a size filter only: the store is probed only after that test passes) and that own no
+  delimiter record at depth 0 in the message (R-W2-43 (g): such a tag is a root group, a `group_ctx_` key the resolver
+  answers at step 1, so step 3 never reads its entry; `is_root_scalar` answers false for it). Its source is the
   expansion, never `message_fields(mt)` filtered on `group_no_tag == 0` (that is C1's survivor again: for a tag
   declared at the root and in a group, `append_run`'s survivor would decide).
 - **The store's shape and probe (R-W2-15, Opus r2 N-4).** A `std::unordered_set<group_ctx_key, group_ctx_hash,
@@ -1761,7 +1769,8 @@ scoped Codex re-review before implementation.
 **Layout and ABI** (R-W2-2 applied: the change is unconditional).
 - No decision adds a member to `OffsetTable`, `MessageView`, `owning_message_handle`, `nested_cache_row` or
   `group_span`. D-667-1 changes a private static's parameters (out of line).
-- D-665-1 adds runs to `dict_metadata_handle` (the required run, and D-666-2's root-scalar run; `src/`, private).
+- D-665-1 adds runs to `dict_metadata_handle` (the required run, and D-666-2's root-scalar run; `src/`, private), and
+  R-W2-43 (a) removes its per-message required-pairs pool and offsets.
 - `include/fixpp/dict/table_view.hpp` (installed): `group_record` gains `std::vector<std::uint16_t> required`, held by
   value in `occurrence_records_` and `section_records_`; `wire_group_resolution` and `wire_group_def` gain a
   `required` span; `table_view` gains the record-key bitset and the root-scalar store (an `std::unordered_set` of depth-0
@@ -1973,6 +1982,12 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | P12b's coverage cells `W2ValidatorGroupRegistration.Step1b_BaseGateAnswersZero_PlainField`, `Step1b_FramingTagInNoGroupStore_FailsClosed` (§5.4 step 1b on hand-built tables, each with and without an envelope) | pin (the first: the mutant that refuses where the base gate answers 0; the second: the mutant that drops `group_store_bit` from step 1b) | none: added in P12b; read on the commit that adds them | — |
 | P12b's coverage cells `LoaderDisposition.W2DelimiterOnlyClashAtAMessageKey` (XML), `W2SectionDelimiterOnlyClashOrchestra` (equal member and required sets, different first members) | pin (the mutant that drops the delimiter from `canonical_group_def`'s comparison) | none: added in P12b; read on the commit that adds them | — |
 | P12b's coverage cell `LoaderDisposition.W2SectionTwoClashesNameTheFirstOrchestra` | pin (the mutant that makes `SectionGroupSink::record_clash` keep the last clash) | none: added in P12b; read on the commit that adds it | — |
+| P13's `W2ValidatorGroupRegistration.Item1_RootScalarStore_OmitsTheMessagesOwnRootGroups` (R-W2-43 (g), R-W2-44 (3): `is_root_scalar` at a message's own root group, at a root scalar, and at a root scalar the same message nests as a group) | RED | (g)'s commit | — |
+| P13's `W17/W17Overload.NoRootScalarIsARegisteredRootGroup/*` (the census: every shipped dictionary and `as_table_view` form, through `wire_group_resolve`) | RED | (g)'s commit | — |
+| P13's `W17Overload.RootScalarCensusReportsARegisteredRootGroup` (the census on a hand-built table with one such entry) | control | none: read on (g)'s commit | — |
+| `W17NoArgument.CanonicalDumpW2Hash`'s literals, re-derived by (g) | RED (each old literal, on (g)'s fix) | (g)'s commit | — |
+| P13's `LoaderDisposition.W2SectionComponentTwiceBothOptionalRequiredSetEmpty`, `…Orchestra` (6e's fixtures, both references optional) | pin (`and_scope` called with `true`; `replay` without the AND) | none: added in P13; read on the commit that adds them | — |
+| `RunReaders102.MsgGroupRequiredPairsOverrunIsEmpty` | deleted with its accessor (R-W2-43 (a)); `MsgGroupCtxDelimsOverrunIsEmpty` keeps its run-reader assertion (R-W2-43 (e)) | — | — |
 
 Not cells, so not in the ledger: §2.6 items 8 and 9.5, §1.5 item 7, §4.5 item 6 and every other mutation arm (Gate B
 evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed verdicts); §2.6 item 11 and §3.5 item 4
@@ -2135,7 +2150,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
     | D-665-2 (R-W2-21, v0.7) | the reference check compares derived required sets, not raw `presence` | §2.6 item 6c (Orchestra and XML controls); `seed_orch_req_ref_ctl.xml` reads zero | §2.6 item 8's raw-`presence` arm turns 6c.1 RED |
     | D-665-2 (R-W2-24, v0.8) | a section group's members where a component is met again at the same path by a second group definition (the replay) | §2.6 items 6d.1–6d.3; census `665S_COMPACC` | §2.6 item 8's replay-deletion arm; `seed_665s_compacc.xml`, `seed_orch_665s_compacc.xml`, `seed_orch_665s_compacc_empty.xml` |
     | D-665-2 (R-W2-22, v0.8) | a section record's required set where one group references a component twice (the union) | §2.6 item 6e (6e.1, 6e.2 RED; 6e.3 pins); census `665S_COMPREF` | §2.6 item 8's replay-deletion arm (6e.1, 6e.2) and overwrite arm (6e.3); `seed_665s_compref.xml`, `seed_orch_665s_compref.xml` |
-    | D-665-2 (v0.7, C3) | the section walks' required bits (`scope` plumbing) | §2.6 items 6 (required-only twin) and 6b; census `665S_REQ` | `seed_665s_req.xml`, `seed_orch_665s_req.xml` |
+    | D-665-2 (v0.7, C3) | the section walks' required bits (`scope` plumbing; `SectionWalk::component` and `::group` since R-W2-43 (b)) | §2.6 items 6 (required-only twin) and 6b; census `665S_REQ` | `seed_665s_req.xml`, `seed_orch_665s_req.xml` |
     | D-665-2 (R-W2-2) | required sets at three sites | §2.6 item 9.4; second dump literal (9.3) | §2.6 item 9.5's one-store mutant |
     | D-685-1 | XML and Orchestra `append_run` survivor | §3.5 items 1, 2 (each loader) | §3.5 item 1's helper cell and its `std::ranges::sort` mutant |
     | D-685-1 / D-665-2 / D-686-1 | XML load time | `xml_loader_bench` (`paired`) | the row loads shipped XML through `XmlLoader` |
@@ -2168,7 +2183,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..44, 2026-12-02, on escalations from P5 to P12d, the benches and `/simplify`)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -2201,6 +2216,21 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-27 — the `message.h` "defensive" paragraph's removal and §7.4 item 3's adjustments (the Data-split construction; every request a multiple of the row size) accepted | P2 escalations 2 and 4 | §6.2; §7.4 item 3 |
 | R-W2-28 — the five D7-built cells that passed without testing their named condition re-targeted to a construction that still exercises it; their failure strings and the `d7_nested` helper comment corrected | P2 escalation 3 | §11.2's R-W2-28 row; the start of P4 |
 | R-W2-29 — §3.5 item 1's sweep keeps all its shapes; §13.1 gains R-W2-25..29; R-W2-26's §6.2 deletion applied; `offset_table.cpp`'s nested-build comment states the condition; `w2` appended to `capi_pure_tests` and `wire_dict_tests`; §11.2's R-W2-28 row accepted | P4 escalations | §3.5 item 1; §6.2; §13.1; `tests/capi` and `tests/wire` CMake files; the start of P5 |
+| R-W2-30 — `Divergent100` (C) relabelled as pins; `group_ctx_delimiter_impl` deleted; the FR-023 message states the new condition | P5 escalations | the (C) cells; §6.2; the loaders' finalize; P6a |
+| R-W2-31 — the (B) cells re-targeted or pinned; cells for two unwitnessed checks; unreachable branches recorded; P7 branches on the clash kind | P6a escalations | §2.5's unreachable list; §2.6; §11.2; `throw_group_ctx_clash` |
+| R-W2-32 — the XML (B) renames; §4.5 item 3b's XML twin; the `43b56978` substitution | P6b escalations | §4.5 item 3b; `B-665-2`; P7 |
+| R-W2-33 — the W3 header-expansion re-target; "an enclosing group" wording; W2 does not wait for 108 | P7 escalations | §4.5; `B-686-1`; P11; P8 last |
+| R-W2-34 — §5.5 item 3 on hand-built record-only keys; the fail-open window allowed on the unpushed branch only | P9 escalations | §5.5 item 3; P10a, P10b |
+| R-W2-35 — items 8 and 10 as pins; public forwarders with the pre-W2 signatures; two accessors listed | P10 escalations | `consume_group` / `validate_group_level` forwarders; §10; `B-665-3` |
+| R-W2-36 — the C-ABI BREAKING clauses witnessed at the C surface; `L-100-1`'s section-key shapes get cells | P11 escalations | `tests/capi`; §11.2; `L-100-1` |
+| R-W2-37 — the missing `w2` labels; the stale code-generator bootstrap filed as an issue | P12a | the CMake label appends; §12 |
+| R-W2-38 — the cyclic-reference overflow is fixpp#650's; the fuzz campaign recorded as not clean for it | P12b | §12 item 13; the verify record |
+| R-W2-39 — the MSVC leg accepted at the targets built; the MSVC bench clause amended; the sizes kept as a recipe | P12b, P12c | §12 item 7; `B-665-3` |
+| R-W2-40 — no over-band bench row is approved; one cost-attribution pass first | P12c benches | §12 item 4; the PR thread |
+| R-W2-41 — reductions (1) and (4) implemented; (2) and (3) only if counts require them | cost attribution | §5.3, §5.4, §7.3; §11.2 |
+| R-W2-42 — (2) and (3) not done; the lanes owed on the final head | P12d | §12; the quiet-window run after P8 |
+| R-W2-43 — the `/simplify` triage: items (a) to (k) accepted | `/simplify` | P13: D-736-1, §1.4, §2.4 to §2.6, §5.4, §10, §11.2; `B-384-2`, `B-665-3`, `B-666-1`, `B-685-1` |
+| R-W2-44 — P13's clarifications of R-W2-43 | P13 escalation | (g)'s RED cell and census; the forwarder's root-context-only rule; (h)'s guard ahead of both cache writes |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 

@@ -305,8 +305,11 @@ public:
 
     // W2 R-W2-35 (2): the pre-W2 public signatures, kept as forwarders so a caller that names them
     // through this installed header still compiles. `consume_group` consumes one group occurrence
-    // with the resolver walk (D-666-1); `validate_group_level` scans one level with no envelope.
-    // Both run the walks `validate()` runs, documented on the private templates below.
+    // with the resolver walk (D-666-1); `validate_group_level` scans the message's root level with
+    // no envelope. Both run the walks `validate()` runs, documented on the private templates below.
+    // `validate_group_level` is for a ROOT context only (R-W2-44 (3)): its wrong-level steps ask
+    // root questions whatever `ctx.parent_path` says, so with a nested context it can refuse
+    // (`wire_unexpected_tag`) a count tag that is a plain member at that level.
     [[nodiscard]] core::expected_t<std::size_t> consume_group(
         std::span<OffsetTable::entry const> ents, group_context const& ctx,
         std::byte const* frame_base, std::size_t pos, std::size_t end,

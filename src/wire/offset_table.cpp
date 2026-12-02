@@ -829,24 +829,14 @@ group_slices_result OffsetTable::group_slices_status(std::uint16_t no_tag) const
                 // (`add_group_member` without `set_group_first` — pinned by
                 // tests/wire/offset_table_test.cpp
                 // `GroupSlicesKeepsWireDelimiterWhenDelimStoreAnswersZero`).
-                // A LOADED dictionary cannot reach it, and the reason is
-                // TWO loader facts:
-                //   (1) neither loader ever STORES a record with delimiter
-                //       0 — both guard the push on `captured != 0`
-                //       (xml_loader.cpp / orchestra_loader.cpp, 083 T036 /
+                // A LOADED dictionary cannot reach it, for two reasons together:
+                //   (1) no loader STORES a record with delimiter 0:
+                //       `detail::close_group` (src/dictionary/dictionary_internal.hpp)
+                //       captures an occurrence only on `captured != 0` (083 T036 /
                 //       FR-006 / C-6.1); and
-                //   (2) since W2 D-665-1 `as_table_view()` registers a context
-                //       key only from a capture record, writing that record's
-                //       delimiter (before W2 it did a store lookup and wrote
-                //       back whatever it got, including 0, and the FR-023 /
-                //       C-3.4 sweep was the brace that kept a registered
-                //       context from missing its record).
-                // (1)+(2) => the delimiter written is non-zero. ⚠️ An earlier
-                // version of this comment said the FR-023 sweep was NOT
-                // load-bearing "because it never inspects delimiter" — that
-                // is backwards, and it pointed the reader away from the
-                // guard that carries the claim. See B&L B-384-2, which keeps
-                // both wrong versions on purpose.
+                //   (2) `as_table_view()` registers a context key only from a
+                //       capture record, writing that record's delimiter (W2 D-665-1).
+                // B&L B-384-2 keeps the history of this argument.
                 // 100 (T071 fix): the resolver's delimiter, from `group()`'s one
                 // lookup, when it names the definition; the delimiter callback answers
                 // the same key the same way.

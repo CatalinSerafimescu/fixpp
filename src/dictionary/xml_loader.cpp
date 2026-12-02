@@ -1232,8 +1232,8 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         h.per_msg_required_offsets_.push_back(req_run);
 
         // 083 T025/T027 (Entity 2): flush this message's per-context delimiter
-        // records. Sorted by `group_ctx_delim_less` so the accessor can binary
-        // -search; deduped by KEY (not by whole record) because one group can
+        // records. Sorted by `group_ctx_delim_less` (the order the run's binary
+        // searches read); deduped by KEY (not by whole record) because one group can
         // be reached twice in a message — e.g. via a component used in both
         // header and body — and the first is kept. The kept capture answers for
         // the key only while every capture there holds one canonical definition,

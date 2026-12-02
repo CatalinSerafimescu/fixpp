@@ -894,11 +894,11 @@ TEST(WireOffsetTable, FR001_NoFlatInstanceWalkInGroup) {
 // guard. The second half was elsewhere dismissed as "not load-bearing", which
 // is backwards: it is one of the two braces.
 //
-// The reason that holds is two LOADER-side facts, not one: (1) neither loader
-// ever STORES a record with delimiter 0 — both gate the flush on
-// `captured != 0` — so a 0 from the lookup can only mean *no record*; and
-// (2) both loaders' `finalize()` THROWS if a context that will be registered
-// has no Entity-2 record. (1) + (2) ⇒ the delimiter written is non-zero.
+// The reason that holds is two facts, not one: (1) no loader ever STORES a record
+// with delimiter 0 (`detail::close_group` captures an occurrence only on
+// `captured != 0`); and (2) since W2 D-665-1 `as_table_view()` registers a context
+// key only from a capture record, writing that record's delimiter. (The lookup and
+// the FR-023 brace the withdrawn carrier names are the pre-W2 shape.)
 //
 // The hand-built table_view surface can reach it, which is why this cell exists
 // at all. See B&L B-384-2, which carries every wrong version of this on purpose.

@@ -222,8 +222,7 @@ struct GroupCtxDelim {
     std::uint16_t no_tag{0};
     // Never 0 for a STORED record: recording 0 is the FR-006 fail-closed
     // condition, not a storable state (data-model.md Entity 2, validation
-    // rules). 0 is therefore usable as the accessor's "no record" answer
-    // without colliding with a legitimate value.
+    // rules).
     std::uint16_t delimiter{0};
     std::uint8_t depth{0};
 };
@@ -248,9 +247,9 @@ struct GroupCtxDelim {
     return rec;
 }
 
-// Ordering within a message's run: by `no_tag`, then by the path, so the
-// lookup can binary-search on `no_tag` and walk the (normally one-element)
-// equal range. Also the dedup key at the emission site.
+// Ordering within a message's run: by `no_tag`, then by the path, so a reader
+// can binary-search the run on `no_tag` or on the whole key. Also the dedup key
+// at the emission site.
 [[nodiscard]] inline bool group_ctx_delim_less(GroupCtxDelim const& a,
                                                GroupCtxDelim const& b) noexcept {
     if (a.no_tag != b.no_tag) {
