@@ -981,27 +981,27 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
 
 ### RED cells (write first)
 
-- [ ] T088 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed`
+- [X] T088 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed`
   (TEST_P over waits armed by a BeginString and by a CompID failure; after the identity Logout, a peer Logout with the
   wrong BeginString, with a wrong CompID, and, with `check_comp_id` on, without 56; each also off NextNumIn and with 34=0;
   each ends the wait at once with no `fromAdmin`, no reset under `reset_on_logout`, nothing written, NextNumIn kept; its
   budget derived from `logout_disconnect_timeout_ms`). **RED-first on its precondition** (rows 5 and 6: the identity
   Logout is written; base: the identity failure ended the session silently); a control for step 3a, teeth M-33, M-37.
-- [ ] T089 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over
+- [X] T089 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (TEST_P over
   the two arming failures, `reset_on_logout` on and off, the frame classes, plus a BeginString-armed wait with
   `check_comp_id` off and a peer Logout without 56: a correctly identified peer Logout at NextNumIn ends the wait at once,
   `fromAdmin` once, the reset only with the knob on, NextNumIn not advanced; 34=0: no `fromAdmin`, no reset; 43=Y below
   NextNumIn: the reset, no `fromAdmin`; a veto: no reset, no Reject). **RED-first on its precondition**; a control for
   step 3a, teeth M-33, M-36.
-- [ ] T090 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R32; 104 DQ-14, 107 R13): `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`
+- [X] T090 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R32; 104 DQ-14, 107 R13): `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`
   (107's wait after Guard (3)'s Logout: a wrong-CompID peer Logout is absorbed, the wait runs to its bound) and
   `Refusal108.LogoutSent_WrongCompIdConfirmingLogout_Processed` (LogoutSent: it confirms `close()`'s Logout, `fromAdmin` and
   the reset under the knob). **pin** (base: absorbed; processed).
-- [ ] T091 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3; contract C-9a recipe step 5(b)): `Refusal108.IdentityFailureDuringWait_Absorbed` (a
+- [X] T091 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3; contract C-9a recipe step 5(b)): `Refusal108.IdentityFailureDuringWait_Absorbed` (a
   wait armed from Active) and `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed` (the liveness give-up's Logout write held
   by a store whose persist suspends): each sends its frame at NextNumIn and asserts nothing written and NextNumIn and its
   persisted value unchanged. **control** (base: absorbed through `end_session_silently_`; teeth M-11).
-- [ ] T092 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed` (TEST_P: a wrong BeginString and a
+- [X] T092 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed` (TEST_P: a wrong BeginString and a
   wrong 56, each on a Heartbeat at NextNumIn and on a Logout, while `close()`'s phase-1 Logout is held in flight by a store
   whose persist suspends, window (b3); asserted before the store is released: nothing written, NextNumIn kept, no
   Disconnected at the frame, and for the Logout no `fromAdmin` and no reset with `reset_on_logout` on; then the close's
@@ -1017,8 +1017,8 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   `<Arming>Armed_<Wrong>_<Seq>`), `Refusal108IdentityWaitCorrect` (`<Arming>Armed_<Class>_Knob<On|Off>` and
   `BsArmed_CheckCompIdOff_No56_AtN_KnobOff`), `Refusal108CloseLogoutInFlight` (`BeginStringHeartbeat`, `BeginStringLogout`,
   `CompIdHeartbeat`, `CompIdLogout`, `PostPersistCompId`, `PostPersistBeginString`).
-- [ ] T093 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C8`). Read T088 to T092 on `$B`; record kinds, reasons, counts.
-- [ ] T093a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-pins (before the code). Every cell that
+- [X] T093 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C8`). Read T088 to T092 on `$B`; record kinds, reasons, counts.
+- [X] T093a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-pins (before the code). Every cell that
   sends a wrong BeginString or a present wrong CompID while `close()`'s phase-1 Logout is in flight and asserts the
   Disconnected Guard (2) records at the frame (known positive
   `ConnectionClose105.InsideClose_EndingDuringItsLogoutStore_NoSecondClose`, `tests/session/test_105_connection_close.cpp`):
@@ -1028,11 +1028,11 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
 
 ### Implementation
 
-- [ ] T094 [US3] `src/session/session.cpp` (data-model E-6 steps 0, 1b, 2, 3; FR-013; S-R28): the identity sub-arm
+- [X] T094 [US3] `src/session/session.cpp` (data-model E-6 steps 0, 1b, 2, 3; FR-013; S-R28): the identity sub-arm
   reads `own_logout_on_the_wire_()` at its entry (holding: absorb, NextNumIn kept, return), after its persist (step 1b:
   holding, stop with nothing written), as the last statement before the Reject leaf's call (step 2) and before
   `send_ending_logout_` (step 3). No read follows a leaf's `assign_outbound` (data-model E-15 "Why no read follows").
-- [ ] T095 [US3] `src/session/session.cpp`, `include/fixpp/session/session.hpp` (data-model E-1 step 3a, E-6 "The identity
+- [X] T095 [US3] `src/session/session.cpp`, `include/fixpp/session/session.hpp` (data-model E-1 step 3a, E-6 "The identity
   wait's end", E-14's `on_inbound_logout_sent_` row): a new step ahead of the BeginString check, keyed on the wait's
   identity flag and 35=5. It checks the received views of 8 (and 49, 56 with `check_comp_id` on). Correct: the receipt
   held, `classify_received_logout`'s frame class, `fromAdmin` by class before Disconnected, `resolve_ending_wait_`,
@@ -1040,7 +1040,7 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   (which writes no Reject); a throw returns `app_callback_threw`; a late parse failure closes (`close_on_late_parse_failure_`, 093 contract C-3 I-4); NextNumIn not
   advanced; no SendingTime or 122 check. Wrong: `resolve_ending_wait_`, Disconnected, nothing else. Whether the class logic
   is shared with `on_inbound_logout_sent_` or duplicated is the implementer's choice; its outcome per class is not.
-- [ ] T096 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`, `-L 107`, `-L 104` GREEN. Comment-claim check. Commit
+- [X] T096 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`, `-L 107`, `-L 104` GREEN. Comment-claim check. Commit
   `H9`; `codegraph sync`.
 
 ---
