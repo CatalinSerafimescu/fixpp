@@ -594,6 +594,88 @@ TEST(NestedGroupSlicesCache, W2D668_ExactHitAtAnotherParentPath_AnswersThatPath)
     }
 }
 
+// R-W2-41: `same_group_context` compares `msg_type` by content, so a context whose `msg_type` is
+// equal text in other storage is served from the cached sub-table on both branches. The answer
+// alone cannot show it (a rebuild under an equal context splits the same way), so the sub-table's
+// identity and the shell requests are what is checked.
+TEST(NestedGroupSlicesCache, W2D668_EqualMsgTypeInOtherStorage_ServedFromTheCachedSubTable) {
+    std::string const first_text{"D"};
+    std::string const second_text{"D"};
+    ASSERT_NE(static_cast<void const*>(first_text.data()),
+              static_cast<void const*>(second_text.data()))
+        << "premise: two addresses";
+    auto const first = fixpp::wire::group_context{.msg_type = first_text}.pushed(453);
+    auto const second = fixpp::wire::group_context{.msg_type = second_text}.pushed(453);
+    auto const dict = make_ctx_dict();
+    auto const buf = make_ctx_frame();
+    auto fv = fixpp::wire::test::make_frame_view(buf);
+    ASSERT_TRUE(fv.has_value());
+    std::pmr::monotonic_buffer_resource backing;
+    shell_watch_resource mr{&backing, /*refuse_one_shell=*/false};
+    auto const hooks = fixpp::wire::dict_hooks::for_table_view(dict);
+    OffsetTable root{*fv, &mr, hooks};
+    auto outer = root.group_slices(453);
+    ASSERT_EQ(outer.size(), 1U);
+
+    auto const built =
+        root.nested_group_slices(outer[0].data, outer[0].len, 802, hooks, fv->token(), first);
+    ASSERT_TRUE(built.is_group) << "setup: 802 is a group in M1";
+    auto const* sub =
+        fixpp::wire::offset_table_test_access::resolve(root, outer[0].data, hooks, 802);
+    ASSERT_NE(sub, nullptr);
+    mr.arm();
+
+    auto const exact =
+        root.nested_group_slices(outer[0].data, outer[0].len, 802, hooks, fv->token(), second);
+    EXPECT_TRUE(exact.is_group);
+    EXPECT_EQ(exact.slices.data(), built.slices.data())
+        << "exact hit: the cached sub-table's answer";
+    EXPECT_EQ(mr.shells(), 0U) << "exact hit: no second sub-table";
+    EXPECT_EQ(fixpp::wire::offset_table_test_access::nested_cache_size(root), 1U)
+        << "exact hit: no second row";
+
+    auto const reuse =
+        root.nested_group_slices(outer[0].data, outer[0].len, 900, hooks, fv->token(), second);
+    EXPECT_TRUE(reuse.is_group);
+    EXPECT_EQ(mr.shells(), 0U) << "reuse branch: no second sub-table";
+    EXPECT_EQ(fixpp::wire::offset_table_test_access::resolve(root, outer[0].data, hooks, 900), sub)
+        << "reuse branch: the row holds the cached sub-table";
+}
+
+// R-W2-41: the byte compare is skipped only when the address AND the length are equal. Two
+// `msg_type` views that start at one address and differ in length name two contexts; 802 is
+// registered in the shorter one's only.
+TEST(NestedGroupSlicesCache, W2D668_MsgTypeAtOneAddressWithAnotherLength_AnswersThatContext) {
+    std::string const text{"D8"};
+    std::string_view const whole{text};
+    auto const first = fixpp::wire::group_context{.msg_type = whole.substr(0, 1)}.pushed(453);
+    auto const second = fixpp::wire::group_context{.msg_type = whole}.pushed(453);
+    auto const dict = make_ctx_dict();
+    auto const buf = make_ctx_frame();
+    {
+        auto const alone = fresh_nested_read(dict, buf, 802, second);
+        ASSERT_EQ(alone.status, fixpp::wire::group_read_status::ok);
+        ASSERT_FALSE(alone.is_group) << "setup: the dictionary does not register 802 there";
+    }
+    auto fv = fixpp::wire::test::make_frame_view(buf);
+    ASSERT_TRUE(fv.has_value());
+    std::pmr::monotonic_buffer_resource arena;
+    auto const hooks = fixpp::wire::dict_hooks::for_table_view(dict);
+    OffsetTable root{*fv, &arena, hooks};
+    auto outer = root.group_slices(453);
+    ASSERT_EQ(outer.size(), 1U);
+
+    auto const built =
+        root.nested_group_slices(outer[0].data, outer[0].len, 802, hooks, fv->token(), first);
+    ASSERT_TRUE(built.is_group) << "setup: 802 is a group under the shorter text";
+
+    auto const other =
+        root.nested_group_slices(outer[0].data, outer[0].len, 802, hooks, fv->token(), second);
+    EXPECT_EQ(other.status, fixpp::wire::group_read_status::ok);
+    EXPECT_FALSE(other.is_group) << "D-668-1: answered in its own context, not the shorter text's";
+    EXPECT_TRUE(other.slices.empty());
+}
+
 // §7.4 item 2: the reuse branch. The M1 read of 802 caches a sub-table seeded
 // with M1; a read of 900 on the same slice in M2, where 900 is not registered, answers "not a
 // group".

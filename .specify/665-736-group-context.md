@@ -1577,6 +1577,12 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
    builds again: one more `OffsetTable` placement, and `offset_table_test_access::resolve` returns a sub-table other
    than B's. A mutant that skips null rows when choosing the reuse candidate serves C from B's row and turns the cell
    RED. Green on the base: a labelled pin (§12 item 1).
+4c. **The byte-compare shortcut (R-W2-41), pins:** one context whose `msg_type` is equal text at two addresses: the
+   second read is served by the first read's sub-table on the exact hit and on the reuse branch (no
+   `OffsetTable`-sized request, the same sub-table and, on the exact hit, no second row). And two contexts whose
+   `msg_type` views start at one address with different lengths: each is answered in its own context. Mutants: the
+   address and length compared instead of the content (the first cell); the byte compare skipped on the address alone
+   (the second).
 5. The existing `NestedGroupSlicesCache.*` cells and 100's D10 room-stepping cells stay green unchanged.
 
 ---
@@ -1944,6 +1950,8 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | R-W2-36 (2)'s `LoaderDisposition.W2SectionDefinitionClashTwoHeaderComponentsNoMessageXml`, `…Orchestra`, `W2SectionDefinitionClashClampedPathsNoMessageXml`, `…Orchestra` (L-100-1's two section-key shapes; no message expands a section, so only `SectionGroupSink::record`'s clash test can refuse them) | pin (item 8's section-half deletion arm: `SectionGroupSink::record` skips `record_clash`) | none: added after P11; read on the commit that adds them | — |
 | R-W2-36 (2)'s controls `LoaderDisposition.W2SectionTwoHeaderComponentsEqualDefinitionLoads*`, `W2SectionClampedPathsEqualDefinitionLoads*`, `W2SectionPathsAboveTheClampKeepTwoRecords*` (equal definitions at the clamped key load; the same two paths one level shallower are two keys) | control | none: added after P11; read on the commit that adds them | — |
 | P12b's coverage cell `NestedGroupSlicesCache.W2D668_ExactHitAtAnotherParentPath_AnswersThatPath` (§7.4 item 1's shape with a context that differs only in its parent path, and one only in its depth) | pin (two mutants of `same_group_context`: the path comparison dropped, the depth comparison dropped) | none: added in P12b; read on the commit that adds it | — |
+| R-W2-41's `NestedGroupSlicesCache.W2D668_EqualMsgTypeInOtherStorage_ServedFromTheCachedSubTable` (one context whose `msg_type` is equal text at two addresses: the exact hit and the reuse branch serve one sub-table) | pin (the mutant that compares the `msg_type` address and length only) | reduction (4)'s commit | — |
+| R-W2-41's `NestedGroupSlicesCache.W2D668_MsgTypeAtOneAddressWithAnotherLength_AnswersThatContext` (two `msg_type` views at one address, different lengths) | pin (the mutant that skips the byte compare on the address alone) | reduction (4)'s commit | — |
 | P12b's coverage cells `W2ValidatorGroupRegistration.Step1b_BaseGateAnswersZero_PlainField`, `Step1b_FramingTagInNoGroupStore_FailsClosed` (§5.4 step 1b on hand-built tables, each with and without an envelope) | pin (the first: the mutant that refuses where the base gate answers 0; the second: the mutant that drops `group_store_bit` from step 1b) | none: added in P12b; read on the commit that adds them | — |
 | P12b's coverage cells `LoaderDisposition.W2DelimiterOnlyClashAtAMessageKey` (XML), `W2SectionDelimiterOnlyClashOrchestra` (equal member and required sets, different first members) | pin (the mutant that drops the delimiter from `canonical_group_def`'s comparison) | none: added in P12b; read on the commit that adds them | — |
 | P12b's coverage cell `LoaderDisposition.W2SectionTwoClashesNameTheFirstOrchestra` | pin (the mutant that makes `SectionGroupSink::record_clash` keep the last clash) | none: added in P12b; read on the commit that adds it | — |
