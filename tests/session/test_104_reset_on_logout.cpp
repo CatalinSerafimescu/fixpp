@@ -2914,6 +2914,11 @@ enum class reject_arm : std::uint8_t { sending_time, arm_d };
 // logout_disconnect_timeout_ms during the hold. RolOn holds the Reject's store, selected at
 // its toAdmin (nothing suspends from toAdmin to the store call); RolOff holds the frame's
 // consume persist.
+// 108 (B65) FR-025 (data-model E-15; contract C-3.7) supersedes the SendingTime arm's reach pin: with
+// Disconnected recorded during the persist the site writes no Reject, so RolOff SendingTime pins the
+// held persist and the Disconnected recorded in the hold, and that toAdmin saw no Reject. The site
+// then returns ahead of its step 3, so step 3's witness is
+// InFlightSendingTimeEndingLogoutAcrossClose_OneDisconnected below; SendingTime has no RolOn here.
 void in_flight_sending_time_reject(session_role const role, reject_arm const arm, bool const rol) {
     SCOPED_TRACE(std::string{rg::role_name(role)} +
                  (arm == reject_arm::sending_time ? "/SendingTime" : "/ArmD") +
@@ -2959,9 +2964,10 @@ void in_flight_sending_time_reject(session_role const role, reject_arm const arm
     EXPECT_EQ(disconnected_entries(*s.session), 1) << "Disconnected entries in the history";
     EXPECT_TRUE(result.has_value() && result->has_value())
         << "the frame's on_inbound_frame did not return success";
-    // Reach: step 1 was passed (the Reject's toAdmin ran), and the bound wrote Disconnected
-    // while the selected call was held.
-    EXPECT_EQ(r.app->to_admin_count("3"), 1) << "toAdmin calls for a 35=3";
+    // Reach: step 1 was passed (the Reject's toAdmin ran; not at SendingTime's persist, above), and
+    // the bound wrote Disconnected while the selected call was held.
+    EXPECT_EQ(r.app->to_admin_count("3"), arm == reject_arm::sending_time ? 0 : 1)
+        << "toAdmin calls for a 35=3";
     EXPECT_TRUE(held) << "setup: the selected store call was not reached";
     EXPECT_TRUE(bound_ended) << "setup: the bound did not end during the hold";
     EXPECT_EQ(acks_in_hold, 1U) << "setup: the bound's acknowledgement: " << s.written(mark);
@@ -2975,12 +2981,65 @@ void in_flight_sending_time_reject(session_role const role, reject_arm const arm
     }
 }
 
+// R-5i's step 3 at the SendingTime site, re-targeted (108 FR-025, above): the too-high Logout's mark
+// pending as above, the stale frame at N draws its Reject and its ending's Logout, whose store call
+// is held, selected at its toAdmin. close(terminal) records Disconnected during the hold; after the
+// release the site's ending records none of its own. Under reset_on_logout the ending claimed the
+// mark, so its receipt's one reset follows and close() waits for it (B-104-2).
+void in_flight_ending_logout_across_close(session_role const role, bool const rol) {
+    SCOPED_TRACE(std::string{rg::role_name(role)} + (rol ? "/RolOn" : "/RolOff"));
+    Rol104 r{Opts104{.role = role, .reset_on_logout = rol}};
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
+    seqnum_t const n = s.next_in();
+    (void)s.feed(s.logout(n + 3));
+    ASSERT_EQ(r.phase(), kPending) << "setup: no pending mark";
+    auto const mark = s.sent.size();
+    r.app->to_admin_hook = [c = &r.ctl](std::string_view const t) {
+        if (t == "5") c->hold_next_store = true;
+    };
+    auto fut = s.feed_spawn(s.order_with_stale_sending_time(n));
+    bool const held = s.pump_until([&] { return !r.log().store_events.empty(); }, kReachBudget);
+    auto const state_before_close = s.state();
+    r.spawn_close(close_mode::terminal);
+    bool const recorded =
+        s.pump_until([&] { return s.state() == fsm_state::Disconnected; }, kInHoldBudget);
+    auto const events_in_hold = r.log().store_events.size();
+    bool const hold_in_place = !r.log().hold_timed_out;
+    r.ctl.released = true;
+    r.app->to_admin_hook = nullptr;
+    bool const returned = s.pump_until([&] { return rg::Scene::ready(fut); }, kReleaseBudget);
+    bool const close_returned = r.close_returned_within(kReleaseBudget);
+    std::optional<fixpp::core::expected_t<void>> result;
+    if (returned) result = fut.get();
+
+    EXPECT_EQ(disconnected_entries(*s.session), 1) << "Disconnected entries in the history";
+    EXPECT_TRUE(result.has_value() && result->has_value())
+        << "the frame's on_inbound_frame did not return success";
+    EXPECT_EQ(r.app->to_admin_count("3"), 1) << "toAdmin calls for a 35=3: " << s.written(mark);
+    EXPECT_EQ(r.app->to_admin_count("5"), 1) << "toAdmin calls for a 35=5: " << s.written(mark);
+    EXPECT_TRUE(held) << "setup: the ending Logout's store was not held";
+    EXPECT_EQ(state_before_close, fsm_state::Active)
+        << "setup: the state in the hold, before close(): " << rg::state_name(state_before_close);
+    EXPECT_TRUE(recorded) << "setup: close() did not record Disconnected during the hold";
+    EXPECT_EQ(events_in_hold, 1U) << "setup: the Logout's store returned during the hold";
+    EXPECT_TRUE(hold_in_place) << "the hold reached its bound before the release";
+    EXPECT_TRUE(close_returned) << "close() did not return";
+    if (rol) {
+        expect_one_reset_to_one_one_disconnected(r);
+    } else {
+        EXPECT_EQ(r.reset_tos().size(), 0U) << "a reset_to call";
+    }
+}
+
 }  // namespace
 
-TEST(ResetOnLogout104, InFlightSendingTimeRejectAcrossBound_OneDisconnected_SendingTime_RolOn) {
-    for (auto const role : kRoles) {
-        in_flight_sending_time_reject(role, reject_arm::sending_time, true);
-    }
+TEST(ResetOnLogout104, InFlightSendingTimeEndingLogoutAcrossClose_OneDisconnected_RolOn) {
+    for (auto const role : kRoles) in_flight_ending_logout_across_close(role, true);
+}
+
+TEST(ResetOnLogout104, InFlightSendingTimeEndingLogoutAcrossClose_OneDisconnected_RolOff) {
+    for (auto const role : kRoles) in_flight_ending_logout_across_close(role, false);
 }
 
 TEST(ResetOnLogout104, InFlightSendingTimeRejectAcrossBound_OneDisconnected_SendingTime_RolOff) {
