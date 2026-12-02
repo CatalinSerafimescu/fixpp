@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "session/plain_engine_rig.hpp"
 #include "session/resend_gap_scene.hpp"
 #include "session/scan_frame_header.hpp"
 #include "session/test_099_fixt_support.hpp"
@@ -893,8 +894,8 @@ constexpr std::string_view kText4 = "Tag specified without a value";
 constexpr std::string_view kText5 = "Value is incorrect (out of range) for this tag";
 constexpr std::string_view kText6 = "Incorrect data format for value";
 
-// A frame on v: 35, 34 (as given, so it may be empty or 0), 49, 52 (as given), 56 (as given),
-// then extra.
+// A frame on v: 35, 34 (as given, so it may be empty or 0), 49, 52 (as given), 56 (as given; "-"
+// leaves 56 out), then extra.
 std::vector<std::byte> pframe(Version const& v, std::string_view msg_type, std::string_view seq,
                               std::string_view extra, std::string const& sending_time,
                               std::string_view target = "ISLD") {
@@ -902,7 +903,7 @@ std::vector<std::byte> pframe(Version const& v, std::string_view msg_type, std::
     body += "34=" + std::string{seq} + "\x01";
     body += "49=TW\x01";
     body += "52=" + sending_time + "\x01";
-    body += "56=" + std::string{target} + "\x01";
+    if (target != "-") body += "56=" + std::string{target} + "\x01";
     body += std::string{extra};
     std::string full = "8=" + std::string{v.begin_string} + "\x01" +
                        "9=" + std::to_string(body.size()) + "\x01" + body;
@@ -1695,8 +1696,8 @@ void k2(PrecOpts o) {
 void row_k2(SessionKind108) { k2({.app = std::make_shared<rg::GapApp>()}); }
 void row_k2n(SessionKind108) { k2({.app = nullptr}); }
 
-// E18: a Heartbeat at the expected number when NextNumIn cannot advance. Today: the silent
-// Disconnected and success. After: Disconnected, nothing written, store_seqnum_overflow.
+// E18: a Heartbeat at the expected number when NextNumIn cannot advance. Today and After (a pin:
+// the base already answers so): Disconnected, nothing written, store_seqnum_overflow.
 void row_e18(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -1818,4 +1819,261 @@ TEST(Refusal108, EmptyMsgSeqNum_Validating_Reason4_45Is0) {
               nullptr)
         << "an inbound advance was persisted";
     EXPECT_EQ(s->state(), fsm_state::Active);
+}
+
+// ── Phase 5a (tasks.md T051 to T054a): an empty value on a session without a validator ─────────
+//
+// The rig is the Phase 2 rig with validate_inbound_messages off (nv_active); the Phase 4a helpers
+// above (pf, only_reject, prec_active) serve both kinds. A framing field's empty value is read
+// through plain_engine_rig.hpp's real read pump, where the framer sees it.
+
+namespace {
+
+void no_validation(fixpp::session::SessionConfig& c) { c.validate_inbound_messages = false; }
+
+// FIX.4.2 on the stock dictionary, validation off, in Active; an Application that counts
+// fromAdmin.
+std::unique_ptr<rg::Scene> nv_active() {
+    rg::Options opt{.validate = true, .app = std::make_shared<FromAdminCounter>()};
+    auto s = version_scene(prec_version(), no_validation, opt);
+    if (!version_active(*s, prec_version())) {
+        ADD_FAILURE() << "setup: the session did not reach Active: " << s->written();
+        return nullptr;
+    }
+    if (s->cfg.validate_inbound_messages) {
+        ADD_FAILURE() << "setup: the session validates";
+        return nullptr;
+    }
+    return s;
+}
+
+// A peer Logout processed as a Logout (107): fromAdmin once, the reply Logout, no Reject.
+void expect_processed_logout(rg::Scene const& s, std::size_t mark) {
+    EXPECT_EQ(counter(s).from_admin_count("5"), 1) << "fromAdmin";
+    EXPECT_EQ(s.count("5", mark), 1U) << "the reply Logout: " << s.written(mark);
+    EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
+}
+
+}  // namespace
+
+// [RED-first] tasks.md T051 (User Story 1 scenario 5; contract C-2.2): on a session without a
+// validator, TC 14d's frame draws the validating session's Reject; the order is not delivered.
+TEST_P(Refusal108Tc14, Tc14d_NonValidating) {
+    Version const& v = GetParam();
+    auto s = version_scene(v, no_validation);
+    ASSERT_TRUE(version_active(*s, v)) << "setup: " << s->written();
+    ASSERT_FALSE(s->cfg.validate_inbound_messages) << "setup: the session validates";
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(vframe(v, *s, "D", n, nos_fields("")));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_TRUE(only_reject(*s, mark, std::to_string(n), 55, "D", 4, kText4));
+    EXPECT_TRUE(s->app->delivered.empty()) << "fromApp reached";
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(s->state(), fsm_state::Active);
+}
+
+// [RED-first] tasks.md T051 (class row 4b; contract C-2.2): two empty fields; the Reject names the
+// first in wire order.
+TEST(Refusal108, Row4b_FirstEmptyInWireOrder) {
+    auto s = nv_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "D", n, "58=\x01" + nos_fields("")));
+    EXPECT_TRUE(r.has_value());
+    EXPECT_TRUE(only_reject(*s, mark, std::to_string(n), 58, "D", 4, kText4));
+    EXPECT_TRUE(s->app->delivered.empty()) << "fromApp reached";
+    EXPECT_EQ(s->next_in(), n + 1);
+    EXPECT_EQ(s->state(), fsm_state::Active);
+}
+
+// [control; teeth M-22] tasks.md T052 (contract C-2.2: a Logout is exempt): a Logout with an empty
+// field on a session without a validator is processed as a Logout.
+TEST(Refusal108, Row4b_LogoutExempt) {
+    auto s = nv_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "5", n, kEmpty));
+    EXPECT_TRUE(r.has_value());
+    expect_processed_logout(*s, mark);
+}
+
+// [pin; teeth M-18] tasks.md T052 (class row 4's 35=5 half, FR-009, F-5): a validating session
+// processes a Logout carrying an empty field, or a tag its dictionary does not define, as a
+// Logout.
+TEST(Refusal108, Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout) {
+    struct Sub {
+        const char* name;
+        std::string_view extra;
+    };
+    Sub const subs[] = {{"58 empty", "58=\x01"}, {"9999 undefined", "9999=X\x01"}};
+    for (Sub const& sub : subs) {
+        SCOPED_TRACE(sub.name);
+        auto s = prec_active({});
+        ASSERT_TRUE(s);
+        seqnum_t const n = s->next_in();
+        auto const mark = s->sent.size();
+        auto const r = s->feed(pf(*s, "5", n, sub.extra));
+        EXPECT_TRUE(r.has_value());
+        expect_processed_logout(*s, mark);
+    }
+}
+
+// [RED-first] tasks.md T053 (S-R17; contract C-2.4): an empty MsgType(35) as the third field on a
+// session without a validator: Reject 4 naming 35, no RefMsgType(372), consumed at the expected
+// number.
+TEST(Refusal108, EmptyMsgType_NonValidating_Reason4_371Is35) {
+    auto s = nv_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "", n, ""));
+    EXPECT_TRUE(r.has_value());
+    ASSERT_EQ(s->sent.size() - mark, 1U) << "the frame drew " << s->written(mark);
+    std::string const& rj = s->sent.back();
+    EXPECT_EQ(rg::field(rj, 35), "3");
+    EXPECT_EQ(rg::field(rj, 373), "4");
+    EXPECT_EQ(rg::field(rj, 371), "35");
+    EXPECT_EQ(rg::field(rj, 45), std::to_string(n));
+    EXPECT_FALSE(has_field(rj, 372)) << "RefMsgType(372) written";
+    EXPECT_EQ(rg::field(rj, 58), kText4);
+    EXPECT_EQ(s->next_in(), n + 1) << "consumed at the expected number";
+    EXPECT_EQ(s->state(), fsm_state::Active);
+}
+
+// [pin] tasks.md T053 (S-R17; TC 2(q); contract C-2.4): a validating session answers the same frame
+// with Reject 11 and no RefTagID(371).
+TEST(Refusal108, EmptyMsgType_Validating_Reason11) {
+    auto s = prec_active({});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "", n, ""));
+    EXPECT_TRUE(r.has_value());
+    ASSERT_EQ(s->sent.size() - mark, 1U) << "the frame drew " << s->written(mark);
+    std::string const& rj = s->sent.back();
+    EXPECT_EQ(rg::field(rj, 35), "3");
+    EXPECT_EQ(rg::field(rj, 373), "11");
+    EXPECT_FALSE(has_field(rj, 371)) << "RefTagID(371) written";
+    EXPECT_EQ(s->state(), fsm_state::Active);
+}
+
+// [pin] tasks.md T054 (class row 2; spec D-7): an empty Length followed by a non-empty Data is the
+// header scan's pair fault: 092's Reject 5 naming the Length.
+TEST(Refusal108, Row2_PairFaultKeepsReason5) {
+    auto s = nv_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n,
+                              "95=\x01"
+                              "96=abc\x01"));
+    EXPECT_TRUE(r.has_value());
+    ASSERT_EQ(s->sent.size() - mark, 1U) << "the frame drew " << s->written(mark);
+    std::string const& rj = s->sent.back();
+    EXPECT_EQ(rg::field(rj, 35), "3");
+    EXPECT_EQ(rg::field(rj, 373), "5");
+    EXPECT_EQ(rg::field(rj, 371), "95");
+}
+
+// [pin] tasks.md T054 (spec D-7, F-5; S-R36): an empty Length followed by an empty Data is read
+// without a fault. It asserts only what holds on both trees: the scan records no fault (the
+// non-empty Data shape through the same call is the control that the scan knows the pair), no
+// Reject 5 names 95, and the garbled-frame count does not move.
+TEST(Refusal108, Scan_EmptyLengthAndEmptyData_ReadWithoutFault) {
+    auto s = nv_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const faulting = pf(*s, "0", n,
+                             "95=\x01"
+                             "96=abc\x01");
+    ASSERT_EQ(fixpp::session::detail::scan_frame_header(faulting).fault,
+              fixpp::wire::field_fault::length_data_mismatch)
+        << "control: the scan does not read 95 and 96 as a pair";
+    auto const f = pf(*s, "0", n,
+                      "95=\x01"
+                      "96=\x01");
+    EXPECT_EQ(fixpp::session::detail::scan_frame_header(f).fault, fixpp::wire::field_fault::none)
+        << "the scan faulted";
+    auto const garbled = s->session->garbled_frame_count();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(f);
+    EXPECT_TRUE(r.has_value());
+    for (std::size_t i = mark; i < s->sent.size(); ++i) {
+        std::string const& w = s->sent[i];
+        EXPECT_FALSE(rg::field(w, 35) == "3" && rg::field(w, 373) == "5" &&
+                     rg::field(w, 371) == "95")
+            << "a Reject 5 names 95: " << s->written(mark);
+    }
+    EXPECT_EQ(s->session->garbled_frame_count(), garbled) << "the garbled-frame count";
+}
+
+// [RED-first; teeth M-4] tasks.md T054 (spec D-7; S-R36): the same frame draws Reject 4 naming 95;
+// consumed, not processed.
+TEST(Refusal108, Scan_EmptyLengthAndEmptyData_Reason4) {
+    auto s = nv_active();
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pf(*s, "0", n,
+                              "95=\x01"
+                              "96=\x01"));
+    EXPECT_TRUE(r.has_value());
+    EXPECT_TRUE(only_reject(*s, mark, std::to_string(n), 95, "0", 4, kText4));
+    EXPECT_EQ(counter(*s).from_admin_count("0"), 0) << "fromAdmin";
+    EXPECT_EQ(s->next_in(), n + 1) << "consumed";
+    EXPECT_EQ(s->state(), fsm_state::Active);
+}
+
+// [pin] tasks.md T054a (contract C-2.4; F-1): a frame whose only empty field is MsgSeqNum(34), on a
+// session without a validator, keeps row 8's silent ending.
+TEST(Refusal108, EmptyMsgSeqNumOnly_NonValidating_Row8Ending) {
+    auto s = nv_active();
+    ASSERT_TRUE(s);
+    auto const mark = s->sent.size();
+    auto const r = s->feed(pframe(prec_version(), "0", "", "", s->sending_time()));
+    EXPECT_TRUE(r.has_value());
+    EXPECT_EQ(s->sent.size(), mark) << "the frame drew " << s->written(mark);
+    EXPECT_EQ(s->state(), fsm_state::Disconnected);
+}
+
+// [pin] tasks.md T054a (contract C-2.4): an empty BeginString(8), BodyLength(9) or CheckSum(10) is
+// the framer's, read through the real read pump on a session without a validator: no Reject is
+// written, and the next good frame is processed.
+TEST(Refusal108, EmptyFramingField_NeverReason4) {
+    namespace pr = fixpp::test_support::plain_rig;
+    // Empties the value of the framing field `prefix` names in a good frame, keeping every other
+    // byte.
+    auto const empty_value = [](std::string f, std::string_view prefix) {
+        auto const at = prefix == "8=" ? std::size_t{0} : f.find("\x01" + std::string{prefix}) + 1;
+        auto const v = at + prefix.size();
+        f.erase(v, f.find('\x01', v) - v);
+        return f;
+    };
+    struct Sub {
+        const char* name;
+        std::string_view prefix;
+    };
+    Sub const subs[] = {{"8", "8="}, {"9", "9="}, {"10", "10="}};
+    for (Sub const& sub : subs) {
+        SCOPED_TRACE(sub.name);
+        pr::Rig rig;
+        bool const active = rig.start(rig.cfg()) && rig.to_active();
+        auto const before = rig.peer.received.size();
+        bool const processed =
+            active && rig.deliver(empty_value(rig.heartbeat(2), sub.prefix) + rig.heartbeat(2)) &&
+            rig.run_until([&] {
+                auto const sess = rig.session();
+                return sess && session_test_access::seqnum_mgr(*sess).next_inbound_unsafe() == 3U;
+            });
+        std::string const written = rig.peer.received.substr(before);
+        auto const st = rig.state();
+        rig.stop();
+        ASSERT_TRUE(active) << "setup";
+        EXPECT_TRUE(processed) << "the good frame after it was not processed";
+        EXPECT_TRUE(pr::frames_of_type(written, "3").empty()) << "a Reject was written";
+        EXPECT_EQ(st, fsm_state::Active);
+    }
 }
