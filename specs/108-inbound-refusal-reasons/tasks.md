@@ -881,8 +881,9 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
   started from `onLogout`, which the ending's Disconnected edge calls inside the frame, so the stop is in flight before
   the pump has taken the ending's latch and closed the connection. The ending is the silent one a MsgSeqNum(34) of 0
   draws (the pump's close: a pump-delivered frame's ending is closed by the pump, never by the session's close frame).
-  The cell asserts that the stop began once, that the connection was still open there, that the stop returned and that
-  the peer's read ended in EOF. A regression cell of 105 C-1.a (base and head: GREEN). Its non-vacuity arm: with the
+  The cell asserts that the stop began once, that the connection was still open there, that the role loop still had
+  the connection published when the stop's body began (`engine_test_access::live_transport_published`), that the stop
+  returned and that the peer's read ended in EOF. A regression cell of 105 C-1.a (base and head: GREEN). Its non-vacuity arm: with the
   stimulus T084 replaced (a wrong BeginString, which at the head ends no session at the frame) it reads RED at the
   head. A dedupe mutant that reddens it is recorded in the evidence file, or that none does.
 - [X] T087d [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R55 (7); contract C-4.1; teeth M-10):
@@ -932,10 +933,12 @@ too-high mark at its entry and hands the claim and its receipt to the Logout.
   (base: silent Disconnected, no reset).
 - [X] T082 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3's last sentence; research R4; S-R55 (10)):
   `Refusal108DoesNotFit.IdentityLogout_DoesNotFit_StillDisconnected`, two instances. CONFIGURED CompIDs long enough that the
-  BeginString identity Logout cannot be built while the Logon still fits, and a wrong BeginString: nothing written, the
-  session ends Disconnected; a **pin** (base: silent Disconnected). A RECEIVED SenderCompID(49) long enough that the
+  BeginString identity Logout cannot be built while the Logon still fits, and a wrong BeginString: nothing written,
+  NextNumIn N + 1 persisted (the arm ran), the session ends Disconnected; **RED-first** (base: silent Disconnected,
+  NextNumIn kept). A RECEIVED SenderCompID(49) long enough that the
   CompID identity Logout's Text does not fit: Reject 9 written (it fits), then the Logout's build failure ends the
-  session Disconnected, the frame not counted as garbled; **RED-first** (base: silent Disconnected, nothing written).
+  session Disconnected, NextNumIn N + 1, the frame not counted as garbled; **RED-first** (base: silent Disconnected,
+  nothing written). "(Disconnected, event)" in S-R55 (10) is read as Disconnected: no state-change event type exists.
   It covers the build-failure exit plan IX §1 names. (A CompID kind on long configured CompIDs writes its Reject 9
   through the inbound reply slot, so only the BeginString kind writes nothing.)
   Each TEST_P of Phase 8b has its own suite, as Phase 8a's: `Refusal108ClaimsMark` (instances `/CompId`, `/BeginString`),
