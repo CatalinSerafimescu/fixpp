@@ -684,6 +684,9 @@ fixpp::log::ArgValue inbound_reject_number_arg(std::optional<std::string_view> v
 void note_inbound_reject(
     fixpp::log::Logger* logger, fixpp::otel::trace_context const& tc,
     fixpp::wire::MessageView<fixpp::wire::access_mode::Index> const* mv) noexcept {
+    if (logger == nullptr) {
+        return;
+    }
     auto const field = [mv](std::uint16_t tag) -> std::optional<std::string_view> {
         if (mv == nullptr) {
             return std::nullopt;
@@ -4759,6 +4762,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_frame(
     return on_inbound_active_(frame);
 }
 
+bool Session::comp_ids_match_(fixpp::session::detail::FrameHeader const& hdr) const noexcept {
+    return !cfg_.check_comp_id ||
+           (hdr.sender_comp_id == cfg_.target_comp_id && hdr.target_comp_id == cfg_.sender_comp_id);
+}
+
 // The arm for a state other than LogonReceived/Active. A non-coroutine: called from the
 // Active arm after its state read, so it adds no frame of its own.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_cold_(
@@ -4782,8 +4790,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_cold_(
                 auto const hdr = scan_frame_header(frame, session_hooks(inbound_tv_));
                 if (hdr.fault == fixpp::wire::field_fault::none && hdr.msg_type_is_third &&
                     hdr.msg_type == "5" && hdr.begin_string == cfg_.begin_string &&
-                    (!cfg_.check_comp_id || (hdr.sender_comp_id == cfg_.target_comp_id &&
-                                             hdr.target_comp_id == cfg_.sender_comp_id))) {
+                    comp_ids_match_(hdr)) {
                     // The wake only cancels the bound's timer, so the owe after it is
                     // recorded before the bound runs.
                     resolve_ending_wait_();
@@ -5541,8 +5548,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // while the identity Logout's wait is armed, the peer's Logout ends it, whatever its
             // MsgSeqNum, ahead of every check below: its identity decides whether it is processed.
             // The flag is read only with the wait armed after Active (a later write resets it).
-            if (hdr.msg_type == "5" && ending_wait_.phase == ending_wait_state::phase_t::armed &&
-                ending_wait_.from_active() && ending_wait_.identity) {
+            if (ending_wait_.phase == ending_wait_state::phase_t::armed && ending_wait_.identity &&
+                ending_wait_.from_active() && hdr.msg_type == "5") {
                 slow.k = inbound_slow_t::kind::identity_wait_end;
                 break;
             }
@@ -5643,8 +5650,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // in Active: the identity sub-arm (data-model E-1 step 7, E-6), 49 when both differ.
             // Step 5c above answers an absent CompID (contract C-4.5), so this judges a present
             // value only; LogonReceived keeps the silent ending (C-4.4).
-            if (cfg_.check_comp_id && (hdr.sender_comp_id != cfg_.target_comp_id ||
-                                       hdr.target_comp_id != cfg_.sender_comp_id)) {
+            if (!comp_ids_match_(hdr)) {
                 if (fsm_state_ == fsm_state::Active) {
                     slow.k = inbound_slow_t::kind::identity_refused;
                     slow.identity = hdr.sender_comp_id != cfg_.target_comp_id
@@ -6229,7 +6235,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
         // FR-025's read after the consume's persist, this arm's own suspension, and the last
         // statement before the Reject leaf's call; with it, whether the session has recorded
         // Disconnected (a terminal close() begun during the persist, or any ending).
-        if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+        if (own_logout_at_entry || writes_withheld_()) {
             co_return fixpp::core::expected_t<void>{};
         }
         co_return co_await emit_session_reject_(rej_seq, rej_type, v.reject.reason,
@@ -6262,7 +6268,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sendin
                           ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                           : SendingTimeStamp{};
     // The read after the consume's persist, and the last statement before the Reject leaf's call.
-    if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+    if (own_logout_at_entry || writes_withheld_()) {
         co_return fixpp::core::expected_t<void>{};
     }
     // Step 1: emit Reject(35=3, RefTagID=52, reason=10).
@@ -6280,7 +6286,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sendin
     }
     // The read after the Reject's write, this site's second suspension: the ending of a Logout
     // begun during it governs (spec D-23).
-    if (own_logout_on_the_wire_() || disconnected_recorded_()) {
+    if (writes_withheld_()) {
         co_return fixpp::core::expected_t<void>{};
     }
     // Step 2: the Logout, and Step 3 the ending: 105 (research D2 item 1), an R-2 ending
@@ -7284,8 +7290,7 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
                               : SendingTimeStamp{};
         // The read after the consume's persist, and the last statement before the Reject leaf's
         // call.
-        if (!arm_c &&
-            (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_())) {
+        if (!arm_c && (own_logout_at_entry || writes_withheld_())) {
             co_return fixpp::core::expected_t<void>{};
         }
         {
@@ -7664,7 +7669,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_gap_fi
             }
             // FR-025: the read after the persist, and the last statement before the Reject leaf's
             // call (fromAdmin suspends nowhere): no Reject, the veto's other effects stand.
-            if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+            if (own_logout_at_entry || writes_withheld_()) {
                 co_return fixpp::core::expected_t<void>{};
             }
             co_return co_await emit_session_reject_(
@@ -7985,7 +7990,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
             co_return p_r;
         }
         // The read after the persist, and the last statement before the Reject leaf's call.
-        if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+        if (own_logout_at_entry || writes_withheld_()) {
             co_return fixpp::core::expected_t<void>{};
         }
         // 108 (data-model E-5; contract C-3.1): the reason the veto's error maps to, no RefTagID
@@ -8100,7 +8105,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_unsupp
     }
     // The read after the persist, and the last one before each leaf's call below: nothing from here
     // to it yields the strand. No Reject and no BusinessMessageReject.
-    if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+    if (own_logout_at_entry || writes_withheld_()) {
         co_return fixpp::core::expected_t<void>{};
     }
     seqnum_t const ref_seq = parse_seqnum(hdr.msg_seq_num);
@@ -8234,7 +8239,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
     // terminal close() begun during the persist; contract C-4.3); nothing is then owed. The exit
     // rule: the claim's record is dropped unless the Logout in flight takes it, and the receipt's
     // owner releases it.
-    if (own_logout_on_the_wire_() || disconnected_recorded_()) {
+    if (writes_withheld_()) {
         drop_owed_claim_unless_in_flight_();
         co_return fixpp::core::expected_t<void>{};
     }
@@ -8276,7 +8281,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
                           : SendingTimeStamp{};
     // Step 3's read, the last statement before send_ending_logout_ (after Reject 9's write, the
     // arm's second suspension, for a CompID), with step 1b's rule, its Disconnected read included.
-    if (own_logout_on_the_wire_() || disconnected_recorded_()) {
+    if (writes_withheld_()) {
         drop_owed_claim_unless_in_flight_();
         co_return fixpp::core::expected_t<void>{};
     }
@@ -8301,10 +8306,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_identity_wait
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // The checks the session runs, on the received views: an absent 49 or 56 reads as empty, so
     // with check_comp_id on it is a wrong identity, and with it off it is not judged.
-    bool const identity_correct =
-        hdr.begin_string == cfg_.begin_string &&
-        (!cfg_.check_comp_id || (hdr.sender_comp_id == cfg_.target_comp_id &&
-                                 hdr.target_comp_id == cfg_.sender_comp_id));
+    bool const identity_correct = hdr.begin_string == cfg_.begin_string && comp_ids_match_(hdr);
     if (!identity_correct) {
         // TC 2(i) and 2(k)'s note: the peer's reply likely carries the identity fixpp refused, so
         // it ends the wait unprocessed: no fromAdmin, no reset, nothing written, NextNumIn kept.

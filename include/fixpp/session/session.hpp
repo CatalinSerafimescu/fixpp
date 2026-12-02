@@ -2474,7 +2474,7 @@ private:
     // resolve_ending_wait_ ends a wait. Re-derive the owner's writers with
     // `git grep -n 'logout_in_flight_ = true' -- src/session`, the leaf's callers with
     // `git grep -n 'inbound_logout_leaf_(' -- src`, and the readers with
-    // `git grep -n 'own_logout_on_the_wire_(' -- src`.
+    // `git grep -n 'own_logout_on_the_wire_(\|writes_withheld_(' -- src`.
     [[nodiscard]] bool own_logout_on_the_wire_() const noexcept {
         return (ending_wait_.phase == ending_wait_state::phase_t::armed &&
                 ending_wait_.from_active()) ||
@@ -2485,11 +2485,20 @@ private:
     // site that resumes after a suspension of its own reads this alongside
     // own_logout_on_the_wire_(), before its number is assigned: holding, it writes nothing further
     // and owes nothing. The shared leaves do not read it: they also serve writers outside 108 and
-    // 107's owed-claim Rejects, written after Disconnected by design. Re-derive the readers with
-    // `git grep -n 'disconnected_recorded_()' -- src`.
+    // 107's owed-claim Rejects, written after Disconnected by design. Read through
+    // writes_withheld_().
     [[nodiscard]] bool disconnected_recorded_() const noexcept {
         return fsm_state_ == fsm_state::Disconnected;
     }
+    // 108 (data-model E-15, contract C-3.7): what a 108 write site reads after a suspension of its
+    // own. A read ahead of the site's first suspension is own_logout_on_the_wire_() alone.
+    // Re-derive the readers with `git grep -n 'writes_withheld_()' -- src`.
+    [[nodiscard]] bool writes_withheld_() const noexcept {
+        return own_logout_on_the_wire_() || disconnected_recorded_();
+    }
+    // The frame's CompIDs are the session's, or check_comp_id is off. An absent one reads as empty.
+    [[nodiscard]] bool comp_ids_match_(
+        fixpp::session::detail::FrameHeader const& hdr) const noexcept;
     // The peer's Logout during a wait armed after Active (research D2 item 3): at NextNumIn the
     // in-sequence route (check_inbound, then on_inbound_active_logout_), off NextNumIn its own.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> on_inbound_ending_response_(
