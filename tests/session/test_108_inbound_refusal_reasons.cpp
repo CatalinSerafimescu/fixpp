@@ -64,14 +64,18 @@ using fixpp::session::fsm_state;
 using fixpp::session::seqnum_t;
 using fixpp::session::session_test_access;
 
-// Counts fromAdmin calls by MsgType and accepts every one.
+// Counts fromAdmin calls by MsgType and accepts every one, but those of veto_type when it is set.
 class FromAdminCounter final : public rg::GapApp {
 public:
     std::vector<std::string> from_admin_types;
+    std::string veto_type;
     fixpp::core::expected_t<void> fromAdmin(
         const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
         const fixpp::session::SessionId& /*id*/) override {
         from_admin_types.emplace_back(msg.msg_type());
+        if (!veto_type.empty() && msg.msg_type() == veto_type) {
+            return std::unexpected(fixpp::core::error::app_do_not_send);
+        }
         return {};
     }
     // Called inside onLogout when set (the Disconnected edge out of Active).
@@ -5242,7 +5246,7 @@ INSTANTIATE_TEST_SUITE_P(Pairs, Refusal108PrecedencePossDup52,
                                            S52::knob_off_above),
                          s52_name);
 
-// ── Phases 12a and 12b: no Reject once fixpp's own Logout is on the wire (FR-025; contract C-3.7,
+// ── Phases 12a to 12c: no Reject once fixpp's own Logout is on the wire (FR-025; contract C-3.7,
 // C-9a dimension (b); data-model E-15; spec D-15, D-23) ─────────────────────────────────────────
 //
 // The windows (C-9a recipe step 5(b); re-derive them with
@@ -5315,11 +5319,13 @@ struct WindowScene {
     fixpp::core::steady_time_point gap_at{};  // when the resend was asked for
     std::optional<std::future<fixpp::core::expected_t<void>>> close_fut;
 
-    WindowScene(bool validating, bool check_comp_id, WSetup setup, bool logon_received = false)
+    WindowScene(bool validating, bool check_comp_id, WSetup setup, bool logon_received = false,
+                bool with_app = true)
         : setup_{setup} {
         AbsentOpts const o{
             .validating = validating,
             .check_comp_id = check_comp_id,
+            .app = with_app ? std::make_shared<FromAdminCounter>() : nullptr,
             .seq_validation =
                 setup != WSetup::knob_off && setup != WSetup::knob_off_tr_pending,
             .logout_timeout_ms = kWindowBoundMs,
@@ -5338,7 +5344,7 @@ struct WindowScene {
         st->release_all();
     }
 
-    // The Application of an Active session (absent_logon_received has its own).
+    // The Application of an Active session that has one (absent_logon_received has its own).
     [[nodiscard]] FromAdminCounter& app() const { return static_cast<FromAdminCounter&>(*s->app); }
     [[nodiscard]] seqnum_t store_in() const {
         return gate_next(*st, fixpp::session::direction_t::inbound);
@@ -5376,9 +5382,11 @@ struct WindowScene {
         close_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
                                    s->session->close(mode), asio::use_future);
     }
+    // The Logout owner is taken before the Logout's store call, with or without an Application.
     void hold_logout_store() {
-        st->hold_when = [a = s->app.get()](store_call k, seqnum_t) {
-            return k == store_call::store_outbound && a->to_admin_count("5") >= 1;
+        st->hold_when = [this](store_call k, seqnum_t) {
+            return k == store_call::store_outbound &&
+                   session_test_access::logout_in_flight(*s->session);
         };
     }
 
@@ -5475,13 +5483,18 @@ private:
 
 using WFrame = std::vector<std::byte> (*)(rg::Scene const&, seqnum_t at);
 
-// ── T112, T113, T114: E-15's sites ──
+// ── T112 to T115: E-15's sites ──
 struct Site {
     const char* name;
     bool validating;
     WFrame make;  // at NextNumIn
     // Guard (3)'s site: the refusal's ending (spec D-23).
     bool ends = false;
+    // fromAdmin rejects frames of this MsgType (none when empty).
+    std::string_view veto_type = {};
+    bool with_app = true;
+    // The site suspends before its Reject (the Reset-mode veto does not, E-15).
+    bool suspends = true;
 };
 const Site kSites[] = {
     // The validate gate (5a): BeginSeqNo(7), an Int field, empty.
@@ -5514,6 +5527,52 @@ const Site kSites[] = {
      /*ends=*/true},
     {"InboundRejectStale52", false,
      [](rg::Scene const& s, seqnum_t at) { return rj_frame(s, at, "45=1\x01", kStale); }},
+    // The admin veto (on_inbound_active_from_admin_failed_): a TestRequest's, an inbound Reject's.
+    {.name = "VetoTestRequest",
+     .validating = false,
+     .make = [](rg::Scene const& s, seqnum_t at) { return pf(s, "1", at, "112=TR\x01"); },
+     .veto_type = "1"},
+    {.name = "VetoInboundReject",
+     .validating = false,
+     .make = [](rg::Scene const& s, seqnum_t at) { return rj_frame(s, at, "45=1\x01"); },
+     .veto_type = "3"},
+    // The Reset-mode veto, and the GapFill's.
+    {.name = "VetoSequenceReset",
+     .validating = false,
+     .make =
+         [](rg::Scene const& s, seqnum_t at) {
+             return pf(s, "4", at, "36=" + std::to_string(at + 5) + "\x01");
+         },
+     .veto_type = "4",
+     .suspends = false},
+    {.name = "VetoGapFill",
+     .validating = false,
+     .make =
+         [](rg::Scene const& s, seqnum_t at) {
+             return pf(s, "4", at,
+                       "123=Y\x01"
+                       "36=" +
+                           std::to_string(at + 5) + "\x01");
+         },
+     .veto_type = "4"},
+    // The unsupported arm, no Application: an undefined MsgType, a defined one, and row 24b's Logon.
+    {.name = "UnsupportedUndefined",
+     .validating = false,
+     .make = [](rg::Scene const& s, seqnum_t at) { return pf(s, "ZZ", at, ""); },
+     .with_app = false},
+    {.name = "UnsupportedDefined",
+     .validating = false,
+     .make = [](rg::Scene const& s, seqnum_t at) { return pf(s, "D", at, "11=ORD1\x01"); },
+     .with_app = false},
+    {.name = "DupLogonNoApplication",
+     .validating = false,
+     .make =
+         [](rg::Scene const& s, seqnum_t at) {
+             return pf(s, "A", at,
+                       "98=0\x01"
+                       "108=30\x01");
+         },
+     .with_app = false},
 };
 enum class SiteWindow : std::uint8_t {
     b1,
@@ -5551,9 +5610,8 @@ void PrintTo(SiteCell const& c, std::ostream* os) {
 std::vector<SiteCell> site_cells() {
     std::vector<SiteCell> out;
     for (Site const& site : kSites) {
-        for (auto w : {SiteWindow::b1, SiteWindow::b2, SiteWindow::b3, SiteWindow::terminal_close}) {
-            out.push_back({site, w});
-        }
+        for (auto w : {SiteWindow::b1, SiteWindow::b2, SiteWindow::b3}) out.push_back({site, w});
+        if (site.suspends) out.push_back({site, SiteWindow::terminal_close});
         if (site.ends) {
             out.push_back({site, SiteWindow::b3_logon_received});
             out.push_back({site, SiteWindow::reject_store});
@@ -5581,19 +5639,28 @@ class Refusal108OwnLogoutOnWire : public ::testing::TestWithParam<SiteCell> {};
 // and its store call held, close(graceful)'s Logout store call held behind it, both released in
 // order: the Reject, then the Logout, and the site's ending is not called (base: it records
 // Disconnected at the frame).
+// tasks.md T112a, T113a and T115 (teeth M-25): the veto sites and the unsupported arm. [RED-first]
+// VetoTestRequest, VetoSequenceReset, UnsupportedUndefined, UnsupportedDefined and
+// DupLogonNoApplication (class row 24b) (base: Reject 3); [control] VetoInboundReject and
+// VetoGapFill (base: no fromAdmin for those frames). With no Application no onLogout runs, so
+// TerminalClose queues the release behind close(terminal)'s first step: that step records
+// Disconnected before it can suspend, and the site resumes next.
 TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
     SiteCell const& c = GetParam();
     WindowScene w{c.site.validating, /*check_comp_id=*/true, WSetup::none,
-                  c.window == SiteWindow::b3_logon_received};
+                  c.window == SiteWindow::b3_logon_received, c.site.with_app};
     ASSERT_TRUE(w.s) << "setup";
     rg::Scene& s = *w.s;
+    if (!c.site.veto_type.empty()) w.app().veto_type = c.site.veto_type;
     if (c.window == SiteWindow::terminal_close) {
         w.st->hold_when = [](store_call k, seqnum_t) { return k == store_call::increment_inbound; };
         bool released_on_logout = false;
-        w.app().on_logout = [&] {
-            released_on_logout = true;
-            w.st->release_all();
-        };
+        if (c.site.with_app) {
+            w.app().on_logout = [&] {
+                released_on_logout = true;
+                w.st->release_all();
+            };
+        }
         auto const mark = s.sent.size();
         auto const calls = w.st->calls.size();
         seqnum_t const n = s.next_in();
@@ -5602,12 +5669,14 @@ TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
         bool const held = s.pump_until([&] { return w.st->parked == 1U; }, kWindowPump);
         w.st->hold_when = nullptr;
         w.spawn_close(fixpp::session::close_mode::terminal);
+        if (!c.site.with_app) w.st->release_all();
         bool const closed =
             s.pump_until([&] { return rg::Scene::ready(*w.close_fut); }, kWindowPump);
         bool const done = s.pump_until([&] { return rg::Scene::ready(fut); }, kWindowPump);
-        w.app().on_logout = nullptr;
+        if (c.site.with_app) w.app().on_logout = nullptr;
         EXPECT_TRUE(held) << "setup: the site's own persist was not held";
-        EXPECT_TRUE(released_on_logout) << "setup: the hold was not released on the Disconnected edge";
+        EXPECT_EQ(released_on_logout, c.site.with_app)
+            << "setup: the hold was not released on the Disconnected edge";
         EXPECT_TRUE(closed) << "close() did not return";
         EXPECT_TRUE(done) << "the frame's delivery did not return";
         EXPECT_EQ(s.sent.size(), mark) << "written after the terminal close: " << s.written(mark);
