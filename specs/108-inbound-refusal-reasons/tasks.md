@@ -747,8 +747,8 @@ record and the advance only.
 - [X] T068 [US2] `src/session/session.cpp`, `include/fixpp/session/session.hpp`, `src/log/format_registry.cpp`
   (data-model E-7 steps 1 to 5; spec D-19, D-20): at E-1 step 13 one parse through `parse_and_dispatch_` over the inbound
   parse buffer, whose callback writes the record (one `FIXPP_SLOG` at `warn`, format string registered, within
-  `k_max_args`: 45, 371 and 373 by `from_u64` when present and numeric, by an empty `from_inline` when absent and by
-  `from_inline` (first 15 bytes) when not numeric; Text's length by `from_u64`; 372 and Text by `from_inline`) and then, in Active with an Application, returns `fromAdmin`'s answer; else success. A failed parse writes
+  `k_max_args`: 45, 371 and 373 by `from_u64` when present and numeric (every byte a digit, within 64 bits; S-R54), by
+  an empty `from_inline` when absent and by `from_inline` (first 15 bytes) otherwise; Text's length by `from_u64`; 372 and Text by `from_inline`) and then, in Active with an Application, returns `fromAdmin`'s answer; else success. A failed parse writes
   the record with every field absent and Text's length 0, and closes the session (the late-parse close,
   `close_on_late_parse_failure_`, 093 contract C-3 I-4) only in Active with an
   Application. A veto goes to `on_inbound_active_from_admin_failed_` (persist, then the Reject: 45 = this frame's 34,
@@ -756,6 +756,20 @@ record and the advance only.
   No new `co_spawn`, mutex or `replay_gate` use.
 - [X] T069 [US2] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary of T066 GREEN. Comment-claim check. Commit
   `H6`; `codegraph sync`.
+
+- [ ] T069a [US2] `tests/support/validation_test_dictionary.hpp`, `tests/session/test_validate_gate_logon_arm.cpp`,
+  `tests/session/unparseable_frame_disposition_test.cpp`, `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R54 (2);
+  Phase 6's close-out; research D1): both XMLs of the validation test dictionary gain MsgType 3, FIX.4.2's Reject
+  (RefSeqNum(45) required; RefTagID(371), RefMsgType(372), SessionRejectReason(373) with no enumeration, so D1 keeps 373
+  for every reason; Text(58)), so that `ValidateGateLogonArm.Row_F_InboundReject_ValidatedLikeAnyFrame` and
+  `UnparseableFrameDisposition.RejectLoop_EachFixppRejectAnswersOnePeerFrame`'s control are judged by a dictionary that
+  defines the Reject: the control's well-formed Reject draws nothing, and each cell is re-pinned to what that dictionary
+  answers. One new **pin**, `Refusal108.InboundReject_NoMsgType3InDictionary_Reject11`: a validating session whose
+  dictionary is the same XML with its MsgType 3 removed answers a well-formed Reject at N with Reject 45=N, 372=3, 373=11,
+  NextNumIn N + 1, Active (B&L discloses the unbounded Reject-11 exchange of two such sessions, T146). The census: every
+  includer of the header, of `resend_gap_scene.hpp` and of `run_thread_engine_rig.hpp`, mapped through `build.ninja`
+  as T066's; each cell the dictionary moves is listed with its binary and filter in the evidence file. Commit `H6b`;
+  `codegraph sync`.
 
 **Checkpoint**: US2 complete: TC 7 witnessed; TC-005's #612 narrowing can lift (Phase 16 records it).
 
@@ -1366,8 +1380,16 @@ phases read them.
     inbound Reject's record, its parse on every path, the 15-byte Text with its length, the late parse failure's close
     only where `fromAdmin` was owed, the veto), B-108-3 (the 1409 option and its surfaces, and T135's fit
     result if it can overflow), B-108-4 (C-ABI 1.20); the departures table the spec lists ("New departures from QuickFIX", the one source FR-023 names; the plan points to it); the disclosures (the
-    Reject-of-Reject exchange non-amplifying and unbounded while both applications veto; `build_logout`'s mangled symbol
-    and `sizeof(SessionConfig)` change, so a pre-release C++ consumer rebuilds). Each row cites its witness cells (names
+    Reject-of-Reject exchange non-amplifying and unbounded while both applications veto; two validating sessions whose
+    dictionaries define no MsgType 3 answer each other's Rejects with Reject 11 without bound, as QuickFIX C++ does, while
+    every stock dictionary defines MsgType 3 (S-R54 (2), witness `Refusal108.InboundReject_NoMsgType3InDictionary_Reject11`);
+    `build_logout`'s mangled symbol and `sizeof(SessionConfig)` change, so a pre-release C++ consumer rebuilds).
+  - **Carried from Phases 5b to 7** (S-R54 (4); the evidence file's "For Phase 16" notes): `L-509-1`'s live witness
+    `AdminPossDup_OutOfRangeSendingTime_FallsThrough` now witnesses Guard (3)'s Reject 10 (its row closes); `B-092-4`'s
+    "the exemption still holds for a well-formed frame that fails validation or SendingTime" no longer holds (FR-009), and
+    its witness `RejectLoop_EachFixppRejectAnswersOnePeerFrame` reads its control on the dictionary T069a gives; `B-093-6`'s
+    densest layout (`1=<SOH>`) is witnessed on a Logout since T059, its Active witnesses carrying `<tag>=x<SOH>`; the
+    GapFill veto's NextNumIn (N + 1, where QuickFIX C++ keeps the GapFill's number) is in the departures table. Each row cites its witness cells (names
     checked against the head binaries' `--gtest_list_tests`) and, where a limitation stays open, its follow-up issue
     (T143).
 - [ ] T147 `spec/coverage-index.md` (S-R25; constitution VI §4, §5; plan Constitution Check VI row, NOT YET MET): add a

@@ -272,8 +272,9 @@ Any other frame failing an identity check during the wait is absorbed (step 0). 
    the record's only source of 45, 371, 372, 373 and 58: the scan carries none of them.
 2. **The record**: one `FIXPP_SLOG` at `warn` (proposed text "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={}
    SessionRejectReason={} Text={} TextLength={}"), registered in `src/log/format_registry.cpp`, no rate gate (D-9),
-   within the record's `k_max_args`: 45, 371 and 373 by `from_u64` when present and numeric, by an empty `from_inline` when absent and by
-   `from_inline` (first 15 bytes) when present but not numeric, so an absent field never reads as a received 0 (371=0
+   within the record's `k_max_args`: 45, 371 and 373 by `from_u64` when present and numeric (every byte a digit and the value within 64 bits;
+   S-R54), by an empty `from_inline` when absent and by `from_inline` (first 15 bytes) otherwise, a value out of the
+   64-bit range included, so an absent field never reads as a received 0 (371=0
    and 373=0 are values a peer can send); Text's length by `from_u64`; 372 and
    Text by `from_inline`, which keeps the first 15 bytes (`include/fixpp/log/record.hpp`); the length is what tells an
    operator the Text was cut (D-20). Written before `fromAdmin`, so every Reject past its checks is logged, vetoed or

@@ -229,9 +229,10 @@ hashes the C headers' bytes, so the 1.20 clauses in `version.h` and `session.h` 
 C-8.3. #727: the acceptor's validate-first Reject is numbered from the store's next outbound number, if the RED cell
 reproduces (else no change).
 C-8.4. The inbound Reject's record goes through the session logger at every occurrence (spec D-9), its format string
-registered, its arguments within the record's `k_max_args`: 45, 371 and 373 as numbers when present and numeric, as an
-empty inline string when absent and as their first 15 bytes inline when present but not numeric (so an absent field
-never reads as a received 0, a value 371 and 373 can carry); Text's length as a number; 372 and Text's
+registered, its arguments within the record's `k_max_args`: 45, 371 and 373 as numbers when present and numeric (every byte a
+digit and the value within 64 bits; S-R54), as an empty inline string when absent and as their first 15 bytes inline
+otherwise, a value out of the 64-bit range included (so an absent field never reads as a received 0, a value 371 and
+373 can carry); Text's length as a number; 372 and Text's
 first 15 bytes inline (`ArgValue::from_inline` keeps 15 bytes; the length tells an operator the Text was cut; spec
 D-20). Disclosed in B-108-2.
 
@@ -311,6 +312,7 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | | | `ValueChecks108.ReasonMap_FormatIs6_Default99` (FR-006: `wire_invalid_field_format` maps to 6; an error the map does not name maps to 99, never 3; `wire_field_value_truncated` still maps to 6, C-2.4's precision-loss edge, whose validator path is unreachable with the configured decimal type, so the map is its witness; the `wire_field_value_empty` → 4 arm asserted at the head only; S-R36) | RED-first (base: the default is 3; teeth M-3) |
 | 18 | IN | `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`, `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (both with an Application whose `fromApp` counts calls, and both assert `fromApp` is not called; teeth M-31), `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin` (validating and not) | RED-first (base: no `fromAdmin`, no record, 35=3 exempt from the gate) |
 | | | `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength` (a Text longer than 15 bytes: the record holds its first 15 bytes and its full length; teeth M-35), `Refusal108InboundRejectNoDelivery.InboundReject_NoApplication_Logged` (TEST_P: Active with no Application, and LogonReceived), `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent` (TEST_P: no Application, the record with its fields absent and the session up; an Application in Active, the record then the late-parse close (`close_on_late_parse_failure_`, 093 contract C-3 I-4); the late-parse-failure rig of `TooLowPeerLogout107.LateParseFailure_NoReset`), `Refusal108InboundRejectRecord.InboundReject_Record_AbsentVsZeroVsNonNumeric` (TEST_P on a Reject that parses, C-8.4's encoding: 371 and 373 absent, the record holds an empty inline string for each; 371=0 and 373=0, the number 0 for each; 373=X, the inline "X"; teeth M-55) | RED-first (base: no record) |
+| | | `Refusal108.InboundReject_NoMsgType3InDictionary_Reject11` (S-R54 (2): a validating session whose dictionary defines no MsgType 3 answers a well-formed Reject at N with Reject 45=N, 372=3, 373=11, NextNumIn N + 1, Active) | pin of the head's answer (base: 35=3 exempt, nothing written) |
 | 19 | IN | `Refusal108.SequenceResetVeto_DerivedReason_NotApplied` | RED-first (base: 373=3) |
 | 20 | CONFORMS | `InboundSequenceResetTest.NewSeqNoBelowExpectedRejects` (`tests/session/test_inbound_sequence_reset.cpp`) | pin |
 | 21 | IN | `Refusal108.GapFill_FromAdminOnce`, `Refusal108.GapFillVeto_NewSeqNoNotApplied` | RED-first (base: no `fromAdmin`) |
