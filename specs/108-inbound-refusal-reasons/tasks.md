@@ -1090,7 +1090,7 @@ both session kinds write the same Reject.
 
 ### RED cells (write first)
 
-- [ ] T097 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp`
+- [X] T097 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp`
   (TEST_P: 49 absent, 56 absent, both; a Heartbeat, a NewOrderSingle, a Logout; `check_comp_id` on and off; with and
   without a validator; Active and LogonReceived. Each asserts Reject 1 with 371 = the absent tag (49 when both), 45, 372,
   NextNumIn per rule C, no `fromAdmin` or `fromApp`, the session up, and that the two session kinds wrote byte-identical
@@ -1099,21 +1099,21 @@ both session kinds write the same Reject.
   are **pins** (base: the gate's Reject 1, E-16). Its own suite; instances
   `<No49|No56|No49No56>_<Msg>_<CheckOn|CheckOff>_<Validating|NonValidating>_<Active|LogonReceived>`; a non-validating
   instance also runs its validating twin on the same frame and compares the two Rejects with 52 and 10 taken out.
-- [ ] T098 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9` (a Logout with `56=` present
+- [X] T098 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9` (a Logout with `56=` present
   and empty: row 6's Reject 9 and the reply Logout, not row 6a's 1). **RED-first on its precondition** (row 6's reason;
   base: silent Disconnected); a control for step 5c's presence test, teeth M-39.
-- [ ] T099 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` (TEST_P, one row per C-9a cell marked `A`, each with
+- [X] T099 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` (TEST_P, one row per C-9a cell marked `A`, each with
   `check_comp_id` on and off, LogonReceived for row 17; for a 35=5 row a validating instance too; each asserts pair A's
   "After": Reject 1, not processed, the session up; past the resend gap deadline that deadline's Logout; at overflow E18's
   ending). **RED-first** (base: `check_comp_id` on, Guard (2)'s silent ending; off, the row's own answer; teeth M-38,
   M-40). Its own suite, as Phase 8a's TEST_Ps; instances `<Row>_Check<On|Off>_<Validating|NonValidating>`. Row 8 (105's
   and 107's ending response) is not a row here: its frame arrives with fixpp's own Logout on the wire, so its "After" is
   FR-025's, the rows of pairs W8 and W9 (T118).
-- [ ] T100 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C9`). Read T097 to T099 on `$B`; record kinds, reasons, counts.
+- [X] T100 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C9`). Read T097 to T099 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T101 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 6a's census (quickstart C-3, not a grep): in `$M` at `H9`, apply step 5c, build the touched
+- [X] T101 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Row 6a's census (quickstart C-3, not a grep): in `$M` at `H9`, apply step 5c, build the touched
   session and capi binaries, run them, and list every cell that fails having sent a frame without 49 or 56. Prove the run
   can report: seed one cell in `$M` that omits 56 on a session without a validator; the run must list it. Revert `$M`.
   In `$T`, re-pin each listed cell (a frame-builder fix where the omission was accidental, or the new answer where it was
@@ -1121,12 +1121,12 @@ both session kinds write the same Reject.
 
 ### Implementation
 
-- [ ] T102 [US3] `src/session/session.cpp` (data-model E-1 step 5c, E-16): in `on_inbound_active_` after steps 5a and
+- [X] T102 [US3] `src/session/session.cpp` (data-model E-1 step 5c, E-16): in `on_inbound_active_` after steps 5a and
   5b and before Guard (3), on every session, in Active and LogonReceived, any MsgType, whatever `check_comp_id`:
   `!hdr.sender_comp_id_present` names 49, else `!hdr.target_comp_id_present` names 56; the `validate_failed` slow path
   with reason 1 and Text "Required tag missing" (the resend gap deadline first, rule C, the shaped Reject). Step 7 now
   judges a present value only. Step 3a still runs first.
-- [ ] T103 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and T101's binaries GREEN. Comment-claim check. Commit
+- [X] T103 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and T101's binaries GREEN. Comment-claim check. Commit
   `H10`; `codegraph sync`.
 
 **Checkpoint**: US3 complete: TC 2(i), 2(k) and 14b answered; the identity wait and the absorption windows hold.
@@ -1155,7 +1155,7 @@ Logout no reply, no `fromAdmin`, no reset, the session Active. Arms C (absent 12
   Add the 6 Rejects naming 52 and 122 to T020. **RED-first** (base: falls through, processed as a Logout).
 - [ ] T106 [US4] Pins, unmodified (`tests/session/test_inbound_poss_dup_validation.cpp`): row 9's
   `PossDupValidationTest.ArmC_MissingOrigSendingTime` and row 11's `PossDupValidationTest.ArmD_OrigSendingTimeAfter52`.
-- [ ] T107 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (as T105): `Refusal108.Precedence_PossDupLogoutUnparseable52` (TEST_P; teeth M-16's
+- [ ] T107 [US4] `tests/session/test_108_inbound_refusal_reasons.cpp` (as T105): `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52` (TEST_P; teeth M-16's
   second arm), one row per pair: S1 (`…/TooLow`, validation on and off), S2 (`…/TooHighResendOutstanding`, a mark, a
   T = 0 and a mark-pending instance, S-R45), S3 (`…/Overflow`), S4 (`…/GapDeadlineAbove`), S5 (`…/KnobOffAbove`); each asserts its pair's "After" and
   "NextNumIn after". **RED-first** (base: each pair's "Today" cell), except S3, a **pin** (S-R53: its corrected
@@ -1564,7 +1564,7 @@ nothing.
   second arm contract C-9 names as `Open_ClockOverrideOnly_Succeeds`'s teeth) → RED `Refusal108.Open_ClockOverrideOnly_Succeeds`.
 - [ ] T167 `src/session/session.cpp`: M-16, two arms: RC#1 back to 1 → RED `Refusal108.PossDup_Malformed122_Reason6`; Arm D's
   fall-through restored → RED `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive` and every row of
-  `Refusal108.Precedence_PossDupLogoutUnparseable52`.
+  `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52`.
 - [ ] T168 `src/session/session.cpp`: M-16b, Arm C reads an empty 122 as absent again. RED: `Refusal108.PossDup_Empty122_Reason4`.
 - [ ] T169 `src/session/session.cpp`: M-16c, an absent 52 answered 6. RED: `Refusal108.PossDupLogout_Absent52_Reason1`.
 - [ ] T169a `src/session/session.cpp`: M-16d, stage 1's empty-52 branch removed (an empty 52 joins the unparseable branch,
@@ -1940,7 +1940,7 @@ One build or ctest at a time throughout.
 | E1, E2, E3, KS, E10, KG, E11, E12, E12m, E13, E14, E15, E16, E17 | `Refusal108Precedence.Precedence_EmptyValue` | T045, T055, T049, T059, T182, T155 |
 | E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a, E9b, E9m, E9n, K1, K1m, K1n, K2, K2n, E18 | `Refusal108Precedence.Precedence_EmptyValue` | T046, T055, T049, T059, T155, T181, T182 |
 | R1 to R9, RK, RKn | `Refusal108Stale52.Precedence_InboundRejectStale52` | T064, T067, T183 |
-| S1 to S5 | `Refusal108.Precedence_PossDupLogoutUnparseable52` | T107, T110, T167 |
+| S1 to S5 | `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52` | T107, T110, T167 |
 | A | `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` | T099, T102, T191, T193 |
 | W1, W3, W4, W5, W6, W7 | `Refusal108.Precedence_OwnLogoutOnWire` | T116, T121, T194, T195 |
 | W2, W11, W12, W13, W14 | `Refusal108.Precedence_OwnLogoutOnWire` | T117, T122, T197 |
