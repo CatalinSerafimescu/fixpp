@@ -5548,6 +5548,20 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 break;
             }
 
+            // 108 (B106) FR-026 (data-model E-1 step 5c, E-16; contract C-4.5): a frame without
+            // SenderCompID(49) or TargetCompID(56), on every session, in Active and LogonReceived,
+            // for any MsgType and whatever check_comp_id, draws Reject 1 naming the absent tag (49
+            // first), through the validate gate's slow path as step 5b does. It reads the presence
+            // bits, never the value: a present but empty CompID is answered by 5a, 5b or step 7.
+            if (!hdr.sender_comp_id_present || !hdr.target_comp_id_present) {
+                slow.k = inbound_slow_t::kind::validate_failed;
+                slow.v = InboundValidation{
+                    .outcome = validate_outcome::reject,
+                    .reject = RejectDecision{.reason = 1,
+                                             .ref_tag_id = hdr.sender_comp_id_present ? 56 : 49}};
+                break;
+            }
+
             // ── Guard (3): SendingTime MaxLatency (Q3, T055/T056) ─────────────
             // Check |inbound_sending_time − effective_now| ≤ MaxLatency (D-8: 120 s).
             // 108 (B65) FR-009 supersedes 041 FR-004 / I-5: 35=5 only. A Logout(35=5) is exempt;
@@ -5576,14 +5590,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // end_session_silently_, absorbed while an ending is in progress (C-2 W-8).
             // 108 D7: behind Guard (3), as data-model E-1 orders the two; its BeginString half is
             // answered at the top of this loop (FR-010).
-            // 108 (B106, #738) FR-011 supersedes 028 S1/C1's silent Disconnected for a present wrong
-            // CompID in Active: the identity sub-arm (data-model E-1 step 7, E-6), 49 when both
-            // differ. An absent CompID keeps the silent ending until step 5c answers it (contract
-            // C-4.5), and LogonReceived keeps it (C-4.4).
+            // 108 (B106, #738) FR-011 supersedes 028 S1/C1's silent Disconnected for a wrong CompID
+            // in Active: the identity sub-arm (data-model E-1 step 7, E-6), 49 when both differ.
+            // Step 5c above answers an absent CompID (contract C-4.5), so this judges a present
+            // value only; LogonReceived keeps the silent ending (C-4.4).
             if (cfg_.check_comp_id && (hdr.sender_comp_id != cfg_.target_comp_id ||
                                        hdr.target_comp_id != cfg_.sender_comp_id)) {
-                if (fsm_state_ == fsm_state::Active && hdr.sender_comp_id_present &&
-                    hdr.target_comp_id_present) {
+                if (fsm_state_ == fsm_state::Active) {
                     slow.k = inbound_slow_t::kind::identity_refused;
                     slow.identity = hdr.sender_comp_id != cfg_.target_comp_id
                                         ? identity_refusal::sender_comp_id
