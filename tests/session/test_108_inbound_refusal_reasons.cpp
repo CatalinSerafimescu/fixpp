@@ -3578,6 +3578,71 @@ TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
         << "the store when close() returned";
 }
 
+// S-R56 (contract C-4.3): reset_on_logout on, an unvetoed mark pending, a Heartbeat at N whose
+// SenderCompID(49) is XX; the identity arm's advance persist is held. TerminalClose [RED-first]:
+// close(terminal) is begun during the hold, so the session is Disconnected when the arm resumes:
+// nothing is written after the release, no outbound number is assigned, no reset is owed, and
+// close() returns. NoClose [control]: the same window with no close, Reject 9 then the Logout,
+// and the claim's reset, so "nothing written" cannot pass by the arm not running.
+namespace {
+enum class PersistWindowClose : std::uint8_t { terminal, none };
+std::string persist_window_name(::testing::TestParamInfo<PersistWindowClose> const& i) {
+    return i.param == PersistWindowClose::terminal ? "TerminalClose" : "NoClose";
+}
+class Refusal108TerminalCloseInPersist : public ::testing::TestWithParam<PersistWindowClose> {};
+}  // namespace
+
+TEST_P(Refusal108TerminalCloseInPersist, Identity_TerminalCloseDuringAdvancePersist_WritesNothing) {
+    PersistWindowClose const mode = GetParam();
+    t104::Rol104 r{fixpp::session::session_role::initiator};
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    seqnum_t const n = s.next_in();
+    ASSERT_TRUE(mark_pending(r, n, 3)) << "setup: no pending mark";
+    auto const before = r.store_numbers(t104::store_kind::hooked);
+    ASSERT_TRUE(before.has_value()) << "setup: the store's numbers";
+    auto const mark = s.sent.size();
+    r.ctl.hold_next_persist = true;
+    auto fut = s.feed_spawn(other_49_heartbeat(s, n));
+    bool const held = s.pump_until([&] { return !r.ctl.hold_next_persist; }, kIdentityHoldWindow);
+    bool close_before_release = false;
+    if (mode == PersistWindowClose::terminal) {
+        r.spawn_close(fixpp::session::close_mode::terminal);
+        close_before_release = s.pump_until([&] { return r.close_run.done; }, kIdentityHoldWindow);
+    }
+    std::size_t const written_while_held = s.sent.size() - mark;
+    fsm_state const state_while_held = s.state();
+    r.ctl.released = true;
+    bool const close_returned = mode == PersistWindowClose::none ||
+                                r.close_returned_within(t104::kReleaseBudget);
+    bool const done = s.pump_until([&] { return rg::Scene::ready(fut); }, t104::kReleaseBudget);
+    auto const after = r.store_numbers(t104::store_kind::hooked);
+    EXPECT_TRUE(held) << "the identity advance's persist was not held";
+    EXPECT_EQ(written_while_held, 0U) << "written while the persist was held: " << s.written(mark);
+    EXPECT_FALSE(r.log().hold_timed_out) << "the hold ended by its bound, not its release";
+    EXPECT_TRUE(done) << "the frame's delivery did not return";
+    if (mode == PersistWindowClose::terminal) {
+        EXPECT_EQ(state_while_held, fsm_state::Disconnected)
+            << "setup: the terminal close had not recorded Disconnected during the hold";
+        EXPECT_FALSE(close_before_release) << "close() returned while the arm held its receipt";
+        EXPECT_TRUE(close_returned) << "close() did not return after the release";
+        EXPECT_EQ(s.sent.size(), mark) << "written after the terminal close: " << s.written(mark);
+        ASSERT_TRUE(after.has_value()) << "the store's numbers after the release";
+        EXPECT_EQ(after->out, before->out) << "an outbound number assigned after the terminal close";
+        EXPECT_EQ(after->in, n + 1) << "the store's NextNumIn: the arm's advance stands";
+        EXPECT_TRUE(r.reset_tos().empty()) << "a reset after the terminal close";
+    } else {
+        EXPECT_EQ(state_while_held, fsm_state::Active) << "the session left Active while held";
+        EXPECT_TRUE(
+            reject9_then_logout(s, mark, n, "0", 49, "Incorrect SenderCompID: received XX"));
+        EXPECT_EQ(r.reset_tos().size(), 1U) << "the claim's owed reset, once";
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Closes, Refusal108TerminalCloseInPersist,
+                         ::testing::Values(PersistWindowClose::terminal, PersistWindowClose::none),
+                         persist_window_name);
+
 // tasks.md T082 (contract C-4.3's last sentence; research.md's risk on a Text that may not fit).
 // ConfiguredCompIds [RED-first]: CompIDs of 80 bytes each, so the session's Logon still fits its
 // builder's buffer and the BeginString identity Logout does not; a Heartbeat with 8=FIXT.1.1:

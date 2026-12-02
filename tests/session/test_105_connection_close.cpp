@@ -935,11 +935,17 @@ TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
 // is in flight before the pump has taken the ending's latch and closed the connection; the cell
 // reads that the connection was still open there, and that the role loop still had it published
 // when the stop's body began. A stimulus that ends no session at the frame never calls onLogout,
-// and the cell then fails on "the stop never began".
+// and the cell then fails on "the stop never began". S-R56 (3): the reading is deterministic because
+// the stop's coroutine begins inside onLogout, inside the frame, before the pump can exit and the
+// role loop unpublish: co_spawn on the io_context's executor dispatches, and onLogout runs inside
+// that io_context's run. The cell asserts that it began there (body_inside_hook), and asserts the
+// reading with ASSERT after the rig's stop, so it fails and never skips.
 TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
     struct StopRun {
         int began = 0;
         bool open_at_begin = false;
+        bool in_hook = false;
+        bool body_inside_hook = false;
         std::optional<bool> published_at_body = std::nullopt;
         bool returned = false;
     };
@@ -948,14 +954,17 @@ TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
     c.app->on_logout_hook = [run, &c] {
         if (++run->began != 1) return;
         run->open_at_begin = !c.rig.peer.read_ended;
+        run->in_hook = true;
         asio::co_spawn(
             c.rig.ioc,
             [run, engine = c.rig.engine.get(), id = c.rig.id]() -> asio::awaitable<void> {
+                run->body_inside_hook = run->in_hook;
                 run->published_at_body = fixpp::session::engine_test_access::live_transport_published(*engine, id);
                 co_await engine->stop();
                 run->returned = true;
             },
             asio::detached);
+        run->in_hook = false;
     };
     bool const active = c.start_active(c.cfg(GetParam()));
     bool eof = false;
@@ -970,10 +979,13 @@ TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
     EXPECT_TRUE(active) << "setup";
     EXPECT_EQ(seen.began, 1) << "the stop never began at the ending (onLogout calls)";
     EXPECT_TRUE(seen.open_at_begin) << "the connection was already closed when the stop began";
-    EXPECT_EQ(seen.published_at_body, std::optional<bool>{true})
-        << "the pump had unpublished the connection before the stop's body ran";
     EXPECT_TRUE(seen.returned) << "Engine::stop() did not return";
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF";
+    // The precondition, after the rig's stop (an assertion that ends the cell before the engine
+    // has stopped would abort in ~Engine instead of failing).
+    ASSERT_TRUE(seen.body_inside_hook) << "the stop's coroutine did not begin inside onLogout";
+    ASSERT_EQ(seen.published_at_body, std::optional<bool>{true})
+        << "the pump had unpublished the connection before the stop's body ran";
 }
 
 // [guard: the latch's lifecycle term deleted] a graceful close() in Active: its Logout, the
