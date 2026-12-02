@@ -1221,8 +1221,8 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     // `as_table_view()` registers the capture records' own keys). Runs
     // AFTER the projection above (so `first_field_tag` is final) and at
     // finalize() rather than at as_table_view(), which is contractually
-    // non-throwing and stays so -- that is what makes a consumer-side miss
-    // unreachable by construction instead of merely unobserved.
+    // non-throwing and stays so. The sweep cross-checks the message's expansion
+    // against its captures; as_table_view() has no lookup that could miss.
     //
     // NO silent fallback is available here by design: falling back to
     // `group_first_field(no_tag)` would reinstate this feature's own defect,

@@ -474,9 +474,9 @@ inline ClosedMemberLevel close_member_level(DelimCapture& cap) {
 // REUSES a group tag as a plain scalar from reading as a violation.
 //
 // Enforced at `finalize()` and deliberately NOT at `as_table_view()`, which is
-// contractually non-throwing (established by 072, L-063-4) and must stay so —
-// which is what makes a consumer-side lookup miss unreachable by construction
-// rather than merely unobserved.
+// contractually non-throwing (established by 072, L-063-4) and must stay so.
+// `as_table_view()` registers a context key only from a capture record, so it has
+// no lookup that could miss; this sweep cross-checks the expansion (B-384-2).
 [[nodiscard]] inline std::uint16_t find_context_without_delim_record(
     std::span<FieldRef const> fields, std::span<GroupCtxDelim const> delims,
     // Gate B r1 F1: sorted, unique structural group tags — see the doc
