@@ -5671,10 +5671,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 // (forward gaps still ResendRequest per engine parity — user decision
                 // 2026-06-04) and BEFORE check_inbound. claim-ok: the date names the decision
                 // Erratum fixpp#423: an at-expected rejected dup consumes its MsgSeqNum (Arms
-                // C/D and RC#1 below); 021 FR-004's "MUST NOT advance" holds only for a
-                // too-low one.
-                // data-model.md §1 Stage 1 rows 0–4; contracts/session-possdup.md C1.
-                // Arm E (row 0): 35=4 (SequenceReset) is exempt — guard below.
+                // C/D and stage 1's other refusals below); 021 FR-004's "MUST NOT advance" holds
+                // only for a too-low one. data-model.md §1 Stage 1 rows 0–4;
+                // contracts/session-possdup.md C1. Arm E (row 0): 35=4 (SequenceReset) is exempt —
+                // guard below.
                 if (hdr.poss_dup_flag == "Y" && hdr.msg_type != "4") {
                     {
                         FIXPP_INBOUND_SPLIT_AWAIT(
@@ -7133,8 +7133,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_ending_respon
     co_return fixpp::core::expected_t<void>{};
 }
 
-// PossDup Stage-1 (Arms C/D, RC#1). Returns the arm's result when an Arm answered the frame,
-// or nullopt when OrigSendingTime(122) validated and the arm continues to check_inbound.
+// PossDup Stage-1 (data-model E-8: the 122 and 52 refusals, Arm D). Returns the arm's result when
+// an Arm answered the frame, or nullopt when OrigSendingTime(122) validated and the arm continues
+// to check_inbound.
 asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inbound_active_poss_dup_(
     bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
     inbound_route const& route) noexcept {
@@ -7143,10 +7144,33 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
     // the gap's deadline below, a 35=5 frame stage 1 refuses takes the receipt sub-arm with the
     // deadline's Logout and no fromAdmin: the event, Disconnected and the reset under the knob.
     inbound_route const* const deadline_receipt = hdr.msg_type == "5" ? &route : nullptr;
-    if (hdr.orig_sending_time.empty()) {
-        // Arm C (row 2): OrigSendingTime(122) absent → Reject(35=3),
-        // 371=122 (RefTagID=OrigSendingTime), 373=1 (RequiredTagMissing).
-        // Session survives (no disconnect). data-model INV-3; research D4.
+    // 108 (B65, #684) D11 (data-model E-8; contract C-6): absent, empty and unparseable are told
+    // apart by the presence bits (E-3), never by first_empty_tag, which an earlier unrelated empty
+    // field may name on a PossDup Logout. OrigSendingTime(122): absent 1 (Arm C), empty 4,
+    // unparseable 6. With a 122 that parses, SendingTime(52): absent 1, empty 4, unparseable or out
+    // of range 6 (fix_string_to_utc_time refuses both alike).
+    // 108 FR-017 supersedes 021 RC#1, which answered a present but unparseable 122 as an absent one
+    // (021 research D4), and 021's fall-through of an unusable 52 (research D5), which
+    // processed a PossDup Logout carrying one.
+    auto const parse_122 = fixpp::core::fix_string_to_utc_time(
+        std::span<const char>{hdr.orig_sending_time.data(), hdr.orig_sending_time.size()});
+    auto const parse_52 = fixpp::core::fix_string_to_utc_time(
+        std::span<const char>{hdr.sending_time.data(), hdr.sending_time.size()});
+    auto const unusable = [](bool present, std::string_view value) noexcept {
+        return !present ? 1 : value.empty() ? 4 : 6;
+    };
+    int ref_tag = 0;
+    int reason = 0;
+    if (!parse_122) {
+        ref_tag = 122;
+        reason = unusable(hdr.orig_sending_time_present, hdr.orig_sending_time);
+    } else if (!parse_52) {
+        ref_tag = 52;
+        reason = unusable(hdr.sending_time_present, hdr.sending_time);
+    }
+    if (ref_tag != 0) {
+        // Reject(35=3) and the session survives (021 data-model INV-3); a Logout refused here draws
+        // no reply, no fromAdmin and no reset.
         // fixpp#537 (D-537-5): when the gap's deadline fires here, no consume and no Reject.
         {
             FIXPP_INBOUND_SPLIT_AWAIT(expired, tic,
@@ -7156,81 +7180,29 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
                 co_return expired;
             }
         }
-        const seqnum_t rj_ref_c = parse_seqnum(hdr.msg_seq_num);
-        if (auto c = co_await consume_rejected_seqnum_(rj_ref_c, hdr.msg_type); !c) {
+        const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
+        if (auto c = co_await consume_rejected_seqnum_(rj_ref, hdr.msg_type); !c) {
             co_return c;
         }
-        const auto st52_c = effective_clock_
-                                ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
-                                : SendingTimeStamp{};
+        const auto st52 = effective_clock_
+                              ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                              : SendingTimeStamp{};
         {
             FIXPP_INBOUND_SPLIT_AWAIT(
                 r, tic,
-                inbound_reject_leaf_(tic, rj_ref_c,
-                                     122,  // RefTagID = 122 (OrigSendingTime)
-                                     hdr.msg_type,
-                                     1,  // SessionRejectReason = 1 (RequiredTagMissing)
-                                     st52_c.value));
+                inbound_reject_leaf_(tic, rj_ref, ref_tag, hdr.msg_type, reason, st52.value));
             if (!r) {
                 co_return r;
             }
         }
-        // Arm C: survive — do NOT disconnect.
         co_return fixpp::core::expected_t<void>{};
     }
-    // Arm D (row 3): parse 122 and 52; if BOTH parse and t122 > t52 (strict)
-    // → Reject(371=122, 373=10) + Logout + Disconnect; 107 (B126, fixpp#719), ruling R7 (claim-ok:
-    // a ruling id; P-3): for a Logout, then the event and the reset under the knob (Step 2 below).
-    // 122 == 52 (INV-4: equality) and 122 < 52 → validated, fall through.
-    // gate-b/r1 RC#1: if 122 is present (non-empty) but fails to parse →
-    // route to Arm C (Reject 371=122/373=1 RequiredTagMissing, session survives).
-    // Rationale: an unparseable 122 is unusable — morally identical to absent 122;
-    // Arm C (survive+reject) is consistent with SC-002 and the "present & valid"
-    // contract prose. data-model §1 row 2 (gate-b/r1 addendum); contracts C1
-    // gate-b/r1. Note: unparseable 52 while 122 parses is only reachable for 35=3/5
-    // (Guard-3 skips them); left as existing fall-through with a comment in that
-    // sub-case. data-model INV-4; research D5; reuses §1685-1737 pattern (RefTagID
-    // 52→122).
+    // Arm D (row 3): 122 > 52 (strict) → Reject(371=122, 373=10) + Logout + Disconnect; 107 (B126,
+    // fixpp#719), ruling R7 (claim-ok: a ruling id; P-3): for a Logout, then the event and the
+    // reset under the knob (Step 2 below). 122 == 52 (INV-4: equality) and 122 < 52 → validated,
+    // fall through. data-model INV-4; research D5.
     {
-        auto parse_122 = fixpp::core::fix_string_to_utc_time(
-            std::span<const char>{hdr.orig_sending_time.data(), hdr.orig_sending_time.size()});
-        // RC#1: present-but-unparseable 122 → Arm C (RequiredTagMissing, survive).
-        if (!parse_122) {
-            // 122 is non-empty (Arm C's empty-check above already handled empty),
-            // so it is present but malformed — treat as RequiredTagMissing.
-            // fixpp#537 (D-537-5): the gap's deadline, as at Arm C.
-            {
-                FIXPP_INBOUND_SPLIT_AWAIT(expired, tic,
-                                          resend_gap_deadline_(tic, hdr, frame, deadline_receipt,
-                                                               /*receipt_from_admin=*/false));
-                if (expired) {
-                    co_return expired;
-                }
-            }
-            const seqnum_t rj_ref_rc1 = parse_seqnum(hdr.msg_seq_num);
-            if (auto c = co_await consume_rejected_seqnum_(rj_ref_rc1, hdr.msg_type); !c) {
-                co_return c;
-            }
-            const auto st52_rc1 = effective_clock_ ? stamp_sending_time(*effective_clock_,
-                                                                        cfg_.sending_time_precision)
-                                                   : SendingTimeStamp{};
-            {
-                FIXPP_INBOUND_SPLIT_AWAIT(
-                    r, tic,
-                    inbound_reject_leaf_(tic, rj_ref_rc1,
-                                         122,  // RefTagID = 122 (OrigSendingTime)
-                                         hdr.msg_type,
-                                         1,  // SessionRejectReason = 1 (RequiredTagMissing)
-                                         st52_rc1.value));
-                if (!r) {
-                    co_return r;
-                }
-            }
-            co_return fixpp::core::expected_t<void>{};
-        }
-        auto parse_52 = fixpp::core::fix_string_to_utc_time(
-            std::span<const char>{hdr.sending_time.data(), hdr.sending_time.size()});
-        if (parse_122 && parse_52 && *parse_122 > *parse_52) {
+        if (*parse_122 > *parse_52) {
             // Arm D — strict 122 > 52.
             const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
             if (auto c = co_await consume_rejected_seqnum_(rj_ref, hdr.msg_type); !c) {
@@ -7271,9 +7243,6 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
             co_return r;
         }
         // else: equal or 122 < 52 → validated, fall through.
-        // (parse failure of 52 while 122 parsed: only 35=3/5 reach here since
-        // Guard-3 kills malformed-52 for all other msg_types; leave as
-        // fall-through.)
     }
     co_return std::nullopt;
 }

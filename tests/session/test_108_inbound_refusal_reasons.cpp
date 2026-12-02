@@ -5198,8 +5198,8 @@ TEST_P(Refusal108PrecedencePossDup52, Precedence_PossDupLogoutUnparseable52) {
         return;
     }
     if (c == S52::gap_deadline_above) {
-        // Arm C's receipt sub-arm with the deadline's Logout (107 R7): one Logout with a Text, no
-        // wait.
+        // Arm C's receipt sub-arm with the deadline's Logout (contract C-9a pair S4): one Logout
+        // with a Text, no wait.
         EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
         EXPECT_EQ(s.sent.size() - mark, 1U) << "the frame drew " << s.written(mark);
         auto const logouts = s.of_type("5", mark);
