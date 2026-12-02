@@ -913,24 +913,24 @@ too-high mark at its entry and hands the claim and its receipt to the Logout.
 
 ### RED cells (write first)
 
-- [ ] T078 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 6; TC 2(k); User Story 3 scenario 2): `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`
+- [X] T078 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 6; TC 2(k); User Story 3 scenario 2): `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`
   (`check_comp_id` on, a Heartbeat at N with a wrong 49: Reject 45=N, 371=49, 372, 373=9, Text "CompID problem", NextNumIn
   N + 1, then a Logout whose Text names the field and the received value, the wait, the disconnect),
   `Refusal108.Tc2k_BothWrong_371Is49` and `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark` (FR-013: a pending too-high mark is
   claimed by the identity Logout; its owed outcome rides with it, 107 R27/R28; a CompID and a BeginString instance, since
   T086a's step 0a claims for both kinds). Add Reject 9 to T020's kinds.
   **RED-first** (base: silent Disconnected).
-- [ ] T079 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed` (a Logout with a wrong CompID:
+- [X] T079 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed` (a Logout with a wrong CompID:
   Reject 9, the reply Logout, the disconnect with no wait; budget as T077) and
   `Refusal108Tc2kNotConsumed.Tc2k_SequenceResetAndLogon_NotConsumed` (TEST_P over a GapFill, a Reset-mode SequenceReset and a 35=A at N
   with a wrong 56: Reject 9, the Logout, NextNumIn kept; S-R27). **RED-first** (base: silent Disconnected; M-27).
-- [ ] T081 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (spec D-14, S-R20): `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a
+- [X] T081 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (spec D-14, S-R20): `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout` (a
   pending too-high mark whose number the identity advance passes, a store whose persist suspends: one Reject 9, one Logout,
   the bound acknowledges nothing) and `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset` (`reset_on_logout` on, an
   unvetoed pending mark, a CompID failure, `close()` begun during the arm's suspension: `close()` waits for the reset).
   The suspending store is `HoldingStore`'s pattern (`tests/session/test_536_close_and_logout_wait.cpp`). **RED-first**
   (base: silent Disconnected, no reset).
-- [ ] T082 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3's last sentence; research R4; S-R55 (10)):
+- [X] T082 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3's last sentence; research R4; S-R55 (10)):
   `Refusal108DoesNotFit.IdentityLogout_DoesNotFit_StillDisconnected`, two instances. CONFIGURED CompIDs long enough that the
   BeginString identity Logout cannot be built while the Logon still fits, and a wrong BeginString: nothing written, the
   session ends Disconnected; a **pin** (base: silent Disconnected). A RECEIVED SenderCompID(49) long enough that the
@@ -941,29 +941,29 @@ too-high mark at its entry and hands the claim and its receipt to the Logout.
   Each TEST_P of Phase 8b has its own suite, as Phase 8a's: `Refusal108ClaimsMark` (instances `/CompId`, `/BeginString`),
   `Refusal108Tc2kNotConsumed` (`/GapFill`, `/SequenceReset`, `/Logon`), `Refusal108DoesNotFit` (`/ConfiguredCompIds`,
   `/ReceivedCompId`).
-- [ ] T083a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7b`). Read T078, T079, T081
+- [X] T083a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7b`). Read T078, T079, T081
   and T082 on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T084a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The row 6 cells of T012's "rows 5, 6"
+- [X] T084a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The row 6 cells of T012's "rows 5, 6"
   sub-list, re-pinned to Reject 9, the Logout, the wait and the disconnect. Cells that pin an absorption inside a wait
   armed from Active (`LogoutWait105.Absorbed_CompIdMismatch_ThenAppMessageAndPeerLogout`, in T017's list) stay
   unmodified: they are pins. Each re-pin is listed with its binary and filter.
 
 ### Implementation
 
-- [ ] T085a [US3] `src/session/session.cpp` (data-model E-1 step 7; FR-011): in Active, step 7 hands the frame to the
+- [X] T085a [US3] `src/session/session.cpp` (data-model E-1 step 7; FR-011): in Active, step 7 hands the frame to the
   identity sub-arm; in LogonReceived it keeps the silent ending (C-4.4). 028 S1/C1's silent-Disconnected comment names
   FR-011 too.
-- [ ] T086a [US3] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-6 steps 0a to 4; E-14):
+- [X] T086a [US3] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-6 steps 0a to 4; E-14):
   the sub-arm's kinds `sender_comp_id` and `target_comp_id` (49 when both); step 0a, for every kind, claims a pending
   too-high mark synchronously (`claim_peer_logout_none_`, `record_owed_claim_`) and takes the pending receipt owner for
   an unvetoed moved claim under `reset_on_logout`; the exit rule releases both (`drop_owed_claim_unless_in_flight_`);
   step 1 for a CompID kind is `consume_rejected_seqnum_`, never 35=4 or 35=A; step 2 (CompID) the shaped Reject 9; step
   3's `send_ending_logout_` gains a parameter carrying the arm's claim and receipt (it does not re-claim), with the Texts
   E-6 gives. Re-read T013 for `Session`.
-- [ ] T087a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
+- [X] T087a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` and T084a's binaries GREEN. Comment-claim check. Commit `H8b`; `codegraph sync`.
 
 ---
