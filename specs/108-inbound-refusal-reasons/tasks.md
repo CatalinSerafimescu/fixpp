@@ -821,7 +821,7 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
 
 ### RED cells (write first)
 
-- [ ] T076 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 5; TC 2(i); User Story 3 scenarios
+- [X] T076 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (class row 5; TC 2(i); User Story 3 scenarios
   1, 3, 4): `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect` (an Active FIX.4.4 session, a Heartbeat at N with
   `8=FIXT.1.1`: its first assertion is that the garbled-frame count did not move (quickstart §2.4, F-12); then a Logout
   whose Text names the received and the expected BeginString, no Reject, NextNumIn N + 1 persisted, the wait, the
@@ -829,19 +829,19 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
   fault the base's gate answers too: the BeginString Logout, not the gate's Reject) and its `/LogonReceived` instance (each TEST_P of Phase 8a has its own suite, as Phase 6's; instances `/Active` and `/LogonReceived`) (pair B2: the silent ending,
   nothing written, NextNumIn kept). **RED-first** (base: silent Disconnected; the order cell's base: the validate gate's
   Reject; B2's base: the gate's Reject, LogonReceived kept).
-- [ ] T077 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R19): `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed` (a Logout
+- [X] T077 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R19): `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed` (a Logout
   with `8=FIXT.1.1`: the BeginString Logout as the reply, NextNumIn advanced, the disconnect before the wait's bound with
   no peer Logout sent, its budget derived from `logout_disconnect_timeout_ms`; no `fromAdmin`, no `reset_on_logout`
   reset). **RED-first** (base: silent Disconnected; spurious-hit arm M-27).
-- [ ] T080 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (pairs T1, T2; User Story 3 scenario 5): `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId` (a
+- [X] T080 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (pairs T1, T2; User Story 3 scenario 5): `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId` (a
   stale 52 and a wrong 56, Active: Reject 10 (371=52), the Logout, the wait; consumed) and its `/LogonReceived` instance
   (Reject 10, then Disconnected with no Logout). **RED-first** (base: the silent ending).
-- [ ] T083 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7a`). Read T076, T077 and T080
+- [X] T083 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7a`). Read T076, T077 and T080
   on `$B`; record kinds, reasons, counts.
 
 ### Re-pins (before the code)
 
-- [ ] T084 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The row 5 cells of T012's "rows 5, 6"
+- [X] T084 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: The row 5 cells of T012's "rows 5, 6"
   sub-list (known positive `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp`'s BeginString-mismatch comment),
   re-pinned to the Logout, the wait and the disconnect (a C observer reads `fixpp_session_is_established` true during
   the wait); and every hit of that sub-list, or of the "precedence pairs' later steps" sub-list, whose frame also
@@ -850,20 +850,20 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
 
 ### Implementation
 
-- [ ] T085 [US3] `src/session/session.cpp` (data-model E-1; research D7; FR-012): in `on_inbound_active_`, the
+- [X] T085 [US3] `src/session/session.cpp` (data-model E-1; research D7; FR-012): in `on_inbound_active_`, the
   BeginString check (step 4) moves ahead of the validate gate and step 5b; Guard (3) (step 6) runs ahead of the CompID
   check (step 7) and 105's ending-response test (step 8); in Active step 4 hands the frame to the identity sub-arm, in
   LogonReceived it keeps the silent ending (C-4.4); step 7 keeps today's silent ending until T085a. The "T056 (US5)
   guard-precedence ordering" comment names "108 D7 supersedes …", and 028 S1/C1's silent-Disconnected comment names
   FR-010.
-- [ ] T086 [US3] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-6 steps 1, 3, 4; E-14):
+- [X] T086 [US3] `include/fixpp/session/session.hpp`, `src/session/session.cpp` (data-model E-6 steps 1, 3, 4; E-14):
   the sub-arm *(proposed `on_inbound_active_identity_refused_`)* with its kind `begin_string`: step 1 advances NextNumIn
   at the expected number whatever 34 says, every MsgType, through `check_inbound`, `note_inbound_advance_` and the
   persist; step 3 `send_ending_logout_`, which gains the identity flag, with the Text E-6 gives; step 4 the R-2 Logout
   arming the wait with `ending_wait_state`'s identity flag *(proposed member, cleared when the wait leaves `armed`)*, or
   for 35=5 the reply with no wait. Step 0a's claim, the CompID kinds and step 2 are T086a's; the window reads (steps 0,
   1b and the pre-leaf reads) are Phase 9's. Re-read T013 for `Session`.
-- [ ] T087 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
+- [X] T087 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` and T084's binaries GREEN, and the binaries of the row-6 hits of T012's "rows 5, 6" sub-list GREEN, each with
   its filter, unmodified (T084a re-pins them in Phase 8b). Comment-claim check. Commit `H8a`; `codegraph sync`.
 
