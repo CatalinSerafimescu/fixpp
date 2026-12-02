@@ -4253,6 +4253,7 @@ struct AbsentOpts {
     bool redeliver_poss_dup = false;
     std::optional<std::uint32_t> logout_timeout_ms = std::nullopt;
     fixpp::session::session_role role = fixpp::session::session_role::initiator;
+    bool reset_on_logout = false;
 };
 std::unique_ptr<rg::Scene> absent_scene(AbsentOpts const& o) {
     rg::Options opt{.role = o.role,
@@ -4264,11 +4265,13 @@ std::unique_ptr<rg::Scene> absent_scene(AbsentOpts const& o) {
                     .test_request_threshold = std::chrono::milliseconds{rg::kHeartBtInt}};
     bool const validating = o.validating;
     bool const check = o.check_comp_id;
+    bool const reset = o.reset_on_logout;
     return version_scene(
         prec_version(),
-        [validating, check](fixpp::session::SessionConfig& c) {
+        [validating, check, reset](fixpp::session::SessionConfig& c) {
             c.validate_inbound_messages = validating;
             c.check_comp_id = check;
+            c.reset_on_logout = reset;
         },
         opt, /*with_app=*/o.app != nullptr);
 }
@@ -4280,9 +4283,29 @@ std::unique_ptr<rg::Scene> absent_active(AbsentOpts const& o) {
     }
     return s;
 }
+// StopOnReplyLogon's stop, with fromAdmin counted as FromAdminCounter counts it.
+class StopOnReplyLogonCounter final : public rg::GapApp {
+public:
+    fixpp::session::Session* session = nullptr;
+    std::vector<std::string> from_admin_types;
+    void toAdmin(const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+                 const fixpp::session::SessionId& id) override {
+        GapApp::toAdmin(msg, id);
+        if (session != nullptr && msg.msg_type() == "A") {
+            session_test_access::note_engine_stop(*session);
+        }
+    }
+    fixpp::core::expected_t<void> fromAdmin(
+        const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+        const fixpp::session::SessionId& /*id*/) override {
+        from_admin_types.emplace_back(msg.msg_type());
+        return {};
+    }
+};
+
 // Acceptor left in LogonReceived as prec_logon_received() leaves it; NextNumIn 2.
 std::unique_ptr<rg::Scene> absent_logon_received(AbsentOpts o) {
-    auto app = std::make_shared<StopOnReplyLogon>();
+    auto app = std::make_shared<StopOnReplyLogonCounter>();
     o.app = app;
     o.role = fixpp::session::session_role::acceptor;
     auto s = absent_scene(o);
@@ -4314,6 +4337,8 @@ AppCalls app_calls(rg::Scene const& s) {
     AppCalls c;
     if (auto const* fa = dynamic_cast<FromAdminCounter const*>(s.app.get())) {
         c.from_admin = static_cast<int>(fa->from_admin_types.size());
+    } else if (auto const* lr = dynamic_cast<StopOnReplyLogonCounter const*>(s.app.get())) {
+        c.from_admin = static_cast<int>(lr->from_admin_types.size());
     }
     if (s.app) c.from_app = s.app->delivered.size();
     return c;
@@ -4715,6 +4740,11 @@ APrepared prepare_absent_row(ARow const& row, bool check, bool validating) {
         default:
             break;
     }
+    // Pair A's "After" at the resend gap deadline names no receipt sub-arm for a Logout: with
+    // reset_on_logout on, a receipt would reset NextNumIn, which the cell reads.
+    if (std::string_view{row.type} == "5" && row.after == AAfter::deadline_logout) {
+        o.reset_on_logout = true;
+    }
     if (row.setup == ASetup::logon_received) {
         p.s = absent_logon_received(o);
         p.want_state = fsm_state::LogonReceived;
@@ -4848,6 +4878,7 @@ TEST_P(Refusal108PrecedenceAbsentCompId, Precedence_AbsentCompId) {
             EXPECT_TRUE(rg::deadline_logout_written(s, mark, r));
             EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
             EXPECT_EQ(after.from_admin, before.from_admin) << "fromAdmin reached";
+            EXPECT_EQ(s.next_in(), p.want_next_in) << "NextNumIn: a reset or a consume";
             return;
         case AAfter::reject:
             break;
