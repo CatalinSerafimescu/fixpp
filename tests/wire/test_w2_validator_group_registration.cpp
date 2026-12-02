@@ -31,6 +31,7 @@
 #include <fixpp/wire/reject_reason_map.hpp>
 #include <fixpp/wire/validator.hpp>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -213,7 +214,8 @@ TEST(W2ValidatorGroupRegistration, Item2_NestedScalarReuse_PassesOrchestra) {
 dd::table_view hand_built_occurrence_record() {
     std::vector<std::uint16_t> const under_noa{601};
     dd::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 58, 601, 603, 640, 641, 642, 643}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 601, 603, 640, 641, 642, 643}) {
         b.add_valid("M", t);
     }
     b.set_group_first(603, 640)
@@ -227,7 +229,8 @@ dd::table_view hand_built_occurrence_record() {
 }
 dd::table_view hand_built_section_record() {
     dd::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 58, 630, 631, 632, 633, 634}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 630, 631, 632, 633, 634}) {
         b.add_valid("M", t);
     }
     b.set_group_first(630, 631).add_group_member(630, 632).add_section_group(
@@ -329,7 +332,7 @@ TEST(W2ValidatorGroupRegistration, Item3_Control_DivergentAHeaderGroupAtDeclared
 // "present, zero instances". The validator agrees: the count field is consumed, whatever the count.
 dd::table_view hand_built_record_only() {
     dd::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 58, 603}) {
+    for (std::uint16_t const t : std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 603}) {
         b.add_valid("M", t);
     }
     b.add_occurrence_group("M", {}, 603,
@@ -406,7 +409,8 @@ TEST(W2ValidatorGroupRegistration, Item6_LoaderTwin_SectionOnlyCountTagDeclaredA
 TEST(W2ValidatorGroupRegistration,
      DelimiterProbe_UnregisteredCountTagOpensTheInstanceAsAPlainField) {
     dd::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 600, 601, 611}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 600, 601, 611}) {
         b.add_valid("M", t);
     }
     b.set_group_first(601, 600)
@@ -435,7 +439,8 @@ TEST(W2ValidatorGroupRegistration,
 TEST(W2ValidatorGroupRegistration, RequiredFromOccurrenceRecord_MissingMemberNamed) {
     std::vector<std::uint16_t> const under_noa{601};
     dd::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 58, 601, 603, 640, 641, 642, 643}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 601, 603, 640, 641, 642, 643}) {
         b.add_valid("M", t);
     }
     b.set_group_first(603, 640)
@@ -456,7 +461,8 @@ TEST(W2ValidatorGroupRegistration, RequiredFromOccurrenceRecord_MissingMemberNam
 }
 TEST(W2ValidatorGroupRegistration, RequiredFromSectionRecord_MissingMemberNamed) {
     dd::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 58, 630, 631, 632, 633, 634}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 630, 631, 632, 633, 634}) {
         b.add_valid("M", t);
     }
     b.set_group_first(630, 631).add_group_member(630, 632).add_section_group(
@@ -532,8 +538,8 @@ Verdict validate_fields(dictionary_driven_validator const& v, dd::table_view con
                         std::string const& begin_string,
                         std::vector<std::pair<std::uint16_t, std::string>> const& fields) {
     std::string body;
-    for (auto const& [t, v] : fields) {
-        body += std::to_string(t) + "=" + v + "\x01";
+    for (auto const& [t, value] : fields) {
+        body += std::to_string(t) + "=" + value + "\x01";
     }
     std::string const pre =
         "8=" + begin_string + "\x01" + "9=" + std::to_string(body.size()) + "\x01" + body;
@@ -654,7 +660,8 @@ TEST(W2ValidatorGroupRegistration, Item4_Control_RegisteredNestedGroup) {
 dd::table_view_builder context_only_count_tag_builder() {
     std::vector<std::uint16_t> const under_600{600};
     dd::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 58, 600, 601, 610, 620}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 600, 601, 610, 620}) {
         b.add_valid("M", t);
     }
     b.set_group_first_ctx("M", {}, 600, 610)
@@ -770,7 +777,8 @@ TEST(W2ValidatorGroupRegistration, Item8_FixtNoHopsAtAnUnregisteredRoot_PlainFor
 // Each on the walk with no envelope and on the walk with one that admits no tag.
 dd::table_view_builder framing_627_builder() {
     dd::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 58, 600, 610, 627, 628}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 600, 610, 627, 628}) {
         b.add_valid("M", t);
     }
     b.add_fixt_framing_tag(627, dd::field_type::String);
@@ -869,13 +877,14 @@ TEST(W2ValidatorGroupRegistration, Item10_FixtEnvelopeHeaderTagsKeepTheBaseVerdi
     auto const session_table = fx.session.as_table_view();
     auto const tv = fx.app.as_table_view(dd::fixt_framing, dd::header_length_pairs(fx.session));
     // Premises.
-    for (std::uint16_t const t : {9001, 9002, 9003, 9004, 9005}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{9001, 9002, 9003, 9004, 9005}) {
         ASSERT_TRUE(session_table.is_header_tag(t)) << "premise: the session header declares " << t;
         ASSERT_FALSE(t == 35 || t == 1128 || t == 1129 || t == 1156)
             << "premise: not route-answered";
     }
     std::vector<std::uint16_t> const under_h{9001};
-    for (std::uint16_t const t : {9001, 9003, 9005}) {
+    for (std::uint16_t const t : std::initializer_list<std::uint16_t>{9001, 9003, 9005}) {
         ASSERT_TRUE(dd::table_view_test_access::ctx_key_bit(tv, t)) << "premise: ctx_key_bit " << t;
     }
     ASSERT_FALSE(tv.wire_group_resolve("ZW2Y", {}, 9001).registered);

@@ -65,6 +65,7 @@
 #include <fixpp/wire/framer.hpp>
 #include <fixpp/wire/parser.hpp>
 #include <fixpp/wire/validator.hpp>
+#include <initializer_list>
 #include <memory_resource>
 #include <new>
 #include <string>
@@ -719,7 +720,8 @@ TEST(ValidateGateAllocGuard, W2WrongLevelEndingNoGlobalHeapAlloc) {
     static_assert(kLong.size() == 32);
     std::vector<std::uint16_t> const under_600{600};
     fixpp::dict::table_view_builder b;
-    for (std::uint16_t const t : {8, 9, 10, 35, 58, 600, 601, 602, 610, 620}) {
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 600, 601, 602, 610, 620}) {
         b.add_valid(kLong, t);
     }
     b.set_group_first_ctx(kLong, {}, 600, 610)
