@@ -1128,7 +1128,7 @@ TEST_F(AdminEmitToAdminCoverageTest, Reject_021ArmC_Malformed122) {
 //
 // Scenario: acceptor Active; fromAdmin_rejects=false; feed PossDup Heartbeat
 //   (43=Y) with 122=GARBAGE (present but unparseable) → 021 RC#1 →
-//   Reject (021 RC#1 arm, reason=1 RequiredTagMissing). Session survives.
+//   Reject (reason 6 since 108 FR-017; this cell asserts no 373). Session survives.
 // Pre-036: fire_to_admin_ NOT called → toAdmin_delta==0 → RED.
 // Post-036: fire_to_admin_ wired → delta==1 → GREEN.
 //
@@ -1149,7 +1149,7 @@ TEST_F(AdminEmitToAdminCoverageTest, Reject_021RC1_Malformed122) {
     const int toAdmin_before = app->toAdmin_calls;
     const auto frames_before = captured_frames.size();
 
-    // PossDup Heartbeat: 43=Y, 122=GARBAGE (unparseable) → RC#1 → Arm C Reject.
+    // PossDup Heartbeat: 43=Y, 122=GARBAGE (unparseable) → stage 1's Reject.
     auto frame = build_possdup_heartbeat(2, kTarget, kSender, /*absent_122=*/false,
                                          /*orig_sending_time=*/"GARBAGE");
     (void)feed_sync(sess, frame);

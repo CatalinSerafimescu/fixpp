@@ -258,9 +258,9 @@ TEST_F(PossDupValidationTest, AtExpected_ArmC_ConsumesSeqnum) {
         << "(was " << expected_before << ", got " << expected_after << ")";
 }
 
-// ── Test 5b: at-expected, 122 present but unparseable → Arm C disposition + consumed ──
+// ── Test 5b: at-expected, 122 present but unparseable → Reject 6, consumed, Active ──
 //
-// gate-b/r1 RC#1 routes an unusable 122 to Arm C; fixpp#423 consumes it the same way.
+// 108 FR-017 supersedes 021 RC#1 (which answered 1); fixpp#423 consumes it as Arm C is consumed.
 
 TEST_F(PossDupValidationTest, AtExpected_UnparseableOrigSendingTime_ConsumesSeqnum) {
     auto cfg = make_cfg();
@@ -275,14 +275,15 @@ TEST_F(PossDupValidationTest, AtExpected_UnparseableOrigSendingTime_ConsumesSeqn
                             "122=not-a-time\x01");
     feed(sess, frame);
 
-    EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Active) << "RC#1: must stay Active";
-    ASSERT_TRUE(any_reject()) << "RC#1: must emit Reject(35=3)";
+    EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Active)
+        << "an unparseable 122 must stay Active";
+    ASSERT_TRUE(any_reject()) << "an unparseable 122 must emit Reject(35=3)";
     auto rj = find_last_reject();
-    EXPECT_EQ(rj.ref_tag_id, "122") << "RC#1: Reject must carry 371=122";
+    EXPECT_EQ(rj.ref_tag_id, "122") << "an unusable 122: Reject must carry 371=122";
     EXPECT_EQ(rj.reason, "6") << "108 FR-017: an unparseable 122 draws 373=6";
     EXPECT_EQ(fixpp::session::session_test_access::seqnum_mgr(sess).next_inbound_unsafe(),
               static_cast<fixpp::session::seqnum_t>(3))
-        << "RC#1: the at-expected rejected message must consume its seqnum (fixpp#423)";
+        << "unparseable 122: the at-expected rejected message must consume its seqnum (fixpp#423)";
 }
 
 // ── Test 6: At-expected AS5 — 34==expected, 43=Y, 122 > 52 → Arm D ──────────
@@ -374,10 +375,8 @@ TEST_F(PossDupValidationTest, TooHigh_EngineParity_Pin) {
 
 // ── Test 8: present-but-unparseable 122 → Reject 6, survive (108 FR-017, superseding RC#1) ──
 //
-// gate-b/r1 fix: a non-empty but malformed 122 must route to Arm C (Reject 371=122/373=1,
-// session stays Active, seqnum NOT advanced). Before the fix it fell through silently as
-// "validated". data-model §1 note (gate-b/r1); contracts C1 (gate-b/r1 addendum).
-// RED-proved before the session.cpp fix.
+// A non-empty but malformed 122 draws Reject 371=122/373=6, never a fall-through as "validated":
+// the session stays Active and, off NextNumIn, nothing is consumed (108 data-model E-8).
 
 TEST_F(PossDupValidationTest, ArmC_MalformedOrigSendingTime) {
     auto cfg = make_cfg();
@@ -389,35 +388,35 @@ TEST_F(PossDupValidationTest, ArmC_MalformedOrigSendingTime) {
         fixpp::session::session_test_access::seqnum_mgr(sess).next_inbound_unsafe();
     ASSERT_EQ(expected_before, static_cast<fixpp::session::seqnum_t>(2));
 
-    // 43=Y, 122 present but malformed — Arm C must fire (not fall-through-as-valid).
+    // 43=Y, 122 present but malformed: refused (not fall-through-as-valid).
     // seq=1 (too-low). Stage-1 fires before Stage-2.
     auto frame = make_frame("D", /*seq=*/1, "TW", "ISLD",
                             "43=Y\x01"
                             "122=GARBAGE\x01");  // non-empty, unparseable
     feed(sess, frame);
 
-    // Session must stay Active (Arm C survive disposition).
+    // Session must stay Active.
     EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Active)
-        << "RC#1: malformed 122 must route to Arm C; session stays Active";
+        << "a malformed 122 is refused and the session stays Active";
 
     // A Reject(35=3) must be emitted.
-    ASSERT_TRUE(any_reject()) << "RC#1: malformed 122 must emit Reject(35=3)";
+    ASSERT_TRUE(any_reject()) << "a malformed 122 must emit Reject(35=3)";
 
     // Reject must carry 371=122 (OrigSendingTime is the offending field).
     auto rj = find_last_reject();
-    EXPECT_EQ(rj.ref_tag_id, "122") << "RC#1: Reject must carry 371=122";
+    EXPECT_EQ(rj.ref_tag_id, "122") << "an unusable 122: Reject must carry 371=122";
 
     // Reject must carry 373=6 (108 FR-017 supersedes 021 RC#1's 373=1; 108 data-model E-8).
     EXPECT_EQ(rj.reason, "6") << "108 FR-017: an unparseable 122 draws 373=6";
 
     // No Logout (Arm C: survive, not disconnect).
-    EXPECT_FALSE(any_logout()) << "RC#1: malformed 122 Arm C must NOT emit Logout";
+    EXPECT_FALSE(any_logout()) << "a malformed 122 must NOT emit Logout";
 
     // Seqnum must NOT advance.
     const auto expected_after =
         fixpp::session::session_test_access::seqnum_mgr(sess).next_inbound_unsafe();
     EXPECT_EQ(expected_after, expected_before)
-        << "RC#1: seqnum must NOT advance when Arm C fires (was " << expected_before << ", got "
+        << "seqnum must NOT advance below NextNumIn (was " << expected_before << ", got "
         << expected_after << ")";
 }
 
@@ -564,8 +563,8 @@ TEST_F(PossDupValidationTest, AtExpected_Valid_ProcessedOnce_Advances) {
 // ── fixpp#509: an OrigSendingTime outside the utc_time_point range ───────────
 //
 // A 122 whose year is past the int64-nanosecond range is unparseable, so it takes
-// the malformed-122 disposition (Arm C), never a comparison against 52 made with
-// a wrapped time.
+// the malformed-122 disposition (373=6, 108 data-model E-8), never a comparison against 52 made
+// with a wrapped time.
 
 TEST_F(PossDupValidationTest, AtExpected_OutOfRangeOrigSendingTime_ArmC) {
     auto app = std::make_shared<CountingApplication>();
