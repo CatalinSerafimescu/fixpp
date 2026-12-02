@@ -6504,8 +6504,7 @@ Session::on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte>
                 co_return std::unexpected(cb_r.error());
             }
             if (!cb_r) {
-                peer_logout_.vetoed = true;
-                peer_logout_.veto_reason = static_cast<std::uint8_t>(
+                peer_logout_.veto = static_cast<std::uint8_t>(
                     fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
             }
         }
@@ -6534,12 +6533,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     assert((route == nullptr) == (hdr == nullptr));
     // 107 (B126, fixpp#719), ruling R9 (I-3; claim-ok: a ruling id; data-model E-10): the bound
     // (no frame, the mark acking) reads the mark's veto here, before its first suspension.
-    bool const bound_vetoed = route == nullptr &&
-                              peer_logout_.phase == peer_logout_mark::phase_t::acking &&
-                              peer_logout_.vetoed;
-    seqnum_t const mark_seq = peer_logout_.seq;
-    // 108 D4: the mark's veto reason, read with its veto.
-    int reject_reason = peer_logout_.veto_reason;
+    // 108 D4: set, the Reject's reason; the mark's veto here, or this frame's below.
+    std::optional<std::uint8_t> reject;
+    if (route == nullptr && peer_logout_.phase == peer_logout_mark::phase_t::acking) {
+        reject = peer_logout_.veto;
+    }
+    seqnum_t reject_ref = peer_logout_.seq;
     // 107 (B126, fixpp#719), ruling R8 (claim-ok: a ruling id; data-model E-11): read before the
     // leaf, as on_inbound_active_logout_ reads it.
     bool const own_logout = own_logout_on_the_wire_();
@@ -6559,8 +6558,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     // Reject (RefSeqNum(45) = the frame's MsgSeqNum) after the reply, none while fixpp's own
     // Logout is on the wire, and suppresses the reset; a throw records Disconnected and
     // returns app_callback_threw with no reset; a late parse failure closes.
-    bool rejected = bound_vetoed;
-    seqnum_t reject_ref = mark_seq;
     if (route != nullptr && engine_.application != nullptr) {
         auto cb_r = parse_and_dispatch_(
             frame, inbound_parse_buffer, *route,
@@ -6574,18 +6571,17 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
             co_return std::unexpected(cb_r.error());
         }
         if (!cb_r) {
-            rejected = true;
             reject_ref = parse_seqnum(hdr->msg_seq_num);
-            reject_reason = fixpp::wire::wire_error_to_session_reject_reason(cb_r.error());
+            reject = static_cast<std::uint8_t>(
+                fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
         }
     }
-    if (rejected && !own_logout) {
+    if (reject && !own_logout) {
         const auto rj_st52 =
             effective_clock_ ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                              : SendingTimeStamp{};
         FIXPP_INBOUND_SPLIT_AWAIT(
-            r, tic,
-            inbound_reject_best_effort_leaf_(tic, reject_ref, "5", reject_reason, rj_st52.value));
+            r, tic, inbound_reject_best_effort_leaf_(tic, reject_ref, "5", *reject, rj_st52.value));
         if (!r) {
             co_return r;
         }
@@ -6597,7 +6593,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     // after its reply, its event and its Disconnected. Shared by the immediate acknowledgement
     // (a pump frame, which set the marker `pending`) and the bound (the 103 mark `acking`; the
     // marker `none`). 107: not after a rejection or the mark's veto.
-    if (!rejected && cfg_.reset_on_logout) {
+    if (!reject && cfg_.reset_on_logout) {
         FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     co_return fixpp::core::expected_t<void>{};
@@ -7089,12 +7085,12 @@ bool Session::decide_give_up_(std::chrono::milliseconds threshold,
 // recorded unless the wait was armed.
 asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
-    std::string_view text, bool identity, std::optional<mark_claim> taken) noexcept {
+    std::string_view text, std::optional<mark_claim> identity) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // W-8: a further ending during an ending in progress is absorbed. 108 (data-model E-6 step 0a's
     // exit rule): a claim handed in then owes nothing.
     if (ending_in_progress_()) {
-        if (taken) {
+        if (identity) {
             drop_owed_claim_unless_in_flight_();
         }
         co_return fixpp::core::expected_t<void>{};
@@ -7119,11 +7115,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     // 108 (data-model E-6 step 0a, E-14): the identity arm claimed at its entry and holds the
     // receipt; its claim is used here as this helper's own, with no second claim.
     bool const other_writer = logout_in_flight_;
-    auto const claim = taken ? *taken : claim_peer_logout_none_();
+    auto const claim = identity ? *identity : claim_peer_logout_none_();
     std::optional<pending_receipt_owner> receipt_owner;
-    if (!taken) {
+    if (!identity) {
         record_owed_claim_(claim);
-        if (claim.moved && !claim.vetoed && cfg_.reset_on_logout) {
+        if (claim.moved && !claim.veto && cfg_.reset_on_logout) {
             receipt_owner.emplace(*this);
         }
     }
@@ -7718,8 +7714,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     // leaf, as on_inbound_active_logout_ reads it.
     bool const own_logout = own_logout_on_the_wire_();
     auto const claim = claim_peer_logout_none_();
-    bool const mark_vetoed = claim.vetoed;
-    if (mark_vetoed) {
+    if (claim.veto) {
         record_owed_claim_(claim);
     }
     if (claim.moved && parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
@@ -7738,7 +7733,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
             co_return r;
         }
     }
-    if (mark_vetoed && !other_writer) {
+    if (claim.veto && !other_writer) {
         auto const owed = take_owed_claim_();
         if (owed.kind == owed_claim_record::kind_t::reject) {
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
@@ -7796,7 +7791,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     // Step 6: onLogout, on the pre-reset numbers.
     record_disconnected_unless_already_();
     // Step 7: the reset point, unless fromAdmin rejected or the claimed mark was vetoed.
-    if (!from_admin_rejected && !mark_vetoed && cfg_.reset_on_logout) {
+    if (!from_admin_rejected && !claim.veto && cfg_.reset_on_logout) {
         FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     // Step 8: the connection closes at the frame's exit.
@@ -7829,16 +7824,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
     // arm's reset point and writes its Reject (RefSeqNum(45) = the mark's MsgSeqNum) after the
     // confirming Logout; this frame's own rejecting fromAdmin writes no second Reject for that
     // MsgSeqNum. No owed claim record is set.
-    bool mark_vetoed = false;
+    std::optional<std::uint8_t> mark_veto;  // 108 D4: the claimed mark's
     seqnum_t mark_seq = 0;
-    int mark_reason = 0;  // 108 D4: the claimed mark's veto reason
     if (fsm_state_ == fsm_state::Active) {
         // 103 (research D4.6): the in-sequence Logout claims a pending mark; its own
         // acknowledgement is the one.
-        auto const claim = claim_peer_logout_none_();
-        mark_vetoed = claim.vetoed;
+        mark_veto = claim_peer_logout_none_().veto;
         mark_seq = peer_logout_.seq;
-        mark_reason = claim.veto_reason;
         // Active → emit confirming Logout → Disconnected.
         // Emit a confirming Logout via store_then_emit.
         // Use a stack buffer (I-7: no heap on inbound-dispatch path).
@@ -7895,7 +7887,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
             // 104 (contract RR-1): a fromAdmin reject ends the receipt before its reset point.
             from_admin_rejected = true;
         }
-        if (!cb_r && !own_logout && (!mark_vetoed || parse_seqnum(hdr.msg_seq_num) != mark_seq)) {
+        if (!cb_r && !own_logout && (!mark_veto || parse_seqnum(hdr.msg_seq_num) != mark_seq)) {
             const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)
@@ -7913,18 +7905,18 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
             }
         }
     }
-    if (mark_vetoed && !own_logout) {
+    if (mark_veto && !own_logout) {
         const auto rj_st52 =
             effective_clock_ ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                              : SendingTimeStamp{};
         FIXPP_INBOUND_SPLIT_AWAIT(
             r, tic,
-            inbound_reject_best_effort_leaf_(tic, mark_seq, "5", mark_reason, rj_st52.value));
+            inbound_reject_best_effort_leaf_(tic, mark_seq, "5", *mark_veto, rj_st52.value));
         if (!r) {
             co_return r;
         }
     }
-    if (mark_vetoed) {
+    if (mark_veto) {
         from_admin_rejected = true;
     }
     // 029 T010 — PERSIST: inbound Logout (35=5) in Active state.
@@ -8187,7 +8179,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
     // Step 0a (FR-013; spec D-14, D-16): the arm claims a pending too-high mark here, before its
     // first suspension, so 103's bound, which the advance below wakes when NextNumIn passes the
     // mark's number, finds nothing to acknowledge; the claim's owed outcome is recorded here and
-    // rides with the identity Logout, which is handed the claim (send_ending_logout_'s `taken`).
+    // rides with the identity Logout, which is handed the claim (send_ending_logout_'s `identity`).
     // Under reset_on_logout an unvetoed moved claim's reset is a receipt this frame holds pending
     // from here to the reset point, so a close() begun meanwhile waits for it (B-104-2), except a
     // terminal close() begun before the identity Logout has its MsgSeqNum (contract C-4.3: the
@@ -8196,7 +8188,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
     auto const claim = claim_peer_logout_none_();
     record_owed_claim_(claim);
     std::optional<pending_receipt_owner> receipt_owner;
-    if (claim.moved && !claim.vetoed && cfg_.reset_on_logout) {
+    if (claim.moved && !claim.veto && cfg_.reset_on_logout) {
         receipt_owner.emplace(*this);
     }
     bool const comp_id = kind != identity_refusal::begin_string;
@@ -8288,10 +8280,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
     // Step 4: send_ending_logout_ decides the kind from the frame (a 35=5 frame: the reply, no
     // wait; else the R-2 wait), marks the wait it arms as the identity Logout's, and acts on step
     // 0a's record after its Logout.
-    FIXPP_INBOUND_SPLIT_AWAIT(r, tic,
-                              send_ending_logout_(tic, hdr, st52.value,
-                                                  std::string_view{text_buf.data(), n},
-                                                  /*identity=*/true, claim));
+    FIXPP_INBOUND_SPLIT_AWAIT(
+        r, tic,
+        send_ending_logout_(tic, hdr, st52.value, std::string_view{text_buf.data(), n}, claim));
     co_return r;
 }
 

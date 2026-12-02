@@ -2049,9 +2049,8 @@ private:
         seqnum_t seq = 0;
         fixpp::core::steady_time_point at;
         phase_t phase = phase_t::none;
-        bool vetoed = false;
-        // 108 (data-model E-5; research D4): the veto's SessionRejectReason, set with vetoed.
-        std::uint8_t veto_reason = 0;
+        // 108 (data-model E-5; research D4): the veto, as its SessionRejectReason.
+        std::optional<std::uint8_t> veto = std::nullopt;
     };
     peer_logout_mark peer_logout_;
     // 107 (B126, fixpp#719), rulings R26 to R28 and R30 (1) (claim-ok: ruling ids; data-model
@@ -2069,7 +2068,7 @@ private:
         kind_t kind = kind_t::none;
         bool numbered = false;
         seqnum_t ref = 0;
-        // 108 (data-model E-5): a `reject` record's SessionRejectReason, the mark's veto_reason.
+        // 108 (data-model E-5): a `reject` record's SessionRejectReason, the mark's veto.
         std::uint8_t reason = 0;
     };
     owed_claim_record owed_claim_;
@@ -2078,25 +2077,23 @@ private:
     // that moved no mark reports none).
     struct mark_claim {
         bool moved = false;
-        bool vetoed = false;
-        std::uint8_t veto_reason = 0;  // 108: the mark's, only when it moved a vetoed mark
+        std::optional<std::uint8_t> veto = std::nullopt;  // 108: the veto's SessionRejectReason
     };
     // 108 (data-model E-5): the claim of a mark that moved, read from the mark, so every claim site
-    // carries its veto and the veto's reason. Re-derive the claim sites:
+    // carries its veto. Re-derive the claim sites:
     // `git grep -n 'moved_mark_claim_()\|record_owed_claim_(' -- src include`.
     [[nodiscard]] mark_claim moved_mark_claim_() const noexcept {
-        return mark_claim{
-            .moved = true, .vetoed = peer_logout_.vetoed, .veto_reason = peer_logout_.veto_reason};
+        return mark_claim{.moved = true, .veto = peer_logout_.veto};
     }
     // Records the owed outcome of an acknowledging claim (data-model E-13's field row).
     void record_owed_claim_(mark_claim const c) noexcept {
         if (!c.moved) {
             return;
         }
-        if (c.vetoed) {
+        if (c.veto) {
             owed_claim_.kind = owed_claim_record::kind_t::reject;
             owed_claim_.ref = peer_logout_.seq;
-            owed_claim_.reason = c.veto_reason;
+            owed_claim_.reason = *c.veto;
         } else if (cfg_.reset_on_logout) {
             owed_claim_.kind = owed_claim_record::kind_t::reset;
         }
@@ -2445,14 +2442,13 @@ private:
     // has in hand: when it is the peer's Logout, MsgType(35) 5, the Logout is the leaf's reply
     // kind, its write limited and no wait armed (T143c, contract C-2 "Which Logouts"). Its
     // callers: `git grep -n 'send_ending_logout_(' -- src`. `identity` set: the Logout is the
-    // identity arm's (108 data-model E-6), and a wait it arms carries ending_wait_state::identity.
-    // `taken` set: the caller already claimed the mark and recorded the claim's owed outcome (108
-    // E-6 step 0a, E-14), and holds the pending receipt for it; the helper claims nothing, and acts
-    // on that record after its Logout as on its own.
+    // identity arm's (108 data-model E-6, E-14), and a wait it arms carries
+    // ending_wait_state::identity. It is that arm's claim of the mark (step 0a), whose owed outcome
+    // the arm recorded and whose pending receipt it holds: the helper claims nothing, and acts on
+    // that record after its Logout as on its own.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> send_ending_logout_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
-        std::string_view text, bool identity = false,
-        std::optional<mark_claim> taken = std::nullopt) noexcept;
+        std::string_view text, std::optional<mark_claim> identity = std::nullopt) noexcept;
     // The peer-frame silent endings (research D2 item 4): Disconnected unless an ending is in
     // progress after Active.
     void end_session_silently_() noexcept {
