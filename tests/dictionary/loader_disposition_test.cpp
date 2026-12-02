@@ -2387,6 +2387,39 @@ TEST(LoaderDisposition, W2SectionComponentTwiceRequiredFirstRequiredSetOrchestra
     expect_replayed_required_orchestra(/*optional_first=*/false);
 }
 
+// R-W2-43: 6e's fixtures with both component references optional. Neither the first walk nor the
+// replay may leave the component's required member required in the section record, which the
+// message's capture of the same header group (XML) says independently.
+TEST(LoaderDisposition, W2SectionComponentTwiceBothOptionalRequiredSetEmpty) {
+    std::string text = w2_replay_component_twice_xml(true);
+    std::string const req = "<component name='C' required='Y'/>";
+    auto const at = text.find(req);
+    ASSERT_NE(at, std::string::npos) << "fixture";
+    text.replace(at, req.size(), "<component name='C' required='N'/>");
+    auto const tv = load_table<fixpp::dict::XmlLoader>(text);
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
+    EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{609, 610}));
+    EXPECT_TRUE(rec->required.empty()) << "T1 is required only inside an optional component";
+    auto const* occ = occurrence_record_at_root(*tv, "M", 600);
+    ASSERT_NE(occ, nullptr) << "M's capture recorded NoT at (M, [], 600)";
+    EXPECT_TRUE(occ->required.empty());
+}
+TEST(LoaderDisposition, W2SectionComponentTwiceBothOptionalRequiredSetEmptyOrchestra) {
+    std::string text = w2_replay_component_twice_orchestra(true);
+    std::string const req = "<fixr:componentRef id='9' presence='required'/>";
+    auto const at = text.find(req);
+    ASSERT_NE(at, std::string::npos) << "fixture";
+    text.replace(at, req.size(), "<fixr:componentRef id='9'/>");
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(text);
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{610, 611}));
+    EXPECT_TRUE(rec->required.empty()) << "611 is required only inside an optional component";
+}
+
 // ── W2 D-686-1 (fixpp#686; .specify/665-736-group-context.md §4.5): the delimiter guard over
 // every occurrence and every ancestor. Tags: NoQ(603) < NoN(604) < NoP(605) < NoM(606), which
 // §4.5 item 4's pool order rests on; NoH(607), NoS1(608), NoS2(609) for the sibling controls;
