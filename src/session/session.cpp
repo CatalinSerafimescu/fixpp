@@ -6145,9 +6145,16 @@ Session::test_req_id_class Session::classify_test_req_id_(
 // behind a FIXPP_INBOUND_SPLIT_AWAIT boundary; `hdr` and `frame` view the arm's storage.
 
 // validate_inbound_ did not pass: a late parse failure, or a Reject.
+// 108 (B65) FR-025 (data-model E-15; contract C-3.7; spec D-15): the refusal of steps 5a (row 3's
+// refuse_active_frame_ among them), 5b and 5c writes no Reject once fixpp's own Logout is on the wire
+// or about to be. Its other effects stand, unlike the identity arm's absorb: the resend gap
+// deadline's ending, then the frame's number consumed.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_validate_failed_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, InboundValidation v) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // FR-025's entry read. Holding here it withholds the Reject whatever the read below finds: the
+    // Logout on the wire at the frame's arrival may have ended the session by then.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     // 092 contract C-6: a late parse failure closes the session; the
     // number is not consumed.
     if (v.outcome == validate_outcome::parse_failed) {
@@ -6168,6 +6175,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
         std::string_view const rej_type = named ? hdr.fault_ref_msg_type : hdr.msg_type;
         if (auto c = co_await consume_rejected_seqnum_(rej_seq, rej_type); !c) {
             co_return c;
+        }
+        // FR-025's read after the consume's persist, this arm's own suspension, and the last
+        // statement before the Reject leaf's call; with it, whether the session has recorded
+        // Disconnected (a terminal close() begun during the persist, or any ending).
+        if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+            co_return fixpp::core::expected_t<void>{};
         }
         co_return co_await emit_session_reject_(rej_seq, rej_type, v.reject.reason,
                                                 v.reject.ref_tag_id,
