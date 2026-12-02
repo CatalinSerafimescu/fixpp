@@ -860,12 +860,47 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
   the sub-arm *(proposed `on_inbound_active_identity_refused_`)* with its kind `begin_string`: step 1 advances NextNumIn
   at the expected number whatever 34 says, every MsgType, through `check_inbound`, `note_inbound_advance_` and the
   persist; step 3 `send_ending_logout_`, which gains the identity flag, with the Text E-6 gives; step 4 the R-2 Logout
-  arming the wait with `ending_wait_state`'s identity flag *(proposed member, cleared when the wait leaves `armed`)*, or
+  arming the wait with `ending_wait_state`'s identity flag *(set where the identity Logout arms the wait, reset by every
+  new ending write, read only while the wait is armed after Active; S-R55 (6))*, or
   for 35=5 the reply with no wait. Step 0a's claim, the CompID kinds and step 2 are T086a's; the window reads (steps 0,
   1b and the pre-leaf reads) are Phase 9's. Re-read T013 for `Session`.
 - [X] T087 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`, `-L 105`,
   `-L 107` and T084's binaries GREEN, and the binaries of the row-6 hits of T012's "rows 5, 6" sub-list GREEN, each with
   its filter, unmodified (T084a re-pins them in Phase 8b). Comment-claim check. Commit `H8a`; `codegraph sync`.
+
+### Phase 8a's close-out (S-R55)
+
+- [ ] T087b [US3] `tests/session/test_validate_gate_logon_arm.cpp` (S-R55 (1); S-R54 (2)): the frame of
+  `ValidateGateLogonArm.Row_F_InboundReject_ValidatedLikeAnyFrame` becomes a valid Reject (RefSeqNum(45) present, no
+  Price(44)), which draws nothing: no frame written, NextNumIn advanced, Active; **pin** (base: 35=3 exempt, nothing
+  written). The frame it carried (no 45, Price(44)) moves to a new cell,
+  `ValidateGateLogonArm.Row_F_InvalidInboundReject_Reject2Naming44` (Reject 45=2, 371=44, 372=3, 373=2, Active);
+  **RED-first** (base: nothing written).
+- [ ] T087c [US3] `tests/session/test_105_connection_close.cpp` (S-R55 (4); 105 contract C-1.a):
+  `ConnectionClose105.EngineStopRacesEndingClose_OneClose` re-designed so that it reaches its race: `Engine::stop()` is
+  started inside the spawn of the ending's close frame (`session_test_access::set_close_frame_spawn_fails`, whose
+  selector returns false), so the stop and that frame are in flight together. The ending is the silent one a
+  MsgSeqNum(34) of 0 draws. The cell asserts that the selector ran once, that the close frame's counter
+  (`session_test_access::connection_close_count`) read 1 there, that the stop returned with the counter at 0 in the
+  handler in which it returned, and that the peer's read ended in EOF. A regression cell of 105 C-1.a (base and head:
+  GREEN). Its non-vacuity arm: with the stimulus T084 replaced (a wrong BeginString, which at the head ends no session
+  at the frame) it reads RED at the head. A dedupe mutant that reddens it is recorded in the evidence file, or that none
+  does.
+- [ ] T087d [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R55 (7); contract C-4.1; teeth M-10):
+  `Refusal108Tc2iAdvance.Tc2i_BeginStringMismatch_AdvancesWhatever34And35` (its own suite, as Phase 8a's TEST_Ps;
+  instances `/SequenceResetAtN` (a Reset-mode SequenceReset at N), `/HeartbeatAboveN` (a Heartbeat at N + 5) and
+  `/HeartbeatBelowN` (a Heartbeat at N - 1), each with 8=FIXT.1.1 on a FIX.4.4 session: the BeginString Logout alone,
+  NextNumIn N + 1, the wait armed (Active)). `consume_rejected_seqnum_`'s rule keeps N for the first, and
+  `check_inbound` of the frame's 34 keeps N for the other two. **RED-first** (base: silent Disconnected, NextNumIn kept).
+- [ ] T087e [US3] `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp` (S-R55 (9); contract C-4.1; T084's C
+  observer): `Capi108.InRangeBeginStringMismatch_IdentityLogoutWhileEstablished` (a C-ABI FIX.4.4 initiator in Active;
+  the peer writes a NewOrderSingle at 2 with 8=FIXT.1.1 and a row ClOrdID: the peer reads a Logout whose Text is
+  "Incorrect BeginString: received FIXT.1.1, expected FIX.4.4", within `logout_disconnect_timeout_ms`;
+  `fixpp_session_is_established` reads true after it; the receive callback did not see the row; the peer's read then
+  ends in EOF). **RED-first** (base: no Logout; the session ended at the frame).
+- [ ] T087f [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7a2`). Read T087b to T087e
+  on `$B` (T087c also at the head with its non-vacuity arm, and its mutant arm on `$M`); at the head, each GREEN.
+  Comment-claim check. `codegraph sync`.
 
 ---
 
@@ -896,9 +931,14 @@ too-high mark at its entry and hands the claim and its receipt to the Logout.
   unvetoed pending mark, a CompID failure, `close()` begun during the arm's suspension: `close()` waits for the reset).
   The suspending store is `HoldingStore`'s pattern (`tests/session/test_536_close_and_logout_wait.cpp`). **RED-first**
   (base: silent Disconnected, no reset).
-- [ ] T082 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.IdentityLogout_DoesNotFit_StillDisconnected` (C-4.3's last
-  sentence; research R4: CompIDs long enough that the identity Logout's Text does not fit: nothing written, the session
-  ends Disconnected). **pin** of the ending (base: silent Disconnected); it covers the build-failure exit plan IX §1 names.
+- [ ] T082 [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (C-4.3's last sentence; research R4; S-R55 (10)):
+  `Refusal108.IdentityLogout_DoesNotFit_StillDisconnected`, two instances. CONFIGURED CompIDs long enough that the
+  BeginString identity Logout cannot be built while the Logon still fits, and a wrong BeginString: nothing written, the
+  session ends Disconnected; a **pin** (base: silent Disconnected). A RECEIVED SenderCompID(49) long enough that the
+  CompID identity Logout's Text does not fit: Reject 9 written (it fits), then the Logout's build failure ends the
+  session Disconnected, the frame not counted as garbled; **RED-first** (base: silent Disconnected, nothing written).
+  It covers the build-failure exit plan IX §1 names. (A CompID kind on long configured CompIDs writes its Reject 9
+  through the inbound reply slot, so only the BeginString kind writes nothing.)
 - [ ] T083a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7b`). Read T078, T079, T081
   and T082 on `$B`; record kinds, reasons, counts.
 
@@ -964,7 +1004,16 @@ is absorbed, NextNumIn kept; 107's other waits keep their rules.
   Its post-persist instances (the frame first, its advance's persist suspended, `close()` begun then): wrong 56, no Reject
   9 and no identity Logout, a **control**; wrong BeginString, no identity Logout and no Disconnected at the frame,
   **RED-first** (base: the silent ending at the frame); teeth M-44 for both.
+  S-R55 (8): its wrong-BeginString Heartbeat instance in window (b3) is the cell that reaches H8a's interim advance; it
+  asserts NextNumIn and its persisted value, and is read RED at `H8b` as well as on `$B`.
 - [ ] T093 [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C8`). Read T088 to T092 on `$B`; record kinds, reasons, counts.
+- [ ] T093a [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Re-pins (before the code). Every cell that
+  sends a wrong BeginString or a present wrong CompID while `close()`'s phase-1 Logout is in flight and asserts the
+  Disconnected Guard (2) records at the frame (known positive
+  `ConnectionClose105.InsideClose_EndingDuringItsLogoutStore_NoSecondClose`, `tests/session/test_105_connection_close.cpp`):
+  a cell whose subject is that ending keeps it through a silent ending 108 keeps (a MsgSeqNum(34) of 0, as T084's
+  re-targets); a cell whose subject is the identity check is re-pinned to the absorption. Each is listed with its
+  binary and filter.
 
 ### Implementation
 
@@ -1445,8 +1494,10 @@ nothing.
   `Refusal108OrderBeginString.Order_BeginStringBeforeValidation` (both instances).
 - [ ] T160 `src/session/session.cpp`: M-9, CompID back ahead of SendingTime. RED: `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId`
   (both instances).
-- [ ] T161 `src/session/session.cpp`: M-10, no unconditional advance on BeginString. RED:
-  `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect`.
+- [ ] T161 `src/session/session.cpp`: M-10, no unconditional advance on BeginString (step 1 as
+  `consume_rejected_seqnum_` of the frame's 34). RED: `Refusal108Tc2iAdvance.Tc2i_BeginStringMismatch_AdvancesWhatever34And35`
+  (each instance; S-R55 (7)); `Refusal108.Tc2i_BeginStringMismatch_LogoutWaitDisconnect`, whose Heartbeat at N advances
+  under either rule, is not its witness.
 - [ ] T162 `src/session/session.cpp`: M-11, E-6 step 0 deleted. RED: `Refusal108.IdentityFailureDuringWait_Absorbed` and
   `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed`, through NextNumIn and its persisted value.
 - [ ] T163 `src/session/session.cpp`: M-12, two arms: the GapFill applies NewSeqNo despite a veto → RED
@@ -1799,7 +1850,7 @@ One build or ctest at a time throughout.
 | 4 | IN | T043, T044, T045, T046, T046a, T049, T202e, T202i |
 | 4 / 4b, 35=5 half | OUT | T052, T171 |
 | 4b | IN | T051, T053, T054, T054a, T055, T058, T059, T155 |
-| 5 | IN | T076, T077, T085, T086 |
+| 5 | IN | T076, T077, T085, T086, T087d, T087e |
 | 6 | IN | T078, T079, T081, T085a, T086a, T202f, T202g, T202h |
 | 5, 6 (the identity wait) | IN | T088, T089, T090, T091, T092, T094, T095 |
 | 6a | IN | T097, T098, T099, T102 |
@@ -1881,7 +1932,7 @@ One build or ctest at a time throughout.
 | C-3.4 | T070, T074 |
 | C-3.6 | T061, T145, T146 |
 | C-3.7 | Phases 12a to 12d (T112, T112a, T113, T113a, T114, T115, T115a, T121, T122, T123, T124) |
-| C-4.1, C-4.2 | T076, T077, T078, T079, T086, T086a |
+| C-4.1, C-4.2 | T076, T077, T078, T079, T086, T086a, T087d, T087e |
 | C-4.3 | T081, T082, T086a, T088, T089, T090, T091, T092, T094, T095 |
 | C-4.4 | T076, T080, T085, T085a |
 | C-4.5 | T097, T098, T099, T102 |
