@@ -2055,6 +2055,16 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
    unit that includes a touched header), and the names above are its floor. Re-derive
    from the diff as in item 2; the target names above are read from the CMake files at `43b56978`
    (`git grep -n -E 'add_library\(fixpp|add_executable\(' -- src tools tests`).
+   **Amended by R-W2-39:** (i) the bench clause above is false as written: on MSVC a configure with
+   `-DFIXPP_BUILD_BENCH=ON` fails at generate while `FIXPP_TRANSPORT_OPENSSL_CRYPTO_LIB`,
+   `FIXPP_TRANSPORT_OPENSSL_SSL_LIB` and `FIXPP_TRANSPORT_ZLIB_LIB` are NOTFOUND (the B105 / fixpp#693 shape). The two
+   bench binaries are compiled under one configure that gives the three variables a placeholder; a test target that
+   links them then fails to link, so the tree is reconfigured with `FIXPP_BUILD_BENCH=OFF` and the three variables
+   unset before the test targets are built. (ii) The local run builds the floor above, every target with a changed
+   `tests/` source, three session targets (`session_099_establishment_tests`, `session_099_routing_tests`,
+   `session_101_tests`) and the two benches. The remaining targets that include a touched public header are not built
+   locally; the CI MSVC jobs build them, and the verify record and the PR body say so. (iii)
+   `alloc_guard_validate_gate` skips its cells under MSVC debug: that entry is recorded as unmeasured there.
 8. **Census re-run at Gate B:** §A's v3 scripts over the ten shipped dictionaries and the seeds, extracted from this
    note (§A.2's extraction recipe), seeds first in the same invocation; every seed must report non-zero on its axis
    (§A.2's table) before a zero is believed.
