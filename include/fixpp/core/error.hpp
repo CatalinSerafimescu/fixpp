@@ -115,8 +115,8 @@ enum class error : std::uint8_t {
     // dict_no_dictionary_for_application_version).
     executor_already_stopped = 47,    // [2d §4.4] — resolved executor
                                       //   (executor_override.value_or(
-                                      //   EngineConfig::executor)) joined before
-                                      //   Engine::open / Session::open.
+                                      //   EngineConfig::executor)) joined before open.
+                                      //   Who returns it: `git grep -n <name> -- src`.
                                       //   → FIXPP_ERR_THREAD_CONFIG
     executor_not_serialised = 48,     // [2d §4.5]/§6.1 — mode==direct_executor
                                       //   without already_serialized_executor

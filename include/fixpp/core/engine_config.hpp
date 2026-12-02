@@ -3,10 +3,10 @@
 // include/fixpp/core/engine_config.hpp
 //
 // fixpp::core::EngineConfig — value-typed engine-level shared resources.
-// Engine::open(EngineConfig) consumes it once. clock == nullptr is rejected
-// with error::clock_not_set at Engine::open REGARDLESS of any session
-// clock_override (root cause #2 / FR-006 / I-03; enforced in T031).
-// dictionaries → dict::version_registry built at Engine::open via the
+// Engine's constructor takes it by value. clock == nullptr is rejected with
+// error::clock_not_set by Engine::start() REGARDLESS of any session
+// clock_override (root cause #2 / FR-006 / I-03; validate_engine_config()).
+// dictionaries → dict::version_registry built by Engine's constructor via the
 // merged-003 [2c §4.9] API (D-13; T049). engine_trace_context is published
 // to consumers through engine_trace_context_snapshot, a std::atomic<…>
 // snapshot with a seqlock fallback because T001 measured
@@ -126,7 +126,7 @@ private:
 
 struct EngineConfig {
     asio::any_io_executor executor;
-    std::shared_ptr<Clock> clock;  // rejected if null @ Engine::open
+    std::shared_ptr<Clock> clock;  // rejected if null by Engine::start()
 
     /// 106-logon-guards-write-bounds (contract C-5.2; data-model E-7): the TLS handshake bound
     /// the Engine listener applies to every accepted TLS connection, counted from the start of
@@ -197,12 +197,12 @@ struct EngineConfig {
     std::shared_ptr<fixpp::session::Application> application{nullptr};
 };
 
-// The Engine::open() clock_not_set precondition (FR-006 / I-03 / root cause
+// The Engine's clock_not_set precondition (FR-006 / I-03 / root cause
 // #2): EngineConfig::clock == nullptr is rejected REGARDLESS of any session
-// clock_override. This feature ships no full Engine type (the engine
-// establishment is downstream); validate_engine_config() is the minimal
-// 2d-owned realization of that engine-open invariant — the broader Engine
-// calls it at open. Additional engine-open config invariants accrue here.
+// clock_override. validate_engine_config() is the 2d-owned realization of
+// that invariant; fixpp::session::Engine::start() calls it before it spawns
+// any session loop (041 FR-007).
+// Additional engine-start config invariants accrue here.
 [[nodiscard]] inline expected_t<void> validate_engine_config(const EngineConfig& cfg) noexcept {
     if (cfg.clock == nullptr) {
         return std::unexpected(error::clock_not_set);
@@ -211,9 +211,9 @@ struct EngineConfig {
 }
 
 // 2d-OWNED minimal realization of the "build version_registry from
-// EngineConfig::dictionaries at Engine::open" step (D-13 / D-20 / T049 /
-// I-15 / FR-017). This feature ships NO Engine type; the free function is
-// the 2d-owned construction proxy. The downstream Engine calls it at open.
+// EngineConfig::dictionaries" step (D-13 / D-20 / T049 / I-15 / FR-017).
+// The free function is the 2d-owned construction proxy;
+// fixpp::session::Engine's constructor calls it (033 data-model E2).
 //
 // Builds a dict::version_registry from cfg.dictionaries via the merged-003
 // [2c §4.9] API. Non-FIXT.1.1 dicts map session_version → application_version;
