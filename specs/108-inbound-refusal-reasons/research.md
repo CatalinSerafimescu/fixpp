@@ -461,11 +461,13 @@ Logout, no `fromAdmin`, no reset. The comment "only 35=3/5 reach here since Guar
 
 ## D13 — #745: `Session::open()` refuses a null clock (FR-020)
 
-**Decision.** A test beside the null-dictionary refusal (before any mutation): `cfg_.clock_override ? … :
-engine_.clock` null → `clock_not_set`; the open comment's "`Engine::open`" is corrected to `Engine::start()` /
+**Decision.** A test behind the null-dictionary refusal and the resolution of a non-FIXT session's `inbound_tv_`
+(S-R71 (2)), before any observable mutation: `cfg_.clock_override ? … : engine_.clock` null → `clock_not_set`; the open comment's "`Engine::open`" is corrected to `Engine::start()` /
 `validate_engine_config`. Guard (3)'s clock condition and the "a session may run without a clock" comment of the
-liveness writer go; the other `effective_clock_ ?` fallbacks stay (unreachable after open; deleting them is not this
-feature's) and their comments stop claiming a reachable no-clock state. **Blast radius**: cells that open a Session
+liveness writer go; the other `effective_clock_ ?` fallbacks stay, and their comments stop claiming that an open
+session may have no clock. They are unreachable after a **successful** `open()` only: a refused one leaves
+`effective_clock_` null, and a frame can still reach that session (fixpp#762), so they are not dead code, and
+`inbound_sending_time_ok_` answers false with no clock (S-R71). **Blast radius**: cells that open a Session
 with no clock are found by running the touched binaries with the refusal in place (a grep cannot see a
 default-constructed `EngineConfig`; SC-007), each given a clock and, where Guard (3) now runs, a fresh 52. C: no
 reach (`fixpp_engine_start` refuses a null clock, B-050-1).

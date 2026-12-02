@@ -57,7 +57,7 @@ struct ResendState {
     // It is the steady-clock instant of the resend's last progress: written on entering
     // AwaitingResend and again each time NextNumIn advances while the resend is
     // outstanding (ReconnectFsm::mark_resend_progress). The deadline of an unfilled gap
-    // counts from it. Not written on a session with no clock.
+    // counts from it.
     std::chrono::steady_clock::time_point started_at;
 
     // High-water-mark of what we've received in the replay; advances as

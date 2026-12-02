@@ -475,7 +475,7 @@ void run_as3_close_during_the_refusals_store(bool const completed) {
         std::make_shared<RecordingStoreFactory>(std::make_shared<rr::FaultStoreFactory>(37, 42));
     auto const log = rec->log;
     // (completed) needs logout_disconnect_timeout_ms 0: close() joins the refusal Logout's bound,
-    // and with a limit that bound runs to its deadline while the store is held (S-R70).
+    // and with a limit that bound runs to its deadline while the store is held.
     auto r = rr::make_acceptor_notconnected(
         rec, /*refresh_on_logon=*/false, reset_seqnum_policy::bilateral_strict,
         completed ? std::optional<std::uint32_t>{0} : std::nullopt);

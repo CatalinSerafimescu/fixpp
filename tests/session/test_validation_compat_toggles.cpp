@@ -260,8 +260,7 @@ struct Fixture {
 
     void clear_capture() { capture.frames.clear(); }
 
-    // The ending of a refused frame (105 R-2; 108 S-R70 supersedes these cells' Disconnected at
-    // the frame, a clockless session's ending): one Logout, the session Active through the wait,
+    // The ending of a refused frame (105 R-2): one Logout, the session Active through the wait,
     // Disconnected at logout_disconnect_timeout_ms on the mock clock.
     void expect_ending_logout_then_disconnect() {
         EXPECT_EQ(count_frames_with_msgtype(capture.frames, "5"), 1) << "the ending's Logouts";

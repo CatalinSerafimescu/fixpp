@@ -68,7 +68,7 @@ list 10b1m and 10m2 is broken.
 | 5a | **validating**: `refuse_active_frame_`, then `validate_inbound_` unless 35=5 | `validate_failed` | 35=3 no longer skipped; the validator's order is E-4's (String-type and Boolean empty values, Boolean syntax) |
 | 5b | **not validating** (research D6's predicate: inbound validation off, or no validator on the session route; step 5a runs otherwise): `hdr.first_empty_tag` ≠ 0 and 35 ≠ 5 | `validate_failed` with reason 4 and that tag (E-3; 35 included, S-R17) | new |
 | 5c | **absent CompID**, every session, any MsgType, `check_comp_id` on or off: `hdr.sender_comp_id_present` or `hdr.target_comp_id_present` unset (E-3) | `validate_failed` with reason 1 and the absent tag, 49 first (E-16) | new (S-R33; spec D-22) |
-| 6 | **SendingTime** (Guard (3)), unless 35=5 | `sending_time_reject` | 35=3 checked; the clock condition removed; now ahead of steps 7 and 8 |
+| 6 | **SendingTime** (Guard (3)), unless 35=5 | `sending_time_reject` | 35=3 checked; the clock condition removed (after a successful `open()` there is a clock; with none, as after a refused `open()`, fixpp#762, the check fails: S-R71); now ahead of steps 7 and 8 |
 | 7 | **CompID** (`check_comp_id`): a present 49 or 56 that differs (an absent one is step 5c's) | Active: `identity_refused`; LogonReceived: silent ending | moved behind step 6; was silent |
 | 8 | 105's ending-response test (a wait armed from Active, 35=5) | `ending_response` | — (the identity wait never reaches it: step 3a) |
 | 9a | Reset-mode SequenceReset, sequence validation on, NewSeqNo above NextNumIn | `sequence_reset`: `fromAdmin` with an Application (a veto draws a Reject, then 9ad's test); else `apply_inbound_sequence_reset` sets NextNumIn to NewSeqNo and ends a resend outstanding | the veto's reason (E-5) |
@@ -345,7 +345,7 @@ For a Logout frame: no reply Logout, no `fromAdmin`, no reset; the session stays
 ## E-11. `Session::open()` (FR-020; D13)
 
 Pre-mutation checks, in order: a second open; the executor; direct executor with spin locks; the backpressure value;
-a null dictionary; **a null effective clock (`clock_override`, else `EngineConfig::clock`) → `clock_not_set`** (new).
+a null dictionary; the dictionary snapshot's provenance (a non-FIXT session's `inbound_tv_` is resolved here); **a null effective clock (`clock_override`, else `EngineConfig::clock`) → `clock_not_set`** (new; S-R71 (2)); then the checks that follow.
 Nothing observable changes before the last check passes.
 
 ## E-12. I-5, amended (005's data model is not edited)

@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fixpp/core/error.hpp>
 #include <fixpp/dict/dictionary.hpp>
@@ -6504,4 +6505,57 @@ TEST(Refusal108, Open_ClockOverrideOnly_Succeeds) {
     ASSERT_EQ(s.written(), "35=A/34=1");
     EXPECT_EQ(rg::field(s.sent[0], 52), s.sending_time());
     EXPECT_EQ(s.state(), fsm_state::LogonSent) << rg::state_name(s.state());
+}
+
+namespace {
+
+// Frames after a refused open() (fixpp#762). The acceptor's open() is refused: with a clock, for an
+// unset security profile; with none, for the clock. Then a Logon, an order and a Heartbeat are fed
+// in sequence. Returns 0 when open() returned `want` and nothing reached fromApp. Which state the
+// frames leave is fixpp#762's and is not read here.
+[[nodiscard]] int frames_after_refused_open(bool with_clock, bool with_app,
+                                            fixpp::core::error want) {
+    int rc = 0;
+    {
+        rg::Scene s{
+            rg::Options{.role = fixpp::session::session_role::acceptor, .with_clock = with_clock}};
+        if (!with_app) s.engine.application = nullptr;
+        if (with_clock) s.cfg.security_profile = fixpp::session::SecurityProfile{};
+        s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+        auto const r = opened(s);
+        if (!r || r->has_value() || r->error() != want || s.session->is_open()) rc = 2;
+        (void)s.feed(s.logon(1));
+        (void)s.feed(s.order(2));
+        (void)s.feed(s.heartbeat(3));
+        if (!s.app->delivered.empty()) rc = 3;
+    }
+    return rc != 0 ? rc : (::testing::Test::HasFailure() ? 4 : 0);
+}
+
+}  // namespace
+
+// [regression] fixpp#745: the process survives the frames, in a child, so that a crash ends the
+// cell and not the binary. The child exits with frames_after_refused_open's result.
+TEST(Refusal108, RefusedOpen_ClockSet_NoApplication_FramesDoNotCrash) {
+    EXPECT_EXIT(std::exit(frames_after_refused_open(true, false,
+                                                    fixpp::core::error::invalid_session_config)),
+                ::testing::ExitedWithCode(0), "");
+}
+
+TEST(Refusal108, RefusedOpen_ClockSet_WithApplication_FramesDoNotCrash) {
+    EXPECT_EXIT(std::exit(frames_after_refused_open(true, true,
+                                                    fixpp::core::error::invalid_session_config)),
+                ::testing::ExitedWithCode(0), "");
+}
+
+TEST(Refusal108, RefusedOpen_NoClock_NoApplication_FramesDoNotCrash) {
+    EXPECT_EXIT(
+        std::exit(frames_after_refused_open(false, false, fixpp::core::error::clock_not_set)),
+        ::testing::ExitedWithCode(0), "");
+}
+
+TEST(Refusal108, RefusedOpen_NoClock_WithApplication_FramesDoNotCrash) {
+    EXPECT_EXIT(
+        std::exit(frames_after_refused_open(false, true, fixpp::core::error::clock_not_set)),
+        ::testing::ExitedWithCode(0), "");
 }

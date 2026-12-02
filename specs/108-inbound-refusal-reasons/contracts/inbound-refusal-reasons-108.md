@@ -226,7 +226,9 @@ session's enumeration.
 ## C-8. Open, C ABI, records (FR-020, FR-021, FR-023; D13–D15)
 
 C-8.1. `Session::open()` with no effective clock returns `clock_not_set` before any observable change; a later
-`open()` on the same handle, once configured, may succeed.
+`open()` on the same handle, once configured, may succeed. After a refused `open()` (this one or any other) the session has no
+clock, and frames fed to it (fixpp#762) do not crash the process and bring no application message to `fromApp` (S-R71); the
+state they leave is fixpp#762's.
 C-8.2. C-ABI 1.20, BREAKING, behaviour only: the observers `fixpp_session_is_established`, `fixpp_session_close`,
 `fixpp_session_send`, `fixpp_session_register_callback` and `fixpp_session_register_send_callback` each gain a 1.20
 clause; no symbol, signature, type, constant or `fixpp_error_t` is added. What each observes: `fixpp_session_is_established`
@@ -315,7 +317,7 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | 13 | IN (1409) | `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts` (TEST_P whose rows are quickstart C-6's site manifest: one row per Logout write the caller census reaches), `Refusal108.SessionStatus1409_TomlKey` | RED-first (base: no option, no 1409; the key unknown) |
 | | | `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical` | pin (base: no 1409; teeth M-14 second arm) |
 | | | `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent` | control (base: no 1409; teeth M-14 first arm) |
-| | | `Refusal108.SessionStatus1409_OtherLogouts_Absent` (C-7.2's last sentence: the resend gap deadline's Logout and the reply at NextNumIn) | control (base: no 1409) |
+| | | `Refusal108.SessionStatus1409_OtherLogouts_Absent` (C-7.2's last sentence: the resend gap deadline's Logout and the reply at NextNumIn) | control (base: no 1409; teeth M-14 third arm) |
 | | | `Refusal108.SessionStatus1409_DoesNotFit_StillEnds` (CompIDs at which the Logout fits its buffer without 1409 only: not sent, the session ends) | RED-first (base: written without 1409) |
 | 13a | CONFORMS | `ResendStateReconnect103.Control_FreshSession_TooHighFrameDrawsTheSameResendRequest` (`tests/session/test_103_resend_state_reconnect.cpp`); the branches handled first (data-model E-1 10b1, 10b2): `Capi537Witness.GapOpeningHeartbeat_AnswersTheTestRequest`, `TooHighResendRequest103.Arm1_NoResendOutstanding_AnsweredThenOneResendRequestFromN` (`tests/session/test_103_too_high_resend_request.cpp`) | pin |
 | 13b | CONFORMS | `Capi537Witness.SecondTooHighFrame_IsIgnored` (`tests/capi/recovery_liveness_capi_witness_test.cpp`); the branches handled first (E-1 10f, 10g, 10h): `Capi537Witness.GapHeartbeat_AnswersTheTestRequest` and both instances of `SecondTooHighResendRequestAndLogout` (`tests/session/test_537_second_too_high.cpp`) | pin |
@@ -352,6 +354,7 @@ The cells that pin today's behaviour of an IN row and must move are found by qui
 | | | `LogonCloseDuringSuspension.AcceptorCloseDuringHydrateBuildsNoValidateFirstReject` (`tests/session/test_session_plaintext_roundtrip.cpp`) | RED-first (base: no read before the Reject, so close() is never posted) |
 | #745 | IN | `Refusal108.Open_NullClock_ClockNotSet` | RED-first (base: open succeeds) |
 | | | `Refusal108.Open_ClockOverrideOnly_Succeeds` | control (base: succeeds; teeth M-15's second arm) |
+| | | `Refusal108.RefusedOpen_ClockSet_NoApplication_FramesDoNotCrash`, `_ClockSet_WithApplication_`, `_NoClock_NoApplication_`, `_NoClock_WithApplication_` (S-R71: the refusal asserted, then a Logon, an order and a Heartbeat in a child process; it exits cleanly and `fromApp` ran for none) | `_ClockSet_`: pin (base: survives); `_NoClock_`: RED-first (base: open succeeds); teeth M-15's third to fifth arms |
 | FIXT11 1409 | IN | `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted` | RED-first (base: Reject 5) |
 | S-R18 (FR-025) | IN | `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject` (TEST_P over E-15's sites, each sub-case run in each window C-9a recipe step 5(b) derives: a wait armed from Active, the liveness give-up's Logout write, and `close()`'s phase-1 Logout; every sub-case asserts no Reject and no BusinessMessageReject reaches the store or the transport. The stale-52 sub-case also asserts, before the window's store is released, no Disconnected at the frame (spec D-23: Guard (3)'s site calls no ending while the predicate holds), and runs in LogonReceived with `close()`'s Logout in flight too; base in `close()`'s window: Reject 10, then `send_ending_logout_`, whose leaf writes nothing with the owner held, records Disconnected at the frame; teeth M-42), and as `Stale52_CloseDuringRejectStore` (S-R59 (2): Reject 10 numbered and its store call held, `close(graceful)`'s Logout store call held behind it, released in order: the Reject, then the Logout, no ending at the frame; base: Disconnected at the frame). Sub-cases and their base readings: a validating session's empty Int field (base: Reject 5 written); row 3's two-MsgType frame (base: Reject 13 or 14 written); a stale 52 on a Heartbeat (base: Reject 10 written); the admin veto of a TestRequest (base: Reject 3 written); the Reset-mode veto (base: Reject 3 written); the unsupported MsgType, undefined and defined (base: Reject 3 written); row 24b's 35=A with no Application (S-R60 (7); base: Reject 3 written); stage 1 on a Heartbeat with 43=Y and a malformed 122 (base: RC#1's Reject 1 written); stage 1 on a PossDup Logout at NextNumIn with an empty 122, in windows (b2) and (b3) only (base: Arm C's Reject 1 written, the empty value read as absent; after, E-8's Reject 4 is withheld; in (b1) step 8 takes the 35=5 before stage 1 on the base and after, `=`) | RED-first for those sub-cases (base: the Reject is written) |
 | | | the same TEST_P's sub-cases whose site the base never reaches: the empty value on a session without a validator (base: no arm, nothing written); an absent 56 (step 5c; base: Guard (2)'s silent ending, nothing written); an inbound Reject's veto and its SendingTime failure (base: 35=3 exempt, no `fromAdmin`); the GapFill veto (base: no `fromAdmin`) | control (teeth M-25) |
@@ -464,7 +467,7 @@ the teardown ends the session as before. `A`: pair A, the absent CompID's rule (
 identity-wait cells `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` and
 `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (the base has no identity wait; S-R31: step 3a
 answers every peer Logout during that wait, a correctly identified one processed there as LogoutSent's is, so no
-later step sees it). Step 6's clock condition is not a column cell: after FR-020 no session runs without a clock.
+later step sees it). Step 6's clock condition is not a column cell: after a successful `open()` (FR-020) no session runs without a clock.
 In LogonReceived, columns 4 and 7 answer with the silent ending the base gave there, so their LogonReceived reading is
 `=` except where a cell names an "LR:" pair. At the rows whose BeginSeqNo(7) is absent (10b2r, 10gr, 16cr) column 5a
 reads `O:4`: a validating session's gate refuses an absent 7 on the base (the validator's required-field scan runs

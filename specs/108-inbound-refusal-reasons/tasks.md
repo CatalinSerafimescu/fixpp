@@ -1497,15 +1497,15 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
 
 ### RED cells (write first)
 
-- [ ] T138 [US6] `tests/session/test_108_inbound_refusal_reasons.cpp` (User Story 6): `Refusal108.Open_NullClock_ClockNotSet`
+- [X] T138 [US6] `tests/session/test_108_inbound_refusal_reasons.cpp` (User Story 6): `Refusal108.Open_NullClock_ClockNotSet`
   (returns `clock_not_set`, nothing written, state unchanged, a later `open()` once configured succeeds) — **RED-first**
   (base: open succeeds); `Refusal108.Open_ClockOverrideOnly_Succeeds` — **control** (base: succeeds; teeth M-15's second
   arm).
-- [ ] T139 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C13`). Read T138 on `$B`; record.
+- [X] T139 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C13`). Read T138 on `$B`; record.
 
 ### Re-pins (before the code)
 
-- [ ] T140 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Census C-4 (#745's blast radius; SC-007; research R3), not a grep: in `$M` at `H14` apply E-11's
+- [X] T140 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Census C-4 (#745's blast radius; SC-007; research R3), not a grep: in `$M` at `H14` apply E-11's
   refusal, build the targeted set plus every binary whose sources open a `Session` directly (re-derive:
   `git grep -lE 'Session::open|\.open\(\)' -- tests` mapped to their binaries), run them, and list every cell that fails on
   `clock_not_set`, or whose output carries the census build's marker line (the refusal writes one, so a cell that ignores
@@ -1515,11 +1515,15 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
 
 ### Implementation
 
-- [ ] T141 [US6] `src/session/session.cpp`, `include/fixpp/session/session.hpp` (data-model E-11): `Session::open()`'s
-  pre-mutation checks gain, after the null dictionary, a null effective clock → `clock_not_set`. `Session::open`'s comment
+- [X] T141 [US6] `src/session/session.cpp`, `include/fixpp/session/session.hpp` (data-model E-11): `Session::open()`'s
+  pre-mutation checks gain, after the null dictionary and a non-FIXT session's `inbound_tv_` (S-R71 (2)), a null effective clock → `clock_not_set`. `Session::open`'s comment
   says `Engine::start()` (not `Engine::open`). Then remove Guard (3)'s clock condition (E-1 step 6) and correct the
-  liveness refresh's no-clock comment (step 3).
-- [ ] T142 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary T140 listed GREEN. Commit `H15`;
+  liveness refresh's no-clock comment (step 3). S-R71 (1): `inbound_sending_time_ok_` answers false with no clock, and
+  `on_inbound_active_sending_time_reject_`, which such a frame then reaches, stamps an empty value.
+- [X] T141a [US6] S-R71: the four `Refusal108.RefusedOpen_*_FramesDoNotCrash` cells (contract C-9, #745), and
+  `PostureTest.RefusalSurvivesNullClock` re-targeted to a refused `open()` followed by a frame. In `$M`, M-15's third to fifth
+  arms RED on them. A refused FIXT session read on `H14`'s tree and on the new one: not worse.
+- [X] T142 [US6] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108` and every binary T140 listed GREEN. Commit `H15`;
   `codegraph sync`.
 
 ---
@@ -1647,11 +1651,13 @@ nothing.
   (its `fromAdmin` count).
 - [ ] T164 `src/session/session.cpp`: M-13, the mark drops its reason (the claim writes 99). RED:
   `Refusal108.MarkVeto_OwedRejectCarriesReason`.
-- [ ] T165 `src/session/session.cpp` / `src/session/admin_messages.cpp`: M-14, two arms: 1409 on a FIX.4.4 session → RED
-  `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent`; 1409 with the option off → RED `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical`.
-- [ ] T166 `src/session/session.cpp`: M-15, two arms: delete the null-clock test in `open()` → RED
+- [ ] T165 `src/session/session.cpp` / `src/session/admin_messages.cpp`: M-14, three arms: 1409 on a FIX.4.4 session → RED
+  `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent`; 1409 with the option off → RED `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical`;
+  the Text(58) test dropped → RED `Refusal108.SessionStatus1409_OtherLogouts_Absent` (S-R71 (6)).
+- [ ] T166 `src/session/session.cpp`: M-15, five arms: delete the null-clock test in `open()` → RED
   `Refusal108.Open_NullClock_ClockNotSet`; the test reads `EngineConfig::clock` only, ignoring `clock_override` (the
-  second arm contract C-9 names as `Open_ClockOverrideOnly_Succeeds`'s teeth) → RED `Refusal108.Open_ClockOverrideOnly_Succeeds`.
+  second arm contract C-9 names as `Open_ClockOverrideOnly_Succeeds`'s teeth) → RED `Refusal108.Open_ClockOverrideOnly_Succeeds`;
+  S-R71's three, quickstart M-15's third to fifth (first read in Phase 15, T141a).
 - [ ] T167 `src/session/session.cpp`: M-16, two arms: RC#1 back to 1 → RED `Refusal108.PossDup_Malformed122_Reason6`; Arm D's
   fall-through restored → RED `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive` and every row of
   `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52`.
@@ -2019,7 +2025,7 @@ One build or ctest at a time throughout.
 | 26 | IN (reason) | T032, T040 |
 | 28 | CONFORMS | T036 |
 | 30 | IN (conditional) | T018, T126, T127a, T127b, T127 |
-| #745 | IN | T138, T141 |
+| #745 | IN | T138, T141, T141a |
 | FIXT11 1409 | IN | T131, T136, T202d |
 | S-R18 (FR-025) | IN | T112, T112a, T113, T113a, T114, T115, T115a, T121, T122, T123, T124 |
 | SC-010 | — | T020, T145 |
@@ -2087,7 +2093,7 @@ One build or ctest at a time throughout.
 | C-5 | T034, T035, T041 |
 | C-6 | T104, T105, T107, T110 |
 | C-7 | T014, T129, T130, T131, T134, T135, T136 |
-| C-8.1 | T138, T141 |
+| C-8.1 | T138, T141, T141a |
 | C-8.2 | T144 |
 | C-8.3 | T018, T126, T127a, T127b, T127 |
 | C-9, C-9a | T011, T017, T221, T220 and the cell tasks above |

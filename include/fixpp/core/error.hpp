@@ -155,8 +155,10 @@ enum class error : std::uint8_t {
                                   //   sentinel — N-P2-3).
                                   //   → FIXPP_ERR_THREAD_CONFIG
     clock_not_set = 54,           // [2d §4.4] — EngineConfig::clock is null
-                                  //   at Engine::open, regardless of
-                                  //   per-session clock_override (root #2).
+                                  //   at Engine::start(), regardless of
+                                  //   per-session clock_override (root #2); or
+                                  //   Session::open() with neither clock set
+                                  //   (fixpp#745).
                                   //   → FIXPP_ERR_THREAD_CONFIG
     dispatch_aborted = 55,        // [2d §6.5] — cancellable_dispatch's slot
                                   //   fired BEFORE the posted handler was

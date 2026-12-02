@@ -817,7 +817,7 @@ TEST(LiveOutboundSerializedTest, CloseCancelsBlockedPublicSend) {
     auto cfg = make_acceptor_cfg(ioc.get_executor());
 
     fixpp::session::Session sess{eng, cfg};
-    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it).
+    // Declared AFTER `sess` (destructs before it).
     auto teardown_clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
     eng.clock = teardown_clock;
     fixpp::test_support::quiesce_on_exit teardown_guard{.ioc = ioc, .clock = *teardown_clock};
@@ -904,7 +904,7 @@ TEST(LiveOutboundSerializedTest, GracefulCloseCancelsBlockedPublicSend) {
     cfg.logout_disconnect_timeout_ms = 100;
 
     fixpp::session::Session sess{eng, cfg};
-    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it).
+    // Declared AFTER `sess` (destructs before it).
     auto teardown_clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
     eng.clock = teardown_clock;
     fixpp::test_support::quiesce_on_exit teardown_guard{.ioc = ioc, .clock = *teardown_clock};
@@ -1177,7 +1177,7 @@ TEST(LiveOutboundSerializedTest, CallerCancelledMidCloseDoesNotWedgeSecondClose)
     cfg.logout_disconnect_timeout_ms = 500;  // phase-1 suspends ~500ms (no peer ACK)
 
     fixpp::session::Session sess{eng, cfg};
-    // gate-b/r1 P1-1: declared AFTER `sess` (destructs before it).
+    // Declared AFTER `sess` (destructs before it).
     auto teardown_clock = std::make_shared<fixpp::core::system_clock_source>(ioc.get_executor());
     eng.clock = teardown_clock;
     fixpp::test_support::quiesce_on_exit teardown_guard{.ioc = ioc, .clock = *teardown_clock};

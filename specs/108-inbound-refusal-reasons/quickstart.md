@@ -166,9 +166,13 @@ edit), checked before the run.
   `fromAdmin` call removed → `Refusal108.GapFill_FromAdminOnce` (its `fromAdmin` count).
 - **M-13** the mark drops its reason (claim writes 99) → `Refusal108.MarkVeto_OwedRejectCarriesReason`.
 - **M-14** 1409 on a FIX.4.4 session → `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent`; 1409 with the option off →
-  `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical`.
-- **M-15** two arms: delete the null-clock test in `open()` → `Refusal108.Open_NullClock_ClockNotSet`; the test reads
-  `EngineConfig::clock` only, ignoring `clock_override` → `Refusal108.Open_ClockOverrideOnly_Succeeds` (S-R36).
+  `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical`; the Text(58) test dropped →
+  `Refusal108.SessionStatus1409_OtherLogouts_Absent` (S-R71 (6)).
+- **M-15** five arms: delete the null-clock test in `open()` → `Refusal108.Open_NullClock_ClockNotSet`; the test reads
+  `EngineConfig::clock` only, ignoring `clock_override` → `Refusal108.Open_ClockOverrideOnly_Succeeds` (S-R36);
+  `inbound_sending_time_ok_`'s clock term deleted → the four `Refusal108.RefusedOpen_*_FramesDoNotCrash` cells;
+  the clock test moved ahead of `inbound_tv_`'s resolution → `Refusal108.RefusedOpen_NoClock_WithApplication_FramesDoNotCrash`;
+  the null test of `on_inbound_active_sending_time_reject_`'s stamp deleted → the same four cells (S-R71).
 - **M-16** RC#1 back to 1 → `Refusal108.PossDup_Malformed122_Reason6`; Arm D's fall-through restored →
   `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`.
 - **M-17** the inbound Reject's record removed, or moved after `fromAdmin` → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`

@@ -163,7 +163,9 @@ public:
     // EngineConfig::executor) and feed it to make_session_executor (the
     // SINGLE error::executor_not_serialised point — FR-009/I-06); (2)
     // resolve effective_clock = clock_override ?: EngineConfig::clock ONCE,
-    // bound to session lifetime (FR-005/I-03); (3) populate the
+    // bound to session lifetime (FR-005/I-03), and refuse a null one →
+    // clock_not_set (108 FR-020, fixpp#745), as Engine::start() refuses a
+    // null EngineConfig::clock (validate_engine_config); (3) populate the
     // session_local<trace_context> slot from initial_trace_context (FR-014);
     // (4) reject null dictionary / null EngineConfig::executor / sentinel
     // security_profile / incompatible combo / a SenderCompID, TargetCompID,
@@ -1645,7 +1647,7 @@ private:
     // NextNumIn can take while a resend is outstanding without ending the session. nullopt:
     // not expired, the caller goes on. Otherwise the caller returns the value at once: the
     // session has sent a Logout with a Text(58), where it could be built, and is
-    // Disconnected. Off when HeartBtInt <= 0 or the session has no clock. 107 (B126,
+    // Disconnected. Off when HeartBtInt <= 0. 107 (B126,
     // fixpp#719; data-model E-4): a caller that passes receipt_route (and the frame) hands the
     // peer's Logout to on_inbound_active_too_low_logout_ past the deadline, with the deadline's
     // Text(58) as its Logout's and receipt_from_admin as its from_admin; with none the deadline's
@@ -2172,7 +2174,7 @@ private:
     // The Logout owner (research D4.6): at most one Logout of an established session is
     // in flight. Session strand only.
     bool logout_in_flight_ = false;
-    // A too-high Logout in Active (research D4.2): with T = 0 or no clock, or while the session
+    // A too-high Logout in Active (research D4.2): with T = 0, or while the session
     // is itself ending (a Logout of its own in flight, a close begun or the stop noted; spec
     // FR-021's crossing clause), the acknowledgement at once (D4.5), returned as the frame's
     // result; otherwise the mark and its bound when
@@ -2380,7 +2382,7 @@ private:
         std::make_shared<std::atomic<int>>(0)};
     // One hold on ending_logout_bound_counter_ (counter_join): the bound's parameter.
     using ending_logout_bound_join = counter_join;
-    // What entering writing found: no limit (timeout 0 or no clock), the limit set up, or the
+    // What entering writing found: no limit (timeout 0), the limit set up, or the
     // bound's spawn refused (an allocation failure: the Logout is not written).
     enum class ending_entry : std::uint8_t { unlimited, limited, refused };
     // Enters writing for an ending Logout of the given kind, its deadline read now, and spawns

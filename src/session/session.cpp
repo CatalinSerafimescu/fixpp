@@ -2139,6 +2139,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::open() noexcept {
             std::make_shared<const fixpp::dict::table_view>(cfg_.dictionary->as_table_view());
     }
 
+    // 108 (B65, fixpp#745) FR-020, data-model E-11: a null effective clock → clock_not_set, as
+    // Engine::start() refuses a null EngineConfig::clock. Behind the table above, so that a session
+    // refused here has the table a later refusal leaves (a frame still reaches it: fixpp#762).
+    if (!cfg_.clock_override && !engine_.clock) {
+        co_return std::unexpected(error::clock_not_set);
+    }
+
     // RC#1 (gate-b/r1): default-constructed security_profile sentinel →
     // invalid_session_config (slot 53 / N-P2-3 / [const §XII.5] / FR-018).
     // The minimal-stub pattern (D-15 / D-21 amended) ships SecurityProfile
@@ -2354,9 +2361,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::open() noexcept {
 
     // (2) effective_clock = SessionConfig::clock_override ?:
     // EngineConfig::clock, resolved ONCE here, bound to session lifetime
-    // (FR-005 / I-03). The clock_not_set engine-level gate (FR-006) is
-    // validate_engine_config() at Engine::open — independent of per-session
-    // overrides; Session::open only resolves.
+    // (FR-005 / I-03). Not null: refused above (fixpp#745). The engine-level
+    // clock_not_set gate (FR-006) is validate_engine_config() at
+    // Engine::start(), independent of per-session overrides.
     effective_clock_ = cfg_.clock_override ? cfg_.clock_override : engine_.clock;
 
     // 093 (data-model E-12): the logger, resolved once here; may be null.
@@ -2970,7 +2977,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     // (saturating), and the condition is tested before the first post, so a close() with
     // nothing outstanding makes no pass. It needs no waker, so no exit from the condition can
     // be missed. On expiry it records session_event_close_reset_wait_expired and proceeds.
-    // With no clock there is no wait.
     if (effective_clock_) {
         // Saturates at steady_time_point::max() when not representable.
         auto const bound = detail::deadline_after(effective_clock_->steady_now(),
@@ -2991,7 +2997,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     FIXPP_JOIN_COUNTERS(ending_logout_bound_counter_);
     FIXPP_JOIN_COUNTERS(connection_close_counter_);
     // 104 (contract RR-2 item 4): the close-out. A receipt still `pending` here (the wait
-    // expired, or there was no clock to wait with) never reached its reset point, so it is
+    // expired) never reached its reset point, so it is
     // not reset under reset_on_logout (RR-1). It is set to `reached`, so that the arm, when it
     // resumes, runs no unit and issues no further store call (RR-2 item 5).
     if (logout_seen_ == receipt_marker::pending) {
@@ -3214,8 +3220,8 @@ struct SendingTimeStamp {
 // from the original message". FR-010's "the store is the authority" governs where
 // 122 comes from, not 52. Copying the stored 52 made every replay older than the
 // peer's MaxLatency fail its latency check (QuickFIX-J CheckLatency=Y/120 s, and
-// fixpp's own inbound guard). An empty `resend_sending_time` (clock-less Session)
-// keeps the stored 52, so this never emits an empty 52=.
+// fixpp's own inbound guard). An empty `resend_sending_time` (no clock, as
+// after a refused open(): fixpp#745, #762) keeps the stored 52, so this never emits an empty 52=.
 // fixpp#424 — a stored frame with no 52: emit 52 = the new stamp and 122 = that
 // same value (StandardHeader: "If data is not available set to same value as
 // SendingTime"), never an empty 122=. An EMPTY stored 52 is not available either:
@@ -3610,8 +3616,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::refuse_logon_with_logout
     std::string_view reason_text, fsm_state arm, bool arms_wait) noexcept {
     std::array<std::byte, 256> lo_buf{};
     const seqnum_t lo_seq = seqnum_mgr_.peek_outbound();
-    // gate-b/r2 FQ-5: guard the clock deref — a clock-less direct-Session posture
-    // refusal must not null-deref; mirrors the guarded ternary at ~L3034.
+    // The clock deref is guarded: after a refused open() there is no clock (fixpp#745, #762).
     const auto st = effective_clock_
                         ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                         : SendingTimeStamp{};
@@ -5047,8 +5052,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_not_connected
         // INV-4; contracts/acceptor-logon-sendingtime.md C-1]
         // [[feedback_admin_emit_bypasses_fire_to_admin]]: fire_to_admin_ before emit.
         // [[feedback_fixed_buffer_build_failure_silent_success]]: ≥512B buffer;
-        // fail-closed. Guard is skipped when effective_clock_ is null (analogous to Q3
-        // established-session SendingTime MaxLatency guard, T055/T056).
+        // fail-closed. The null test is for a frame after a refused open() (fixpp#745, #762).
         if (effective_clock_) {
             // Determine if SendingTime is valid: present AND parseable AND in-range.
             bool sending_time_ok = false;
@@ -5521,8 +5525,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // gate and every early return below. It supersedes the Active-only writer
             // that sat at the end of this arm. A refresh in LogonReceived is harmless: the
             // liveness loop runs only in Active, and both roles seed the value on
-            // entering it. The null check matches open()'s seed: a session may run
-            // without a clock.
+            // entering it. The null check is for a frame after a refused open()
+            // (fixpp#745, #762).
             if (effective_clock_) {
                 last_inbound_steady_ = effective_clock_->steady_now();
             }
@@ -5613,11 +5617,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // FR-008: malformed SendingTime (parse failure) → Reject-Logout-Disconnect.
             // T016 [US3] RC#5: both empty AND parse-failure fall through to the path.
             // Note: the Logon-path special case (D-3) is handled in LogonSent below.
-            if (hdr.msg_type != "5" && effective_clock_) {
-                if (!inbound_sending_time_ok_(hdr)) {
-                    slow.k = inbound_slow_t::kind::sending_time_reject;
-                    break;
-                }
+            // 108 FR-020 (fixpp#745): no clock condition here; with no clock the check fails.
+            if (hdr.msg_type != "5" && !inbound_sending_time_ok_(hdr)) {
+                slow.k = inbound_slow_t::kind::sending_time_reject;
+                break;
             }
 
             // ── Guard (2): CompID gate (scenario 2k) ──────────────────────────
@@ -6042,7 +6045,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_slow_(
 }
 
 // The Active arm's SendingTime(52) MaxLatency check (Q3, T055/T056): present AND parseable
-// AND in range. Synchronous.
+// AND in range. Synchronous. 108 (fixpp#745): false with no clock, which a frame on a session whose
+// open() was refused finds (fixpp#762).
 bool Session::inbound_sending_time_ok_(
     fixpp::session::detail::FrameHeader const& hdr) const noexcept {
     // Determine if SendingTime is valid: present AND parseable AND in-range.
@@ -6050,7 +6054,7 @@ bool Session::inbound_sending_time_ok_(
     if (!hdr.sending_time.empty()) {
         auto parse_r = fixpp::core::fix_string_to_utc_time(
             std::span<const char>{hdr.sending_time.data(), hdr.sending_time.size()});
-        if (parse_r) {
+        if (parse_r && effective_clock_) {
             const auto max_lat =
                 cfg_.sending_time_threshold.has_value()
                     ? std::chrono::duration_cast<std::chrono::seconds>(*cfg_.sending_time_threshold)
@@ -6247,7 +6251,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sendin
     if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
         co_return c;
     }
-    const auto st52 = stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);
+    // 108 (fixpp#745): with no clock, as after a refused open() (fixpp#762), the stamp is empty.
+    const auto st52 = effective_clock_
+                          ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                          : SendingTimeStamp{};
     // The read after the consume's persist, and the last statement before the Reject leaf's call.
     if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
         co_return fixpp::core::expected_t<void>{};
@@ -6393,7 +6400,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_hi
             co_return ans;
         }
     }
-    // 103 (research D4.2; FR-010, fixpp#577): a too-high Logout. With T = 0 or no clock it is
+    // 103 (research D4.2; FR-010, fixpp#577): a too-high Logout. With T = 0 it is
     // acknowledged at once, with no ResendRequest; otherwise the mark is set before fixpp's own
     // ResendRequest below.
     if (hdr.msg_type == "5") {
@@ -6703,7 +6710,7 @@ asio::awaitable<void> Session::run_peer_logout_bound_body_(std::uint32_t gen) no
 
 // ── 105-transport-liveness: the ending Logout (research D2; data-model E-3) ──────────────
 
-// E-3 row 1 (row 2 with no clock or a 0 ms timeout, row 2a when the spawn throws): the
+// E-3 row 1 (row 2 with a 0 ms timeout, row 2a when the spawn throws): the
 // deadline is read once, here, at the write's start; the bound is spawned before the write, on
 // the entering coroutine's executor, its join the coroutine's parameter. The catch does not
 // rethrow (unlike on_inbound_active_too_high_logout_'s): a bound that cannot be spawned fails
@@ -7419,7 +7426,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         co_return ans;
     }
     // 103 (research D4.1 route (b), D4.2; FR-009, FR-010): a too-high Logout while a resend
-    // is outstanding sets the mark, or with T = 0 or no clock is acknowledged at once; it sends
+    // is outstanding sets the mark, or with T = 0 is acknowledged at once; it sends
     // no second ResendRequest, and a second one while the mark is set is ignored.
     if (cfg_.validate_sequence_numbers &&
         chk_error == fixpp::core::error::session_seqnum_too_high && hdr.msg_type == "5") {
