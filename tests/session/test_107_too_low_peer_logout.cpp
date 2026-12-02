@@ -6621,6 +6621,15 @@ TEST(Parity107, MsgSeqNumInvalid_SameReadingOnEveryRoute) {
                 return pr::message(w.begin_string, "5", 5, w.sender, "ISLD", c.rig.sending_time());
             },
             "Parity107Identity");
+        // 108 (B106, #738) FR-010 supersedes the BeginString row's silent ending: the identity
+        // Logout as the reply to this Logout (no wait), NextNumIn + 1, no reset (data-model E-6).
+        if (w.begin_string != "FIX.4.2") {
+            rows.push_back(prow_of(w.row, o, 1U, 0,
+                                   ended_with_event(o, 0) && o.run.got.W == t107::written::text,
+                                   "the identity Logout as the reply: EOF at once, a Logout with "
+                                   "Text, no event"));
+            continue;
+        }
         rows.push_back(prow_of(w.row, o, 0U, 0,
                                ended_with_event(o, 0) && o.run.got.W == t107::written::none,
                                "the silent ending: EOF at once, nothing written, no event"));

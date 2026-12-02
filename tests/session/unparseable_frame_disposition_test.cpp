@@ -4028,7 +4028,13 @@ TEST(UnparseableFrameDisposition, Disclosed_L4_LogonReceived_MalformedSignatureP
 // Session::on_inbound_frame to after the guard concerned in a scratch copy: the cell
 // must fail.
 
-enum class GuardAction : std::uint8_t { silent_disconnect, sending_time_reject_logout };
+// 108 (B106, #738) FR-010 adds identity_logout: in Active a wrong BeginString draws the identity
+// Logout and its wait (data-model E-6), where it ended the session silently.
+enum class GuardAction : std::uint8_t {
+    silent_disconnect,
+    sending_time_reject_logout,
+    identity_logout
+};
 
 // The header of a NewOrderSingle at 34=2, then its order fields, then `tail`.
 std::vector<std::byte> guard_frame(std::string_view begin_string, std::string_view target,
@@ -4061,9 +4067,9 @@ void run_guard_precedence_cell(std::string_view begin_string, std::string_view t
         return;
     }
     k.fix.feed(*k.sess, guard_frame(begin_string, target, sending_time, {}));
-    if (control == GuardAction::sending_time_reject_logout) {
-        // 105-transport-liveness (R-2, contract C-2): the SendingTime Reject's Logout is
-        // followed by the wait, which ends at its bound.
+    if (control != GuardAction::silent_disconnect) {
+        // 105-transport-liveness (R-2, contract C-2): the guard's Logout (the SendingTime
+        // Reject's, or 108's identity Logout) is followed by the wait, which ends at its bound.
         fixpp::test_support::expect_r2_wait(
             fixpp::test_support::read_r2_wait(
                 *k.sess, *k.fix.clock,
@@ -4082,6 +4088,16 @@ void run_guard_precedence_cell(std::string_view begin_string, std::string_view t
         EXPECT_TRUE(k.fix.transport.sent_frames().empty()) << ctl << ": sent:" << types;
         return;
     }
+    if (control == GuardAction::identity_logout) {
+        EXPECT_EQ(types, " 35=5") << ctl << ": expected the identity Logout alone";
+        auto const logouts = k.fix.sent_of_type("5");
+        if (!logouts.empty()) {
+            EXPECT_EQ(extract_tag(logouts.front(), 58),
+                      "Incorrect BeginString: received FIX.4.4, expected FIX.4.2")
+                << ctl << ": Logout Text";
+        }
+        return;
+    }
     EXPECT_EQ(types, " 35=3 35=5") << ctl << ": expected the SendingTime Reject, then a Logout";
     auto const rejects = k.fix.sent_of_type("3");
     if (!rejects.empty()) {
@@ -4092,7 +4108,7 @@ void run_guard_precedence_cell(std::string_view begin_string, std::string_view t
 
 TEST(UnparseableFrameDisposition, GuardPrecedence_WrongBeginString_D5RejectOnly) {
     run_guard_precedence_cell("FIX.4.4", "ISLD", "20240101-00:00:00.000",
-                              GuardAction::silent_disconnect, "8=FIX.4.4");
+                              GuardAction::identity_logout, "8=FIX.4.4");
 }
 TEST(UnparseableFrameDisposition, GuardPrecedence_WrongTargetCompId_D5RejectOnly) {
     run_guard_precedence_cell("FIX.4.2", "WRONG", "20240101-00:00:00.000",

@@ -148,12 +148,14 @@ struct TlsEngineCell {
     if (!(cell).build(tweak)) GTEST_SKIP() << "FIXPP_TLS_FIXTURE_DIR not set"; \
     fixpp::test_support::engine_stop_guard stop_guard_ { *(cell).h, (cell).ioc }
 
+// 108 (B106, #738) FR-010 answers a wrong BeginString in Active with a Logout, so the stimulus is a
+// MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a).
 TEST(TlsClose105, PumpSilentEnding_PeerReceivesCloseNotify) {
     FIXPP_105_TLS_ENGINE_CELL(c, nullptr);
     bool const up = c.start_and_connect() && c.logon();
     bool closed = false;
     if (up) {
-        c.peer->send(pr::message("FIX.4.4", "0", 2, "INITIATOR", "ACCEPTOR", stamp(*c.clock)));
+        c.peer->send(pr::message("FIX.4.2", "0", 0, "INITIATOR", "ACCEPTOR", stamp(*c.clock)));
         closed = c.close_notify_at_once("TlsClose105.PumpSilentEnding");
     }
     EXPECT_TRUE(up) << "setup";

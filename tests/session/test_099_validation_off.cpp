@@ -63,11 +63,13 @@ const KeyedRow kActiveOff[] = {
     {.cell = "AC-e", .input = "Logon undeclared 5999", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=abc", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=4", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137=9", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137=99", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137=4", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137 absent", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS NOS", .t = "- | Disc | k | app=0 adm=0"},
+    // 108 (B106, #738) FR-010 supersedes the AC-f rows' silent ending: the identity Logout, the
+    // wait, and NextNumIn + 1 whatever the MsgType (a Logon included) (data-model E-6).
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=9", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=99", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=4", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137 absent", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS NOS", .t = "Logout | wait | c | app=0 adm=0"},
     {.cell = "AC-g",
      .input = "stale Logon 1137=9",
      .t = "R 10/52 A 45=2 + Logout | wait | k | app=0 adm=0"},

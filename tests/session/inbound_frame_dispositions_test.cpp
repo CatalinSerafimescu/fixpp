@@ -1432,36 +1432,34 @@ TEST(InboundFrameDispositionsQ8Pump, Disconnected_TheRefusalClosesBeforeAnyGarbl
 
 // ── Q-10 (T031): BeginString(8) on each side of the W-2 cap ─────────────────
 //
-// A value within the cap keeps today's handling: in Active the session ends in
-// Disconnected without a Logout, and before Active it refuses (regression guards). A
+// A value within the cap is framed and reaches the session's BeginString check: in Active
+// 108 (B106, #738) FR-010 answers it with the identity Logout and its wait (it ended the session
+// in Disconnected without a Logout before 108), and before Active the session refuses
+// (regression guards). A
 // value longer than the cap is a garble: disregarded and counted. A session whose own
 // configured BeginString is longer than every supported identifier frames and
 // processes its own frames (regression guard; T039's cap mutant turns it RED).
 
-TEST(InboundFrameDispositionsQ10, WithinCapMismatchInActive_DisconnectsWithoutALogout) {
+TEST(InboundFrameDispositionsQ10, WithinCapMismatchInActive_IdentityLogoutAndTheWait) {
     PumpCell c;
     bool const active = c.up && c.rig.to_active();
     auto const before = c.rig.peer.received.size();
     bool const d = active && c.rig.deliver(plain_rig::message("FIX.4.4", "0", 2, "TW", "ISLD",
                                                               c.rig.sending_time()));
-    bool const ended =
-        d && c.rig.run_until([&] { return c.rig.state() == fsm_state::Disconnected; });
-    // A close that follows the transition runs on this io_context; the settle lets it
-    // reach the peer before the read is checked.
-    c.rig.settle(std::chrono::milliseconds{200});
-    bool const read_ended = c.rig.peer.read_ended;
+    bool const answered = d && c.rig.run_until([&] {
+        return !plain_rig::frames_of_type(c.rig.peer.received.substr(before), "5").empty();
+    });
     auto const after = c.rig.peer.received.substr(before);
+    auto const state = c.rig.state();
     auto const o = c.observe();
     c.rig.stop();
 
     ASSERT_TRUE(active && d) << "setup";
-    EXPECT_TRUE(ended) << "a well-framed BeginString mismatch ends the session, as today";
-    EXPECT_TRUE(plain_rig::frames_of_type(after, "5").empty()) << "no Logout is sent";
+    EXPECT_TRUE(answered) << "a well-framed BeginString mismatch draws the identity Logout";
+    EXPECT_EQ(plain_rig::frames_of_type(after, "5").size(), 1U) << "one Logout: " << after;
+    EXPECT_TRUE(plain_rig::frames_of_type(after, "3").empty()) << "no Reject: " << after;
+    EXPECT_EQ(state, fsm_state::Active) << "the session waits for the peer's Logout";
     EXPECT_EQ(o.count, 0U) << "a mismatch within the cap is not a garble";
-    // 105-transport-liveness (FR-001; research D1), resolving fixpp#534: entering
-    // Disconnected owes the connection's close, and the pump closes it once the frame's arm
-    // has returned.
-    EXPECT_TRUE(read_ended) << "the connection is still open after the session ended";
 }
 
 TEST(InboundFrameDispositionsQ10, WithinCapMismatchBeforeActive_Refused) {
