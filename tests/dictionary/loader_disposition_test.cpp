@@ -2674,3 +2674,262 @@ TEST(LoaderDisposition, W2SiblingDelimitersLoadOrchestra) {
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5001 at ([], 607)";
     EXPECT_EQ(rec->delimiter, 615);
 }
+
+// ============================================================================
+// W2 R-W2-36 (2) (.specify/665-736-group-context.md §11.2; L-100-1's "not fixed" section-key
+// bullet): one count tag with two definitions at one section key, in the two shapes the
+// header-and-trailer cells do not build — two header components at one level, and two header paths
+// deeper than kMaxGroupContextDepth that clamp to one key. No message expands the header, so no
+// message capture holds either occurrence and only SectionGroupSink::record's clash test can refuse
+// them. Each refusal has a control with equal definitions; the clamp shape also has the same two
+// paths one level shallower, which are two keys.
+// ============================================================================
+namespace {
+
+// The first count tag of the header chain NoG1(701){G1(801), NoG2(702){G2(802), …}}.
+constexpr std::uint16_t kChainNoTag0 = 701;
+
+// XML fields: BeginString(8), CheckSum(10), NoT(600), T610, T620, the chain's NoG<i>(700 + i) and
+// G<i>(800 + i) for i in 1..17, NoA(720), A1(820), NoB(721), B1(821).
+[[nodiscard]] std::string w2_l1001_xml_fields() {
+    std::string s = R"(<fix type='FIX' major='4' minor='4' servicepack='0'><fields>)"
+                    R"(<field number='8' name='BeginString' type='STRING'/>)"
+                    R"(<field number='10' name='CheckSum' type='STRING'/>)"
+                    R"(<field number='600' name='NoT' type='NUMINGROUP'/>)"
+                    R"(<field number='610' name='T610' type='STRING'/>)"
+                    R"(<field number='620' name='T620' type='STRING'/>)"
+                    R"(<field number='720' name='NoA' type='NUMINGROUP'/>)"
+                    R"(<field number='820' name='A1' type='STRING'/>)"
+                    R"(<field number='721' name='NoB' type='NUMINGROUP'/>)"
+                    R"(<field number='821' name='B1' type='STRING'/>)";
+    for (int i = 1; i <= 17; ++i) {
+        auto const n = std::to_string(i);
+        s += "<field number='" + std::to_string(700 + i) + "' name='NoG" + n +
+             "' type='NUMINGROUP'/><field number='" + std::to_string(800 + i) + "' name='G" + n +
+             "' type='STRING'/>";
+    }
+    return s + "</fields>";
+}
+
+// A message-free XML dictionary whose header is BeginString then header_body.
+[[nodiscard]] std::string w2_l1001_xml(std::string_view header_body, std::string_view components) {
+    return w2_l1001_xml_fields() + R"(<header><field name='BeginString' required='Y'/>)" +
+           std::string{header_body} +
+           R"(</header><messages/><trailer><field name='CheckSum' required='Y'/></trailer>)"
+           R"(<components>)" +
+           std::string{components} + "</components></fix>";
+}
+
+// Shape 1: the header references components C1 = {NoT{T610}} and C2 = {NoT{second}}.
+[[nodiscard]] std::string w2_two_header_components_xml(std::string_view second) {
+    return w2_l1001_xml(
+        R"(<component name='C1' required='N'/><component name='C2' required='N'/>)",
+        R"(<component name='C1'><group name='NoT' required='N'><field name='T610' required='N'/>)"
+        R"(</group></component><component name='C2'><group name='NoT' required='N'><field name=')" +
+            std::string{second} + R"(' required='N'/></group></component>)");
+}
+
+// Shape 2: the header chain NoG1..NoG<depth>, each NoG<i> = {G<i>, …}, and inside NoG<depth> the
+// siblings NoA{A1, NoT{T610}} and NoB{B1, NoT{second}}. NoT's two paths are the chain then NoA,
+// and the chain then NoB: depth + 1 tags each, equal in their first depth.
+[[nodiscard]] std::string w2_clamped_paths_xml(int depth, std::string_view second) {
+    std::string open;
+    std::string close;
+    for (int i = 1; i <= depth; ++i) {
+        auto const n = std::to_string(i);
+        open += "<group name='NoG" + n + "' required='N'><field name='G" + n + "' required='N'/>";
+        close += "</group>";
+    }
+    std::string const siblings =
+        R"(<group name='NoA' required='N'><field name='A1' required='N'/>)"
+        R"(<group name='NoT' required='N'><field name='T610' required='N'/></group></group>)"
+        R"(<group name='NoB' required='N'><field name='B1' required='N'/>)"
+        R"(<group name='NoT' required='N'><field name=')" +
+        std::string{second} + R"(' required='N'/></group></group>)";
+    return w2_l1001_xml(open + siblings + close, "");
+}
+
+// The Orchestra fields of both shapes: NoT(603), T610, T620, and the chain's as in the XML.
+[[nodiscard]] std::string w2_l1001_orch_fields() {
+    std::string s = R"(<fixr:field id='603' name='NoT' type='NumInGroup'/>)"
+                    R"(<fixr:field id='610' name='T610' type='String'/>)"
+                    R"(<fixr:field id='620' name='T620' type='String'/>)"
+                    R"(<fixr:field id='720' name='NoA' type='NumInGroup'/>)"
+                    R"(<fixr:field id='820' name='A1' type='String'/>)"
+                    R"(<fixr:field id='721' name='NoB' type='NumInGroup'/>)"
+                    R"(<fixr:field id='821' name='B1' type='String'/>)";
+    for (int i = 1; i <= 17; ++i) {
+        auto const n = std::to_string(i);
+        s += "<fixr:field id='" + std::to_string(700 + i) + "' name='NoG" + n +
+             "' type='NumInGroup'/><fixr:field id='" + std::to_string(800 + i) + "' name='G" + n +
+             "' type='String'/>";
+    }
+    return s;
+}
+
+// Shape 1, Orchestra: 1024 references components 9 = {group 5} and 11 = {group 6}; group 5 is
+// NoT{T610}, group 6 is NoT{second}. M references neither 1024 nor 1025.
+[[nodiscard]] std::string w2_two_header_components_orchestra(std::string_view second) {
+    return w2_orchestra(
+        w2_l1001_orch_fields(),
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:componentRef id='9'/><fixr:componentRef id='11'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/></fixr:component>)"
+        R"(<fixr:component id='9' name='C9'><fixr:groupRef id='5'/></fixr:component>)"
+        R"(<fixr:component id='11' name='C11'><fixr:groupRef id='6'/></fixr:component>)",
+        R"(<fixr:group id='5' name='TFirst'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/>)"
+        R"(</fixr:group><fixr:group id='6' name='TSecond'><fixr:numInGroup id='603'/>)"
+        R"(<fixr:fieldRef id=')" +
+            std::string{second} + R"('/></fixr:group>)",
+        w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
+// Shape 2, Orchestra: groups 9001..9000+depth form the chain under 1024; inside the last, group
+// 9101 = NoA{A1, group 9201 = NoT{T610}} and group 9102 = NoB{B1, group 9202 = NoT{second}}.
+[[nodiscard]] std::string w2_clamped_paths_orchestra(int depth, std::string_view second) {
+    std::string groups;
+    for (int i = 1; i <= depth; ++i) {
+        groups += "<fixr:group id='" + std::to_string(9000 + i) + "' name='GGrp" +
+                  std::to_string(i) + "'><fixr:numInGroup id='" + std::to_string(700 + i) +
+                  "'/><fixr:fieldRef id='" + std::to_string(800 + i) + "'/>";
+        groups += i < depth
+                      ? "<fixr:groupRef id='" + std::to_string(9001 + i) + "'/>"
+                      : std::string{R"(<fixr:groupRef id='9101'/><fixr:groupRef id='9102'/>)"};
+        groups += "</fixr:group>";
+    }
+    groups +=
+        R"(<fixr:group id='9101' name='AGrp'><fixr:numInGroup id='720'/><fixr:fieldRef id='820'/>)"
+        R"(<fixr:groupRef id='9201'/></fixr:group>)"
+        R"(<fixr:group id='9102' name='BGrp'><fixr:numInGroup id='721'/><fixr:fieldRef id='821'/>)"
+        R"(<fixr:groupRef id='9202'/></fixr:group>)"
+        R"(<fixr:group id='9201' name='TUnderA'><fixr:numInGroup id='603'/><fixr:fieldRef id='610'/>)"
+        R"(</fixr:group><fixr:group id='9202' name='TUnderB'><fixr:numInGroup id='603'/>)"
+        R"(<fixr:fieldRef id=')" +
+        std::string{second} + R"('/></fixr:group>)";
+    return w2_orchestra(
+        w2_l1001_orch_fields(),
+        R"(<fixr:component id='1024' name='StandardHeader'><fixr:fieldRef id='8'/>)"
+        R"(<fixr:groupRef id='9001'/></fixr:component>)"
+        R"(<fixr:component id='1025' name='StandardTrailer'><fixr:fieldRef id='10'/></fixr:component>)",
+        groups, w2_orch_msg_m(R"(<fixr:fieldRef id='35'/>)"));
+}
+
+// The chain's count tags NoG1..NoG<depth>, then last.
+[[nodiscard]] std::vector<std::uint16_t> w2_chain_path(int depth, std::uint16_t last) {
+    std::vector<std::uint16_t> p;
+    for (int i = 0; i < depth; ++i) {
+        p.push_back(static_cast<std::uint16_t>(kChainNoTag0 + i));
+    }
+    p.push_back(last);
+    return p;
+}
+
+// The section record table_view holds at the key (parent_path, no_tag), or null.
+[[nodiscard]] fixpp::dict::group_record const* section_record_at(
+    fixpp::dict::table_view const& tv, std::span<std::uint16_t const> parent_path,
+    std::uint16_t no_tag) {
+    auto const& store = fixpp::dict::table_view_test_access::section_records(tv);
+    auto const it = store.find(fixpp::dict::make_group_ctx_key({}, parent_path, no_tag));
+    return it == store.end() ? nullptr : &it->second;
+}
+
+}  // namespace
+
+TEST(LoaderDisposition, W2SectionDefinitionClashTwoHeaderComponentsNoMessageXml) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        w2_two_header_components_xml("T620"),
+        {"NumInGroup tag 600", "at one header or trailer context key", "(definition clash)"},
+        "the header's components C1 and C2 hold NoT {T610} and {T620}");
+}
+
+TEST(LoaderDisposition, W2SectionDefinitionClashTwoHeaderComponentsNoMessageOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_two_header_components_orchestra("620"),
+        {"NumInGroup tag 603", "at one header or trailer context key", "(definition clash)"},
+        "1024's components 9 and 11 hold groups 5 {610} and 6 {620}");
+}
+
+TEST(LoaderDisposition, W2SectionTwoHeaderComponentsEqualDefinitionLoadsXml) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_two_header_components_xml("T610"));
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
+    EXPECT_EQ(rec->delimiter, 610);
+}
+
+TEST(LoaderDisposition, W2SectionTwoHeaderComponentsEqualDefinitionLoadsOrchestra) {
+    auto const tv =
+        load_table<fixpp::dict::OrchestraLoader>(w2_two_header_components_orchestra("610"));
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at_root(*tv, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->delimiter, 610);
+}
+
+// kMaxGroupContextDepth chain levels, then NoA or NoB: NoT's two paths differ only past the clamp.
+TEST(LoaderDisposition, W2SectionDefinitionClashClampedPathsNoMessageXml) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        w2_clamped_paths_xml(static_cast<int>(fixpp::dict::kMaxGroupContextDepth), "T620"),
+        {"NumInGroup tag 600", "at one header or trailer context key", "(definition clash)"},
+        "NoT {T610} under the chain then NoA, {T620} under the chain then NoB");
+}
+
+TEST(LoaderDisposition, W2SectionDefinitionClashClampedPathsNoMessageOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_clamped_paths_orchestra(static_cast<int>(fixpp::dict::kMaxGroupContextDepth), "620"),
+        {"NumInGroup tag 603", "at one header or trailer context key", "(definition clash)"},
+        "group 9201 {610} under the chain then 9101, group 9202 {620} under the chain then 9102");
+}
+
+TEST(LoaderDisposition, W2SectionClampedPathsEqualDefinitionLoadsXml) {
+    int const depth = static_cast<int>(fixpp::dict::kMaxGroupContextDepth);
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_clamped_paths_xml(depth, "T610"));
+    ASSERT_TRUE(tv.has_value());
+    auto const path =
+        w2_chain_path(depth - 1, static_cast<std::uint16_t>(kChainNoTag0 + depth - 1));
+    auto const* rec = section_record_at(*tv, path, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at the clamped key";
+    EXPECT_EQ(rec->delimiter, 610);
+}
+
+TEST(LoaderDisposition, W2SectionClampedPathsEqualDefinitionLoadsOrchestra) {
+    int const depth = static_cast<int>(fixpp::dict::kMaxGroupContextDepth);
+    auto const tv =
+        load_table<fixpp::dict::OrchestraLoader>(w2_clamped_paths_orchestra(depth, "610"));
+    ASSERT_TRUE(tv.has_value());
+    auto const path =
+        w2_chain_path(depth - 1, static_cast<std::uint16_t>(kChainNoTag0 + depth - 1));
+    auto const* rec = section_record_at(*tv, path, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 9201 at the clamped key";
+    EXPECT_EQ(rec->delimiter, 610);
+}
+
+// One chain level fewer: NoT's two paths fit the key, so the two definitions are two records.
+TEST(LoaderDisposition, W2SectionPathsAboveTheClampKeepTwoRecordsXml) {
+    int const depth = static_cast<int>(fixpp::dict::kMaxGroupContextDepth) - 1;
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_clamped_paths_xml(depth, "T620"));
+    ASSERT_TRUE(tv.has_value());
+    auto const under_a = w2_chain_path(depth, 720);
+    auto const under_b = w2_chain_path(depth, 721);
+    auto const* a = section_record_at(*tv, under_a, 600);
+    auto const* b = section_record_at(*tv, under_b, 600);
+    ASSERT_NE(a, nullptr) << "no section record for NoT under NoA";
+    ASSERT_NE(b, nullptr) << "no section record for NoT under NoB";
+    EXPECT_EQ(a->delimiter, 610);
+    EXPECT_EQ(b->delimiter, 620);
+}
+
+TEST(LoaderDisposition, W2SectionPathsAboveTheClampKeepTwoRecordsOrchestra) {
+    int const depth = static_cast<int>(fixpp::dict::kMaxGroupContextDepth) - 1;
+    auto const tv =
+        load_table<fixpp::dict::OrchestraLoader>(w2_clamped_paths_orchestra(depth, "620"));
+    ASSERT_TRUE(tv.has_value());
+    auto const under_a = w2_chain_path(depth, 720);
+    auto const under_b = w2_chain_path(depth, 721);
+    auto const* a = section_record_at(*tv, under_a, 603);
+    auto const* b = section_record_at(*tv, under_b, 603);
+    ASSERT_NE(a, nullptr) << "no section record for group 9201";
+    ASSERT_NE(b, nullptr) << "no section record for group 9202";
+    EXPECT_EQ(a->delimiter, 610);
+    EXPECT_EQ(b->delimiter, 620);
+}

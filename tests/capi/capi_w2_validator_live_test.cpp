@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// tests/capi/capi_w2_validator_live_test.cpp
+//
+// W2 (.specify/665-736-group-context.md §8, §11.2; ruling R-W2-36 (1)): the C-ABI 1.20 BREAKING
+// paragraph of fixpp_session_config_set_validate_inbound_messages (include/fix/c_api/session.h),
+// witnessed at the C surface. A validating FIX 4.4 C-ABI initiator over dictionaries/FIX44.xml; a
+// real TCP peer writes the frames byte for byte. NoPartySubIDs(802), which FIX 4.4's
+// NewOrderSingle declares only under NoPartyIDs(453), met at D's root is Rejected naming 802 and
+// is not delivered. The same count with its instance meets the count of 802's only definition, so
+// the frame names a count tag at a level that does not declare it, not a short group.
+//
+// After fixpp_engine_start every check is non-fatal, so a failing check still reaches the close
+// and the destroys and the binary exits with a test failure.
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "fix/c_api/dict.h"
+#include "fix/c_api/engine.h"
+#include "fix/c_api/error.h"
+#include "fix/c_api/message.h"
+#include "fix/c_api/session.h"
+#include "fix/c_api/version.h"
+#include "support/fixt_raw_peer.hpp"
+#include "support/wait_until.hpp"
+
+namespace {
+
+using namespace std::chrono_literals;
+using fixpp::test_support::fix_frame;
+using fixpp::test_support::fix_utc_now;
+using fixpp::test_support::FixtRawPeer;
+using fixpp::test_support::frame_field;
+
+constexpr auto kStep = 15s;
+
+// The ClOrdID(11) of every message the receive callback saw, in order.
+struct Delivered {
+    std::mutex mu;
+    std::vector<std::string> ids;
+
+    std::vector<std::string> snapshot() {
+        std::scoped_lock const lock{mu};
+        return ids;
+    }
+};
+
+void on_message(const fixpp_msg_t* inbound, void* user) {
+    auto* d = static_cast<Delivered*>(user);
+    char const* value = nullptr;
+    std::size_t len = 0;
+    std::string id = "<no 11>";
+    if (fixpp_msg_get_string(inbound, 11, &value, &len) == FIXPP_ERR_OK && value != nullptr) {
+        id.assign(value, len);
+    }
+    std::scoped_lock const lock{d->mu};
+    d->ids.push_back(std::move(id));
+}
+
+std::string header(unsigned seq) {
+    return "34=" + std::to_string(seq) + "\x01" + "49=TW\x01" + "52=" + fix_utc_now() + "\x01" +
+           "56=ISLD\x01";
+}
+
+// A NewOrderSingle with ClOrdID cl_ord_id, then tail.
+std::string order(unsigned seq, std::string_view cl_ord_id, std::string_view tail) {
+    return fix_frame("FIX.4.4", "35=D\x01" + header(seq) + "11=" + std::string{cl_ord_id} +
+                                    "\x01"
+                                    "21=1\x01"
+                                    "55=X\x01"
+                                    "54=1\x01"
+                                    "60=20240101-00:00:00\x01"
+                                    "40=1\x01"
+                                    "38=1\x01" +
+                                    std::string{tail});
+}
+
+fixpp_session_config_t* fix44_config(fixpp_dict_t* dict, std::uint16_t port) {
+    fixpp_session_config_t* sc = nullptr;
+    EXPECT_EQ(fixpp_session_config_create(&sc), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_session_config_set_comp_ids(sc, "ISLD", "TW"), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_session_config_set_begin_string(sc, "FIX.4.4"), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_session_config_set_role(sc, FIXPP_ROLE_INITIATOR), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_session_config_set_heartbeat_seconds(sc, 30), FIXPP_ERR_OK);
+    EXPECT_EQ(
+        fixpp_session_config_set_security(sc, FIXPP_SECURITY_INSECURE_PLAIN_TCP, nullptr, nullptr),
+        FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_session_config_set_tcp_endpoint(sc, "127.0.0.1", port), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_session_config_set_dictionary(sc, dict), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_session_config_set_validate_inbound_messages(sc, true), FIXPP_ERR_OK);
+    return sc;
+}
+
+TEST(W2SessionCapi, ValidatingSessionRejects802AtTheRoot) {
+    std::string const path = (std::filesystem::path{FIXPP_DICT_DATA_DIR} / "FIX44.xml").string();
+    fixpp_dict_t* dict = nullptr;
+    ASSERT_EQ(fixpp_dict_load_from_xml(path.c_str(), &dict), FIXPP_ERR_OK) << path;
+    fixpp_engine_config_t* ec = nullptr;
+    ASSERT_EQ(fixpp_engine_config_create(&ec), FIXPP_ERR_OK);
+    ASSERT_EQ(fixpp_engine_config_set_realtime_clock(ec), FIXPP_ERR_OK);
+    fixpp_engine_t* engine = nullptr;
+    ASSERT_EQ(
+        fixpp_engine_create(ec, FIXPP_C_ABI_VERSION_MAJOR, FIXPP_C_ABI_VERSION_MINOR, &engine),
+        FIXPP_ERR_OK);
+
+    FixtRawPeer peer;
+    fixpp_session_config_t* sc = fix44_config(dict, peer.port());
+    fixpp_session_t* h = nullptr;
+    fixpp_error_t const opened = fixpp_session_open(engine, sc, &h);
+    EXPECT_EQ(opened, FIXPP_ERR_OK) << "fixpp_session_open refused the config";
+    if (opened != FIXPP_ERR_OK) {
+        fixpp_session_config_destroy(sc);
+        fixpp_engine_destroy(engine);
+        fixpp_dict_destroy(dict);
+        return;
+    }
+    Delivered delivered;
+    EXPECT_EQ(fixpp_session_register_callback(h, on_message, &delivered), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_engine_start(engine), FIXPP_ERR_OK);
+
+    std::optional<std::string> reject;
+    if (peer.accept(kStep)) {
+        auto const logon = peer.read_msg_type("A", kStep);
+        EXPECT_TRUE(logon.has_value()) << "no Logon from the initiator";
+        // Answers 141 as the session's Logon asked (a mirroring peer), whatever the policy.
+        std::string const reset = frame_field(logon.value_or(""), 141) == "Y" ? "141=Y\x01" : "";
+        EXPECT_TRUE(peer.write(
+            fix_frame("FIX.4.4", "35=A\x01" + header(1) + "98=0\x01" + "108=30\x01" + reset)));
+        bool established = false;
+        EXPECT_TRUE(fixpp::test_support::wait_until_observed(
+            [&] {
+                return fixpp_session_is_established(h, &established) == FIXPP_ERR_OK && established;
+            },
+            kStep))
+            << "the session did not reach Active";
+
+        // The positive control before: D's fields alone are delivered.
+        EXPECT_TRUE(peer.write(order(2, "C2", "")));
+        // 802 at D's root, its count met by one instance.
+        EXPECT_TRUE(peer.write(order(3, "C3",
+                                     "802=1\x01"
+                                     "523=x\x01")));
+        reject = peer.read_msg_type("3", kStep);
+        // The positive control after: 802 under 453, where D declares it, is delivered.
+        EXPECT_TRUE(peer.write(order(4, "C4",
+                                     "453=1\x01"
+                                     "448=a\x01"
+                                     "802=1\x01"
+                                     "523=x\x01")));
+        EXPECT_TRUE(fixpp::test_support::wait_until_observed(
+            [&] { return delivered.snapshot().size() >= 2U; }, kStep))
+            << "the two control frames did not both reach the callback";
+    } else {
+        ADD_FAILURE() << "the session did not connect";
+    }
+
+    EXPECT_TRUE(reject.has_value()) << "no Reject for 802 at D's root";
+    EXPECT_EQ(frame_field(reject.value_or(""), 45), "3");
+    EXPECT_EQ(frame_field(reject.value_or(""), 371), "802");
+    EXPECT_EQ(frame_field(reject.value_or(""), 372), "D");
+    EXPECT_EQ(frame_field(reject.value_or(""), 373), "2");
+    EXPECT_EQ(delivered.snapshot(), (std::vector<std::string>{"C2", "C4"}));
+
+    EXPECT_EQ(fixpp_session_close(h), FIXPP_ERR_OK);
+    fixpp_engine_destroy(engine);
+    fixpp_dict_destroy(dict);
+    peer.close();
+}
+
+}  // namespace
