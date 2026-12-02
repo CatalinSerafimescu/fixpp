@@ -6510,11 +6510,15 @@ TEST(Refusal108, Open_ClockOverrideOnly_Succeeds) {
 namespace {
 
 // Frames after a refused open() (fixpp#762). The acceptor's open() is refused: with a clock, for an
-// unset security profile; with none, for the clock. Then a Logon, an order and a Heartbeat are fed
-// in sequence. Returns 0 when open() returned `want` and nothing reached fromApp. Which state the
-// frames leave is fixpp#762's and is not read here.
-[[nodiscard]] int frames_after_refused_open(bool with_clock, bool with_app,
-                                            fixpp::core::error want) {
+// unset security profile; with none, for the clock. Then a Logon is fed, and what `rest` feeds: by
+// default an order and a Heartbeat, in sequence. Returns 0 when open() returned `want` and nothing
+// reached fromApp. Which state the frames leave is fixpp#762's and is not read here.
+[[nodiscard]] int frames_after_refused_open(
+    bool with_clock, bool with_app, fixpp::core::error want,
+    std::function<void(rg::Scene&)> const& rest = [](rg::Scene& s) {
+        (void)s.feed(s.order(2));
+        (void)s.feed(s.heartbeat(3));
+    }) {
     int rc = 0;
     {
         rg::Scene s{
@@ -6525,8 +6529,7 @@ namespace {
         auto const r = opened(s);
         if (!r || r->has_value() || r->error() != want || s.session->is_open()) rc = 2;
         (void)s.feed(s.logon(1));
-        (void)s.feed(s.order(2));
-        (void)s.feed(s.heartbeat(3));
+        rest(s);
         if (!s.app->delivered.empty()) rc = 3;
     }
     return rc != 0 ? rc : (::testing::Test::HasFailure() ? 4 : 0);
@@ -6558,4 +6561,17 @@ TEST(Refusal108, RefusedOpen_NoClock_WithApplication_FramesDoNotCrash) {
     EXPECT_EXIT(
         std::exit(frames_after_refused_open(false, true, fixpp::core::error::clock_not_set)),
         ::testing::ExitedWithCode(0), "");
+}
+
+// [RED-first] fixpp#745: as above, with a Logout behind the Logon: above NextNumIn, at it, and
+// below it. A Logout is exempt from Guard (3), so it reaches the null tests of its own answers
+// (base: open() succeeds with no clock).
+TEST(Refusal108, RefusedOpen_NoClock_Logouts_DoNotCrash) {
+    for (std::uint32_t const seq : {5U, 2U, 1U}) {
+        SCOPED_TRACE("the Logout's MsgSeqNum " + std::to_string(seq) + ", NextNumIn 2");
+        EXPECT_EXIT(std::exit(frames_after_refused_open(
+                        false, false, fixpp::core::error::clock_not_set,
+                        [seq](rg::Scene& s) { (void)s.feed(s.logout(seq)); })),
+                    ::testing::ExitedWithCode(0), "");
+    }
 }

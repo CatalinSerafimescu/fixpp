@@ -1654,10 +1654,11 @@ nothing.
 - [ ] T165 `src/session/session.cpp` / `src/session/admin_messages.cpp`: M-14, three arms: 1409 on a FIX.4.4 session → RED
   `Refusal108TooLowLogout.SessionStatus1409_Fix44_Absent`; 1409 with the option off → RED `Refusal108TooLowLogout.SessionStatus1409_Off_ByteIdentical`;
   the Text(58) test dropped → RED `Refusal108.SessionStatus1409_OtherLogouts_Absent` (S-R71 (6)).
-- [ ] T166 `src/session/session.cpp`: M-15, five arms: delete the null-clock test in `open()` → RED
+- [ ] T166 `src/session/session.cpp`: M-15, nine arms: delete the null-clock test in `open()` → RED
   `Refusal108.Open_NullClock_ClockNotSet`; the test reads `EngineConfig::clock` only, ignoring `clock_override` (the
   second arm contract C-9 names as `Open_ClockOverrideOnly_Succeeds`'s teeth) → RED `Refusal108.Open_ClockOverrideOnly_Succeeds`;
-  S-R71's three, quickstart M-15's third to fifth (first read in Phase 15, T141a).
+  S-R71's three, quickstart M-15's third to fifth (first read in Phase 15, T141a); S-R72's four, its sixth to ninth → RED
+  `Refusal108.RefusedOpen_NoClock_Logouts_DoNotCrash` (first read after H15).
 - [ ] T167 `src/session/session.cpp`: M-16, two arms: RC#1 back to 1 → RED `Refusal108.PossDup_Malformed122_Reason6`; Arm D's
   fall-through restored → RED `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive` and every row of
   `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52`.
