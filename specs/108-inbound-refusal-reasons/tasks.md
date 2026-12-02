@@ -870,13 +870,13 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
 
 ### Phase 8a's close-out (S-R55)
 
-- [ ] T087b [US3] `tests/session/test_validate_gate_logon_arm.cpp` (S-R55 (1); S-R54 (2)): the frame of
+- [X] T087b [US3] `tests/session/test_validate_gate_logon_arm.cpp` (S-R55 (1); S-R54 (2)): the frame of
   `ValidateGateLogonArm.Row_F_InboundReject_ValidatedLikeAnyFrame` becomes a valid Reject (RefSeqNum(45) present, no
   Price(44)), which draws nothing: no frame written, NextNumIn advanced, Active; **pin** (base: 35=3 exempt, nothing
   written). The frame it carried (no 45, Price(44)) moves to a new cell,
   `ValidateGateLogonArm.Row_F_InvalidInboundReject_Reject2Naming44` (Reject 45=2, 371=44, 372=3, 373=2, Active);
   **RED-first** (base: nothing written).
-- [ ] T087c [US3] `tests/session/test_105_connection_close.cpp` (S-R55 (4); 105 contract C-1.a):
+- [X] T087c [US3] `tests/session/test_105_connection_close.cpp` (S-R55 (4); 105 contract C-1.a):
   `ConnectionClose105.EngineStopRacesEndingClose_OneClose` re-designed so that it reaches its race: `Engine::stop()` is
   started from `onLogout`, which the ending's Disconnected edge calls inside the frame, so the stop is in flight before
   the pump has taken the ending's latch and closed the connection. The ending is the silent one a MsgSeqNum(34) of 0
@@ -885,19 +885,19 @@ keeps today's silent ending (step 7 is handed to the sub-arm in Phase 8b; S-R37'
   the peer's read ended in EOF. A regression cell of 105 C-1.a (base and head: GREEN). Its non-vacuity arm: with the
   stimulus T084 replaced (a wrong BeginString, which at the head ends no session at the frame) it reads RED at the
   head. A dedupe mutant that reddens it is recorded in the evidence file, or that none does.
-- [ ] T087d [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R55 (7); contract C-4.1; teeth M-10):
+- [X] T087d [US3] `tests/session/test_108_inbound_refusal_reasons.cpp` (S-R55 (7); contract C-4.1; teeth M-10):
   `Refusal108Tc2iAdvance.Tc2i_BeginStringMismatch_AdvancesWhatever34And35` (its own suite, as Phase 8a's TEST_Ps;
   instances `/SequenceResetAtN` (a Reset-mode SequenceReset at N), `/HeartbeatAboveN` (a Heartbeat at N + 5) and
   `/HeartbeatBelowN` (a Heartbeat at N - 1), each with 8=FIXT.1.1 on a FIX.4.4 session: the BeginString Logout alone,
   NextNumIn N + 1, the wait armed (Active)). `consume_rejected_seqnum_`'s rule keeps N for the first, and
   `check_inbound` of the frame's 34 keeps N for the other two. **RED-first** (base: silent Disconnected, NextNumIn kept).
-- [ ] T087e [US3] `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp` (S-R55 (9); contract C-4.1; T084's C
+- [X] T087e [US3] `tests/capi/inbound_frame_dispositions_c7_witness_test.cpp` (S-R55 (9); contract C-4.1; T084's C
   observer): `Capi108.InRangeBeginStringMismatch_IdentityLogoutWhileEstablished` (a C-ABI FIX.4.4 initiator in Active;
   the peer writes a NewOrderSingle at 2 with 8=FIXT.1.1 and a row ClOrdID: the peer reads a Logout whose Text is
   "Incorrect BeginString: received FIXT.1.1, expected FIX.4.4", within `logout_disconnect_timeout_ms`;
   `fixpp_session_is_established` reads true after it; the receive callback did not see the row; the peer's read then
   ends in EOF). **RED-first** (base: no Logout; the session ended at the frame).
-- [ ] T087f [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7a2`). Read T087b to T087e
+- [X] T087f [US3] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: Commit (`C7a2`). Read T087b to T087e
   on `$B` (T087c also at the head with its non-vacuity arm, and its mutant arm on `$M`); at the head, each GREEN.
   Comment-claim check. `codegraph sync`.
 
