@@ -778,116 +778,18 @@ namespace {
     std::string_view ref_msg_type, int session_reject_reason, std::string_view begin_string,
     std::string_view sending_time, std::string_view text) noexcept {
     // NOLINTEND(bugprone-easily-swappable-parameters)
-    // FR-002/FR-003/RC#4: begin_string + sending_time threaded through from caller.
-    fixpp::wire::Writer w(out);
-
-    // 8=BeginString — negotiated FIX version from caller (FR-002/RC#4).
-    {
-        if (auto r = w.append_raw(8, sv_to_bytes(begin_string)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // 35=3 (MsgType: Session-level Reject)
-    {
-        std::byte val[] = {static_cast<std::byte>('3')};
-        if (auto r = w.append_raw(35, std::span<const std::byte>{val}); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // 34=seq (MsgSeqNum)
-    {
-        char nbuf[12];
-        auto sv = render_u32(static_cast<std::uint32_t>(seq), nbuf, sizeof(nbuf));
-        if (sv.empty()) {
-            return std::unexpected(fixpp::core::error::wire_field_value_truncated);
-        }
-        if (auto r = w.append_raw(34, sv_to_bytes(sv)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // 49=SenderCompID
-    if (auto r = w.append_raw(49, sv_to_bytes(sender_comp_id)); !r) {
-        return std::unexpected(r.error());
-    }
-
-    // 52=SendingTime — from effective_clock.now() (FR-003/RC#4).
-    {
-        if (auto r = w.append_raw(52, sv_to_bytes(sending_time)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // 56=TargetCompID
-    if (auto r = w.append_raw(56, sv_to_bytes(target_comp_id)); !r) {
-        return std::unexpected(r.error());
-    }
-
-    // 45=RefSeqNum — the MsgSeqNum of the message being rejected.
-    {
-        char nbuf[12];
-        auto sv = render_u32(static_cast<std::uint32_t>(ref_seq_num), nbuf, sizeof(nbuf));
-        if (sv.empty()) {
-            return std::unexpected(fixpp::core::error::wire_field_value_truncated);
-        }
-        if (auto r = w.append_raw(45, sv_to_bytes(sv)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // 371=RefTagID (optional — only emit when non-zero; 0 = "not applicable").
-    if (ref_tag_id > 0) {
-        char nbuf[12];
-        auto sv = render_u32(static_cast<std::uint32_t>(ref_tag_id), nbuf, sizeof(nbuf));
-        if (sv.empty()) {
-            return std::unexpected(fixpp::core::error::wire_field_value_truncated);
-        }
-        if (auto r = w.append_raw(371, sv_to_bytes(sv)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // 372=RefMsgType (optional — only emit when non-empty).
-    if (!ref_msg_type.empty()) {
-        if (auto r = w.append_raw(372, sv_to_bytes(ref_msg_type)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // 373=SessionRejectReason
-    {
-        char nbuf[12];
-        auto sv = render_u32(
-            static_cast<std::uint32_t>(session_reject_reason < 0 ? 0 : session_reject_reason), nbuf,
-            sizeof(nbuf));
-        if (sv.empty()) {
-            return std::unexpected(fixpp::core::error::wire_field_value_truncated);
-        }
-        if (auto r = w.append_raw(373, sv_to_bytes(sv)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // 58=Text (optional — only emit when non-empty). 092 R-5.
-    if (!text.empty()) {
-        if (auto r = w.append_raw(58, sv_to_bytes(text)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-
-    // Commit: backpatch BodyLength(9=) and append CheckSum(10=).
-    auto committed = std::move(w).commit();
-    if (!committed) {
-        return std::unexpected(committed.error());
-    }
-    return out.subspan(0, *committed);
+    return detail::build_shaped_reject(out, seq, sender_comp_id, target_comp_id, ref_seq_num,
+                                       detail::shaped_reject_fields{.ref_tag_id = ref_tag_id,
+                                                                    .ref_msg_type = ref_msg_type,
+                                                                    .with_reason = true,
+                                                                    .reason = session_reject_reason,
+                                                                    .text = text},
+                                       begin_string, sending_time);
 }
 
 // 108-inbound-refusal-reasons (research D1, data-model E-14): the session-internal encoder
-// (shaped_reject.hpp). Field order and rendering are build_reject_with_text's; each optional
-// field's presence is the caller's.
+// (shaped_reject.hpp), which build_reject_with_text calls with every field it was given. Each
+// optional field's presence is the caller's.
 // NOLINTBEGIN(bugprone-easily-swappable-parameters) — FIX-protocol-fixed arg order, as
 // build_reject.
 [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> detail::build_shaped_reject(

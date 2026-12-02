@@ -904,6 +904,64 @@ TEST(Refusal108, PublicBuildRejectWithText_ByteIdentical) {
               std::string{"8=FIXT.1.1\x01" "9=68\x01" "35=3\x01" "34=5\x01" "49=ISLD\x01" "52=20240101-00:00:00.000\x01" "56=TW\x01" "45=4\x01" "371=371\x01" "373=0\x01" "10=058\x01"});
 }
 
+// [pin] contract C-1.6: the public builders' error in a buffer too small for the frame, for every
+// length below the frame's, and the frame in a buffer of exactly its size.
+TEST(Refusal108, PublicBuildRejectWithText_TinyBuffer) {
+    struct In {
+        const char* name;
+        int tag;
+        std::string_view msg_type;
+        int reason;
+        std::string_view text;
+        std::string_view frame;
+    };
+    In const ins[] = {
+        {"every_field", 54, "D", 99, "Other",
+         "8=FIX.4.4\x01"
+         "9=83\x01"
+         "35=3\x01"
+         "34=3\x01"
+         "49=ISLD\x01"
+         "52=20240101-00:00:00.000\x01"
+         "56=TW\x01"
+         "45=2\x01"
+         "371=54\x01"
+         "372=D\x01"
+         "373=99\x01"
+         "58=Other\x01"
+         "10=192\x01"},
+        {"required_only", 0, "", -5, "",
+         "8=FIX.4.4\x01"
+         "9=60\x01"
+         "35=3\x01"
+         "34=3\x01"
+         "49=ISLD\x01"
+         "52=20240101-00:00:00.000\x01"
+         "56=TW\x01"
+         "45=2\x01"
+         "373=0\x01"
+         "10=108\x01"},
+    };
+    for (In const& in : ins) {
+        SCOPED_TRACE(in.name);
+        std::vector<std::byte> buf(in.frame.size());
+        auto const build = [&](std::size_t len) {
+            return fixpp::session::build_reject_with_text(
+                std::span{buf}.first(len), 3, "ISLD", "TW", 2, in.tag, in.msg_type, in.reason,
+                "FIX.4.4", "20240101-00:00:00.000", in.text);
+        };
+        for (std::size_t len = 0; len < in.frame.size(); ++len) {
+            auto const r = build(len);
+            ASSERT_FALSE(r.has_value()) << "a frame in " << len << " bytes";
+            EXPECT_EQ(r.error(), fixpp::core::error::wire_field_value_truncated) << len;
+        }
+        auto const r = build(in.frame.size());
+        ASSERT_TRUE(r.has_value());
+        EXPECT_EQ((std::string_view{reinterpret_cast<const char*>(r->data()), r->size()}),
+                  in.frame);
+    }
+}
+
 // ── Phase 3 (tasks.md T031 to T035): a veto and an unsupported MsgType carry the reason FIX names
 // ──
 
