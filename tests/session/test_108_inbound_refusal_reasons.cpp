@@ -3453,7 +3453,7 @@ TEST_P(Refusal108ClaimsMark, IdentityLogout_ClaimsPendingMark) {
 INSTANTIATE_TEST_SUITE_P(Kinds, Refusal108ClaimsMark, ::testing::ValuesIn(kClaimCases),
                          claim_case_name);
 
-// [RED-first] tasks.md T079 (S-R19; contract C-4.2; teeth M-27): a Logout at N whose SenderCompID(49)
+// [RED-first] tasks.md T079 (contract C-4.2; teeth M-27): a Logout at N whose SenderCompID(49)
 // is XX, reset_on_logout on, an Application registered: Reject 9 (372=5), then the reply Logout,
 // Disconnected at the frame with the mock clock not moved (no wait), NextNumIn N + 1 (a reset would
 // read 1), no fromAdmin for the Logout.
@@ -3473,7 +3473,7 @@ TEST(Refusal108, Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed) {
     EXPECT_EQ(counter(*s).from_admin_count("5"), 0) << "the wrong-CompID Logout was processed";
 }
 
-// [RED-first] tasks.md T079 (S-R27; contract C-4.2): a GapFill, a Reset-mode SequenceReset and a Logon
+// [RED-first] tasks.md T079 (contract C-4.2): a GapFill, a Reset-mode SequenceReset and a Logon
 // at N whose TargetCompID(56) is YY: Reject 9 naming 56, then the Logout; NextNumIn kept (a Reject
 // does not consume a SequenceReset's or a Logon's number); the wait armed (Active).
 TEST_P(Refusal108Tc2kNotConsumed, Tc2k_SequenceResetAndLogon_NotConsumed) {
@@ -3539,9 +3539,8 @@ TEST(Refusal108, Identity_AdvanceWakesBound_Reject9ThenOneLogout) {
 // [RED-first] tasks.md T081 (B-104-2; contract C-4.3): reset_on_logout on, an unvetoed mark pending, a
 // Heartbeat at N whose SenderCompID(49) is XX. The arm's second outbound store, its identity
 // Logout's (numbered by then; Reject 9's is the first), is held, and close(terminal) is begun
-// there: the receipt the arm took with its claim keeps close() from returning before the release
-// (send_ending_logout_ takes none for a claim handed to it); after it, the claim's reset, made once,
-// then close() returns.
+// there. close() waits on the receipt the arm holds from its claim (send_ending_logout_ takes none
+// for a claim handed to it), so it may return only after the release and the claim's reset.
 TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
     // Declared before the rig, so they outlive every store call its teardown resumes.
     bool count_stores = false;
@@ -3578,7 +3577,8 @@ TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
         << "the store when close() returned";
 }
 
-// tasks.md T082 (contract C-4.3's last sentence; research R4; S-R55 (10)). ConfiguredCompIds [pin]:
+// tasks.md T082 (contract C-4.3's last sentence; research.md's risk on a Text that may not fit).
+// ConfiguredCompIds [pin]:
 // CompIDs of 80 bytes each, so the session's Logon still fits its builder's buffer and the
 // BeginString identity Logout does not; a Heartbeat with 8=FIXT.1.1: nothing written, Disconnected.
 // ReceivedCompId [RED-first]: a SenderCompID(49) of 240 bytes, so the CompID identity Logout's Text
