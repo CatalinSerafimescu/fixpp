@@ -5460,6 +5460,17 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     slow.v = v;
                     break;
                 }
+            } else if (hdr.first_empty_tag != 0 && hdr.msg_type != "5") {
+                // 108 (B106) FR-004 (data-model E-1 step 5b): a session without a validator answers
+                // the frame's first empty value (scan_frame_header's first_empty_tag) with Reject 4
+                // naming it, through the validate gate's slow path: the resend gap deadline first,
+                // then consume_rejected_seqnum_ (which keeps a SequenceReset's and a Logon's
+                // number), then the Reject. A Logout is exempt, as at the validate gate.
+                slow.k = inbound_slow_t::kind::validate_failed;
+                slow.v = InboundValidation{
+                    .outcome = validate_outcome::reject,
+                    .reject = RejectDecision{.reason = 4, .ref_tag_id = hdr.first_empty_tag}};
+                break;
             }
 
             // ── Guard (2): CompID/BeginString gate (scenarios 2i/2k) ──────────
@@ -7779,9 +7790,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_resend
 // route. An absent BeginSeqNo(7) is refused with Reject 373=1 (Required tag missing), 371=7 and
 // QuickFIX C++'s text, and no walk; in sequence, Guard (4) has already consumed the number, so
 // the advance is persisted before the Reject (fixpp#423's order, as on_inbound_active_unsupported_
-// does). A present 7 that is empty or not a number parses to 0 and is answered as 7=1
-// (replay_outbound_range_ clamps it). fromAdmin's order is unchanged: on_inbound_active_ has
-// already dispatched it.
+// does). A present 7 that is not a number parses to 0 and is answered as 7=1
+// (replay_outbound_range_ clamps it). 108 FR-001/FR-004 supersedes 103's "a present 7 that is
+// empty … is answered as 7=1": an empty 7 draws Reject 4 at the validate gate, or on a session
+// without a validator at the empty-value test, before this arm runs. fromAdmin's order is
+// unchanged: on_inbound_active_ has already dispatched it.
 asio::awaitable<fixpp::core::expected_t<void>> Session::answer_resend_request_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, bool in_sequence) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
