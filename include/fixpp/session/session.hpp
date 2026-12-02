@@ -1515,8 +1515,9 @@ private:
     // The Active arm's synchronous SendingTime(52) MaxLatency check.
     [[nodiscard]] bool inbound_sending_time_ok_(
         fixpp::session::detail::FrameHeader const& hdr) const noexcept;
-    // 108 (data-model E-6): which identity check an Active frame failed.
-    enum class identity_refusal : std::uint8_t { begin_string };
+    // 108 (data-model E-6): which identity check an Active frame failed; a CompID kind is a present
+    // value that differs (49 when both differ).
+    enum class identity_refusal : std::uint8_t { begin_string, sender_comp_id, target_comp_id };
     // The sub-arm a rarely-taken Active branch selects, with the arm locals it takes by value.
     struct inbound_slow_t {
         enum class kind : std::uint8_t {
@@ -1622,11 +1623,13 @@ private:
     [[nodiscard]] inbound_result_t on_inbound_active_from_app_failed_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr,
         fixpp::core::expected_t<dispatch_outcome> cb_r) noexcept;
-    // 108 (B106, #738) D8 (data-model E-6; contract C-4.1): an Active frame whose identity check
-    // failed. It advances NextNumIn at the expected number whatever the frame's MsgSeqNum and
-    // MsgType say (persisted), then writes the identity Logout through send_ending_logout_ with
-    // the identity flag: the R-2 wait, or for a 35=5 frame the reply with no wait. The frame is
-    // not processed.
+    // 108 (B106, #738) D8 (data-model E-6; contract C-4.1 to C-4.3): an Active frame whose identity
+    // check failed. It claims a pending too-high mark at its entry (step 0a), then for a wrong
+    // BeginString advances NextNumIn at the expected number whatever the frame's MsgSeqNum and
+    // MsgType say, and for a wrong CompID consumes the frame's number as a Reject does and writes
+    // Reject 9 (persisted either way); then it writes the identity Logout through
+    // send_ending_logout_, handing it the claim, with the identity flag: the R-2 wait, or for a 35=5
+    // frame the reply with no wait. The frame is not processed.
     [[nodiscard]] inbound_result_t on_inbound_active_identity_refused_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept;
     // fixpp#537 (D-537-5; §4.7 of the same note): the deadline of an unfilled resend gap,
@@ -2433,9 +2436,13 @@ private:
     // kind, its write limited and no wait armed (T143c, contract C-2 "Which Logouts"). Its
     // callers: `git grep -n 'send_ending_logout_(' -- src`. `identity` set: the Logout is the
     // identity arm's (108 data-model E-6), and a wait it arms carries ending_wait_state::identity.
+    // `taken` set: the caller already claimed the mark and recorded the claim's owed outcome (108
+    // E-6 step 0a, E-14), and holds the pending receipt for it; the helper claims nothing, and acts
+    // on that record after its Logout as on its own.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> send_ending_logout_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
-        std::string_view text, bool identity = false) noexcept;
+        std::string_view text, bool identity = false,
+        std::optional<mark_claim> taken = std::nullopt) noexcept;
     // The peer-frame silent endings (research D2 item 4): Disconnected unless an ending is in
     // progress after Active.
     void end_session_silently_() noexcept {

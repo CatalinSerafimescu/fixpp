@@ -5566,8 +5566,20 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // end_session_silently_, absorbed while an ending is in progress (C-2 W-8).
             // 108 D7: behind Guard (3), as data-model E-1 orders the two; its BeginString half is
             // answered at the top of this loop (FR-010).
+            // 108 (B106, #738) FR-011 supersedes 028 S1/C1's silent Disconnected for a present wrong
+            // CompID in Active: the identity sub-arm (data-model E-1 step 7, E-6), 49 when both
+            // differ. An absent CompID keeps the silent ending until step 5c answers it (contract
+            // C-4.5), and LogonReceived keeps it (C-4.4).
             if (cfg_.check_comp_id && (hdr.sender_comp_id != cfg_.target_comp_id ||
                                        hdr.target_comp_id != cfg_.sender_comp_id)) {
+                if (fsm_state_ == fsm_state::Active && hdr.sender_comp_id_present &&
+                    hdr.target_comp_id_present) {
+                    slow.k = inbound_slow_t::kind::identity_refused;
+                    slow.identity = hdr.sender_comp_id != cfg_.target_comp_id
+                                        ? identity_refusal::sender_comp_id
+                                        : identity_refusal::target_comp_id;
+                    break;
+                }
                 end_session_silently_();
                 co_return fixpp::core::expected_t<void>{};
             }
@@ -6957,10 +6969,14 @@ bool Session::decide_give_up_(std::chrono::milliseconds threshold,
 // recorded unless the wait was armed.
 asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
-    std::string_view text, bool identity) noexcept {
+    std::string_view text, bool identity, std::optional<mark_claim> taken) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
-    // W-8: a further ending during an ending in progress is absorbed.
+    // W-8: a further ending during an ending in progress is absorbed. 108 (data-model E-6 step 0a's
+    // exit rule): a claim handed in then owes nothing.
     if (ending_in_progress_()) {
+        if (taken) {
+            drop_owed_claim_unless_in_flight_();
+        }
         co_return fixpp::core::expected_t<void>{};
     }
     // 105 T143c (spec.md Clarifications, the Phase 9 implementation session; contract C-2 "Which
@@ -6980,12 +6996,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     // in between waits for it (B-104-2). The leaf's error returns at once and leaves the record,
     // not actionable, to the next consumer. A Logout already in flight when the leaf is called is
     // another writer's, which takes the record.
+    // 108 (data-model E-6 step 0a, E-14): the identity arm claimed at its entry and holds the
+    // receipt; its claim is used here as this helper's own, with no second claim.
     bool const other_writer = logout_in_flight_;
-    auto const claim = claim_peer_logout_none_();
-    record_owed_claim_(claim);
+    auto const claim = taken ? *taken : claim_peer_logout_none_();
     std::optional<pending_receipt_owner> receipt_owner;
-    if (claim.moved && !claim.vetoed && cfg_.reset_on_logout) {
-        receipt_owner.emplace(*this);
+    if (!taken) {
+        record_owed_claim_(claim);
+        if (claim.moved && !claim.vetoed && cfg_.reset_on_logout) {
+            receipt_owner.emplace(*this);
+        }
     }
     bool armed = false;
     FIXPP_INBOUND_SPLIT_AWAIT(
@@ -8031,40 +8051,77 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
     co_return fixpp::core::expected_t<void>{};
 }
 
-// 108 (B106, #738) D8 (data-model E-6; contract C-4.1): the advance, the Logout and its wait. The
-// frame is never processed: no fromAdmin, no fromApp, no reset.
+// 108 (B106, #738) D8 (data-model E-6; contract C-4.1 to C-4.3): the claim, the advance, Reject 9 for
+// a CompID, the Logout and its wait. The frame is never processed: no fromAdmin, no fromApp, no reset.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identity_refused_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
-    (void)kind;  // begin_string is the only kind
     // E-6 step 0, read with the predicate end_session_silently_ tests (ending_in_progress_()), as
     // Guard (2)'s silent ending absorbed this frame before 108: a further ending during an ending
     // in progress is absorbed, NextNumIn kept (105 C-2 W-8).
     if (ending_in_progress_()) {
         co_return fixpp::core::expected_t<void>{};
     }
-    // Step 1: NextNumIn + 1 at the expected number, whatever MsgSeqNum(34) and MsgType(35) say
-    // (not consume_rejected_seqnum_'s rule: a SequenceReset and a Logon advance too), persisted.
-    // An overflow is Guard (2)'s silent ending; another refusal (the sequence mutex drained by the
-    // session's own teardown) advances nothing and the Logout follows, as consume_rejected_seqnum_
-    // goes on to its caller's Reject.
-    if (auto chk = co_await seqnum_mgr_.check_inbound(seqnum_mgr_.next_inbound_unsafe()); !chk) {
-        if (chk.error() == fixpp::core::error::store_seqnum_overflow) {
-            end_session_silently_();
-            co_return fixpp::core::expected_t<void>{};
+    // Step 0a (FR-013; spec D-14, D-16): the arm claims a pending too-high mark here, before its
+    // first suspension, so 103's bound, which the advance below wakes when NextNumIn passes the
+    // mark's number, finds nothing to acknowledge; the claim's owed outcome is recorded here and
+    // rides with the identity Logout, which is handed the claim (send_ending_logout_'s `taken`).
+    // Under reset_on_logout an unvetoed moved claim's reset is a receipt this frame holds pending
+    // from here to the reset point, so a close() begun meanwhile waits for it (B-104-2). The exit
+    // rule: an exit before the Logout drops the record, and the receipt's owner releases it.
+    auto const claim = claim_peer_logout_none_();
+    record_owed_claim_(claim);
+    std::optional<pending_receipt_owner> receipt_owner;
+    if (claim.moved && !claim.vetoed && cfg_.reset_on_logout) {
+        receipt_owner.emplace(*this);
+    }
+    bool const comp_id = kind != identity_refusal::begin_string;
+    seqnum_t const ref_seq = parse_seqnum(hdr.msg_seq_num);
+    if (comp_id) {
+        // Step 1, a CompID: the frame's number consumed as a Reject consumes it
+        // (consume_rejected_seqnum_: at the expected number only, never a SequenceReset's or a
+        // Logon's; contract C-4.2). Its overflow has recorded Disconnected: the exit rule, success.
+        if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
+            drop_owed_claim_unless_in_flight_();
+            if (c.error() == fixpp::core::error::store_seqnum_overflow) {
+                co_return fixpp::core::expected_t<void>{};
+            }
+            co_return c;
         }
     } else {
-        note_inbound_advance_();
-        if (auto p = co_await persist_inbound_advance_(); !p) {
-            co_return p;
+        // Step 1, the BeginString: NextNumIn + 1 at the expected number, whatever MsgSeqNum(34) and
+        // MsgType(35) say (not consume_rejected_seqnum_'s rule: a SequenceReset and a Logon advance
+        // too), persisted. An overflow is Guard (2)'s silent ending; another refusal (the sequence
+        // mutex drained by the session's own teardown) advances nothing and the Logout follows, as
+        // consume_rejected_seqnum_ goes on to its caller's Reject.
+        if (auto chk = co_await seqnum_mgr_.check_inbound(seqnum_mgr_.next_inbound_unsafe());
+            !chk) {
+            if (chk.error() == fixpp::core::error::store_seqnum_overflow) {
+                end_session_silently_();
+                co_return fixpp::core::expected_t<void>{};
+            }
+        } else {
+            note_inbound_advance_();
+            if (auto p = co_await persist_inbound_advance_(); !p) {
+                drop_owed_claim_unless_in_flight_();
+                co_return p;
+            }
         }
     }
-    // Step 3: the Logout's Text names the received and the expected BeginString. It is composed in
-    // this frame, which outlives the Logout's await, into a buffer the size of the Logout leaf's: a
-    // Text cut at that size cannot be built into a Logout either, so the leaf writes nothing and
-    // the session ends Disconnected (contract C-4.3's last sentence).
-    static constexpr std::string_view kReceived = "Incorrect BeginString: received ";
-    static constexpr std::string_view kExpected = ", expected ";
+    // Step 2, a CompID: Reject 9 naming the field (contract C-4.2), with the Text C++ writes.
+    if (comp_id) {
+        int const tag = kind == identity_refusal::sender_comp_id ? 49 : 56;
+        if (auto rj = co_await emit_session_reject_(ref_seq, hdr.msg_type, 9, tag,
+                                                    session_reject_reason_text(9));
+            !rj) {
+            drop_owed_claim_unless_in_flight_();
+            co_return rj;
+        }
+    }
+    // Step 3: the Logout's Text names the received value and, for the BeginString, the expected one.
+    // It is composed in this frame, which outlives the Logout's await, into a buffer the size of the
+    // Logout leaf's: a Text cut at that size cannot be built into a Logout either, so the leaf
+    // writes nothing and the session ends Disconnected (contract C-4.3's last sentence).
     std::array<char, 256> text_buf{};
     std::size_t n = 0;
     auto const put = [&text_buf, &n](std::string_view s) noexcept {
@@ -8072,19 +8129,32 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
         std::copy_n(s.data(), k, text_buf.data() + n);
         n += k;
     };
-    put(kReceived);
-    put(hdr.begin_string);
-    put(kExpected);
-    put(cfg_.begin_string);
+    switch (kind) {
+        case identity_refusal::begin_string:
+            put("Incorrect BeginString: received ");
+            put(hdr.begin_string);
+            put(", expected ");
+            put(cfg_.begin_string);
+            break;
+        case identity_refusal::sender_comp_id:
+            put("Incorrect SenderCompID: received ");
+            put(hdr.sender_comp_id);
+            break;
+        case identity_refusal::target_comp_id:
+            put("Incorrect TargetCompID: received ");
+            put(hdr.target_comp_id);
+            break;
+    }
     const auto st52 = effective_clock_
                           ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                           : SendingTimeStamp{};
     // Step 4: send_ending_logout_ decides the kind from the frame (a 35=5 frame: the reply, no
-    // wait; else the R-2 wait) and marks the wait it arms as the identity Logout's.
+    // wait; else the R-2 wait), marks the wait it arms as the identity Logout's, and acts on step
+    // 0a's record after its Logout.
     FIXPP_INBOUND_SPLIT_AWAIT(r, tic,
                               send_ending_logout_(tic, hdr, st52.value,
                                                   std::string_view{text_buf.data(), n},
-                                                  /*identity=*/true));
+                                                  /*identity=*/true, claim));
     co_return r;
 }
 
