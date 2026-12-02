@@ -685,8 +685,10 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
     that entry when the walk that entered the definition at that path returns, and another reference at that path is
     met only after that return (a reference inside the definition's own walk is at a longer path, or is answered "on
     the current walk"). The lookup's end check stays as the map's guard;
-  - `describe_group_ctx_clash`'s `return {}` after its switch: the switch has a case for every
-    `group_ctx_clash_kind` enumerator, and the return exists for `-Wreturn-type`;
+  - `describe_group_ctx_clash`'s `return {}` after its switch: the switch returns for every
+    `group_ctx_clash_kind` enumerator except `ancestor_delimiter` (P7), whose case breaks to it; its only caller,
+    `throw_group_ctx_clash`, throws that kind before asking for text, so the return is reached only by a direct call
+    with that kind. Re-derive: `git grep -n describe_group_ctx_clash -- src`;
   - `SectionWalk::replay` finding no cached projection for a visited component `(def, path)` (P6b): the projection is
     cached when the walk that entered the component at that path returns, and "visited" at that path is answered
     only after that return, as for `group_refs_` above. The lookup's end check stays as the map's guard;
@@ -1001,6 +1003,12 @@ ancestor width is a further step from QuickFIX and gets its own line in `B-686-1
   co-occurs and is checked above; what it adds is only the spurious case. Its comment and the pool-projection
   comment that says the guard reads `first_field_tag` ("WRITE ORDER IS LOAD-BEARING") are rewritten to the
   projection's remaining reader (the bare `group_first_field(no_tag)` store).
+- **Branches no fixture reaches (P7), each a condition:** the message-side ancestor lookup finding no capture, and the
+  sink's finding no record at a chain prefix. An enclosing occurrence emits the nested group's count tag at its own
+  level, so it has a first emission (a message capture) or a non-empty member list (a section record) whenever a
+  nested occurrence is recorded under it. The `!= end` checks stay as the lookups' guards. Re-derive: the
+  `capture_first_emission` / `capture_member_emission` calls beside each nested group's count-tag push in both
+  `expand_field_list`s, and `SectionWalk::add` before each nested group's walk in both `collect_section_groups`.
 - **Not covered, recorded (Opus N-3 item 3):** a non-delimiter descendant MEMBER equal to an ancestor's delimiter
   also breaks the flat split. It stays L-062-3's census-only residual and is named in `B-686-1`, so the row is not
   read as "every collision is guarded".

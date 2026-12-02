@@ -1242,18 +1242,17 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         // #264 review: same clamp-collision refusal as xml_loader.cpp — FR-005 /
         // C-1.5, a one-loader fix is a half-restructure. Only the exception type
         // differs (FR-006c), which is why the shared helper returns.
+        // W2 D-686-1: the same ancestor delimiter refusal, thrown as group_delimiter_collision_error.
         if (auto const clash = detail::flush_group_ctx_delims(h, delim_cap); clash) {
-            throw orchestra_parse_error("dict::orchestra_parse_error: " +
-                                        detail::describe_group_ctx_clash(*clash, md.msg_type));
+            detail::throw_group_ctx_clash<orchestra_parse_error>(
+                *clash, "dict::orchestra_parse_error: ", md.msg_type);
         }
     }
 
     // ── 083 T030 (research D-10 / C-1.4b / C-7.2's write-order leg) ─────────
     // Repopulate the global `first_field_tag` as a FIRST-SEEN PROJECTION of
-    // Entity 2, symmetric with xml_loader.cpp. WRITE ORDER IS LOAD-BEARING:
-    // the 072 nested/parent delimiter collision guard below reads
-    // `first_field_tag` and THROWS on a match, so it must see post-projection
-    // values rather than a half-populated global.
+    // Entity 2, symmetric with xml_loader.cpp, whose comment names the readers that
+    // run after this loop (the delimiter collision check is not one: W2 D-686-1).
     for (auto const& rec : h.group_ctx_delim_pool_) {
         auto const git = group_index_by_no_tag_.find(rec.no_tag);
         if (git == group_index_by_no_tag_.end()) {
@@ -1341,25 +1340,6 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         cr.field_count = cnt;
         cr.parent_component_id = parent_comp_id;
         h.components_.push_back(cr);
-    }
-
-    // T017 — load-time delimiter guard (mirrors xml_loader.cpp's "Load-time delimiter guard" /
-    // 072-nested-group-hardening FR-003): reject a dialect in which a nested
-    // group's delimiter (first_field_tag) equals its immediate parent group's
-    // delimiter. Runs BEFORE groups_ is sorted by no_tag (which would stale
-    // group_index_by_no_tag_, whose indices are pre-sort).
-    for (auto const& g : groups_) {
-        if (g.parent_group_no_tag == 0) {
-            continue;
-        }
-        auto const pit = group_index_by_no_tag_.find(g.parent_group_no_tag);
-        if (pit == group_index_by_no_tag_.end()) {
-            continue;
-        }
-        auto const& parent = groups_[pit->second];
-        if (g.first_field_tag != 0 && g.first_field_tag == parent.first_field_tag) {
-            throw group_delimiter_collision_error::make(g.no_tag, g.first_field_tag, parent.no_tag);
-        }
     }
 
     // Emit groups sorted by no_tag — mirrors xml_loader.cpp's "Emit groups sorted by no_tag" block.
@@ -1485,8 +1465,8 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     collect_header_tags(h);  // 098 FR-022: after the message loop (see its comment)
     // 100: research D2 "Section records"; W2 D-665-2: a section key's definition clash.
     if (auto const clash = collect_section_groups(h); clash) {
-        throw orchestra_parse_error("dict::orchestra_parse_error: " +
-                                    detail::describe_group_ctx_clash(*clash, {}));
+        detail::throw_group_ctx_clash<orchestra_parse_error>(*clash,
+                                                             "dict::orchestra_parse_error: ", {});
     }
 
     return handle;

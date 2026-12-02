@@ -1293,9 +1293,11 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         // #264 review: past kMaxGroupContextDepth two distinct contexts can
         // clamp to one key, and the key-dedup inside would silently drop the
         // second. Refuse the dictionary instead of answering for both.
+        // W2 D-686-1 (fixpp#686): the flush also refuses an ancestor delimiter collision, thrown as
+        // group_delimiter_collision_error (R-W2-31 item 4).
         if (auto const clash = detail::flush_group_ctx_delims(h, delim_cap); clash) {
-            throw xml_parse_error("dict::xml_parse_error: " +
-                                  detail::describe_group_ctx_clash(*clash, md.msg_type));
+            detail::throw_group_ctx_clash<xml_parse_error>(*clash, "dict::xml_parse_error: ",
+                                                           md.msg_type);
         }
     }
 
@@ -1304,20 +1306,17 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     // PROJECTION of Entity 2, now that every message has been expanded and the
     // pool is complete.
     //
-    // WRITE ORDER IS LOAD-BEARING, not incidental: the 072 nested/parent
-    // delimiter collision guard below reads `first_field_tag` and THROWS on a
-    // match. It must see post-projection values — against a half-populated
-    // global it would compare 0 against 0 for every unprojected pair and either
-    // fire spuriously or (as the `!= 0` guard actually has it) silently pass
-    // over the very dialects it exists to reject. Hence this loop sits here,
-    // immediately after the message loop and well before the guard, rather than
-    // anywhere later in finalize().
+    // WRITE ORDER: its readers run after this loop and need the final values: the FR-023 sweep's
+    // `structural_group_tags` below (`first_field_tag != 0`) and the bare
+    // `group_first_field(no_tag)` store (`GroupRef::first_field_tag`, emitted with `groups_`).
+    // The delimiter collision check does not read it: W2 D-686-1 (fixpp#686) runs it per
+    // occurrence, in the message flush and in the section sink.
     //
     // "First-seen" is the pool's own order, which is `messages_` order — sorted
     // bytewise by msg_type (the research.md D-6 std::sort above) — so the projection is
     // deterministic across runs and platforms. Which message wins no longer matters for CORRECTNESS
     // (per-context resolution reads Entity 2 directly); the global survives
-    // only as an is-this-tag-a-group predicate and as this guard's input.
+    // only as an is-this-tag-a-group predicate and as the bare store's value.
     for (auto const& rec : h.group_ctx_delim_pool_) {
         auto const git = group_index_by_no_tag_.find(rec.no_tag);
         if (git == group_index_by_no_tag_.end()) {
@@ -1421,30 +1420,6 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         cr.field_count = cnt;
         cr.parent_component_id = parent_comp_id;
         h.components_.push_back(cr);
-    }
-
-    // Load-time delimiter guard (072-nested-group-hardening FR-003 / L-063-4):
-    // reject a dialect in which any nested group's delimiter (`first_field_tag`)
-    // equals its immediate parent group's delimiter — a layout the flat instance
-    // splitter mis-splits, silently corrupting the outer group's boundaries.
-    // Runs here, BEFORE `groups_` is sorted by no_tag (which would stale
-    // `group_index_by_no_tag_`, whose indices are pre-sort), and before any
-    // `table_view` is built (that happens later in `as_table_view()`, which stays
-    // allocation-only / non-throwing). The whole load fails on a collision. This
-    // is the guard's first-seen `groups_` seam (one GroupDef per no_tag); the
-    // strictly-stronger all-contexts census lives in the test suite (FR-001).
-    for (auto const& g : groups_) {
-        if (g.parent_group_no_tag == 0) {
-            continue;
-        }
-        auto const pit = group_index_by_no_tag_.find(g.parent_group_no_tag);
-        if (pit == group_index_by_no_tag_.end()) {
-            continue;
-        }
-        auto const& parent = groups_[pit->second];
-        if (g.first_field_tag != 0 && g.first_field_tag == parent.first_field_tag) {
-            throw group_delimiter_collision_error::make(g.no_tag, g.first_field_tag, parent.no_tag);
-        }
     }
 
     // Emit groups sorted by no_tag.
@@ -1586,8 +1561,7 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     collect_header_tags(h);  // 098 FR-022: after the message loop (see its comment)
     // 100: research D2 "Section records"; W2 D-665-2: a section key's definition clash.
     if (auto const clash = collect_section_groups(h); clash) {
-        throw xml_parse_error("dict::xml_parse_error: " +
-                              detail::describe_group_ctx_clash(*clash, {}));
+        detail::throw_group_ctx_clash<xml_parse_error>(*clash, "dict::xml_parse_error: ", {});
     }
 
     return handle;

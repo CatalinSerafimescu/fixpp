@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <fixpp/dict/component_ref.hpp>
 #include <fixpp/dict/dictionary.hpp>
+#include <fixpp/dict/error.hpp>
 #include <fixpp/dict/field_ref.hpp>
 #include <fixpp/dict/group_ref.hpp>
 #include <fixpp/dict/version_profile.hpp>
@@ -825,12 +826,18 @@ struct canonical_group_def {
 // W2 D-665-2: why a load refuses a group context key. `clamp`: two contexts whose unclamped
 // ancestor chains differ collapse to one key past `kMaxGroupContextDepth` (#264). `definition`:
 // two occurrences reach one key with different canonical definitions. Each loader throws its own
-// type (FR-006c) with `describe_group_ctx_clash`'s text.
-enum class group_ctx_clash_kind : std::uint8_t { clamp, definition };
+// type (FR-006c) with `describe_group_ctx_clash`'s text. W2 D-686-1 (fixpp#686):
+// `ancestor_delimiter`: an occurrence's delimiter equals the delimiter of an enclosing occurrence on
+// its unclamped path, which the flat instance splitter cannot tell apart; both loaders throw
+// `group_delimiter_collision_error` for it (`throw_group_ctx_clash`).
+enum class group_ctx_clash_kind : std::uint8_t { clamp, definition, ancestor_delimiter };
 
 struct group_ctx_clash {
     group_ctx_clash_kind kind = group_ctx_clash_kind::definition;
     std::uint16_t no_tag = 0;
+    // `ancestor_delimiter` only: the shared delimiter and the enclosing occurrence's count tag.
+    std::uint16_t delimiter = 0;
+    std::uint16_t ancestor_no_tag = 0;
 };
 
 // The refusal text after the loader's own prefix. `msg_type` names the message of a message
@@ -850,13 +857,29 @@ struct group_ctx_clash {
                         ? std::string{"at one header or trailer context key"}
                         : "at one context key in message '" + std::string{msg_type} + "'") +
                    " (definition clash): their delimiters, member sets or required sets differ";
+        case group_ctx_clash_kind::ancestor_delimiter:
+            break;  // `throw_group_ctx_clash` throws this kind before asking for text
     }
     return {};
 }
 
+// W2 D-686-1 (R-W2-31 item 4): throws the load refusal for `clash`. The ancestor kind is the
+// delimiter collision the 072 guard reported, thrown as `group_delimiter_collision_error` by both
+// loaders; every other kind is the loader's own `ParseError` (FR-006c), its text `prefix` then
+// `describe_group_ctx_clash`'s. One helper so the two loaders' throw sites cannot branch apart.
+template <class ParseError>
+[[noreturn]] void throw_group_ctx_clash(group_ctx_clash const& clash, std::string_view prefix,
+                                        std::string_view msg_type) {
+    if (clash.kind == group_ctx_clash_kind::ancestor_delimiter) {
+        throw group_delimiter_collision_error::make(clash.no_tag, clash.delimiter,
+                                                    clash.ancestor_no_tag);
+    }
+    throw ParseError(std::string{prefix} + describe_group_ctx_clash(clash, msg_type));
+}
+
 // Flush ONE message's captured delimiter records into the handle's pool:
-// sort → reject clamp collisions and definition clashes → dedup by key → append → record
-// the run.
+// sort → reject clamp collisions and definition clashes → reject ancestor delimiter
+// collisions (W2 D-686-1) → dedup by key → append → record the run.
 //
 // Deduping by key keeps the first capture in expansion order (the sort is stable). It drops
 // nothing only while every capture at one key holds one canonical definition (a group reached
@@ -910,6 +933,30 @@ struct group_ctx_clash {
                                    .no_tag = cap.out[i].rec.no_tag};
         }
     }
+    // W2 D-686-1 (fixpp#686; .specify/665-736-group-context.md §4.4): each capture against the
+    // capture of each enclosing occurrence its unclamped `full_path` names, in this message: the
+    // ancestor `full_path[i]` is the capture with that count tag at the path `full_path[0..i)`. An
+    // equal delimiter is a collision the flat instance splitter cannot separate. The lookup is by
+    // the unclamped path, so it holds past `kMaxGroupContextDepth`; after the scan above, the
+    // captures at one key share one chain and one definition, so any match answers for the key.
+    for (auto const& c : cap.out) {
+        std::span<std::uint16_t const> const chain{c.full_path};
+        for (std::size_t i = 0; i < chain.size(); ++i) {
+            auto const ancestor_path = chain.first(i);
+            auto const [lo, hi] = std::ranges::equal_range(
+                cap.out, make_group_ctx_delim(ancestor_path, chain[i], 0), group_ctx_delim_less,
+                &CapturedDelim::rec);
+            auto const ancestor = std::ranges::find_if(lo, hi, [&](CapturedDelim const& a) {
+                return std::ranges::equal(a.full_path, ancestor_path);
+            });
+            if (ancestor != hi && ancestor->rec.delimiter == c.rec.delimiter) {
+                return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
+                                       .no_tag = c.rec.no_tag,
+                                       .delimiter = c.rec.delimiter,
+                                       .ancestor_no_tag = chain[i]};
+            }
+        }
+    }
     auto const last = std::ranges::unique(cap.out, same_key).begin();
     cap.out.erase(last, cap.out.end());
     MsgFieldsRun const run{.start = static_cast<std::uint32_t>(h.group_ctx_delim_pool_.size()),
@@ -937,7 +984,9 @@ struct group_ctx_clash {
 // key, the clamp and the first-wins rule. W2 D-665-2 (fixpp#665): a second record at a
 // key whose canonical definition differs from the kept one is a definition clash, and so
 // is one `SectionWalk` reports for a group reference (R-W2-21); `flush` returns the first
-// clash instead of storing, as `flush_group_ctx_delims` does for message keys.
+// clash instead of storing, as `flush_group_ctx_delims` does for message keys. W2 D-686-1
+// (fixpp#686): with no clash, `flush` then checks each record's delimiter against each enclosing
+// section record's on its unclamped path, and returns the first equal pair instead of storing.
 class SectionGroupSink {
 public:
     // `path`: the enclosing section groups' count tags, outermost first, unclamped.
@@ -948,6 +997,12 @@ public:
         if (members.empty()) {
             return;
         }
+        // W2 D-686-1: the record's unclamped chain (`path`, then `no_tag`) and its delimiter, for
+        // `flush`'s ancestor check. Kept before the key lookup, so a record whose clamped key another
+        // record holds still has its own chain. The first record at a chain is kept.
+        std::vector<std::uint16_t> chain{path.begin(), path.end()};
+        chain.push_back(no_tag);
+        chains_.emplace(std::move(chain), members.front());
         GroupCtxDelim const key = make_group_ctx_delim(path, no_tag, members.front());
         auto canonical = make_canonical_group_def(members.front(), members, required);
         if (auto const it = index_.find(key); it != index_.end()) {
@@ -974,6 +1029,21 @@ public:
         if (clash_) {
             return clash_;
         }
+        // W2 D-686-1 (.specify/665-736-group-context.md §4.4): the enclosing record at depth i of a
+        // chain is the record whose chain is its first i + 1 tags. Every record is in by now, so
+        // the order in which the walks record nested groups and their ancestors does not matter.
+        for (auto const& [chain, delimiter] : chains_) {
+            std::span<std::uint16_t const> const c{chain};
+            for (std::size_t len = 1; len < c.size(); ++len) {
+                auto const ancestor = chains_.find(c.first(len));
+                if (ancestor != chains_.end() && ancestor->second == delimiter) {
+                    return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
+                                           .no_tag = c.back(),
+                                           .delimiter = delimiter,
+                                           .ancestor_no_tag = c[len - 1]};
+                }
+            }
+        }
         for (auto const& r : out_) {
             h.add_section_group_record(r.key, r.members, r.required);
         }
@@ -993,8 +1063,17 @@ private:
         std::vector<std::uint16_t> required;
         canonical_group_def canonical;
     };
+    // Orders unclamped chains, and finds one by a span without building a vector.
+    struct chain_less {
+        using is_transparent = void;
+        [[nodiscard]] bool operator()(std::span<std::uint16_t const> a,
+                                      std::span<std::uint16_t const> b) const noexcept {
+            return std::ranges::lexicographical_compare(a, b);
+        }
+    };
     std::map<GroupCtxDelim, std::size_t, key_less> index_;
     std::vector<kept_record> out_;
+    std::map<std::vector<std::uint16_t>, std::uint16_t, chain_less> chains_;
     std::optional<group_ctx_clash> clash_;
 };
 
