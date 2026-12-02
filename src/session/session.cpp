@@ -6270,12 +6270,19 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sequen
             // 019's "the session still applies the SequenceReset": the arm returns after the
             // Reject and the deadline below, so the reset is not applied; the Reject carries the
             // veto's mapped reason (108 D2).
-            const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
-            const int rj_reason = fixpp::wire::wire_error_to_session_reject_reason(cb_r.error());
-            const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
-                                                                       cfg_.sending_time_precision)
-                                                  : SendingTimeStamp{};
-            {
+            // 108 FR-025 (data-model E-15; contract C-3.7): no Reject once fixpp's own Logout is on the
+            // wire or about to be; the deadline still runs. One read is both the entry's and the
+            // leaf's: nothing yields the strand from the frame's entry in Active to the Reject's
+            // number, so disconnected_recorded_() is not read. A suspension added before the leaf's
+            // call brings that read back.
+            if (!own_logout_on_the_wire_()) {
+                const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
+                const int rj_reason =
+                    fixpp::wire::wire_error_to_session_reject_reason(cb_r.error());
+                const auto rj_st52 =
+                    effective_clock_
+                        ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                        : SendingTimeStamp{};
                 FIXPP_INBOUND_SPLIT_AWAIT(r, tic,
                                           inbound_reject_best_effort_leaf_(
                                               tic, rj_ref, hdr.msg_type, rj_reason, rj_st52.value));
@@ -7527,6 +7534,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_gap_fi
     bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
     inbound_route const& route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // 108 (B65) FR-025's entry read (data-model E-15; contract C-3.7), for the veto below.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     // 028 T011 (S7): when validate_sequence_numbers=false, bypass
     // apply_inbound_sequence_reset. An exact-match gapfill 35=4 has already
     // advanced the counter by 1 via S5 (ordinary exact-match path); NewSeqNo
@@ -7587,6 +7596,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_gap_fi
             if (cb_r.error() == fixpp::core::error::app_callback_threw) {
                 (void)co_await close(close_mode::terminal);
                 co_return std::unexpected(cb_r.error());
+            }
+            // FR-025: the read after the persist, and the last statement before the Reject leaf's
+            // call (fromAdmin suspends nowhere): no Reject, the veto's other effects stand.
+            if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+                co_return fixpp::core::expected_t<void>{};
             }
             co_return co_await emit_session_reject_(
                 parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
@@ -7887,6 +7901,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
     bool tic, fixpp::session::detail::FrameHeader const& hdr,
     fixpp::core::expected_t<dispatch_outcome> cb_r) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // 108 (B65) FR-025's entry read (data-model E-15; contract C-3.7), for the veto below.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     // 092 contract C-6: a late parse failure closes the session.
     if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
         co_return co_await close_on_late_parse_failure_();
@@ -7902,6 +7918,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
         // early return, as the delivering path does.
         if (auto p_r = co_await persist_inbound_advance_(); !p_r) {
             co_return p_r;
+        }
+        // The read after the persist, and the last statement before the Reject leaf's call.
+        if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+            co_return fixpp::core::expected_t<void>{};
         }
         // 108 (data-model E-5; contract C-3.1): the reason the veto's error maps to, no RefTagID
         // (an expected_t error names no tag), and C-1.2's Text.
@@ -8005,11 +8025,18 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::answer_resend_request_(
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_unsupported_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, inbound_route const& route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // 108 (B65) FR-025's entry read (data-model E-15; contract C-3.7), for every answer below.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     // Disconnected-on-failure for assign_outbound + store_then_emit.
     // fixpp#423: Guard (4) consumed the seqnum; persist it before this
     // early return, as the delivering path does.
     if (auto p_r = co_await persist_inbound_advance_(); !p_r) {
         co_return p_r;
+    }
+    // The read after the persist, and the last one before each leaf's call below: nothing from here
+    // to it yields the strand. No Reject and no BusinessMessageReject.
+    if (own_logout_at_entry || own_logout_on_the_wire_() || disconnected_recorded_()) {
+        co_return fixpp::core::expected_t<void>{};
     }
     seqnum_t const ref_seq = parse_seqnum(hdr.msg_seq_num);
     if (hdr.msg_type == "A") {
