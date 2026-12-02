@@ -3578,20 +3578,23 @@ TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
 }
 
 // tasks.md T082 (contract C-4.3's last sentence; research.md's risk on a Text that may not fit).
-// ConfiguredCompIds [pin]:
-// CompIDs of 80 bytes each, so the session's Logon still fits its builder's buffer and the
-// BeginString identity Logout does not; a Heartbeat with 8=FIXT.1.1: nothing written, Disconnected.
-// ReceivedCompId [RED-first]: a SenderCompID(49) of 240 bytes, so the CompID identity Logout's Text
-// does not fit: Reject 9 written, then Disconnected; the frame is not counted as garbled.
+// ConfiguredCompIds [RED-first]: CompIDs of 80 bytes each, so the session's Logon still fits its
+// builder's buffer and the BeginString identity Logout does not; a Heartbeat with 8=FIXT.1.1:
+// nothing written, NextNumIn N + 1 persisted (the arm ran), Disconnected. ReceivedCompId
+// [RED-first]: a SenderCompID(49) of 240 bytes, so the CompID identity Logout's Text does not fit:
+// Reject 9 written, NextNumIn N + 1, then Disconnected; the frame is not counted as garbled.
 TEST_P(Refusal108DoesNotFit, IdentityLogout_DoesNotFit_StillDisconnected) {
     bool const configured = GetParam() == FitCase::configured_comp_ids;
     Version const& v = version_named("FIX44");
     std::string const ours = configured ? std::string(80, 'S') : std::string{"ISLD"};
     std::string const theirs = configured ? std::string(80, 'T') : std::string{"TW"};
-    auto s = version_scene(v, [&](fixpp::session::SessionConfig& c) {
-        c.sender_comp_id = ours;
-        c.target_comp_id = theirs;
-    });
+    auto s = version_scene(
+        v,
+        [&](fixpp::session::SessionConfig& c) {
+            c.sender_comp_id = ours;
+            c.target_comp_id = theirs;
+        },
+        rg::Options{.validate = true, .recording_store = true, .recording_store_persistent = true});
     {
         auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
                                   s->session->open(), asio::use_future);
@@ -3602,6 +3605,8 @@ TEST_P(Refusal108DoesNotFit, IdentityLogout_DoesNotFit_StillDisconnected) {
     }
     seqnum_t const n = s->next_in();
     auto const garbled = s->session->garbled_frame_count();
+    s->log->arm();
+    auto const at = s->log->mark();
     auto const mark = s->sent.size();
     auto const r =
         s->feed(configured ? vframe(wrong_begin_string(v), *s, "0", n, {}, theirs, ours)
@@ -3617,6 +3622,8 @@ TEST_P(Refusal108DoesNotFit, IdentityLogout_DoesNotFit_StillDisconnected) {
         EXPECT_EQ(rg::field(rejects.front(), 373), "9") << rejects.front();
         EXPECT_EQ(rg::field(rejects.front(), 371), "49") << rejects.front();
     }
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn: the identity arm's advance";
+    EXPECT_TRUE(advance_persisted(*s, at));
     EXPECT_EQ(s->state(), fsm_state::Disconnected);
 }
 

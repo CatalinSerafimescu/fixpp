@@ -50,6 +50,7 @@
 #include "session/plain_engine_rig.hpp"
 #include "session/resend_gap_scene.hpp"
 #include "session/test_105_support.hpp"
+#include "support/engine_test_access.hpp"
 #include "support/hooked_store.hpp"
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
@@ -932,12 +933,14 @@ TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
 // MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a). 108 tasks.md T087c: the
 // stop is started from onLogout, which the ending's Disconnected edge calls inside the frame, so it
 // is in flight before the pump has taken the ending's latch and closed the connection; the cell
-// reads that the connection was still open there. A stimulus that ends no session at the frame
-// never calls onLogout, and the cell then fails on "the stop never began".
+// reads that the connection was still open there, and that the role loop still had it published
+// when the stop's body began. A stimulus that ends no session at the frame never calls onLogout,
+// and the cell then fails on "the stop never began".
 TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
     struct StopRun {
         int began = 0;
         bool open_at_begin = false;
+        std::optional<bool> published_at_body = std::nullopt;
         bool returned = false;
     };
     Cell c;
@@ -947,7 +950,8 @@ TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
         run->open_at_begin = !c.rig.peer.read_ended;
         asio::co_spawn(
             c.rig.ioc,
-            [run, engine = c.rig.engine.get()]() -> asio::awaitable<void> {
+            [run, engine = c.rig.engine.get(), id = c.rig.id]() -> asio::awaitable<void> {
+                run->published_at_body = fixpp::session::engine_test_access::live_transport_published(*engine, id);
                 co_await engine->stop();
                 run->returned = true;
             },
@@ -966,6 +970,8 @@ TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
     EXPECT_TRUE(active) << "setup";
     EXPECT_EQ(seen.began, 1) << "the stop never began at the ending (onLogout calls)";
     EXPECT_TRUE(seen.open_at_begin) << "the connection was already closed when the stop began";
+    EXPECT_EQ(seen.published_at_body, std::optional<bool>{true})
+        << "the pump had unpublished the connection before the stop's body ran";
     EXPECT_TRUE(seen.returned) << "Engine::stop() did not return";
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF";
 }
