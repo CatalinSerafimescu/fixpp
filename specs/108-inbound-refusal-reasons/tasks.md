@@ -1409,7 +1409,7 @@ number; if it was refuted, no production change and the cell is #727's closing e
   returned, nothing written, no number changed, Disconnected) — **RED-first** (base: the Reject written, NotConnected).
   Commit T127a and T127b (`C11e`); read them on `$B`; record.
 - [X] T127 [US7] **Only if reproduced** (S-R64): `src/session/session.cpp`: in `on_inbound_not_connected_`, before the acceptor's
-  validate-first Reject, on a persistent store and under the gate of the arm's own `ensure_hydrated_` call, read the
+  validate-first Reject, on a persistent store (no other gate; S-R66 (2)), read the
   store's next outbound number alone and set it in the manager; NextNumIn and `hydrated_` unchanged; re-check
   `logon_arm_superseded_` after the awaits; a failed read ends the arm Disconnected with the store's error,
   superseded-aware. The Reject is numbered from the store (34=8, store and manager then 9, NotConnected). **If
@@ -1417,8 +1417,8 @@ number; if it was refuted, no production change and the cell is #727's closing e
   comment.
 - [X] T128 [US7] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: both #727 cells GREEN (the initiator twin unmodified), T127a's
   and T127b's GREEN; `session_106_tests` and `session_plaintext_roundtrip_test` unfiltered GREEN, then T016's set. In `$M`,
-  S-R64 (4)'s mutants, each with its cells: no outbound read; no superseded re-check; the refresh half dropped (D14's
-  condition makes it equivalent: its survival is recorded, not counted); `hydrated_` latched. Commit `H13` (if code
+  S-R64 (4)'s mutants, each with its cells: no outbound read; no superseded re-check; `hydrated_` latched (S-R66 (2)
+  removes the refresh half's: the gate it edited is gone). Commit `H13` (if code
   changed); `codegraph sync`.
 
 ---

@@ -4866,15 +4866,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_not_connected
                 // 108 (B65) D14 (fixpp#727): the Reject is numbered from the store's next outbound
                 // number, which is read alone: NextNumIn and hydrated_ stay as they are, so a Logon
                 // after a Reject that stays in the arm decides for itself whether to take the
-                // store's NextNumIn (029 C2.4), as it does below. The gate is that of the arm's own
-                // ensure_hydrated_ call. While hydrated_ is written by ensure_hydrated_ alone,
-                // whose success in this arm leads out of NotConnected, the gate's first half is
-                // true here; re-derive with D14's recipe.
-                bool const refresh_active =
-                    cfg_.refresh_on_logon &&
-                    cfg_.reset_seqnum_policy_field !=
-                        fixpp::session::reset_seqnum_policy::bilateral_strict;
-                if (store_is_persistent_ && (!hydrated_ || refresh_active)) {
+                // store's NextNumIn (029 C2.4), as it does below. The read runs at every such
+                // Reject, with no test of hydrated_ or refresh_on_logon: while hydrated_ is written
+                // by ensure_hydrated_ alone, whose success in this arm leads out of NotConnected,
+                // neither could skip it here; re-derive with D14's recipe.
+                if (store_is_persistent_) {
                     auto const out_r = co_await store_->next_seqnum(direction_t::outbound, false);
                     if (!out_r) {
                         // As ensure_hydrated_ ends a failed read (029 C2.3; 093 OD-26).
