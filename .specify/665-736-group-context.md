@@ -2038,6 +2038,8 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | Gate B round 1's `W2ValidatorGroupRegistration.MembersWithADelimiter_WrongFirstTagRefused` | control | none: read on 42e6c02c | the same verdicts |
 | Gate B round 1's `CapiGroupDelimiterCtx.W2CommitAcceptsAGroupUnderEachOfItsTwoParents`, `W2EntrySetDataRefusesADataDelimiterUnderEachOfItsTwoParents` (R-W2-57, O-1) | pin (the mutant that skips the context setters for a count tag's second capture) | none: added after P6a's fix; read on 42e6c02c | RED at one parent each: the commit `FIXPP_ERR_TYPE_MISMATCH`, the Data setter `FIXPP_ERR_OK` |
 | Gate B round 1's `CapiGroupDelimiterCtx.W2CommitRefusesAWrongFirstFieldUnderEachOfItsTwoParents` | control | none: read on 42e6c02c | refused |
+| Gate B round 1's `W2DictLoadCapi.DefinitionClashTheOverlayIntroducesIsRefused`, `EnclosingDelimiterCollisionTheOverlayIntroducesIsRefused` (Codex 2's overlay half: a base that loads and an overlay that brings the fault; the refusal text is asserted, since 098's conflict check maps to the same code) | pin (the first: item 8's message-half deletion arm; the second: the deleted message-side ancestor check) | none: read on 42e6c02c | each loads |
+| Gate B round 1's near-miss twins `W2DictLoadCapi.OverlayAddingAScalarBesideTheTwoDefinitionsLoads`, `EnclosingDelimiterNearMissTheOverlayAddsLoads` | control | none: read on 42e6c02c | loads |
 
 Not cells, so not in the ledger: §2.6 items 8 and 9.5, §1.5 item 7, §4.5 item 6 and every other mutation arm (Gate B
 evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed verdicts); §2.6 item 11 and §3.5 item 4

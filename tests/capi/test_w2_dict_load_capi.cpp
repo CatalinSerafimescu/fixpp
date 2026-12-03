@@ -7,7 +7,8 @@
 // Both calls map every refusal to one code, so a code alone cannot say which check refused. Each
 // refusal cell therefore also loads the same bytes with XmlLoader and asserts the check's own text,
 // and has a near-miss twin, one member changed, that both calls load. The near-miss twins also show
-// that the version-only overlay is accepted, so a refusal through the overlay call is the base's.
+// that the version-only overlay is accepted, so a refusal through that overlay is the base's. The
+// last refusal cells give the overlay call a base that loads and an overlay that brings the fault.
 //
 // Every successful load's handle is destroyed with fixpp_dict_destroy, and *out_dict starts at a
 // non-null sentinel so a NULL read back was written by the call.
@@ -82,11 +83,12 @@ fixpp_error_t load_code(std::string_view doc) {
 constexpr std::string_view kVersionOnlyOverlay =
     "<fix type='FIX' major='4' minor='4' servicepack='0'>\n</fix>\n";
 
-// The code fixpp_dict_load_from_xml_with_overlay returns for doc with the version-only overlay.
-fixpp_error_t overlay_code(std::string_view doc) {
+// The code fixpp_dict_load_from_xml_with_overlay returns for doc with overlay, by default the
+// version-only one.
+fixpp_error_t overlay_code(std::string_view doc, std::string_view overlay = kVersionOnlyOverlay) {
     scratch const s;
     std::string const b = s.write("base.xml", doc);
-    std::string const o = s.write("overlay.xml", kVersionOnlyOverlay);
+    std::string const o = s.write("overlay.xml", overlay);
     fixpp_dict_t* out = sentinel();
     fixpp_error_t const code = fixpp_dict_load_from_xml_with_overlay(b.c_str(), o.c_str(), &out);
     check_and_destroy(code, out);
@@ -103,6 +105,24 @@ std::string cpp_refusal(std::string_view doc) {
         return e.what();
     }
     return {};
+}
+
+// The text XmlLoader refuses doc with overlay with, or the empty string when it loads.
+std::string cpp_overlay_refusal(std::string_view doc, std::string_view overlay) {
+    try {
+        auto const d = fixpp::dict::XmlLoader{}.load_with_overlay_from_string(
+            doc, overlay, std::pmr::new_delete_resource());
+        (void)d;
+    } catch (std::exception const& e) {
+        return e.what();
+    }
+    return {};
+}
+
+// An overlay of the two dictionaries' version whose only content is `messages`.
+std::string messages_overlay(std::string_view messages) {
+    return "<fix type='FIX' major='4' minor='4' servicepack='0'><messages>" +
+           std::string{messages} + "</messages></fix>";
 }
 
 // NoT(600) in M's body {T610} and in the trailer {trailer_member}: one key, M's root.
@@ -218,6 +238,61 @@ TEST(W2DictLoadCapi, EnclosingDelimiterCollisionRefusedByBothLoads) {
         << "XmlLoader: " << why;
     EXPECT_EQ(load_code(doc), FIXPP_ERR_CAPI_CONFIG_INVALID);
     EXPECT_EQ(overlay_code(doc), FIXPP_ERR_DICT_CONFIG);
+}
+
+// The overlay half of dict.h's C-ABI 1.20 text ("a custom base or overlay"): the base loads by
+// itself and the overlay brings the fault. The text is asserted as well as the code, because the
+// overlay's own conflict check (098, "tag occurs twice at one level") maps to the same code.
+TEST(W2DictLoadCapi, DefinitionClashTheOverlayIntroducesIsRefused) {
+    // M's body and the trailer hold equal NoT definitions; the overlay adds T620 to the body's
+    // only.
+    std::string const base = body_and_trailer_xml("T610");
+    std::string const overlay = messages_overlay(
+        "<message name='MMsg' msgtype='M' msgcat='app'><group name='NoT' required='N'>"
+        "<field name='T620' required='N'/></group></message>");
+    EXPECT_EQ(cpp_refusal(base), "") << "premise: the base loads";
+    std::string const why = cpp_overlay_refusal(base, overlay);
+    EXPECT_NE(why.find("NumInGroup tag 600 has two different group definitions at one context key "
+                       "in message 'M' (definition clash)"),
+              std::string::npos)
+        << "XmlLoader: " << why;
+    EXPECT_EQ(overlay_code(base, overlay), FIXPP_ERR_DICT_CONFIG);
+}
+
+// The near miss: the overlay adds T620 to the message, outside both NoT definitions.
+TEST(W2DictLoadCapi, OverlayAddingAScalarBesideTheTwoDefinitionsLoads) {
+    std::string const base = body_and_trailer_xml("T610");
+    std::string const overlay = messages_overlay(
+        "<message name='MMsg' msgtype='M' msgcat='app'><field name='T620' "
+        "required='N'/></message>");
+    EXPECT_EQ(cpp_overlay_refusal(base, overlay), "");
+    EXPECT_EQ(overlay_code(base, overlay), FIXPP_ERR_OK);
+}
+
+// The overlay adds message U with NoP{X1, NoN{Y, NoM{innermost}}}.
+std::string grandparent_overlay(std::string_view innermost) {
+    return messages_overlay(
+        "<message name='MsgU' msgtype='U' msgcat='app'><group name='NoP' required='N'>"
+        "<field name='X1' required='N'/><group name='NoN' required='N'>"
+        "<field name='Y' required='N'/><group name='NoM' required='N'><field name='" +
+        std::string{innermost} + "' required='N'/></group></group></group></message>");
+}
+TEST(W2DictLoadCapi, EnclosingDelimiterCollisionTheOverlayIntroducesIsRefused) {
+    std::string const base = grandparent_xml("Z");
+    std::string const overlay = grandparent_overlay("X1");
+    EXPECT_EQ(cpp_refusal(base), "") << "premise: the base loads";
+    std::string const why = cpp_overlay_refusal(base, overlay);
+    EXPECT_NE(why.find("nested group 606 has delimiter (first_field_tag) 610 equal to an enclosing "
+                       "group 605's delimiter"),
+              std::string::npos)
+        << "XmlLoader: " << why;
+    EXPECT_EQ(overlay_code(base, overlay), FIXPP_ERR_DICT_CONFIG);
+}
+TEST(W2DictLoadCapi, EnclosingDelimiterNearMissTheOverlayAddsLoads) {
+    std::string const base = grandparent_xml("Z");
+    std::string const overlay = grandparent_overlay("Z");
+    EXPECT_EQ(cpp_overlay_refusal(base, overlay), "");
+    EXPECT_EQ(overlay_code(base, overlay), FIXPP_ERR_OK);
 }
 
 TEST(W2DictLoadCapi, EnclosingDelimiterNearMissLoadsByBothLoads) {
