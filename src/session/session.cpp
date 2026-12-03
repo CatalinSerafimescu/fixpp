@@ -668,9 +668,8 @@ fixpp::log::ArgValue inbound_reject_number_arg(std::optional<std::string_view> v
         return fixpp::log::ArgValue::from_inline({});
     }
     std::uint64_t n = 0;
-    char const* const end = v->data() + v->size();
-    auto const r = std::from_chars(v->data(), end, n);
-    if (!v->empty() && r.ec == std::errc{} && r.ptr == end) {
+    auto const r = std::from_chars(v->data(), v->data() + v->size(), n);
+    if (!v->empty() && r.ec == std::errc{} && r.ptr == v->data() + v->size()) {
         return fixpp::log::ArgValue::from_u64(n);
     }
     return fixpp::log::ArgValue::from_inline(*v);
@@ -3536,7 +3535,7 @@ namespace {
 // Appends `s` to `buf` at `n`, cut at the buffer's end.
 void append_cut(std::span<char> buf, std::size_t& n, std::string_view s) noexcept {
     std::size_t const k = std::min(s.size(), buf.size() - n);
-    std::copy_n(s.data(), k, buf.data() + n);
+    std::copy_n(s.begin(), k, buf.data() + n);
     n += k;
 }
 
