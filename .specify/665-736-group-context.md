@@ -1,7 +1,7 @@
 # fixpp#665, #666, #667, #668, #685, #686, #736 — group context after 100: one definition per key, the validator's bare fallback, nested caps and cache keys, the first-seen survivor, the delimiter guard, and the shared empty view (lane W2 = B96)
 
-> **Status: Gate A converged (round 7, 2026-12-01: P1=0, P2=0, P3=1, applied); implemented (phases P0 to P15); PR
-> pending.** Rounds 6 and 7 are the scoped Codex reviews of v0.7 and of v0.8; "## Gate A" records both. The paragraphs
+> **Status: Gate A converged (round 7, 2026-12-01: P1=0, P2=0, P3=1, applied); implemented (P0 to P7, P9 to P15);
+> PR pending.** P8, the merge of `origin/main`, is done before the PR if `origin/main` has moved. Rounds 6 and 7 are the scoped Codex reviews of v0.7 and of v0.8; "## Gate A" records both. The paragraphs
 > below are each version's own status, kept as it was written.
 > **v0.8 — scoped review fixes (R-W2-22..24).** v0.8 (2026-12-01) applies the
 > scoped Codex review of the v0.7 delta (parent
