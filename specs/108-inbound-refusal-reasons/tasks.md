@@ -1630,7 +1630,7 @@ nothing.
   RED: `Refusal108.LogoutVeto_RejectCarriesReason` (SC-005's mutant).
 - [X] T154 `include/fixpp/wire/reject_reason_map.hpp`: M-3, the map's default back to 3. RED:
   `Refusal108.AdminVeto_UnmappedError_Reason99` (and `ValueChecks108.ReasonMap_FormatIs6_Default99`).
-- [X] T155 `src/session/scan_frame_header.hpp`: M-4, two arms: drop the scan's empty test → RED `Refusal108.Tc14d_NonValidating`,
+- [ ] T155 `src/session/scan_frame_header.hpp`: M-4, two arms: drop the scan's empty test → RED `Refusal108.Tc14d_NonValidating`,
   `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`;
   `first_empty_tag` set at every empty field (the last one wins) → RED `Refusal108.Row4b_FirstEmptyInWireOrder`.
 - [ ] T156 `include/fixpp/wire/validator.hpp`: M-5, has-value after membership. RED:
