@@ -1156,8 +1156,9 @@ In `tests/dictionary/loader_disposition_test.cpp`:
 - **A registered answer with members and no delimiter (R-W2-57; Gate B round 1, O-2).** The degenerate definitions
   are a state space, not one branch: {members empty, members present} × {delimiter 0, delimiter present}. The
   empty-members half is the bullet above, whatever the delimiter. Members with delimiter 0 is what the public
-  builder holds after `add_group_member` or `add_group_member_ctx` with no first field (`B-384-2`); the resolver's
-  last two arms answer it. `consume_group` then consumes the count field only: with no delimiter there is no
+  builder holds after `add_group_member` or `add_group_member_ctx` with no first field (`B-384-2`): by
+  context the `group_ctx_` hit answers it with a first field of 0, bare the resolver's arm 3 answers it from the bare
+  store. `consume_group` then consumes the count field only: with no delimiter there is no
   instance rule to check, and that is the base's verdict (the base gate `group_first_field(mt, path, no)` answers 0, a
   plain field, at the root and at both nested probes). **Here the validator does not split as the read does:** the
   read keeps the membership-validated wire delimiter and answers the instances
