@@ -767,6 +767,13 @@ private:
     // is a format fault.
     // The format arms other than Float are here, so that a field of those types costs no call;
     // Float's arm is check_float, out of line. String and Data have no syntax to check.
+    // The enumeration's answer is computed before the type dispatch and returned only after the
+    // format arms, so the order of the verdicts is unchanged while enum_valid's call sits between
+    // the type lookup and the dispatch. Condition: the dispatch's indirect jump (the
+    // switch's jump table) is not reached straight from the type lookup; reached that way, it was
+    // mispredicted on the NewOrderSingle bench rows. To re-derive: objdump -d check_fields<false>
+    // in a Release validator_bench (the `jmp *` follows the call to enum_valid), and perf stat's
+    // ex_ret_brn_ind_misp on BM_Validator_Validate_NewOrderSingle (none per iteration).
     // The spelled `inline` is an inlining hint, not redundant: clang inlines a function the
     // keyword marks up to a higher cost than one defined in the class without it, and this function
     // must inline into the field walk. To re-derive: look for a check_value symbol in `nm -C` of a
@@ -785,7 +792,8 @@ private:
         // attached in a v50/v50sp1/v50sp2 dict, so never set_field_type'd),
         // silently under-constraining a malformed Int-typed header field
         // (34=abc, 1156=abc). No-op for every other tag/version.
-        std::span<const std::byte> digits = value;  // Int and Length: the digits to check
+        bool const enum_ok = table.enum_valid(tag, value);  // reported after the format arms
+        std::span<const std::byte> digits = value;          // Int and Length: the digits to check
         switch (table.field_type_of_with_framing(tag)) {
             case ft::Float: {
                 auto const check = check_float(value, mr);
@@ -835,7 +843,7 @@ private:
                 // No structural constraint beyond non-degenerate framing.
                 break;
         }
-        if (!table.enum_valid(tag, value)) {
+        if (!enum_ok) {
             return core::expected_t<void>{std::unexpect,
                                           core::error::wire_field_value_out_of_range};
         }

@@ -187,7 +187,7 @@ include/fixpp/session/session_config.hpp   # the 1409 option (E-10)
 include/fixpp/session/admin_messages.hpp   # build_logout's defaulted SessionStatus parameter
 src/session/admin_messages.cpp         # build_logout writes 1409 when asked; the internal shaped-Reject encoder (research D1)
 src/session/<internal header>          # the encoder's declaration (proposed detail::build_shaped_reject; name the implementer's)
-include/fixpp/wire/validator.hpp       # check_fields' order; has-value; check_field_type's format slot and Boolean; validate_field (E-4)
+include/fixpp/wire/validator.hpp       # check_fields' order; has-value; check_value's format arms (format slot, Boolean) and check_float; validate_field (E-4)
 include/fixpp/wire/reject_reason_map.hpp   # 4 and 6 arms; default 99; header comment corrected
 include/fixpp/wire/errors.hpp          # a helper for the new slot, if the validator uses the helpers
 include/fixpp/dict/table_view.hpp      # enum_valid's Floor 2, only if D5's read requires
@@ -233,7 +233,7 @@ validator stays one walk with a different per-field order.
 "W2 merge"]
 
 108 merges first. **Verdict: no textual conflict expected.** The two lanes share `include/fixpp/wire/validator.hpp`
-(108: `check_fields`, `check_field_type`, `validate_field`; W2: `consume_group`, `validate_group_level`) and,
+(108: `check_fields`, `check_value`, `check_float`, `validate_field`; W2: `consume_group`, `validate_group_level`) and,
 conditionally on both sides, `include/fixpp/dict/table_view.hpp` (108: `enum_valid`; W2: group accessors). 108 does
 not touch `src/wire/offset_table.cpp`, `include/fixpp/wire/parser.hpp` or the dictionary loaders; W2 does not touch
 `scan_frame_header.hpp` or `session.cpp`'s arms. **W2 must rebase over**: 108's validator hunks; the reason map's new

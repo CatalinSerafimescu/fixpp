@@ -562,11 +562,11 @@ their filters.
 
 - [X] T049 [US1] `include/fixpp/wire/validator.hpp` (and `include/fixpp/dict/table_view.hpp`'s `enum_valid` only if D5's
   read requires; `include/fixpp/wire/errors.hpp` if the helpers are used): `check_fields` (and the envelope branch) per
-  field in wire order: has-value (`wire_field_value_empty`), format through `check_field_type` (`wire_invalid_field_format`;
+  field in wire order: has-value (`wire_field_value_empty`), format through `check_value`'s type arms (`check_float` for Float) (`wire_invalid_field_format`;
   Boolean Y or N), Float precision loss `wire_field_value_truncated` (6), `decimal_overflow` to
   `wire_field_value_out_of_range` (5), `decimal_invalid_input` to 6, enumeration (5), then membership (2 or 0); an
   undefined tag with an empty value draws 4. `validate_field` applies orders 1 to 3. The steps before the walk and after it
-  (required fields, groups) are unchanged (spec D-17). Keep the hunks inside `check_fields`, `check_field_type` and
+  (required fields, groups) are unchanged (spec D-17). Keep the hunks inside `check_fields`, `check_value` (with `check_float`) and
   `validate_field` (W2 edits `consume_group` and `validate_group_level`; plan "Merge order"). Comments: "108 D5 supersedes
   101 D2's membership-first walk" and "… supersedes 075's type arm and enum arm both → 5".
 - [X] T050 [US1] `.specify/decisions/108-inbound-refusal-reasons-evidence.md`: At the head: `ctest -L 108`,

@@ -195,7 +195,7 @@ step 5c reads the 49 and 56 presence bits (Gate A round 3, S-R33).
 | Order | Check | Error | 373 |
 |---|---|---|---|
 | 1 | value empty | `wire_field_value_empty` (new slot) | 4 |
-| 2 | format (`check_field_type`): Int (SeqNum, NumInGroup), Length (DayOfMonth), Char, Float (its decimal kinds), Boolean | `wire_invalid_field_format` (existing slot) | 6 |
+| 2 | format (`check_value`'s type arms; Float through `check_float`): Int (SeqNum, NumInGroup), Length (DayOfMonth), Char, Float (its decimal kinds), Boolean | `wire_invalid_field_format` (existing slot) | 6 |
 | 2 | Float precision loss | `wire_field_value_truncated` | 6 |
 | 2 | Float overflow (`decimal_overflow`: valid syntax, outside fixpp's range; spec D-18) | `wire_field_value_out_of_range` | 5 |
 | 3 | enumeration (`enum_valid`) | `wire_field_value_out_of_range` | 5 |
