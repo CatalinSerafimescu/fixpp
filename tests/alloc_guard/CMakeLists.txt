@@ -494,6 +494,9 @@ endif()
 # 101-inbound-reject-fidelity: label 101 (tasks.md T019), for W101-45 (T014). APPEND, after the
 # last LABELS setter for this entry, so the existing labels survive.
 set_property(TEST alloc_guard_544_run_thread APPEND PROPERTY LABELS 101)
+# 108-inbound-refusal-reasons (tasks.md T206): label 108, so that its targeted lanes run the W108
+# cells' post-conditions.
+set_property(TEST alloc_guard_544_run_thread APPEND PROPERTY LABELS 108)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # name | gtest case | expected entry (empty: the case must read zero)
