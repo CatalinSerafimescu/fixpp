@@ -12,7 +12,7 @@
 //      slot, NOT a raw decimal error (decimal_invalid_input). 108 D5 (B106;
 //      spec D-18) supersedes the slot T009a chose: a format fault is
 //      `wire_invalid_field_format` (SessionRejectReason 6). Proves the remap
-//      in validator.hpp's check_field_type Float arm.
+//      in validator.hpp's check_float.
 //
 // Anchors:
 //   spec: 041-validation-gate-wiring/spec.md FR-003/FR-004

@@ -476,13 +476,13 @@ TEST(ValidateGateInbound, FloatGarbageValue_Reason6) {
 }
 
 // NOTE: W5b (Float decimal-precision-loss → reason=6) is deliberately OMITTED.
-// The reason=6 / wire_field_value_truncated arm in validator.hpp check_field_type
+// The reason=6 / wire_field_value_truncated arm in validator.hpp check_float
 // requires decimal_t::parse to return decimal_precision_loss. The current
 // pod_decimal implementation (from_chars with mantissa+exponent int64) does NOT
 // return decimal_precision_loss on parse — it succeeds for any representable
 // mantissa. decimal_precision_loss is only produced by cross-traits conversions
 // (decimal<T>::from<U>() when T≠U and the value loses precision in transit).
-// The wire_field_value_truncated re-map path in check_field_type is therefore
+// The wire_field_value_truncated re-map path in check_float is therefore
 // dead code with the current FIXPP_DECIMAL_T=pod_decimal configuration.
 // This is a forward-looking guard for alternate decimal trait types. When a
 // fixed-precision decimal type is introduced (FR-005 / 2c work), this test

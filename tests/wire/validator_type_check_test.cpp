@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // tests/wire/validator_type_check_test.cpp — T055/Round-2 coverage hardening.
 // Targeted tests covering uncovered branches in include/fixpp/wire/validator.hpp:
-//   - check_field_type Float path (valid decimal, invalid decimal)
-//   - check_field_type Int path (leading minus, non-digit char); check_value (empty value)
-//   - check_field_type Char path (wrong length)
-//   - String/Data (check_value's skip) and Boolean/Length (check_field_type): accepted values
+//   - check_float (valid decimal, invalid decimal)
+//   - check_value: Int arm (leading minus, non-digit char), empty value
+//   - check_value: Char arm (wrong length)
+//   - check_value: String/Data skip, Boolean and Length arms (accepted values)
 //   - validate_field(): enum-violation path
 //   - validate_field(): valid enum path
 //   - validate() with type structural error (Int field with bad value)
-//   - validate() with check_field_type returning error (Float field parse fail)
+//   - validate() with check_float returning error (Float field parse fail)
 //   - required_fields(), field_valid_for(), group_first_field() via base class
 //     virtual dispatch
 //   Round-2 additions:
@@ -113,7 +113,7 @@ std::vector<std::byte> bv(std::string_view s) {
 
 constexpr std::size_t kScratch = 2048;
 
-// ── check_field_type: Float path ─────────────────────────────────────────────
+// ── check_float: ─────────────────────────────────────────────────────────────
 
 TEST(ValidatorTypeCheck, FloatFieldValidDecimalAccepted) {
     // OrderQty (38) is Float; "123.45" is a valid decimal.
@@ -122,7 +122,7 @@ TEST(ValidatorTypeCheck, FloatFieldValidDecimalAccepted) {
     dictionary_driven_validator v{std::move(tb).build()};
 
     auto val = bv("123.45");
-    // validate_field goes through check_field_type Float path.
+    // validate_field goes through check_float.
     auto rc = v.validate_field(38, std::span<const std::byte>{val.data(), val.size()});
     EXPECT_TRUE(rc.has_value()) << "valid Float value must be accepted; err="
                                 << (rc.has_value() ? 0 : static_cast<int>(rc.error()));
@@ -140,7 +140,7 @@ TEST(ValidatorTypeCheck, FloatFieldInvalidDecimalRejected) {
     EXPECT_FALSE(rc.has_value()) << "invalid Float value must be rejected";
 }
 
-// ── check_field_type: Int path ────────────────────────────────────────────────
+// ── check_value: Int arm ─────────────────────────────────────────────────────
 
 TEST(ValidatorTypeCheck, IntFieldValidPositiveAccepted) {
     table_view_builder tb;
@@ -206,7 +206,7 @@ TEST(ValidatorTypeCheck, IntFieldWidthOverflowPassesValidatorEnforcedDownstream)
         << "validator is width-agnostic; overflow is the convertor's job, not the validator's";
 }
 
-// ── check_field_type: Char path ───────────────────────────────────────────────
+// ── check_value: Char arm ────────────────────────────────────────────────────
 
 TEST(ValidatorTypeCheck, CharFieldSingleByteAccepted) {
     table_view_builder tb;
@@ -537,7 +537,7 @@ TEST(ValidatorTypeCheck, CharFieldEmptyValueRejected) {
 }
 
 // ── Round-2: field-error return — validate_field Int bad value ────────────────
-// Exercises the check_field_type Int path's format error through validate_field.
+// Exercises check_value's Int arm's format error through validate_field.
 // 108 D5 (B106) supersedes that path's wire_field_value_out_of_range.
 
 TEST(ValidatorTypeCheck, ValidateFieldIntNonDigitReturnsSpecificError) {
@@ -608,7 +608,7 @@ TEST(ValidatorTypeCheck, ValidateRequiredFieldMissingReturnsError) {
 }
 
 // ── Round-2: validator trap_throw fence — direct fence test ──────────────────
-// The trap_throw fence in check_field_type (~193-194) is only reachable when
+// The trap_throw fence in check_float is only reachable when
 // the FIXPP_DECIMAL_T trait's from_chars throws. With the default pod_decimal
 // trait (which is noexcept), the lambda body is implicitly noexcept and the
 // fence is structurally dead code. We verify the fence mechanism itself works

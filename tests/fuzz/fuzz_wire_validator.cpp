@@ -83,7 +83,7 @@
 // Test-only frame factory (friend of frame_view).
 #include "support/frame_view_factory.hpp"
 // Richer FIX 4.2 validation dictionary (Logon/Heartbeat/NewOrderSingle,
-// typed fields incl. INT + FLOAT — exercises all check_field_type arms).
+// typed fields incl. INT + FLOAT — exercises all check_value format arms).
 #include "support/validation_test_dictionary.hpp"
 // 092: the dictionary-only pair fixture and the skip counter.
 #include "fuzz_092_support.hpp"
