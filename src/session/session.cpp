@@ -5538,20 +5538,21 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 last_inbound_steady_ = effective_clock_->steady_now();
             }
 
-            // 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end"; contract C-4.3):
-            // while the identity Logout's wait is armed, the peer's Logout ends it, whatever its
-            // MsgSeqNum, ahead of every check below: its identity decides whether it is processed.
-            // The flag is read only with the wait armed after Active (a later write resets it).
+            // 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end"; contract
+            // C-4.3): while the identity Logout's wait is armed, the peer's Logout ends it,
+            // whatever its MsgSeqNum, ahead of every check below: its identity decides whether it
+            // is processed. The flag is read only with the wait armed after Active (a later write
+            // resets it).
             if (ending_wait_.phase == ending_wait_state::phase_t::armed && ending_wait_.identity &&
                 ending_wait_.from_active() && hdr.msg_type == "5") {
                 slow.k = inbound_slow_t::kind::identity_wait_end;
                 break;
             }
 
-            // 108 (B106, #738) D7 supersedes T056's guard-precedence ordering (data-model E-1 step 4):
-            // BeginString(8) is checked first, ahead of the validate gate and the empty value, as
-            // QuickFIX C++'s Session::verify does. In Active a mismatch goes to the identity sub-arm
-            // (FR-010); in LogonReceived it keeps the silent ending (contract C-4.4).
+            // 108 (B106, #738) D7 supersedes T056's guard-precedence ordering (data-model E-1 step
+            // 4): BeginString(8) is checked first, ahead of the validate gate and the empty value,
+            // as QuickFIX C++'s Session::verify does. In Active a mismatch goes to the identity
+            // sub-arm (FR-010); in LogonReceived it keeps the silent ending (contract C-4.4).
             if (hdr.begin_string != cfg_.begin_string) {
                 if (fsm_state_ == fsm_state::Active) {
                     slow.k = inbound_slow_t::kind::identity_refused;
@@ -6196,8 +6197,8 @@ Session::test_req_id_class Session::classify_test_req_id_(
 
 // validate_inbound_ did not pass: a late parse failure, or a Reject.
 // 108 (B65) FR-025 (data-model E-15; contract C-3.7; spec D-15): the refusal of steps 5a (row 3's
-// refuse_active_frame_ among them), 5b and 5c writes no Reject once fixpp's own Logout is on the wire
-// or about to be. Its other effects stand, unlike the identity arm's absorb: the resend gap
+// refuse_active_frame_ among them), 5b and 5c writes no Reject once fixpp's own Logout is on the
+// wire or about to be. Its other effects stand, unlike the identity arm's absorb: the resend gap
 // deadline's ending, then the frame's number consumed.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_validate_failed_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, InboundValidation v) noexcept {
@@ -6240,10 +6241,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
 }
 
 // The SendingTime(52) guard fired: Reject(reason=10, refTag=52) → Logout → Disconnect.
-// 108 (B65) FR-025 and spec D-23 (data-model E-15; contract C-3.7): once fixpp's own Logout is on the
-// wire or about to be, or the session has recorded Disconnected, the frame's number is consumed, and
-// neither its Reject nor its ending follows. D-23 supersedes the ending made here during
-// close()'s phase 1, where send_ending_logout_ (which tests ending_in_progress_()) recorded
+// 108 (B65) FR-025 and spec D-23 (data-model E-15; contract C-3.7): once fixpp's own Logout is on
+// the wire or about to be, or the session has recorded Disconnected, the frame's number is
+// consumed, and neither its Reject nor its ending follows. D-23 supersedes the ending made here
+// during close()'s phase 1, where send_ending_logout_ (which tests ending_in_progress_()) recorded
 // Disconnected at the frame.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sending_time_reject_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept {
@@ -6323,11 +6324,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sequen
             // 019's "the session still applies the SequenceReset": the arm returns after the
             // Reject and the deadline below, so the reset is not applied; the Reject carries the
             // veto's mapped reason (108 D2).
-            // 108 FR-025 (data-model E-15; contract C-3.7): no Reject once fixpp's own Logout is on the
-            // wire or about to be; the deadline still runs. One read is both the entry's and the
-            // leaf's: nothing yields the strand from the frame's entry in Active to the Reject's
-            // number, so disconnected_recorded_() is not read. A suspension added before the leaf's
-            // call brings that read back.
+            // 108 FR-025 (data-model E-15; contract C-3.7): no Reject once fixpp's own Logout is on
+            // the wire or about to be; the deadline still runs. One read is both the entry's and
+            // the leaf's: nothing yields the strand from the frame's entry in Active to the
+            // Reject's number, so disconnected_recorded_() is not read. A suspension added before
+            // the leaf's call brings that read back.
             if (!own_logout_on_the_wire_()) {
                 const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
                 const int rj_reason =
@@ -8153,8 +8154,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
     co_return fixpp::core::expected_t<void>{};
 }
 
-// 108 (B106, #738) D8 (data-model E-6; contract C-4.1 to C-4.3): the claim, the advance, Reject 9 for
-// a CompID, the Logout and its wait. The frame is never processed: no fromAdmin, no fromApp, no reset.
+// 108 (B106, #738) D8 (data-model E-6; contract C-4.1 to C-4.3): the claim, the advance, Reject 9
+// for a CompID, the Logout and its wait. The frame is never processed: no fromAdmin, no fromApp, no
+// reset.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identity_refused_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -8235,10 +8237,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
             co_return rj;
         }
     }
-    // Step 3: the Logout's Text names the received value and, for the BeginString, the expected one.
-    // It is composed in this frame, which outlives the Logout's await, into a buffer the size of the
-    // Logout leaf's: a Text cut at that size cannot be built into a Logout either, so the leaf
-    // writes nothing and the session ends Disconnected (contract C-4.3's last sentence).
+    // Step 3: the Logout's Text names the received value and, for the BeginString, the expected
+    // one. It is composed in this frame, which outlives the Logout's await, into a buffer the size
+    // of the Logout leaf's: a Text cut at that size cannot be built into a Logout either, so the
+    // leaf writes nothing and the session ends Disconnected (contract C-4.3's last sentence).
     std::array<char, 256> text_buf{};
     std::size_t n = 0;
     auto const put = [&text_buf, &n](std::string_view s) noexcept { append_cut(text_buf, n, s); };
@@ -8276,8 +8278,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
     co_return r;
 }
 
-// 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end", E-14; contract C-4.3): see
-// session.hpp. The correct-identity branch repeats on_inbound_logout_sent_'s 35=5 branch, with
+// 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end", E-14; contract C-4.3):
+// see session.hpp. The correct-identity branch repeats on_inbound_logout_sent_'s 35=5 branch, with
 // resolve_ending_wait_ in place of its end of phase 1's wait and Disconnected recorded unless
 // already, as on_inbound_ending_response_ records it. NextNumIn is not advanced, and no SendingTime
 // or OrigSendingTime(122) check is made.

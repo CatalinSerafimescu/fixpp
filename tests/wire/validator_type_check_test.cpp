@@ -548,8 +548,7 @@ TEST(ValidatorTypeCheck, ValidateFieldIntNonDigitReturnsSpecificError) {
     auto val = bv("abc");  // non-digit
     auto rc = v.validate_field(34, std::span<const std::byte>{val.data(), val.size()});
     ASSERT_FALSE(rc.has_value()) << "validate_field must reject non-digit Int";
-    EXPECT_EQ(rc.error(), error::wire_invalid_field_format)
-        << "expected wire_invalid_field_format";
+    EXPECT_EQ(rc.error(), error::wire_invalid_field_format) << "expected wire_invalid_field_format";
 }
 
 // ── validate() — a tag outside the message ──────────────────────────────────

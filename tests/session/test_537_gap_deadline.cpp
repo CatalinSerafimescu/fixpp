@@ -555,7 +555,8 @@ TEST(GapDeadlineGuards, G1_WrongCompIdAfterTheBound_Reject9ThenIdentityLogout) {
     ASSERT_EQ(s.sent.size(), mark + 2U)
         << "the CompID guard writes a Reject and a Logout; the session wrote " << s.written(mark);
     EXPECT_EQ(field(s.sent[mark], 35), "3");
-    EXPECT_EQ(field(s.sent[mark], 45), std::to_string(seq)) << "RefSeqNum(45) of the guard's Reject";
+    EXPECT_EQ(field(s.sent[mark], 45), std::to_string(seq))
+        << "RefSeqNum(45) of the guard's Reject";
     EXPECT_EQ(field(s.sent[mark], 371), "49") << "RefTagID(371) of the guard's Reject";
     EXPECT_EQ(field(s.sent[mark], 373), "9") << "SessionRejectReason(373) of the guard's Reject";
     EXPECT_EQ(field(s.sent[mark + 1], 35), "5");

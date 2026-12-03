@@ -1048,7 +1048,8 @@ TEST(CapiC7Witness, Row5_AnInitiatorWhoseLogonReplyWasRefusedIsClosedAtTheRefusa
 // connection at the wait's bound. The C ABI sets no logout_disconnect_timeout_ms, so the bound is
 // SessionConfig's default and every wait below is derived from it.
 TEST(Capi108, InRangeBeginStringMismatch_IdentityLogoutWhileEstablished) {
-    std::chrono::milliseconds const bound{fixpp::session::SessionConfig{}.logout_disconnect_timeout_ms};
+    std::chrono::milliseconds const bound{
+        fixpp::session::SessionConfig{}.logout_disconnect_timeout_ms};
     RawAcceptor peer;
     CInitiator c{peer.port(), kHeartBtIntSeconds};
     ASSERT_TRUE(establish(c, peer, kHeartBtIntSeconds)) << "setup";

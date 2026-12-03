@@ -392,8 +392,7 @@ TEST_P(ConnectionClose105, PumpSilentEnding_TooLowLogoutDoesNotFit_PeerSeesEofAt
 TEST_P(ConnectionClose105, PumpSilentEnding_NoApplication_PeerSeesEofAtOnce) {
     Cell c{/*with_application=*/false};
     auto const r = run_silent(
-        c, c.cfg(GetParam()), nullptr, [](Cell& x) { return x.rig.heartbeat(0); },
-        "NoApplication");
+        c, c.cfg(GetParam()), nullptr, [](Cell& x) { return x.rig.heartbeat(0); }, "NoApplication");
     expect_silent_eof(r, "NoApplication");
 }
 
@@ -960,7 +959,8 @@ TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
             c.rig.ioc,
             [run, engine = c.rig.engine.get(), id = c.rig.id]() -> asio::awaitable<void> {
                 run->body_inside_hook = run->in_hook;
-                run->published_at_body = fixpp::session::engine_test_access::live_transport_published(*engine, id);
+                run->published_at_body =
+                    fixpp::session::engine_test_access::live_transport_published(*engine, id);
                 co_await engine->stop();
                 run->returned = true;
             },

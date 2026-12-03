@@ -105,8 +105,8 @@ std::string begin_string_of(std::string const& file) {
 }
 
 std::vector<std::byte> frame108(std::string const& begin_string, std::string const& body) {
-    std::string const pre = "8=" + begin_string + "\x01" + "9=" + std::to_string(body.size()) +
-                            "\x01" + body;
+    std::string const pre =
+        "8=" + begin_string + "\x01" + "9=" + std::to_string(body.size()) + "\x01" + body;
     unsigned sum = 0;
     for (unsigned char const c : pre) sum += c;
     std::string chk = std::to_string(sum % 256U);
@@ -220,11 +220,27 @@ std::set<std::string> stock_datatypes() {
     return out;
 }
 
-const std::string kHb44 = "35=0\x01" "34=2\x01" "49=A\x01" "52=20240101-00:00:00\x01" "56=B\x01";
-const std::string kNos50Head = "35=D\x01" "1128=9\x01" "34=2\x01" "49=A\x01"
-                               "52=20240101-00:00:00\x01" "56=B\x01";
-const std::string kNos50Body = "11=C\x01" "21=1\x01" "55=X\x01" "54=1\x01"
-                               "60=20240101-00:00:00\x01" "40=1\x01" "38=1\x01";
+const std::string kHb44 =
+    "35=0\x01"
+    "34=2\x01"
+    "49=A\x01"
+    "52=20240101-00:00:00\x01"
+    "56=B\x01";
+const std::string kNos50Head =
+    "35=D\x01"
+    "1128=9\x01"
+    "34=2\x01"
+    "49=A\x01"
+    "52=20240101-00:00:00\x01"
+    "56=B\x01";
+const std::string kNos50Body =
+    "11=C\x01"
+    "21=1\x01"
+    "55=X\x01"
+    "54=1\x01"
+    "60=20240101-00:00:00\x01"
+    "40=1\x01"
+    "38=1\x01";
 
 }  // namespace
 
@@ -245,8 +261,9 @@ TEST(ValueChecks108, EmptyValue_EveryType_Reason4) {
         }
         SCOPED_TRACE(type + ": " + p->file + " 35=" + p->msg_type + " tag " +
                      std::to_string(p->tag));
-        auto const got = validate108(stock_table(p->file), begin_string_of(p->file),
-                                     "35=" + p->msg_type + "\x01" + std::to_string(p->tag) + "=\x01");
+        auto const got =
+            validate108(stock_table(p->file), begin_string_of(p->file),
+                        "35=" + p->msg_type + "\x01" + std::to_string(p->tag) + "=\x01");
         EXPECT_EQ(got.reason, 4) << got;
         EXPECT_EQ(got.ref_tag, p->tag) << got;
     }
@@ -266,10 +283,10 @@ TEST(ValueChecks108, BadFormat_Reason6) {
         const char* type;
         const char* value;
     };
-    const Row rows[] = {{"INT", "1A"},        {"SEQNUM", "1A"},      {"NUMINGROUP", "1A"},
-                        {"LENGTH", "1A"},     {"DAYOFMONTH", "1A"},  {"CHAR", "AB"},
-                        {"FLOAT", "1.A"},     {"PRICE", "1.A"},      {"QTY", "1.A"},
-                        {"AMT", "1.A"},       {"PRICEOFFSET", "1.A"}, {"PERCENTAGE", "1.A"},
+    const Row rows[] = {{"INT", "1A"},    {"SEQNUM", "1A"},       {"NUMINGROUP", "1A"},
+                        {"LENGTH", "1A"}, {"DAYOFMONTH", "1A"},   {"CHAR", "AB"},
+                        {"FLOAT", "1.A"}, {"PRICE", "1.A"},       {"QTY", "1.A"},
+                        {"AMT", "1.A"},   {"PRICEOFFSET", "1.A"}, {"PERCENTAGE", "1.A"},
                         {"BOOLEAN", "X"}};
     for (Row const& row : rows) {
         auto const p = place(row.type);
@@ -277,12 +294,11 @@ TEST(ValueChecks108, BadFormat_Reason6) {
             ADD_FAILURE() << "no field of datatype " << row.type << " is admitted by a MsgType";
             continue;
         }
-        SCOPED_TRACE(std::string{row.type} + "=" + row.value + ": " + p->file + " 35=" +
-                     p->msg_type + " tag " + std::to_string(p->tag));
-        auto const got =
-            validate108(stock_table(p->file), begin_string_of(p->file),
-                        "35=" + p->msg_type + "\x01" + std::to_string(p->tag) + "=" + row.value +
-                            "\x01");
+        SCOPED_TRACE(std::string{row.type} + "=" + row.value + ": " + p->file +
+                     " 35=" + p->msg_type + " tag " + std::to_string(p->tag));
+        auto const got = validate108(
+            stock_table(p->file), begin_string_of(p->file),
+            "35=" + p->msg_type + "\x01" + std::to_string(p->tag) + "=" + row.value + "\x01");
         EXPECT_EQ(got.reason, 6) << got;
         EXPECT_EQ(got.ref_tag, p->tag) << got;
     }
@@ -300,9 +316,9 @@ TEST(ValueChecks108, Boolean43X_FormatBeforeEnum_Reason6) {
     }
     {
         SCOPED_TRACE("envelope: FIXT11 over FIX50SP2, NewOrderSingle");
-        auto const got = validate108(stock_table("FIX50SP2.xml"), "FIXT.1.1",
-                                     kNos50Head + "43=X\x01" + kNos50Body,
-                                     &stock_table("FIXT11.xml"));
+        auto const got =
+            validate108(stock_table("FIX50SP2.xml"), "FIXT.1.1",
+                        kNos50Head + "43=X\x01" + kNos50Body, &stock_table("FIXT11.xml"));
         EXPECT_EQ(got.reason, 6) << got;
         EXPECT_EQ(got.ref_tag, 43) << got;
     }
@@ -351,8 +367,12 @@ TEST(ValueChecks108, DecimalOverflow_Reason5) {
     auto const& tv = stock_table("FIX44.xml");
     ASSERT_TRUE(tv.field_valid_for("D", 38));
     auto const got = validate108(tv, "FIX.4.4",
-                                 "35=D\x01" "34=2\x01" "49=A\x01" "52=20240101-00:00:00\x01"
-                                 "56=B\x01" "38=99999999999999999999\x01");
+                                 "35=D\x01"
+                                 "34=2\x01"
+                                 "49=A\x01"
+                                 "52=20240101-00:00:00\x01"
+                                 "56=B\x01"
+                                 "38=99999999999999999999\x01");
     EXPECT_EQ(got.reason, 5) << got;
     EXPECT_EQ(got.ref_tag, 38) << got;
 }

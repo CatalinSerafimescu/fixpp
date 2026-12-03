@@ -13249,13 +13249,12 @@ enum class FedFrame {
     bool fed = false;
     const auto feed = [&] {
         fed = true;
-        fed_frame = peer_frame("D",
-                               what == FedFrame::msg_seq_num_zero
-                                   ? 0U
-                                   : static_cast<std::uint32_t>(next_in(sess)),
-                               "11=PEER-FED\x01"
-                               "54=1\x01"
-                               "55=AAPL\x01");
+        fed_frame = peer_frame(
+            "D",
+            what == FedFrame::msg_seq_num_zero ? 0U : static_cast<std::uint32_t>(next_in(sess)),
+            "11=PEER-FED\x01"
+            "54=1\x01"
+            "55=AAPL\x01");
         mark(kStepBeginsLine);
         asio::co_spawn(ex, sess.on_inbound_frame(std::span<const std::byte>{fed_frame}),
                        asio::detached);

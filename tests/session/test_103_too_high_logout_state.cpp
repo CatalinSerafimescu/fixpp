@@ -757,8 +757,8 @@ TEST_P(Lo2, Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s) {
     }
     hold_store_of(s, next_out(s));
     auto const mark = s.sent.size();
-    // No earlier than this can close()'s own grace expire: logout_disconnect_timeout_ms (kT) in real
-    // time, armed inside close().
+    // No earlier than this can close()'s own grace expire: logout_disconnect_timeout_ms (kT) in
+    // real time, armed inside close().
     auto const grace_ends = std::chrono::steady_clock::now() + std::chrono::milliseconds{kT};
     auto close_fut = spawn_close(s, close_mode::graceful);
     ASSERT_TRUE(s.pump_until([&] { return s.log->holding(); }))
@@ -790,8 +790,8 @@ TEST_P(Lo2, Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s) {
     if (f == Lo2Frame::sending_time_fatal) {
         (void)s.pump_until(
             [&] {
-                return rg::Scene::ready(feed_fut) && (s.state() == fsm_state::LogoutSent ||
-                                                      s.state() == fsm_state::Disconnected);
+                return rg::Scene::ready(feed_fut) &&
+                       (s.state() == fsm_state::LogoutSent || s.state() == fsm_state::Disconnected);
             },
             kAfterReleaseBudget);
         EXPECT_EQ(s.state(), fsm_state::LogoutSent) << "the refused frame ended the session";
@@ -803,7 +803,8 @@ TEST_P(Lo2, Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s) {
                                  std::chrono::duration_cast<std::chrono::milliseconds>(
                                      grace_ends - std::chrono::steady_clock::now())))
             << "close() did not return on the peer's Logout";
-        EXPECT_LT(std::chrono::steady_clock::now(), grace_ends) << "close()'s grace may have ended it";
+        EXPECT_LT(std::chrono::steady_clock::now(), grace_ends)
+            << "close()'s grace may have ended it";
     } else {
         // Phase 1's early exit: close() returns with no wait for a confirming Logout.
         EXPECT_TRUE(s.pump_until([&] { return rg::Scene::ready(close_fut); },

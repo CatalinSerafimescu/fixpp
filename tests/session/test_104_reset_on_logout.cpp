@@ -2921,10 +2921,10 @@ enum class reject_arm : std::uint8_t { sending_time, arm_d };
 // logout_disconnect_timeout_ms during the hold. RolOn holds the Reject's store, selected at
 // its toAdmin (nothing suspends from toAdmin to the store call); RolOff holds the frame's
 // consume persist.
-// 108 (B65) FR-025 (data-model E-15; contract C-3.7) supersedes the SendingTime arm's reach pin: with
-// Disconnected recorded during the persist the site writes no Reject, so RolOff SendingTime pins the
-// held persist and the Disconnected recorded in the hold, and that toAdmin saw no Reject. The site
-// then returns ahead of its step 3, so step 3's witness is
+// 108 (B65) FR-025 (data-model E-15; contract C-3.7) supersedes the SendingTime arm's reach pin:
+// with Disconnected recorded during the persist the site writes no Reject, so RolOff SendingTime
+// pins the held persist and the Disconnected recorded in the hold, and that toAdmin saw no Reject.
+// The site then returns ahead of its step 3, so step 3's witness is
 // InFlightSendingTimeEndingLogoutAcrossClose_OneDisconnected below; SendingTime has no RolOn here.
 void in_flight_sending_time_reject(session_role const role, reject_arm const arm, bool const rol) {
     SCOPED_TRACE(std::string{rg::role_name(role)} +
@@ -2988,11 +2988,11 @@ void in_flight_sending_time_reject(session_role const role, reject_arm const arm
     }
 }
 
-// R-5i's step 3 at the SendingTime site, re-targeted (108 FR-025, above): the too-high Logout's mark
-// pending as above, the stale frame at N draws its Reject and its ending's Logout, whose store call
-// is held, selected at its toAdmin. close(terminal) records Disconnected during the hold; after the
-// release the site's ending records none of its own. Under reset_on_logout the ending claimed the
-// mark, so its receipt's one reset follows and close() waits for it (B-104-2).
+// R-5i's step 3 at the SendingTime site, re-targeted (108 FR-025, above): the too-high Logout's
+// mark pending as above, the stale frame at N draws its Reject and its ending's Logout, whose store
+// call is held, selected at its toAdmin. close(terminal) records Disconnected during the hold;
+// after the release the site's ending records none of its own. Under reset_on_logout the ending
+// claimed the mark, so its receipt's one reset follows and close() waits for it (B-104-2).
 void in_flight_ending_logout_across_close(session_role const role, bool const rol) {
     SCOPED_TRACE(std::string{rg::role_name(role)} + (rol ? "/RolOn" : "/RolOff"));
     Rol104 r{Opts104{.role = role, .reset_on_logout = rol}};
@@ -3961,9 +3961,9 @@ std::string_view held_persist_arm_name(held_persist_arm const arm) {
 // persist is held. A ResendRequest with no BeginSeqNo(7) is persisted before its Reject's
 // assign_outbound (emit_session_reject_). 108 (B65) FR-025 and its data-model E-15 supersede that
 // step for a Heartbeat whose fromAdmin rejects: with Disconnected recorded during the persist the
-// veto site writes no Reject and the frame returns success. An in-sequence GapFill is persisted before
-// apply_inbound_sequence_reset, whose NewSeqNo above NextNumIn calls set_next_inbound and whose
-// NewSeqNo below it calls its Reject's assign_outbound.
+// veto site writes no Reject and the frame returns success. An in-sequence GapFill is persisted
+// before apply_inbound_sequence_reset, whose NewSeqNo above NextNumIn calls set_next_inbound and
+// whose NewSeqNo below it calls its Reject's assign_outbound.
 void close_during_held_persist(session_role const role, held_persist_arm const arm,
                                bool const close) {
     SCOPED_TRACE(std::string{rg::role_name(role)} + "/" + std::string{held_persist_arm_name(arm)} +
@@ -3978,7 +3978,7 @@ void close_during_held_persist(session_role const role, held_persist_arm const a
                                : arm == held_persist_arm::resend_request
                                    ? s.frame("2", n, "16=0\x01")
                                : arm == held_persist_arm::gap_fill_above ? s.gap_fill(n, n + 5)
-                                                                          : s.gap_fill(n, n);
+                                                                         : s.gap_fill(n, n);
     r.ctl.hold_next_persist = true;
     auto fut = s.feed_spawn(std::move(f));
     bool const held = s.pump_until([&] { return !r.ctl.hold_next_persist; }, kReachBudget);
@@ -4015,8 +4015,8 @@ void close_during_held_persist(session_role const role, held_persist_arm const a
         return;
     }
     EXPECT_TRUE(close_during_hold) << "close() did not return during the hold";
-    bool const refused = !result->has_value() &&
-                         result->error() == fixpp::core::error::session_already_closed;
+    bool const refused =
+        !result->has_value() && result->error() == fixpp::core::error::session_already_closed;
     bool const want_refused = arm != held_persist_arm::from_admin_reject;
     EXPECT_TRUE(want_refused ? refused : result->has_value())
         << "the frame's return: "
