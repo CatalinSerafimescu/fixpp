@@ -1856,7 +1856,7 @@ One build or ctest at a time throughout.
   and the touched labels re-run.
 - [ ] T209 clang-format on the touched files only (never `specs/`, never `include/fix/c_api/*.h`):
   `git diff --name-only --diff-filter=d origin/main...HEAD -- src include tests | grep -E '\.(cpp|hpp|h)$' | grep -vE '^include/fix/c_api/' | xargs clang-format --dry-run --Werror`.
-- [ ] T210 clang-tidy, cppcheck (the local 2.22 first on PATH) and IWYU on the touched `src/` and `include/` files (Article
+- [X] T210 clang-tidy, cppcheck (the local 2.22 first on PATH) and IWYU on the touched `src/` and `include/` files (Article
   IX §4). Each new finding against `$B` is fixed or dispositioned; a seeded control must be reported in every TU; a TU
   that cppcheck abandons is not clean.
 - [ ] T211 Targeted sanitizer lanes (quickstart §5; Article IX §2). First re-derive the binary set at the head with the
@@ -1885,7 +1885,7 @@ One build or ctest at a time throughout.
   with rc 0, every target built `-j5 -k 0`: this is also C-5's full `-k 0` build after the by-value types grew). Read the
   sandbox lock first. Record the count, every failure and its attribution, and the SHA for the PR body's
   `local build: green on linux-clang-debug @ <sha>` line.
-- [ ] T215 `linux-gcc-release` `-Werror` build of the library and the touched targets, `ninja -k 0`, no error and no warning;
+- [X] T215 `linux-gcc-release` `-Werror` build of the library and the touched targets, `ninja -k 0`, no error and no warning;
   then the targeted set on it.
 - [ ] T216 The WHOLE pytest suite, `python3 -m pytest bindings/python/tests`, with the debug tree's module rebuilt
   (§X.7: in-repository consumers re-run; the 1.21 version pins T144 moved). Record passed and skipped counts.
