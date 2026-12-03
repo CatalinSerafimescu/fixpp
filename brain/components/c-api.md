@@ -480,9 +480,11 @@ first at 1.20 and W2 at 1.21, and whichever merges second takes the next number 
   `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` where it answered `FIXPP_ERR_OK` under the root's caps.
 - **The writers move too, with no line of `src/capi` logic changed** (Gate B round 1, O-1; R-W2-57). `fixpp_msg_commit`'s
   grammar check and `fixpp_entry_set_data` ask `table_view::group_first_field_exact`, and D-665-1 gives its store a key per
-  occurrence. Over a custom dictionary that reaches a count tag under two parents, the occurrence that had no key
-  commits where it was refused, and its Data delimiter is refused at the setter where it was accepted (`B-665-1`). The
-  lesson: declare a store change for every reader of the store (note §0 recipe 9), not for the layer the issue named.
+  occurrence. Where `B-665-1`'s shared-tag condition holds (custom dictionaries only), a group at an occurrence whose
+  entry was missing commits where it was refused, and its Data delimiter is refused at the setter where it was accepted.
+  The lesson, in two halves: declare a store change for every reader of the store (note §0 recipe 9), not for the layer
+  the issue named; and state the condition from the keys whose content moved (recipe 10), not from the issue's shapes
+  (Gate B round 2, O-6; R-W2-59: a member two groups share moves an entry with every count tag declared once).
 - **Each declaration carries its own mark** (analyze D1): `dict.h`'s two loads, `session.h`'s validation clause,
   `message.h`'s CA-010 block, `fixpp_msg_commit` and `fixpp_entry_set_data`, not only `version.h`.
 - **What is not in the C-ABI entry:** the FIXT envelope route keeps every verdict step 2b covers (R-W2-16), and the

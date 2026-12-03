@@ -389,10 +389,20 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_get_msg_type(const fixpp_msg_t* msg,
  *     and the root's caps do not now answers row 2, FIXPP_ERR_WIRE_LIMIT_EXCEEDED,
  *     where it answered FIXPP_ERR_OK; one that exceeded the default caps within
  *     the root's now answers row 5 with its instances, where it answered row 2;
- *   - both, row 5 (custom dictionaries only): a count tag a declared message
- *     reaches under two parents, or at two paths with different definitions, is
- *     split at each occurrence's own definition, where
- *     instances read through one shared context entry could merge or mis-split.
+ *   - both, rows 1, 3 and 5, where the shared-tag condition (custom
+ *     dictionaries only) holds: one message declares a tag, a count tag or any
+ *     other, at more than one place: at its root (header, body or trailer) and
+ *     in a group, in two groups, or in two occurrences of one group. The table
+ *     before 1.20 gave that tag to one of the places, so a group's context
+ *     entry could be missing, lack members the message declares at another
+ *     place too, or hold another occurrence's members.
+ *     Row 5: a group is split at the definition of the occurrence it is read
+ *     at, where an instance ended at a member the entry lacked (at a nested
+ *     group's count tag, the nested getter answered row 1,
+ *     FIXPP_ERR_TAG_NOT_FOUND), or kept another occurrence's member. Row 3: a
+ *     count tag with no context entry in any message read as a group wherever
+ *     it was met; at a place that does not declare it as a group it is
+ *     FIXPP_ERR_TYPE_MISMATCH, where it was FIXPP_ERR_OK.
  * Migration from 1.19: no code change.
  */
 
@@ -719,13 +729,13 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_remove_tag(fixpp_msg_t* msg, uint16_t t
  *  group, which returned FIXPP_ERR_OK when its instance-count digits completed
  *  the pair, now returns FIXPP_ERR_WIRE_CONFORMANCE.
  *
- *  BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#665), custom dictionaries only:
- *  where a declared message reaches a count tag under two parents, or at two
- *  paths, the group-grammar check uses the delimiter of the occurrence the group
- *  is built at. A group built at an occurrence that had no context entry of its
- *  own returned FIXPP_ERR_TYPE_MISMATCH whatever its fields; it now returns
- *  FIXPP_ERR_OK when every instance opens with that occurrence's delimiter. A
- *  group built where the message does not declare it is still refused.
+ *  BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#665), where the shared-tag
+ *  condition (custom dictionaries only) of the CA-010 block's changes from 1.19
+ *  holds: a group with an instance, built at an occurrence whose context entry
+ *  was missing, returned FIXPP_ERR_TYPE_MISMATCH. It now passes the
+ *  group-grammar check at that group when every instance opens with the
+ *  occurrence's delimiter. A group with an instance, built where the message
+ *  does not declare it, is still refused.
  *
  *  Return codes:
  *    FIXPP_ERR_OK              -- success
@@ -802,12 +812,11 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_entry_set_string(fixpp_entry_t* entry, uint
  *  Data half); that refusal no longer fires, and the call reaches the later
  *  refusals of fixpp_msg_set_data's contract, e.g. FIXPP_ERR_WIRE_CONFORMANCE
  *  for len == 0.
- *  BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#665), custom dictionaries only:
- *  where a declared message reaches this group's count tag under two parents, or
- *  at two paths, and data_tag is the delimiter at the occurrence the group is
- *  built at, this call returns FIXPP_ERR_TYPE_MISMATCH. At an occurrence that had
- *  no context entry of its own it returned FIXPP_ERR_OK, and fixpp_msg_commit
- *  then refused the group.
+ *  BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#665), where the shared-tag
+ *  condition (custom dictionaries only) of the CA-010 block's changes from 1.19
+ *  holds: on the Data field that is the delimiter at an occurrence whose
+ *  context entry was missing, this call returns FIXPP_ERR_TYPE_MISMATCH, where
+ *  it returned FIXPP_ERR_OK and fixpp_msg_commit refused the group.
  *  FIXPP_ERR_INVALID_HANDLE, assessed-unreachable defence-in-depth
  *  ([const §IX.1], not BREAKING — msg-index-bounds.md), if the entry's
  *  resolved group or its resolved instance index is out of range.

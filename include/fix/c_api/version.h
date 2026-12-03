@@ -413,15 +413,25 @@
  *    caps admitted and the root's do not answers FIXPP_ERR_WIRE_LIMIT_EXCEEDED where it answered
  *    FIXPP_ERR_OK, and one that exceeded the default caps within the root's answers FIXPP_ERR_OK
  *    with its instances where it answered FIXPP_ERR_WIRE_LIMIT_EXCEEDED.
- *  - Both group getters, custom dictionaries only: a count tag a declared message reaches under
- *    two parents, or at two paths with different definitions, is split at each occurrence's own
- *    definition, where instances read through one shared context entry could merge or mis-split.
- *  - The writers, custom dictionaries only, with such a count tag: fixpp_msg_commit checks the
- *    group against the delimiter of the occurrence it is built at, so one at an occurrence with
- *    no context entry of its own, which returned FIXPP_ERR_TYPE_MISMATCH whatever its fields,
- *    returns FIXPP_ERR_OK when every instance opens with that delimiter; and
- *    fixpp_entry_set_data on the Data field that is the delimiter there returns
- *    FIXPP_ERR_TYPE_MISMATCH, where it returned FIXPP_ERR_OK and the commit refused the group.
+ *  - The shared-tag condition (custom dictionaries only): one message declares a tag, a count tag
+ *    or any other, at more than one place: at its root (header, body or trailer) and in a group,
+ *    in two groups, or in two occurrences of one group. The table before 1.20 gave that tag to one
+ *    of the places, so a group's context entry could be missing, lack members the message declares
+ *    at another place too, or hold another occurrence's members. Where it holds:
+ *    - both group getters split a group at the definition of the occurrence it is read at, where
+ *      an instance ended at a member the entry lacked (at a nested group's count tag, the nested
+ *      getter answered FIXPP_ERR_TAG_NOT_FOUND), or kept another occurrence's member;
+ *    - a count tag with no context entry in any message read as a group wherever it was met; at a
+ *      place that does not declare it as a group both getters answer FIXPP_ERR_TYPE_MISMATCH,
+ *      where they answered FIXPP_ERR_OK;
+ *    - fixpp_msg_commit of a group with an instance, built at an occurrence whose entry was
+ *      missing, returned FIXPP_ERR_TYPE_MISMATCH; it now passes the group-grammar check at that
+ *      group when every instance opens with the occurrence's delimiter;
+ *    - fixpp_entry_set_data on the Data field that is the delimiter at such an occurrence returns
+ *      FIXPP_ERR_TYPE_MISMATCH, where it returned FIXPP_ERR_OK and the commit refused the group;
+ *    - a validating session validates each group at its own definition: a frame it Rejected
+ *      because an instance ended at a member the entry lacked is delivered, and one whose count
+ *      was met only because the entry held another occurrence's member is Rejected.
  *  Migration: no code change. A custom dictionary the loads now refuse is corrected: one
  *  definition per count tag per key, and a nested group's delimiter distinct from every
  *  enclosing group's. */

@@ -520,7 +520,7 @@ shipped fixtures pass a null delimiter callback with a membership callback and w
 **Not fixed: custom dictionaries that define one count tag differently at one key** (`L-100-1`,
 fixpp#665; the validator's bare fallback is fixpp#666). The census scripts of research D2's recipe
 re-derive that shipped dictionaries reach none of them. *(W2's disposition: `L-100-1` is closed. A
-count tag under two parents or at two paths reads per occurrence (D-665-1, `B-665-1`); the same-key
+group reads at its own occurrence's definition (D-665-1; `B-665-1`'s shared-tag condition); the same-key
 shapes are refused at load (D-665-2, `B-665-2`); the validator asks the same resolver, keeping the
 bare fallback only in the base-verdict walks of the note's §5.4 steps 1b and 2b (D-666-1, D-666-2,
 `B-666-1`). The note's §A census re-derives that shipped dictionaries load unchanged.)*
