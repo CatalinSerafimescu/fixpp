@@ -1702,9 +1702,9 @@ nothing.
 - [X] T181 `src/session/session.cpp`: M-28, FR-004's test moved behind the sequence checks. RED: the non-validating instances
   of `Refusal108Precedence.Precedence_EmptyValue` at the sequence leaves (E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a,
   E9m, E9n, E9b, K1, K1m, K1n, K2, K2n).
-- [ ] T182 `include/fixpp/wire/validator.hpp`: M-29, the has-value test skipped for String, Boolean and Data fields. RED: the
-  validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row, and the String-like instances of
-  `ValueChecks108.EmptyValue_EveryType_Reason4`.
+- [X] T182 `include/fixpp/wire/validator.hpp`: M-29, the has-value test skipped for String, Boolean and Data fields. RED: the
+  validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row except its `Overflow` pin (S-R85 (1)), and
+  the String-like instances of `ValueChecks108.EmptyValue_EveryType_Reason4`.
 - [X] T183 `src/session/session.cpp`: M-30, Guard (3)'s 35=3 exemption restored. RED: every row of
   `Refusal108Stale52.Precedence_InboundRejectStale52` except its `Overflow` pin (S-R79 (1)) and
   `Refusal108.InboundReject_SendingTimeChecked`.
@@ -1796,7 +1796,7 @@ nothing.
   Logout and its wait's bound: the `Tc2i_*`, `Tc2k_*`, `IdentityWait_*`, `*_ReplyNoWait_*` and
   `Precedence_OwnLogoutOnWire` (b1) cells), delete the mechanism under test in `$M` and assert RED; each bounded wait's
   budget is derived from `logout_disconnect_timeout_ms`, not chosen. Record per cell.
-- [ ] T204 Close the mutant table: every M-n and arm with its RED cells, or a vacuous result reported to the
+- [X] T204 Close the mutant table: every M-n and arm with its RED cells, or a vacuous result reported to the
   orchestrator. SC-001's per-row revert reading is this table: for every class-table IN row (row 30 aside, SC-008) and
   every C-9a pair whose answer moves, at least one mutant's RED set holds one of that row's witness cells (contract C-9,
   C-9a). A row with none goes to the orchestrator.

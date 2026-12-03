@@ -231,8 +231,8 @@ named; `session.cpp` unless said). S-R75 fixes `Hm` after these edits.
   sequence leaves (E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a, E9m, E9n, E9b, K1, K1m, K1n, K2, K2n; its
 non-validating instances).
 - **M-29** the validator's has-value test skipped for String, Boolean and Data fields (today's acceptance) → the
-  validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row, and the String-like instances of
-  `ValueChecks108.EmptyValue_EveryType_Reason4`.
+  validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row except its `Overflow` pin (S-R85 (1)), and
+  the String-like instances of `ValueChecks108.EmptyValue_EveryType_Reason4`.
 - **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108Stale52.Precedence_InboundRejectStale52`,
   except its `Overflow` pin (S-R79 (1)), and `Refusal108.InboundReject_SendingTimeChecked`.
 - **M-31** E-1 step 15's return removed (a 35=3 falls through to `fromApp`) → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
