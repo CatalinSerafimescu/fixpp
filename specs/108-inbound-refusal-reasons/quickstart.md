@@ -171,10 +171,13 @@ named; `session.cpp` unless said). S-R75 fixes `Hm` after these edits.
 - **M-4** two arms: drop the scan's empty test → `Refusal108.Tc14d_NonValidating`,
   `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`;
   `first_empty_tag` set at every empty field (the last one wins) → `Refusal108.Row4b_FirstEmptyInWireOrder`.
-- **M-5** has-value after membership → `ValueChecks108.OrderPerField_FirstFaultDecides` and
-  `ValueChecks108.UndefinedEmpty_Reason4`.
+- **M-5** two arms (S-R78 (4)): has-value alone after membership → `ValueChecks108.UndefinedEmpty_Reason4`; the whole value
+  check after membership (101 D2's order; M-5/2) → `ValueChecks108.OrderPerField_FirstFaultDecides` and
+  `ValueChecks108.UndefinedEmpty_Reason4`. The first cell sends no empty value, so the first arm does not reach it.
 - **M-6** enumeration before format → `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
-- **M-7** shape: always write 373 → `Refusal108.RejectShape_ByBeginString` and `Refusal108.FixppPair_NoRejectOfOwnReject`.
+- **M-7** shape: always write 373 → `Refusal108.RejectShape_ByBeginString` and `Refusal108.FixppPair_NoRejectOfOwnReject`, on the
+  versions whose table lacks 373 or the reason (FIX.4.0 to FIX.4.3); FIX.4.4's and FIXT11's declare both, so those instances
+  do not move (S-R78 (4)).
 - **M-8** BeginString back behind the validate gate → `Refusal108OrderBeginString.Order_BeginStringBeforeValidation`.
 - **M-9** CompID back ahead of SendingTime → `Refusal108OrderSendingTime.Order_SendingTimeBeforeCompId`.
 - **M-10** no unconditional advance on BeginString (step 1 as `consume_rejected_seqnum_` of the frame's 34) →
