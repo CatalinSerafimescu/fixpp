@@ -513,6 +513,10 @@ The design record is `.specify/665-736-group-context.md`. Decisions, each with w
   `wire_unexpected_tag` naming it (R-W2-1). Rejected: walking a tag the context misses with the bare
   definition (the defect #666 names, R-W2-1 (b)); the session dictionary as the authority for FIXT
   header groups (filed as fixpp#750, R-W2-16 (a)).
+- **One shape where the two still differ, on purpose (R-W2-57).** A hand-built table that registers a group's members and
+  no first field (`B-384-2`) is walked by the validator as a plain count field, the pre-W2 verdict, while the read splits
+  on the wire's own first member. Rejected: giving the validator that wire tag too, which adds count refusals such a table
+  never had. No loaded dictionary is in the state.
 - **D-667-1, a nested sub-table is built under the root's `Config`.** It tokenises its own slice, so
   it need not index a subset of the root's entries (fixpp#751 is the unconfirmed Data-split lead).
 - **D-668-1, a cached nested row is matched by its sub-table's stored context.** Rejected: `ctx` in

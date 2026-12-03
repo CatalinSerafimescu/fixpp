@@ -1,7 +1,7 @@
 # fixpp#665, #666, #667, #668, #685, #686, #736 — group context after 100: one definition per key, the validator's bare fallback, nested caps and cache keys, the first-seen survivor, the delimiter guard, and the shared empty view (lane W2 = B96)
 
 > **Status: Gate A converged (round 7, 2026-12-01: P1=0, P2=0, P3=1, applied); implemented (P0 to P7, P9 to P15);
-> PR pending.** P8, the merge of `origin/main`, is done before the PR if `origin/main` has moved. Rounds 6 and 7 are the scoped Codex reviews of v0.7 and of v0.8; "## Gate A" records both. The paragraphs
+> PR #768, Gate B round 1 applied (R-W2-57).** P8, the merge of `origin/main`, is done before the PR if `origin/main` has moved. Rounds 6 and 7 are the scoped Codex reviews of v0.7 and of v0.8; "## Gate A" records both. The paragraphs
 > below are each version's own status, kept as it was written.
 > **v0.8 — scoped review fixes (R-W2-22..24).** v0.8 (2026-12-01) applies the
 > scoped Codex review of the v0.7 delta (parent
@@ -2240,7 +2240,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..54, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a, P14b and P14b's report; R-W2-55, 2026-12-03, on P14c, the verify run and the completeness audit; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..54, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a, P14b and P14b's report; R-W2-55 to R-W2-57, 2026-12-03, on P14c, the verify run, the completeness audit, P15 and Gate B round 1; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -2299,6 +2299,8 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-53 — the two `clang-format` hunks in `tests/dictionary/test_100_registration_records.cpp` applied as one formatting-only commit; `dictionary_100_tests` rebuilt on clang-debug and run whole; the full `ctest` at a97791c6 stays the reading of record | P14b-F3 | that test file; the PR body names the commits after a97791c6 and what was re-run |
 | R-W2-54 — P14b accepted; the rename credit in `B-103-1`, `B-105-7` and `B-106-6` stays on `B-666-1`, which names `CapiVersion.CApiVersionIsExactly_1_20_0` as a witness; then MSVC on the touched targets | P14b report | `B-666-1`; P14c |
 | R-W2-55 — P14c accepted; #763 to #767 filed; the verify run; **P15 before the PR**: the stale FR-023 comments, the owed mutant arms, the generated headers at the head, the required-vector bytes, item 2's cells compared with the read, the `w2` label on five more dictionary entries, the records (G-3, G-5, G-7, G-13), and the static tools on the changed `src/` TUs with a seeded known positive each; no QuickFIX counterparty cell, disclosed in the PR body | the verify run; the completeness audit | P15; §5.5 item 2; §11.2; §12 item 2; `B-685-1`, `B-686-1`, `L-063-4`, `L-062-3`; `CA-011`, `D-011`, `W-014`; the verify record |
+| R-W2-56 — P15 accepted; `wire_dict_tests`, the one binary whose source changed after its lanes, is built and run whole on linux-gcc-release, ASan, UBSan and MSVC debug before the push; no TIMEOUT property on the concurrency entries | P15 report | the verify record; no note section |
+| R-W2-57 — Gate B round 1 on PR #768: O-1 (the C writers move with D-665-1 and nothing declares it) is a P2 that may not be waived (`[const §X.7]`); O-2 takes shape A (a registered definition with no delimiter: the count field only, the base's verdict); Codex 1 and Codex 2's Orchestra half waived; the overlay half of Codex 2, O-3, O-4 and O-5 fixed; step 2b's reach recipe re-run for Orchestra FIX Latest; the validator's bench rows re-timed in a quiet window, the ratified rows not on this path | Gate B round 1 | §0 (the writer row, recipe 9); §5.3; §5.4's table; §5.5 item 6b; §8 `B-665-1`, `B-665-3`; §10; §11.2; `B-215-1`, `B-666-1`; `CA-004`, `CA-009`, `CA-010`, `D-007` |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 
