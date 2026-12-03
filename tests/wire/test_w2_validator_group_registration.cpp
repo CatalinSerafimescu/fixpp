@@ -467,9 +467,9 @@ TEST(W2ValidatorGroupRegistration, Item6_DelimiterWithoutMembersConsumesTheCount
 
 // ── A registered definition with members and no delimiter (R-W2-57) ──────────────────────────────
 // The public builder reaches it by registering members and no first field (B-384-2), bare or by
-// context. With no delimiter there is no instance rule to check, so the validator consumes the count
-// field only. The read keeps the membership-validated wire delimiter and splits the instances: the
-// two differ in structure here, and agree that the frame is well formed.
+// context. With no delimiter there is no instance rule to check, so the validator consumes the
+// count field only. The read keeps the membership-validated wire delimiter and splits the
+// instances: the two differ in structure here, and agree that the frame is well formed.
 struct MemberOnly {
     char const* name;
     bool by_context;
@@ -544,8 +544,9 @@ TEST(W2ValidatorGroupRegistration, MembersWithoutADelimiter_Nested_CountFieldOnl
         ASSERT_EQ(def.delimiter, 0) << "shape: with no delimiter";
         ASSERT_FALSE(def.members.empty()) << "shape: and with members";
         auto const body = [](char const* count) {
-            return std::string{"35=D\x01"
-                               "600="} +
+            return std::string{
+                       "35=D\x01"
+                       "600="} +
                    count +
                    "\x01"
                    "610=x\x01" +
