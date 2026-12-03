@@ -258,6 +258,23 @@ std::unique_ptr<rg::Scene> version_scene(
     return s;
 }
 
+// `body` framed: 8 and 9 ahead of it, 10 after it.
+std::string seal(std::string_view begin_string, std::string const& body) {
+    std::string full = "8=" + std::string{begin_string} + "\x01" +
+                       "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    return full + "10=" + csbuf.data() + "\x01";
+}
+
+std::vector<std::byte> bytes_of(std::string const& frame) {
+    std::vector<std::byte> out(frame.size());
+    std::memcpy(out.data(), frame.data(), frame.size());
+    return out;
+}
+
 // A frame on `v`, from the peer unless `sender` and `target` say otherwise: 35, 34, 49, 52, 56 in
 // that order, then `extra`; stamped now.
 std::vector<std::byte> vframe(Version const& v, rg::Scene const& s, std::string_view msg_type,
@@ -269,35 +286,17 @@ std::vector<std::byte> vframe(Version const& v, rg::Scene const& s, std::string_
     body += "52=" + s.sending_time() + "\x01";
     body += "56=" + std::string{target} + "\x01";
     body += std::string{extra};
-    std::string full = "8=" + std::string{v.begin_string} + "\x01" +
-                       "9=" + std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    full += "10=" + std::string{csbuf.data()} + "\x01";
-    std::vector<std::byte> out(full.size());
-    std::memcpy(out.data(), full.data(), full.size());
-    return out;
+    return bytes_of(seal(v.begin_string, body));
 }
 
 // The same frame as vframe's from the peer, with TargetCompID(56) left out.
 std::vector<std::byte> vframe_no56(Version const& v, rg::Scene const& s, std::string_view msg_type,
                                    std::uint32_t seq) {
-    std::string body = "35=" + std::string{msg_type} + "";
-    body += "34=" + std::to_string(seq) + "";
-    body += "49=TW";
-    body += "52=" + s.sending_time() + "";
-    std::string full =
-        "8=" + std::string{v.begin_string} + "" + "9=" + std::to_string(body.size()) + "" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    full += "10=" + std::string{csbuf.data()} + "";
-    std::vector<std::byte> out(full.size());
-    std::memcpy(out.data(), full.data(), full.size());
-    return out;
+    std::string body = "35=" + std::string{msg_type} + "\x01";
+    body += "34=" + std::to_string(seq) + "\x01";
+    body += "49=TW\x01";
+    body += "52=" + s.sending_time() + "\x01";
+    return bytes_of(seal(v.begin_string, body));
 }
 
 // A PossDup frame on v from the peer: 35, 34, 43=Y, 49, then pre, then SendingTime(52) as given
@@ -315,16 +314,7 @@ std::vector<std::byte> pd_frame(Version const& v, std::string_view msg_type, seq
     body += "56=ISLD\x01";
     if (f122) body += "122=" + *f122 + "\x01";
     body += std::string{extra};
-    std::string full = "8=" + std::string{v.begin_string} + "\x01" +
-                       "9=" + std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    full += "10=" + std::string{csbuf.data()} + "\x01";
-    std::vector<std::byte> out(full.size());
-    std::memcpy(out.data(), full.data(), full.size());
-    return out;
+    return bytes_of(seal(v.begin_string, body));
 }
 
 // open(), then the peer's Logon at 1: Active, NextNumIn 2.
@@ -597,16 +587,7 @@ std::vector<std::byte> pair_frame(Version const& v, std::string_view type, seqnu
     body += "52=" + std::string{s52} + "\x01";
     if (with_56) body += "56=ISLD\x01";
     body += std::string{extra};
-    std::string full = "8=" + std::string{v.begin_string} + "\x01" +
-                       "9=" + std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    full += "10=" + std::string{csbuf.data()} + "\x01";
-    std::vector<std::byte> out(full.size());
-    std::memcpy(out.data(), full.data(), full.size());
-    return out;
+    return bytes_of(seal(v.begin_string, body));
 }
 
 // A MsgType the outbound ceiling has no room for: the Reject is sent without RefMsgType(372)
@@ -1287,16 +1268,7 @@ std::vector<std::byte> pframe(Version const& v, std::string_view msg_type, std::
     body += "52=" + sending_time + "\x01";
     if (target != "-") body += "56=" + std::string{target} + "\x01";
     body += std::string{extra};
-    std::string full = "8=" + std::string{v.begin_string} + "\x01" +
-                       "9=" + std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    full += "10=" + std::string{csbuf.data()} + "\x01";
-    std::vector<std::byte> out(full.size());
-    std::memcpy(out.data(), full.data(), full.size());
-    return out;
+    return bytes_of(seal(v.begin_string, body));
 }
 
 // The one frame written since mark is a Reject with these 45, 371, 372, 373 and 58.
@@ -4092,15 +4064,7 @@ struct GateScene {
 std::vector<std::byte> logout_without_56(rg::Scene const& s, std::uint32_t seq) {
     std::string body = "35=5\x01" "34=" + std::to_string(seq) + "\x01" "49=TW\x01" "52=" +
                        s.sending_time() + "\x01";
-    std::string full = "8=FIX.4.2\x01" "9=" + std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    full += "10=" + std::string{csbuf.data()} + "\x01";
-    std::vector<std::byte> out(full.size());
-    std::memcpy(out.data(), full.data(), full.size());
-    return out;
+    return bytes_of(seal("FIX.4.2", body));
 }
 
 // The identity Logout's wait armed on s: a Heartbeat at NextNumIn with 8=FIXT.1.1, or with 49=XX
@@ -4541,16 +4505,7 @@ std::vector<std::byte> absent_frame(std::string_view msg_type, std::string_view 
     body += "52=" + sending_time + "\x01";
     if (a == AbsentTag::sender) body += "56=ISLD\x01";
     body += std::string{extra};
-    std::string full = "8=" + std::string{prec_version().begin_string} + "\x01" +
-                       "9=" + std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    full += "10=" + std::string{csbuf.data()} + "\x01";
-    std::vector<std::byte> out(full.size());
-    std::memcpy(out.data(), full.data(), full.size());
-    return out;
+    return bytes_of(seal(prec_version().begin_string, body));
 }
 
 // A Scene on prec_version() for this phase's cells: validating or not, check_comp_id as given,
@@ -6421,15 +6376,7 @@ template <class Config = fixpp::session::SessionConfig>
         "\x01"
         "56=TW\x01" +
         tail;
-    std::string full = "8=" + std::string{begin_string} +
-                       "\x01"
-                       "9=" +
-                       std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    return full + "10=" + csbuf.data() + "\x01";
+    return seal(begin_string, body);
 }
 
 [[nodiscard]] std::string too_low_58(seqnum_t expected, seqnum_t received) {

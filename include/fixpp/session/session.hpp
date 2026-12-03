@@ -1382,10 +1382,7 @@ private:
     // SessionRejectReason 3): it is removed, so every caller names its 373. validate() returns a
     // wire_* error; the caller maps it via wire_error_to_session_reject_reason()
     // and passes the result here. ref_tag_id == 0 → 371 omitted.
-    // 092-garbled-frame-reject (research R-5): builds via build_reject_with_text and
-    // carries `text` as Text(58); an empty text (the default) omits 58, so the frame
-    // is byte-identical to build_reject's.
-    // [041 T010; data-model E-4; RC-C; 092 R-5]
+    // [041 T010; data-model E-4; RC-C]
     // arm: a Logon arm caller's expected state (093 plan OD-26), passed to
     // store_then_emit and to the Disconnected write after a failed emit.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> emit_session_reject_(

@@ -3784,12 +3784,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::refuse_too_low_logon_(
 
 // ── emit_session_reject_ (with reason + ref_tag_id) ──────────────────────────
 //
-// 041-validation-gate-wiring T010 — overload that threads the mapped
-// SessionRejectReason (373) and an optional offending RefTagID (371) through
-// to the Reject builder. 092-garbled-frame-reject (research R-5): it builds via
-// build_reject_with_text and carries `text` as Text(58); an empty text (the
-// default) omits 58, byte-identical to build_reject.
-//
 // validate() returns a wire_* error slot; the caller maps it via
 // wire_error_to_session_reject_reason() (T011) and passes the resulting reason
 // here. ref_tag_id == 0 → 371 omitted from the outbound Reject frame. As of
@@ -7303,48 +7297,44 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
     // fixpp#719), ruling R7 (claim-ok: a ruling id; P-3): for a Logout, then the event and the
     // reset under the knob (Step 2 below). 122 == 52 (INV-4: equality) and 122 < 52 → validated,
     // fall through. data-model INV-4; research D5.
-    {
-        if (*parse_122 > *parse_52) {
-            // Arm D — strict 122 > 52.
-            const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
-            if (auto c = co_await consume_rejected_seqnum_(rj_ref, hdr.msg_type); !c) {
-                co_return c;
-            }
-            const auto st52_d = effective_clock_ ? stamp_sending_time(*effective_clock_,
-                                                                      cfg_.sending_time_precision)
-                                                 : SendingTimeStamp{};
-            // Step 1: emit Reject(35=3, 371=122, 373=10).
-            {
-                FIXPP_INBOUND_SPLIT_AWAIT(
-                    r, tic,
-                    inbound_reject_leaf_(
-                        tic, rj_ref,
-                        122,  // RefTagID = 122 (OrigSendingTime — research D5)
-                        hdr.msg_type,
-                        10,  // SessionRejectReason = 10 (SendingTimeAccuracyProblem)
-                        st52_d.value));
-                if (!r) {
-                    co_return r;
-                }
-            }
-            // Step 2: the Logout, and Step 3 the ending: 105 (research D2 item 1), an R-2
-            // ending through send_ending_logout_, which arms no wait when this frame is the
-            // peer's Logout (T143c). 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id;
-            // P-3, row D4; data-model E-2, E-8) supersedes that ending for the peer's Logout: it
-            // takes the receipt sub-arm, which owns the receipt from its entry and writes the
-            // Logout (the reply kind, no wait, no Text), then the event, Disconnected and the
-            // reset under the knob, with no fromAdmin, since stage 1 refused the frame.
-            if (hdr.msg_type == "5") {
-                FIXPP_INBOUND_SPLIT_AWAIT(
-                    lo, tic,
-                    on_inbound_active_too_low_logout_(tic, frame, hdr, route, st52_d.value, {},
-                                                      /*from_admin=*/false));
-                co_return lo;
-            }
-            FIXPP_INBOUND_SPLIT_AWAIT(r, tic, send_ending_logout_(tic, hdr, st52_d.value, {}));
-            co_return r;
+    if (*parse_122 > *parse_52) {
+        // Arm D — strict 122 > 52.
+        const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
+        if (auto c = co_await consume_rejected_seqnum_(rj_ref, hdr.msg_type); !c) {
+            co_return c;
         }
-        // else: equal or 122 < 52 → validated, fall through.
+        const auto st52_d = effective_clock_
+                                ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                                : SendingTimeStamp{};
+        // Step 1: emit Reject(35=3, 371=122, 373=10).
+        {
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                r, tic,
+                inbound_reject_leaf_(tic, rj_ref,
+                                     122,  // RefTagID = 122 (OrigSendingTime — research D5)
+                                     hdr.msg_type,
+                                     10,  // SessionRejectReason = 10 (SendingTimeAccuracyProblem)
+                                     st52_d.value));
+            if (!r) {
+                co_return r;
+            }
+        }
+        // Step 2: the Logout, and Step 3 the ending: 105 (research D2 item 1), an R-2
+        // ending through send_ending_logout_, which arms no wait when this frame is the
+        // peer's Logout (T143c). 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id;
+        // P-3, row D4; data-model E-2, E-8) supersedes that ending for the peer's Logout: it
+        // takes the receipt sub-arm, which owns the receipt from its entry and writes the
+        // Logout (the reply kind, no wait, no Text), then the event, Disconnected and the
+        // reset under the knob, with no fromAdmin, since stage 1 refused the frame.
+        if (hdr.msg_type == "5") {
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                lo, tic,
+                on_inbound_active_too_low_logout_(tic, frame, hdr, route, st52_d.value, {},
+                                                  /*from_admin=*/false));
+            co_return lo;
+        }
+        FIXPP_INBOUND_SPLIT_AWAIT(r, tic, send_ending_logout_(tic, hdr, st52_d.value, {}));
+        co_return r;
     }
     co_return std::nullopt;
 }
