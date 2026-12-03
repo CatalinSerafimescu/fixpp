@@ -151,7 +151,8 @@ Logout (S-R26 and S-R31 narrow nothing else; S-R32).
 **Inputs**: the judging table — on a FIXT session the transport route's owner (`transport_route_`), else
 `inbound_tv_` (research F-14); when it does not define MsgType 3, today's shape is kept, whatever the BeginString (S-R47) — and the site's `ref_tag_id`, `ref_msg_type`, `reason` and `text`.
 **Output**: the fields handed to a session-internal encoder (proposed `detail::build_shaped_reject`, research D1)
-that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_text`: it writes 373 on every call (E-14).
+that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_text`: it writes 373 on every call (E-14);
+it is the same encoder with every field it was given (S-R76 (a)).
 
 | Field | Written when | Value |
 |---|---|---|
@@ -161,8 +162,9 @@ that takes explicit presence for 371, 372, 373 and 58. Not `build_reject_with_te
 | 373 | the table declares 373 on MsgType 3 and `enum_valid(373, reason)` | the reason |
 | 58 | where the table does not declare 371, or 373 was dropped by the enumeration: a site text, else the reason's literal (`session_reject_reason_text`: the `Values.h` literal of every reason C++'s `generateReject` gives one, S-R49), else "Other" for 99; elsewhere the site's text as today, none where the site has none (S-R48; follow-up F-10) | as C-1.2; "<text> (<tag>)" when 371 was dropped and a tag exists |
 
-**Where**: a private step of `Session` (proposed `shape_session_reject_`) called by `build_inbound_reject_` and by
-`apply_inbound_sequence_reset`'s build site; the composed Text lives in a bounded stack buffer of the caller's frame.
+**Where**: `Session::encode_session_reject_` (S-R76 (b)), the one caller of the file-local step `shape_session_reject` and of
+the encoder in `Session`, called by `build_inbound_reject_` and by `apply_inbound_sequence_reset`; the composed Text lives in
+a bounded stack buffer of its frame.
 
 ## E-3. `FrameHeader`'s new members (FR-004, FR-016, FR-017; D6, D11)
 
@@ -217,7 +219,7 @@ add `wire_field_value_empty → 4` and `wire_invalid_field_format → 6`; defaul
   `app_callback_threw` without throwing is answered as a throw (terminal close): the site tests the error value, as
   every `fromAdmin` site does today.
 - **Mapped** by `wire_error_to_session_reject_reason` at the site that writes the Reject.
-- **Carried** across 107's mark: `peer_logout_mark` gains `std::uint8_t veto_reason` (proposed; set with `vetoed`);
+- **Carried** across 107's mark: `peer_logout_mark`'s veto is `std::optional<std::uint8_t> veto`, the reason itself (S-R76 (e)), and so is `mark_claim`'s;
   the owed record's `reject` outcome gains the same next to `ref`. Every claim site passes it to
   `inbound_reject_best_effort_leaf_`, whose `reason` parameter has no default (D3).
 - **Layout**: private `Session` members change (recorded in B&L).
@@ -234,7 +236,7 @@ Sub-arm (proposed `on_inbound_active_identity_refused_`), inputs: the kind (`beg
 | 1 | NextNumIn + 1 at the expected number whatever 34 says, every MsgType (`check_inbound` of the expected number, `note_inbound_advance_`, persist); overflow → silent ending (0a's exit rule) | `consume_rejected_seqnum_` (at the expected number, never 35=4 or 35=A: S-R27); its overflow error → 0a's exit rule |
 | 1b | re-read `own_logout_on_the_wire_()` after the persist (the arm's own suspension): holding → stop, nothing written; with it, S-R56's read, whether the session has recorded Disconnected (a terminal `close()` begun meanwhile): holding → the same stop, the owed record dropped and the receipt released, nothing owed | same |
 | 2 | — | as the last statement before the Reject leaf's call, read the predicate (holding → stop); then Reject 9, 371 = 49 or 56, 372, Text "CompID problem" (E-2's shape); then re-read as 1b |
-| 3 | as the last statement before it, read the predicate and S-R56's read (holding → stop); then `send_ending_logout_` given 0a's claim and receipt (it does not re-claim) and the identity flag, Text "Incorrect BeginString: received &lt;x&gt;, expected &lt;y&gt;" | the same, Text "Incorrect &lt;field&gt;: received &lt;value&gt;" |
+| 3 | as the last statement before it, read the predicate and S-R56's read (holding → stop); then `send_ending_logout_` given 0a's claim as its `identity` argument (S-R76 (f): it does not re-claim, the arm holds the receipt, and the wait it arms carries the identity flag), Text "Incorrect BeginString: received &lt;x&gt;, expected &lt;y&gt;" | the same, Text "Incorrect &lt;field&gt;: received &lt;value&gt;" |
 | 4 | not 35=5: the R-2 Logout arms the wait (B-105-2) with `ending_wait_`'s identity flag set (a member of `ending_wait_state`: set where this Logout arms the wait, reset to false by every new ending write, `enter_ending_write_`, and read only while the wait is `armed` after Active, so it needs no clear when the wait leaves `armed`; S-R55 (6)), then the disconnect; 35=5: the reply Logout, no wait, the disconnect (S-R19). The owed outcome of step 0a rides with this Logout (107 R27/R28; spec D-16, S-R22) | same |
 
 The frame is never processed: no `fromAdmin`, no `fromApp`, no reset. "No Reject after the Logout owner is taken"
@@ -403,7 +405,7 @@ Reject and end nothing of their own; the resend gap deadline the validate gate's
 ending.
 
 **S-R56: no write after the session has recorded Disconnected.** Each site's reads after its own suspensions and its
-read before its leaf's call also test whether the session has recorded Disconnected (`disconnected_recorded_()`): a
+read before its leaf's call also test whether the session has recorded Disconnected (`disconnected_recorded_()`, read with the predicate through `writes_withheld_()`, S-R76 (g)): a
 terminal `close()` records it with no suspension after its commit of closing, so a site that resumes after one writes
 nothing and owes nothing (the owed record dropped, the receipt released). The leaves do not test it: they also serve
 writers outside 108 (B51's class) and 107's owed-claim Rejects, which `close(graceful)` and the reply Logout's writer

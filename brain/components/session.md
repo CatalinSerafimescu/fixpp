@@ -1110,7 +1110,7 @@ contract C-1 to C-9); the code is `Session::on_inbound_active_too_low_logout_` (
 ## Inbound refusal reasons: every Active refusal names FIX's reason, and the peer's Reject reaches the application (108)
 
 Source: `specs/108-inbound-refusal-reasons/` (spec's class table, research D1 to D19, data-model E-1 to E-16, contract C-1
-to C-9a); the code is `on_inbound_active_` (the order), `shape_session_reject` and `reject_judging_table_`,
+to C-9a); the code is `on_inbound_active_` (the order), `encode_session_reject_` and `reject_judging_table_`,
 `on_inbound_active_validate_failed_`, `on_inbound_active_identity_refused_`, `on_inbound_identity_wait_end_`,
 `on_inbound_active_poss_dup_`, `on_inbound_active_unsupported_`, `on_inbound_active_gap_fill_` and `note_inbound_reject`
 in `src/session/session.cpp`. Behaviour and the QuickFIX departures table: B&L `B-108-1` to `B-108-3`. Leads to verify

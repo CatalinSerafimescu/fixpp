@@ -7,7 +7,7 @@ Every enumeration below is a recipe; run it at the head, never trust a remembere
 ## 1. Censuses (before the first code change, again at the head)
 
 **C-1, the Reject call sites (SC-005, FR-006).**
-`git grep -nE 'emit_session_reject_\(|inbound_reject_leaf_\(|inbound_reject_best_effort_leaf_\(|build_reject(_with_text)?\(|build_inbound_reject_\(' -- src/session`
+`git grep -nE 'emit_session_reject_\(|inbound_reject_leaf_\(|inbound_reject_best_effort_leaf_\(|build_reject(_with_text)?\(|build_inbound_reject_\(|encode_session_reject_\(' -- src/session`
 Read each hit: it names its 373 (no default, no 3). Prove the census can see a positive: on the base it shows the
 two-argument `emit_session_reject_` calls and `inbound_reject_best_effort_leaf_`'s literal 3.
 
@@ -144,6 +144,27 @@ no row, or a row with no entry, fails the census.
 Each turns at least one named cell RED; a mutant whose reconfigure or build failed proves nothing. That is detected by
 the reconfigure's and the build's exit codes (each must be 0) and by the binary's freshness (built after the mutant's
 edit), checked before the run.
+
+**Edit points after S-R76** (by string; each matches once in the named function, or once in the file where no function is
+named; `session.cpp` unless said). S-R75 fixes `Hm` after these edits.
+
+| Mutant | String |
+|---|---|
+| M-7 | `declared.contains(373) &&` in `shape_session_reject` (the step, called by `encode_session_reject_` alone) |
+| M-9 | `if (!comp_ids_match_(hdr)) {` in `on_inbound_active_`, moved ahead of `if (hdr.msg_type != "5" && !inbound_sending_time_ok_(hdr)) {` |
+| M-13 | `return mark_claim{.moved = true, .veto = peer_logout_.veto};` in `session.hpp`: a set veto becomes 99 |
+| M-20 | `shape_session_reject(reject_judging_table_(), ref_tag_id,` in `encode_session_reject_`: `inbound_tv_.get()` |
+| M-25 | at each site of E-15: `bool const own_logout_at_entry = own_logout_on_the_wire_();` (stage 1's: `bool const own_logout_at_entry = !arm_c && own_logout_on_the_wire_();`) and `writes_withheld_()`; the Reset-mode veto's `if (!own_logout_on_the_wire_()) {` |
+| M-26 | `.with_reason = true,` in `admin_messages.cpp`'s `build_reject_with_text` is the field the shaping step decides |
+| M-33 | `if (ending_wait_.phase == ending_wait_state::phase_t::armed && ending_wait_.identity &&` in `on_inbound_active_` (arm 2: its `ending_wait_.identity` term) |
+| M-37 | `bool const identity_correct = hdr.begin_string == cfg_.begin_string && comp_ids_match_(hdr);` |
+| M-41a, M-41b, M-41c | `bool const own_logout_at_entry = own_logout_on_the_wire_();` (arm 1 also the read below it) and `if (own_logout_at_entry || writes_withheld_()) {` in `on_inbound_active_validate_failed_` |
+| M-42 | the same two in `on_inbound_active_sending_time_reject_`; its read after Reject 10's write is `if (writes_withheld_()) {` |
+| M-43a, M-43b, M-43c, M-45 | `bool const own_logout_at_entry = !arm_c && own_logout_on_the_wire_();` and `if (!arm_c && (own_logout_at_entry || writes_withheld_())) {` in `on_inbound_active_poss_dup_` |
+| M-44 | the two `if (writes_withheld_()) {` of `on_inbound_active_identity_refused_`: after the persist (steps 1b and 2), and before `send_ending_logout_` (step 3) |
+| M-52 | arm 1: `auto const claim = identity ? *identity : claim_peer_logout_none_();` in `send_ending_logout_`; arm 2: `receipt_owner.emplace(*this);` in `on_inbound_active_identity_refused_` |
+| M-56 | `writes_withheld_()` replaced by `own_logout_on_the_wire_()` at the arm's site, one site per arm |
+
 - **M-1** restore 35=3's exemption at the validate gate → `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin`.
 - **M-2** reinstate an implicit 3 in `inbound_reject_best_effort_leaf_` → `Refusal108.LogoutVeto_RejectCarriesReason`.
 - **M-3** map default back to 3 → `Refusal108.AdminVeto_UnmappedError_Reason99` and `ValueChecks108.ReasonMap_FormatIs6_Default99`.
