@@ -157,6 +157,7 @@ named; `session.cpp` unless said). S-R75 fixes `Hm` after these edits.
 | M-25 | at each site of E-15: `bool const own_logout_at_entry = own_logout_on_the_wire_();` (stage 1's: `bool const own_logout_at_entry = !arm_c && own_logout_on_the_wire_();`) and `writes_withheld_()`; the Reset-mode veto's `if (!own_logout_on_the_wire_()) {` |
 | M-26 | `.with_reason = true,` in `admin_messages.cpp`'s `build_reject_with_text` is the field the shaping step decides |
 | M-33 | `if (ending_wait_.phase == ending_wait_state::phase_t::armed && ending_wait_.identity &&` in `on_inbound_active_` (arm 2: its `ending_wait_.identity` term) |
+| M-36 | arm 1: `if (!identity_correct) {`; arm 2: `bool resets = frame_class.valid_seq;`, both in `on_inbound_identity_wait_end_` |
 | M-37 | `bool const identity_correct = hdr.begin_string == cfg_.begin_string && comp_ids_match_(hdr);` |
 | M-41a, M-41b, M-41c | `bool const own_logout_at_entry = own_logout_on_the_wire_();` (arm 1 also the read below it) and `if (own_logout_at_entry || writes_withheld_()) {` in `on_inbound_active_validate_failed_` |
 | M-42 | the same two in `on_inbound_active_sending_time_reject_`; its read after Reject 10's write is `if (writes_withheld_()) {` |
@@ -237,23 +238,26 @@ non-validating instances).
 - **M-31** E-1 step 15's return removed (a 35=3 falls through to `fromApp`) → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
   (its `fromApp` count). Not the vetoed cell (S-R79 (5)): a veto leaves the step for `on_inbound_active_from_admin_failed_`
   ahead of that return.
-- **M-32** Codex round 2's counter-proposal: a re-read of `own_logout_on_the_wire_()` after the leaf's
-  `assign_outbound` that drops the frame → `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (the Reject is
-  missing, or the Logout's store fails its order check).
+- **M-32** Codex round 2's counter-proposal: a re-read of `own_logout_on_the_wire_()` after the Reject's number is
+  assigned that drops the frame, cut after its store call in `store_then_emit` (S-R79 (6); the cell's `close()` begins
+  during that store call, after a read made straight after `assign_outbound`) →
+  `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (the Reject is missing, or the Logout's store fails its order check).
 - **M-33** E-1 step 3a removed → `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its instances run to
   the bound; its budget is derived from `logout_disconnect_timeout_ms`) and
   `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (the reply reaches step 8's in-sequence route,
-  which advances NextNumIn; `fromAdmin` and the reset alone would not tell the two apart); step 3a not keyed on the
-  identity flag → `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed` (S-R32).
+  which advances NextNumIn; `fromAdmin` and the reset alone would not tell the two apart), except its `Seq0_KnobOn` and
+  `PossDupBelow_KnobOn` instances (step 8's off-NextNumIn route gives them the same outcome; their teeth are M-36's
+  arms); step 3a not keyed on the identity flag → `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed` (S-R32).
 - **M-34** stage 1 keyed on `first_empty_tag` instead of the presence bits →
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4` and `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4`.
 - **M-35** four arms: the record's Text length dropped → `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength`; the
   record-only parse removed (no Application) → `Refusal108InboundRejectNoDelivery.InboundReject_NoApplication_Logged`; a failed parse writes no
   record → both instances of `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on
   every path (not only where `fromAdmin` was owed) → that cell's no-Application instance (the session must stay up).
-- **M-36** step 3a's correct-identity branch processes nothing (S-R26's literal reading: `resolve_ending_wait_` and
-  Disconnected only) → `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and
-  its reset under `reset_on_logout`).
+- **M-36** two arms: step 3a's correct-identity branch processes nothing (S-R26's literal reading: `resolve_ending_wait_`
+  and Disconnected only) → `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin`
+  count and its reset under `reset_on_logout`) except its two `Seq0_KnobOn` instances, for which that branch processes
+  nothing either; its reset made whatever the frame class → those two `Seq0_KnobOn` instances (a reset at MsgSeqNum 0).
 - **M-37** step 3a's identity test removed, so every peer Logout during the wait is processed as LogoutSent's →
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset under
   `reset_on_logout`).

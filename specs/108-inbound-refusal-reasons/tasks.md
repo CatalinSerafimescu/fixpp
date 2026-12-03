@@ -1630,7 +1630,7 @@ nothing.
   RED: `Refusal108.LogoutVeto_RejectCarriesReason` (SC-005's mutant).
 - [X] T154 `include/fixpp/wire/reject_reason_map.hpp`: M-3, the map's default back to 3. RED:
   `Refusal108.AdminVeto_UnmappedError_Reason99` (and `ValueChecks108.ReasonMap_FormatIs6_Default99`).
-- [ ] T155 `src/session/scan_frame_header.hpp`: M-4, two arms: drop the scan's empty test → RED `Refusal108Tc14.Tc14d_NonValidating`,
+- [X] T155 `src/session/scan_frame_header.hpp`: M-4, two arms: drop the scan's empty test → RED `Refusal108Tc14.Tc14d_NonValidating`,
   `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`
   except its `Overflow` pin (S-R79 (1)); `first_empty_tag` set at every empty field (the last one wins) → RED `Refusal108.Row4b_FirstEmptyInWireOrder`.
 - [ ] T156 `include/fixpp/wire/validator.hpp`: M-5, two arms (S-R78 (4)): has-value alone after membership → RED
@@ -1663,21 +1663,21 @@ nothing.
   second arm contract C-9 names as `Open_ClockOverrideOnly_Succeeds`'s teeth) → RED `Refusal108.Open_ClockOverrideOnly_Succeeds`;
   S-R71's three, quickstart M-15's third to fifth (first read in Phase 15, T141a); S-R72's four, its sixth to ninth → RED
   `Refusal108.RefusedOpen_NoClock_Logouts_DoNotCrash` (first read after H15).
-- [ ] T167 `src/session/session.cpp`: M-16, two arms: RC#1 back to 1 → RED `Refusal108.PossDup_Malformed122_Reason6`; Arm D's
+- [X] T167 `src/session/session.cpp`: M-16, two arms: RC#1 back to 1 → RED `Refusal108.PossDup_Malformed122_Reason6`; Arm D's
   fall-through restored → RED `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive` and every row of
   `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52` except its `Overflow` pin (S-R79 (1)).
 - [X] T168 `src/session/session.cpp`: M-16b, Arm C reads an empty 122 as absent again. RED: `Refusal108.PossDup_Empty122_Reason4`.
 - [X] T169 `src/session/session.cpp`: M-16c, an absent 52 answered 6. RED: `Refusal108.PossDupLogout_Absent52_Reason1`.
 - [X] T169a `src/session/session.cpp`: M-16d, stage 1's empty-52 branch removed (an empty 52 joins the unparseable branch,
   6). RED: `Refusal108.PossDupLogout_Empty52_Reject4`.
-- [ ] T170 `src/session/session.cpp`: M-17, two arms: the inbound Reject's record removed; moved after `fromAdmin`. RED:
+- [X] T170 `src/session/session.cpp`: M-17, two arms: the inbound Reject's record removed; moved after `fromAdmin`. RED:
   `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged` and, for the first arm only (S-R79 (2)),
   `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject`.
 - [X] T171 `src/session/session.cpp`: M-18, the validate gate's and Guard (3)'s 35=5 exemptions removed with 35=3's. RED:
   `Refusal108.Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout`, `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10`.
 - [X] T172 `src/session/scan_frame_header.hpp`: M-19, the scan's empty test excludes 35 again. RED:
   `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35`.
-- [ ] T173 `src/session/session.cpp`: M-20, the shape judged by `inbound_tv_` on FIXT. RED:
+- [X] T173 `src/session/session.cpp`: M-20, the shape judged by `inbound_tv_` on FIXT. RED:
   `Refusal108.RejectShape_Fixt_SessionDictionaryWithItsOwnMsgType3_JudgedByTransport` (S-R79 (3)).
 - [ ] T174 `include/fixpp/wire/validator.hpp`: M-21, `decimal_overflow` mapped with `decimal_invalid_input` to 6. RED:
   `ValueChecks108.DecimalOverflow_Reason5`.
@@ -1687,106 +1687,108 @@ nothing.
 
 ## Phase 18: Polish part 2 — mutants M-23 to M-56 and the spurious-hit arms (quickstart §4; SC-001)
 
-- [ ] T176 `src/session/session.cpp`: M-23, the identity arm's entry test narrowed to `ending_in_progress_()`. RED:
+- [X] T176 `src/session/session.cpp`: M-23, the identity arm's entry test narrowed to `ending_in_progress_()`. RED:
   `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed` (not the give-up twin or the wait cell, whose teeth are M-11).
-- [ ] T177 `src/session/session.cpp`: M-24, the identity arm claims the mark after its advance, with a store whose persist
+- [X] T177 `src/session/session.cpp`: M-24, the identity arm claims the mark after its advance, with a store whose persist
   suspends long enough for the bound to run. RED: `Refusal108.Identity_AdvanceWakesBound_Reject9ThenOneLogout`.
-- [ ] T178 `src/session/session.cpp`: M-25, E-15's test removed from every site. RED: `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject`,
+- [X] T178 `src/session/session.cpp`: M-25, E-15's test removed from every site. RED: `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject`,
   its control sub-cases included.
-- [ ] T179 `src/session/admin_messages.cpp`: M-26, the public `build_reject_with_text` routed through the shaping step. RED:
+- [X] T179 `src/session/admin_messages.cpp`: M-26, the public `build_reject_with_text` routed through the shaping step. RED:
   `Refusal108.PublicBuildRejectWithText_ByteIdentical`.
-- [ ] T180 `src/session/session.cpp`: M-27, a 35=5 identity failure answered with the R-2 kind (a wait). RED:
+- [X] T180 `src/session/session.cpp`: M-27, a 35=5 identity failure answered with the R-2 kind (a wait). RED:
   `Refusal108.Tc2i_WrongBeginStringLogout_ReplyNoWait_NotProcessed`, `Refusal108.Tc2k_Logout_Reject9_ReplyNoWait_NotProcessed`
   (each asserts the disconnect before the wait's bound with no peer Logout sent).
-- [ ] T181 `src/session/session.cpp`: M-28, FR-004's test moved behind the sequence checks. RED: the non-validating instances
+- [X] T181 `src/session/session.cpp`: M-28, FR-004's test moved behind the sequence checks. RED: the non-validating instances
   of `Refusal108Precedence.Precedence_EmptyValue` at the sequence leaves (E4, E5, E5a, E5m, E5b, E6, E6a, E7, E8, E8b, E9, E9a,
   E9m, E9n, E9b, K1, K1m, K1n, K2, K2n).
 - [ ] T182 `include/fixpp/wire/validator.hpp`: M-29, the has-value test skipped for String, Boolean and Data fields. RED: the
   validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row, and the String-like instances of
   `ValueChecks108.EmptyValue_EveryType_Reason4`.
-- [ ] T183 `src/session/session.cpp`: M-30, Guard (3)'s 35=3 exemption restored. RED: every row of
+- [X] T183 `src/session/session.cpp`: M-30, Guard (3)'s 35=3 exemption restored. RED: every row of
   `Refusal108Stale52.Precedence_InboundRejectStale52` except its `Overflow` pin (S-R79 (1)) and
   `Refusal108.InboundReject_SendingTimeChecked`.
-- [ ] T184 `src/session/session.cpp`: M-31, E-1 step 15's return removed (a 35=3 falls through to `fromApp`). RED:
+- [X] T184 `src/session/session.cpp`: M-31, E-1 step 15's return removed (a 35=3 falls through to `fromApp`). RED:
   `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged` (its `fromApp` count; not the vetoed cell, S-R79 (5)).
-- [ ] T185 `src/session/session.cpp`: M-32, a re-read of `own_logout_on_the_wire_()` after the leaf's `assign_outbound` that
-  drops the frame. RED: `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore`.
-- [ ] T186 `src/session/session.cpp`: M-33, two arms: E-1 step 3a removed → RED
+- [X] T185 `src/session/session.cpp`: M-32, a re-read of `own_logout_on_the_wire_()` after the Reject's number is assigned
+  that drops the frame, cut after its store call (S-R79 (6)). RED: `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore`.
+- [X] T186 `src/session/session.cpp`: M-33, two arms: E-1 step 3a removed → RED
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its instances run to the bound) and
-  `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (NextNumIn advanced by step 8's route); step 3a not
+  `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (NextNumIn advanced by step 8's route), except
+  its `Seq0_KnobOn` and `PossDupBelow_KnobOn` instances (the same outcome by that route); step 3a not
   keyed on the identity flag → RED `Refusal108.SendingTimeWait_WrongCompIdLogout_Absorbed`.
-- [ ] T187 `src/session/session.cpp`: M-34, stage 1 keyed on `first_empty_tag` instead of the presence bits. RED:
+- [X] T187 `src/session/session.cpp`: M-34, stage 1 keyed on `first_empty_tag` instead of the presence bits. RED:
   `Refusal108.PossDupLogout_EarlierEmptyField_Empty122_Reason4`, `Refusal108.PossDupLogout_EarlierEmptyField_Empty52_Reason4`.
-- [ ] T188 `src/session/session.cpp`: M-35, four arms: the record's Text length dropped → RED
+- [X] T188 `src/session/session.cpp`: M-35, four arms: the record's Text length dropped → RED
   `Refusal108.Tc7_InboundReject_LongText_PrefixAndLength`; the record-only parse removed (no Application) → RED
   `Refusal108InboundRejectNoDelivery.InboundReject_NoApplication_Logged`; a failed parse writes no record → RED both instances of
   `Refusal108InboundRejectLateParse.InboundReject_LateParseFailure_RecordFieldsAbsent`; the late-parse close run on every path → RED that cell's
   no-Application instance (the session must stay up).
-- [ ] T189 `src/session/session.cpp`: M-36, step 3a's correct-identity branch processes nothing. RED:
-  `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and its reset).
+- [X] T189 `src/session/session.cpp`: M-36, two arms: step 3a's correct-identity branch processes nothing → RED
+  `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and its reset)
+  except its two `Seq0_KnobOn` instances; that branch's reset made whatever the frame class → RED those two.
 - [ ] T190 `src/session/session.cpp`: M-37, step 3a's identity test removed. RED:
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset).
-- [ ] T191 `src/session/session.cpp`: M-38, E-1 step 5c removed. RED: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp` (its
+- [X] T191 `src/session/session.cpp`: M-38, E-1 step 5c removed. RED: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp` (its
   non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` except T099's
   three pins (S-R58 (2)).
-- [ ] T192 `src/session/session.cpp`: M-39, step 5c keyed on the empty view instead of the presence bits. RED:
+- [X] T192 `src/session/session.cpp`: M-39, step 5c keyed on the empty view instead of the presence bits. RED:
   `Refusal108.AbsentCompId_EmptyCompIdLogout_Reject9`.
-- [ ] T193 `src/session/session.cpp`: M-40, step 5c moved behind Guard (3). RED: `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`'s row
+- [X] T193 `src/session/session.cpp`: M-40, step 5c moved behind Guard (3). RED: `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`'s row
   at step 6.
-- [ ] T194 `src/session/session.cpp`: M-41a, step 5a's branch at the validate gate's slow path. Arm 1: its FR-025 test
+- [X] T194 `src/session/session.cpp`: M-41a, step 5a's branch at the validate gate's slow path. Arm 1: its FR-025 test
   deleted → RED the timing (i) rows of W1, W3 to W7 of `Refusal108PrecedenceOwnLogoutOnWire.Precedence_OwnLogoutOnWire`. Arm 2: every read after the
   branch's own suspension deleted (the post-consume and the pre-leaf read) → RED its timing (ii) rows. Where the
   implementation shares one read between branches, the shared read's mutant names every branch's rows, and the PR says so.
-- [ ] T195 `src/session/session.cpp`: M-41b, step 5b's branch, the same two arms over the same pairs' non-validating rows.
-- [ ] T196 `src/session/session.cpp`: M-41c, step 5c's branch, the same two arms over W8 and W9.
-- [ ] T197 `src/session/session.cpp`: M-42, Guard (3)'s site, three arms: its FR-025 test deleted → RED the timing (i) rows of
+- [X] T195 `src/session/session.cpp`: M-41b, step 5b's branch, the same two arms over the same pairs' non-validating rows.
+- [X] T196 `src/session/session.cpp`: M-41c, step 5c's branch, the same two arms over W8 and W9.
+- [X] T197 `src/session/session.cpp`: M-42, Guard (3)'s site, three arms: its FR-025 test deleted → RED the timing (i) rows of
   W2 and W11 to W14; every read after its own suspension deleted → RED the timing (ii) rows of W2 and W12; its ending
   called while the predicate holds (spec D-23 reverted) → RED the (b3) rows of W2 and W11 to W14 and the (b3) instances of
   `Refusal108OwnLogoutOnWire.OwnLogoutOnWire_NoReject`'s stale-52 sub-case.
-- [ ] T198 `src/session/session.cpp`: M-43a, stage 1's refusal of an absent 52 (the condition (52, 1), S-R57 (2)), two arms:
+- [X] T198 `src/session/session.cpp`: M-43a, stage 1's refusal of an absent 52 (the condition (52, 1), S-R57 (2)), two arms:
   its FR-025 reads skipped under that condition → RED the W10 rows with an absent 52; every read after its own suspension
   skipped under it → RED W10's timing (ii) row at 12 with that 52.
-- [ ] T199 `src/session/session.cpp`: M-43b, the same two arms for an empty 52 (the condition (52, 4)).
-- [ ] T200 `src/session/session.cpp`: M-43c, the same two arms for an unparseable 52 (the condition (52, 6)).
-- [ ] T201 `src/session/session.cpp`: M-44, the identity arm's reads after its persist deleted (E-6 step 1b, with step 2's
+- [X] T199 `src/session/session.cpp`: M-43b, the same two arms for an empty 52 (the condition (52, 4)).
+- [X] T200 `src/session/session.cpp`: M-43c, the same two arms for an unparseable 52 (the condition (52, 6)).
+- [X] T201 `src/session/session.cpp`: M-44, the identity arm's reads after its persist deleted (E-6 step 1b, with step 2's
   pre-leaf read for a CompID and step 3's read before `send_ending_logout_` for a BeginString). RED:
   `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed`'s post-persist instances.
-- [ ] T202 `src/session/session.cpp`: M-45, stage 1's FR-025 read hoisted to `on_inbound_active_poss_dup_`'s entry. RED:
+- [X] T202 `src/session/session.cpp`: M-45, stage 1's FR-025 read hoisted to `on_inbound_active_poss_dup_`'s entry. RED:
   `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`.
-- [ ] T202a `src/session/session.cpp`, `src/config/scalar_mappers.cpp`: M-46 (row 13's 1409 half), two arms: the option
+- [X] T202a `src/session/session.cpp`, `src/config/scalar_mappers.cpp`: M-46 (row 13's 1409 half), two arms: the option
   never reaches the too-low Logout writers → RED every row of `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts`; the
   TOML scalar's mapper dropped → RED `Refusal108.SessionStatus1409_TomlKey` and the rows of
   `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts`.
-- [ ] T202b `src/session/session.cpp`: M-47 (rows 17 and 19), two arms: `on_inbound_active_from_admin_failed_` writes a fixed
+- [X] T202b `src/session/session.cpp`: M-47 (rows 17 and 19), two arms: `on_inbound_active_from_admin_failed_` writes a fixed
   3 → RED `Refusal108.AdminVeto_ReasonFromError`, `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject`; the Reset-mode
   veto passes a fixed 3 → RED `Refusal108.SequenceResetVeto_DerivedReason_NotApplied`.
-- [ ] T202c `src/session/session.cpp`: M-48 (rows 23 and 24b), `on_inbound_active_unsupported_` back to Reject 373=3 on
+- [X] T202c `src/session/session.cpp`: M-48 (rows 23 and 24b), `on_inbound_active_unsupported_` back to Reject 373=3 on
   every arm. RED: `Refusal108.Unsupported_Undefined_Reason11`, `Refusal108.Unsupported_Defined_Bmr380Is3`,
   `Refusal108.Unsupported_Fix41_TextReject`, `Refusal108.DupLogonNoApplication_Reason99`.
-- [ ] T202d `dictionaries/FIXT11.xml` and the code regenerated from it (protocol step 2's dictionary case): M-49, 1409's
+- [X] T202d `dictionaries/FIXT11.xml` and the code regenerated from it (protocol step 2's dictionary case): M-49, 1409's
   values 9 and 10 removed. RED: `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted`. Revert restores the generated
   tree too (`git -C "$M" restore . && git -C "$M" clean -fd` covers it; check `git -C "$M" status --porcelain` is empty).
 - [ ] T202e `include/fixpp/wire/validator.hpp`: M-50 (row 4), the format check reports `wire_field_value_out_of_range` in
   place of `wire_invalid_field_format`. RED: `ValueChecks108.BadFormat_Reason6`, `Refusal108Tc14.Tc14_Validating`'s 14f
   instances.
-- [ ] T202f `src/session/session.cpp`: M-51 (row 6), two arms: the identity sub-arm's Reject 9 deleted → RED
+- [X] T202f `src/session/session.cpp`: M-51 (row 6), two arms: the identity sub-arm's Reject 9 deleted → RED
   `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`; with both CompIDs wrong, 371 names 56 → RED
   `Refusal108.Tc2k_BothWrong_371Is49`.
 - [ ] T202g `src/session/session.cpp`: M-52 (FR-013's claim), two arms: the step 0a claim not handed to
   `send_ending_logout_` (no re-claim) → RED both instances of `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark`; the pending
   receipt not taken → RED `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset`.
-- [ ] T202h `src/session/session.cpp`: M-53 (S-R27 on the CompID arm), the CompID arm consumes a 35=4 or a 35=A too. RED:
+- [X] T202h `src/session/session.cpp`: M-53 (S-R27 on the CompID arm), the CompID arm consumes a 35=4 or a 35=A too. RED:
   `Refusal108Tc2kNotConsumed.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
 - [ ] T202i `include/fixpp/wire/validator.hpp`: M-54 (row 4), the has-value test deleted for every type. RED:
   `ValueChecks108.EmptyValue_EveryType_Reason4`, `Refusal108Tc14.Tc14_Validating`'s 14d instances,
   `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
-- [ ] T202j `src/session/session.cpp`: M-55 (S-R41, the record's encoding), an absent 45, 371 or 373 written by
+- [X] T202j `src/session/session.cpp`: M-55 (S-R41, the record's encoding), an absent 45, 371 or 373 written by
   `from_u64(0)` (the encoding before S-R41). RED: `Refusal108InboundRejectRecord.InboundReject_Record_AbsentVsZeroVsNonNumeric`'s absent instance.
-- [ ] T202k `src/session/session.cpp`: M-56 (S-R56), S-R56's read removed from the identity arm's reads after its persist
+- [X] T202k `src/session/session.cpp`: M-56 (S-R56), S-R56's read removed from the identity arm's reads after its persist
   (`own_logout_on_the_wire_()` kept). RED: `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing/TerminalClose`;
   one arm per Phase 12 site (T096d), each RED at that site's terminal-close instance. Expected survivor: Guard (3)'s read
   after Reject 10's write (S-R59 (3), quickstart M-56); the Reset-mode veto has no such read (S-R60 (7)).
-- [ ] T203 The spurious-hit arms (quickstart §4): for every cell that waits on a frame or an ending (the identity
+- [X] T203 The spurious-hit arms (quickstart §4): for every cell that waits on a frame or an ending (the identity
   Logout and its wait's bound: the `Tc2i_*`, `Tc2k_*`, `IdentityWait_*`, `*_ReplyNoWait_*` and
   `Precedence_OwnLogoutOnWire` (b1) cells), delete the mechanism under test in `$M` and assert RED; each bounded wait's
   budget is derived from `logout_disconnect_timeout_ms`, not chosen. Record per cell.
