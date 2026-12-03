@@ -168,8 +168,9 @@ named; `session.cpp` unless said). S-R75 fixes `Hm` after these edits.
 - **M-1** restore 35=3's exemption at the validate gate → `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin`.
 - **M-2** reinstate an implicit 3 in `inbound_reject_best_effort_leaf_` → `Refusal108.LogoutVeto_RejectCarriesReason`.
 - **M-3** map default back to 3 → `Refusal108.AdminVeto_UnmappedError_Reason99` and `ValueChecks108.ReasonMap_FormatIs6_Default99`.
-- **M-4** two arms: drop the scan's empty test → `Refusal108.Tc14d_NonValidating`,
-  `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`;
+- **M-4** two arms: drop the scan's empty test → `Refusal108Tc14.Tc14d_NonValidating`,
+  `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`,
+  except its `Overflow` pin (S-R79 (1): Disconnected and `store_seqnum_overflow` with or without the mutant);
   `first_empty_tag` set at every empty field (the last one wins) → `Refusal108.Row4b_FirstEmptyInWireOrder`.
 - **M-5** two arms (S-R78 (4)): has-value alone after membership → `ValueChecks108.UndefinedEmpty_Reason4`; the whole value
   check after membership (101 D2's order; M-5/2) → `ValueChecks108.OrderPerField_FirstFaultDecides` and
@@ -201,9 +202,11 @@ named; `session.cpp` unless said). S-R75 fixes `Hm` after these edits.
   the in-sequence Logout's reply (`on_inbound_active_logout_`) and the too-low Logout's (`on_inbound_active_out_of_sequence_`),
   each deleted alone → `Refusal108.RefusedOpen_NoClock_Logouts_DoNotCrash` (S-R72).
 - **M-16** RC#1 back to 1 → `Refusal108.PossDup_Malformed122_Reason6`; Arm D's fall-through restored →
-  `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive`.
-- **M-17** the inbound Reject's record removed, or moved after `fromAdmin` → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
-  and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (which asserts the record too).
+  `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive` and every row of
+  `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52` except its `Overflow` pin (S-R79 (1)).
+- **M-17** two arms: the inbound Reject's record removed → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged` and
+  `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject`; moved after `fromAdmin` → the first only (S-R79 (2): it counts the
+  records inside `fromAdmin`, the second reads them after the frame).
 - **M-18** the validate gate's and Guard (3)'s 35=5 exemptions removed with 35=3's →
   `Refusal108.Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout` and
   `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10`.
@@ -229,10 +232,11 @@ non-validating instances).
 - **M-29** the validator's has-value test skipped for String, Boolean and Data fields (today's acceptance) → the
   validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row, and the String-like instances of
   `ValueChecks108.EmptyValue_EveryType_Reason4`.
-- **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108Stale52.Precedence_InboundRejectStale52` and
-  `Refusal108.InboundReject_SendingTimeChecked`.
+- **M-30** Guard (3)'s 35=3 exemption restored → every row of `Refusal108Stale52.Precedence_InboundRejectStale52`,
+  except its `Overflow` pin (S-R79 (1)), and `Refusal108.InboundReject_SendingTimeChecked`.
 - **M-31** E-1 step 15's return removed (a 35=3 falls through to `fromApp`) → `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`
-  and `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (their `fromApp` count).
+  (its `fromApp` count). Not the vetoed cell (S-R79 (5)): a veto leaves the step for `on_inbound_active_from_admin_failed_`
+  ahead of that return.
 - **M-32** Codex round 2's counter-proposal: a re-read of `own_logout_on_the_wire_()` after the leaf's
   `assign_outbound` that drops the frame → `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore` (the Reject is
   missing, or the Logout's store fails its order check).
@@ -324,8 +328,9 @@ non-validating instances).
   Reject 10's write. What follows that read writes nothing once Disconnected is recorded: the Logout leaf returns on the
   state, its helper records Disconnected only when it is not recorded, and a claim it records is not actionable without a
   numbered Logout.
-- **M-20** the shape judged by `inbound_tv_` on FIXT → `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with an
-  application session dictionary (FIX50SP2) and FIXT11 as the transport.
+- **M-20** the shape judged by `inbound_tv_` on FIXT →
+  `Refusal108.RejectShape_Fixt_SessionDictionaryWithItsOwnMsgType3_JudgedByTransport` (S-R79 (3)): a session dictionary with a
+  MsgType 3 of its own. FIX50SP2 defines none, so `FixppPair_NoRejectOfOwnReject` does not move.
 - **Spurious-hit arm**: for every cell that waits on a frame or an ending (identity Logout, wait bound), delete the
   mechanism under test and assert RED; a bounded wait's budget is derived from the competing timeout
   (logout_disconnect_timeout_ms), not chosen.

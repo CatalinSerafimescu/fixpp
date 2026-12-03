@@ -981,6 +981,43 @@ std::unique_ptr<rg::Scene> no_app_scene(Version const& v) {
 
 }  // namespace
 
+// [control; teeth M-20] (data-model E-2): on a FIXT session the Reject is shaped by the transport
+// table, not by the session dictionary's. Here the session dictionary is FIX50SP2 with an overlay
+// that defines a MsgType 3 declaring neither RefTagID(371) nor SessionRejectReason(373); FIXT11
+// declares both. A TestRequest without TestReqID(112) draws Reject 1 naming 112, with no Text of
+// the shaping step's.
+TEST(Refusal108, RejectShape_Fixt_SessionDictionaryWithItsOwnMsgType3_JudgedByTransport) {
+    auto const dict = t099::overlay_on(
+        "FIX50SP2.xml",
+        "<fix type='FIX' major='5' minor='0' servicepack='2'><messages>"
+        "<message name='Reject' msgtype='3' msgcat='admin'>"
+        "<field name='RefSeqNum' required='Y' /><field name='RefMsgType' required='N' />"
+        "<field name='Text' required='N' /></message></messages></fix>");
+    auto const table = dict->as_table_view();
+    auto const own = table.valid_tags_for("3");
+    ASSERT_TRUE(own.found()) << "setup: the session dictionary defines no MsgType 3";
+    ASSERT_FALSE(own.contains(371) || own.contains(373)) << "setup: it declares 371 or 373";
+    auto const registry = t099::make_registry({t099::fixt11(), t099::fix50sp2()});
+    rg::Scene s{rg::Options{.validate = true}};
+    s.cfg.begin_string = "FIXT.1.1";
+    s.cfg.dictionary = dict;
+    s.cfg.validate_inbound_messages = true;
+    s.cfg.default_appl_ver_id = fixpp::dict::application_version::v50sp2;
+    s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg, registry.get());
+    Version const& v = version_named("FIXT11_FIX50SP2");
+    ASSERT_TRUE(version_active(s, v)) << "setup: " << s.written();
+    seqnum_t const n = s.next_in();
+    auto const mark = s.sent.size();
+    (void)s.feed(vframe(v, s, "1", n));
+    auto const rejects = s.of_type("3", mark);
+    ASSERT_EQ(rejects.size(), 1U) << "the frame drew " << s.written(mark);
+    std::string const& rj = rejects.front();
+    EXPECT_EQ(rg::field(rj, 371), "112") << "RefTagID(371): " << rj;
+    EXPECT_EQ(rg::field(rj, 372), "1") << "RefMsgType(372): " << rj;
+    EXPECT_EQ(rg::field(rj, 373), "1") << "SessionRejectReason(373): " << rj;
+    EXPECT_EQ(rg::field(rj, 58), "Required tag missing") << "Text(58): " << rj;
+}
+
 // [RED-first] tasks.md T031 (class row 17; User Story 1 scenario 6; contract C-3.1): a TestRequest
 // at N vetoed with wire_field_value_out_of_range draws one Reject, 45=N, 372=1, 373=5, no 371 and
 // no 58 (FIX.4.4 drops nothing and the veto site has no Text); no Heartbeat; NextNumIn N + 1;

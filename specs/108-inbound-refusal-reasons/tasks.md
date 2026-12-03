@@ -591,7 +591,7 @@ labelled push happens between Phase 5a and Phase 5b (S-R38).
 
 ### RED cells (write first)
 
-- [X] T051 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108.Tc14d_NonValidating` (TEST_P
+- [X] T051 [US1] `tests/session/test_108_inbound_refusal_reasons.cpp`: `Refusal108Tc14.Tc14d_NonValidating` (TEST_P
   over FIX.4.2, FIX.4.4, FIXT.1.1; User Story 1 scenario 5: the same Reject as the validating 14d, the order not
   delivered) and `Refusal108.Row4b_FirstEmptyInWireOrder` (two empty fields: 371 names the first). **RED-first** (base:
   accepted and processed).
@@ -1630,10 +1630,11 @@ nothing.
   RED: `Refusal108.LogoutVeto_RejectCarriesReason` (SC-005's mutant).
 - [X] T154 `include/fixpp/wire/reject_reason_map.hpp`: M-3, the map's default back to 3. RED:
   `Refusal108.AdminVeto_UnmappedError_Reason99` (and `ValueChecks108.ReasonMap_FormatIs6_Default99`).
-- [ ] T155 `src/session/scan_frame_header.hpp`: M-4, two arms: drop the scan's empty test → RED `Refusal108.Tc14d_NonValidating`,
-  `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`;
-  `first_empty_tag` set at every empty field (the last one wins) → RED `Refusal108.Row4b_FirstEmptyInWireOrder`.
-- [ ] T156 `include/fixpp/wire/validator.hpp`: M-5, has-value after membership. RED:
+- [ ] T155 `src/session/scan_frame_header.hpp`: M-4, two arms: drop the scan's empty test → RED `Refusal108Tc14.Tc14d_NonValidating`,
+  `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`
+  except its `Overflow` pin (S-R79 (1)); `first_empty_tag` set at every empty field (the last one wins) → RED `Refusal108.Row4b_FirstEmptyInWireOrder`.
+- [ ] T156 `include/fixpp/wire/validator.hpp`: M-5, two arms (S-R78 (4)): has-value alone after membership → RED
+  `ValueChecks108.UndefinedEmpty_Reason4`; the whole value check after membership (M-5/2) → RED
   `ValueChecks108.OrderPerField_FirstFaultDecides`, `ValueChecks108.UndefinedEmpty_Reason4`.
 - [ ] T157 `include/fixpp/wire/validator.hpp`: M-6, enumeration before format. RED:
   `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
@@ -1664,19 +1665,20 @@ nothing.
   `Refusal108.RefusedOpen_NoClock_Logouts_DoNotCrash` (first read after H15).
 - [ ] T167 `src/session/session.cpp`: M-16, two arms: RC#1 back to 1 → RED `Refusal108.PossDup_Malformed122_Reason6`; Arm D's
   fall-through restored → RED `Refusal108.PossDupLogout_Unparseable52_Reject6_StaysActive` and every row of
-  `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52`.
+  `Refusal108PrecedencePossDup52.Precedence_PossDupLogoutUnparseable52` except its `Overflow` pin (S-R79 (1)).
 - [X] T168 `src/session/session.cpp`: M-16b, Arm C reads an empty 122 as absent again. RED: `Refusal108.PossDup_Empty122_Reason4`.
 - [X] T169 `src/session/session.cpp`: M-16c, an absent 52 answered 6. RED: `Refusal108.PossDupLogout_Absent52_Reason1`.
 - [X] T169a `src/session/session.cpp`: M-16d, stage 1's empty-52 branch removed (an empty 52 joins the unparseable branch,
   6). RED: `Refusal108.PossDupLogout_Empty52_Reject4`.
 - [ ] T170 `src/session/session.cpp`: M-17, two arms: the inbound Reject's record removed; moved after `fromAdmin`. RED:
-  `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`, `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject`.
+  `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged` and, for the first arm only (S-R79 (2)),
+  `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject`.
 - [X] T171 `src/session/session.cpp`: M-18, the validate gate's and Guard (3)'s 35=5 exemptions removed with 35=3's. RED:
   `Refusal108.Validating_LogoutWithEmptyOrUndefinedField_ProcessedAsLogout`, `Refusal108.LogoutStaleSendingTime_ProcessedNoReject10`.
 - [X] T172 `src/session/scan_frame_header.hpp`: M-19, the scan's empty test excludes 35 again. RED:
   `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35`.
 - [ ] T173 `src/session/session.cpp`: M-20, the shape judged by `inbound_tv_` on FIXT. RED:
-  `Refusal108.FixppPair_NoRejectOfOwnReject`'s FIXT.1.1 case with FIX50SP2 as the session dictionary.
+  `Refusal108.RejectShape_Fixt_SessionDictionaryWithItsOwnMsgType3_JudgedByTransport` (S-R79 (3)).
 - [ ] T174 `include/fixpp/wire/validator.hpp`: M-21, `decimal_overflow` mapped with `decimal_invalid_input` to 6. RED:
   `ValueChecks108.DecimalOverflow_Reason5`.
 - [X] T175 `src/session/session.cpp`: M-22, FR-004's 35=5 exemption dropped. RED: `Refusal108.Row4b_LogoutExempt`.
@@ -1703,10 +1705,10 @@ nothing.
   validating instances of every `Refusal108Precedence.Precedence_EmptyValue` row, and the String-like instances of
   `ValueChecks108.EmptyValue_EveryType_Reason4`.
 - [ ] T183 `src/session/session.cpp`: M-30, Guard (3)'s 35=3 exemption restored. RED: every row of
-  `Refusal108Stale52.Precedence_InboundRejectStale52` and `Refusal108.InboundReject_SendingTimeChecked`.
+  `Refusal108Stale52.Precedence_InboundRejectStale52` except its `Overflow` pin (S-R79 (1)) and
+  `Refusal108.InboundReject_SendingTimeChecked`.
 - [ ] T184 `src/session/session.cpp`: M-31, E-1 step 15's return removed (a 35=3 falls through to `fromApp`). RED:
-  `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged`, `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` (their `fromApp`
-  count).
+  `Refusal108.Tc7_InboundReject_FromAdminOnce_Logged` (its `fromApp` count; not the vetoed cell, S-R79 (5)).
 - [ ] T185 `src/session/session.cpp`: M-32, a re-read of `own_logout_on_the_wire_()` after the leaf's `assign_outbound` that
   drops the frame. RED: `Refusal108.RejectNumberedBeforeLogout_CloseDuringStore`.
 - [ ] T186 `src/session/session.cpp`: M-33, two arms: E-1 step 3a removed → RED

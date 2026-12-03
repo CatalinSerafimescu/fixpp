@@ -423,7 +423,7 @@ B&L). Recommendation first.
 
 Where the Opus adversarial review disagrees with Codex, Codex's counter-proposal is not applied as written:
 - **Codex #1 (P1 → P2, severity; one item declined).** The fix shape is applied by construction (the grid). Its item
-  "application delivery" is row 4b itself, already witnessed by `Refusal108.Tc14d_NonValidating` (the grid's 16e cell
+  "application delivery" is row 4b itself, already witnessed by `Refusal108Tc14.Tc14d_NonValidating` (the grid's 16e cell
   reads O:4b), so no separate pair is added for it.
 - **Codex #2 (P1 → P3; the post-assignment re-check not applied).** S-R28: nothing between a site's last read and the
   leaf's `assign_outbound` yields the strand, so a Reject is numbered before any Logout begun later, and the stores keep
