@@ -1726,7 +1726,7 @@ nothing.
 - [X] T189 `src/session/session.cpp`: M-36, two arms: step 3a's correct-identity branch processes nothing → RED
   `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and its reset)
   except its two `Seq0_KnobOn` instances; that branch's reset made whatever the frame class → RED those two.
-- [ ] T190 `src/session/session.cpp`: M-37, step 3a's identity test removed. RED:
+- [X] T190 `src/session/session.cpp`: M-37, step 3a's identity test removed. RED:
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset), except
   its `Seq0` instances (S-R80 (1); teeth M-33's first arm).
 - [X] T191 `src/session/session.cpp`: M-38, E-1 step 5c removed. RED: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp` (its
@@ -1775,7 +1775,7 @@ nothing.
 - [X] T202f `src/session/session.cpp`: M-51 (row 6), two arms: the identity sub-arm's Reject 9 deleted → RED
   `Refusal108.Tc2k_CompIdMismatch_Reject9With371_Logout`; with both CompIDs wrong, 371 names 56 → RED
   `Refusal108.Tc2k_BothWrong_371Is49`.
-- [ ] T202g `src/session/session.cpp`: M-52 (FR-013's claim), two arms: the step 0a claim not handed to
+- [X] T202g `src/session/session.cpp`: M-52 (FR-013's claim), two arms: the step 0a claim not handed to
   `send_ending_logout_` (no re-claim) → RED both instances of `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark`; the pending
   receipt not taken with the claim, only at the reset point (S-R80 (2)) → RED
   `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing/TerminalClose` and
@@ -1810,7 +1810,7 @@ nothing.
   benchmark's delta for the PR body. A slowdown over +5 % goes to the PR thread for the owner's ratification (R-W1-4 form;
   §VIII.2's recorded approval). Record too the replay path's bound: the scan bench's delta times the scan calls per
   replayed frame (research D6). `bench/ci-suite.txt` is unchanged.
-- [ ] T206 `tests/alloc_guard/test_544_run_thread_windows.cpp`, `tests/alloc_guard/CMakeLists.txt` (research D16; plan
+- [X] T206 `tests/alloc_guard/test_544_run_thread_windows.cpp`, `tests/alloc_guard/CMakeLists.txt` (research D16; plan
   Constraints): a Release mallocnesia window for an in-sequence inbound Reject in Active with an accepting `fromAdmin` (the
   record included), one for the same frame on a session with no Application (the record-only parse), and one for an
   in-sequence GapFill (123=Y) with sequence validation on and an accepting `fromAdmin`, beside

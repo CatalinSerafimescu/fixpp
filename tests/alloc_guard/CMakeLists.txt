@@ -518,7 +518,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     "alloc_guard_101_reject_overflow_mallocnesia|W101_45_RejectOverflow|"
     "alloc_guard_101_reject_twin_mallocnesia|W101_45_RejectFittingTwin|"
     # 103-resend-logon-reset-fidelity (tasks.md T015): W-E's MemoryStore twin.
-    "alloc_guard_103_we_sends_memorystore_mallocnesia|WE103_MemoryStoreTwin_InboundPairInterleavedWithSends|")
+    "alloc_guard_103_we_sends_memorystore_mallocnesia|WE103_MemoryStoreTwin_InboundPairInterleavedWithSends|"
+    # 108-inbound-refusal-reasons (tasks.md T206; research D16): the inbound Reject's and the
+    # GapFill's windows, each with its tail-planted known positive.
+    "alloc_guard_108_inbound_reject_mallocnesia|W108_InboundReject_AcceptingFromAdmin|"
+    "alloc_guard_108_inbound_reject_plant_mallocnesia|W108_InboundReject_AcceptingFromAdmin_TailPlantArm|aligned_alloc"
+    "alloc_guard_108_inbound_reject_no_app_mallocnesia|W108_InboundReject_NoApplication|"
+    "alloc_guard_108_inbound_reject_no_app_plant_mallocnesia|W108_InboundReject_NoApplication_TailPlantArm|aligned_alloc"
+    "alloc_guard_108_gap_fill_mallocnesia|W108_GapFill_AcceptingFromAdmin|"
+    "alloc_guard_108_gap_fill_plant_mallocnesia|W108_GapFill_AcceptingFromAdmin_TailPlantArm|aligned_alloc")
   _fixpp_b35_register_cells(test_544_run_thread_windows B35RunThreadWindows ${_b35_rig_cells})
   # 103 (tasks.md T015): the twin exists only where the Release interceptor registers it.
   if(TEST alloc_guard_103_we_sends_memorystore_mallocnesia)
@@ -530,6 +538,17 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 alloc_guard_101_reject_overflow_mallocnesia alloc_guard_101_reject_twin_mallocnesia)
     if(TEST ${_t101})
       set_property(TEST ${_t101} APPEND PROPERTY LABELS 101)
+    endif()
+  endforeach()
+  # 108 (tasks.md T206): label 108, where the Release interceptor registers them.
+  foreach(_t108 alloc_guard_108_inbound_reject_mallocnesia
+                alloc_guard_108_inbound_reject_plant_mallocnesia
+                alloc_guard_108_inbound_reject_no_app_mallocnesia
+                alloc_guard_108_inbound_reject_no_app_plant_mallocnesia
+                alloc_guard_108_gap_fill_mallocnesia
+                alloc_guard_108_gap_fill_plant_mallocnesia)
+    if(TEST ${_t108})
+      set_property(TEST ${_t108} APPEND PROPERTY LABELS 108)
     endif()
   endforeach()
 endif()
