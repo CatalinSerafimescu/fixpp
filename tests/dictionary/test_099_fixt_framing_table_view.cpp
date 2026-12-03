@@ -309,6 +309,10 @@ const VendoredHash kVendored[] = {
      .literal_w2 = 0x996dc618c21f4e43ULL},
 };
 
+// One load and one `as_table_view()` per vendored file per process, for the cells that only read a
+// plain table. Defined with `vendored` below.
+const dd::table_view& vendored_plain_table(const char* file);
+
 class W17NoArgument : public testing::TestWithParam<VendoredHash> {};
 
 TEST_P(W17NoArgument, CanonicalDumpHash) {
@@ -330,9 +334,7 @@ TEST_P(W17NoArgument, CanonicalDumpHash) {
 // literal with FIXPP_099_PRINT_DUMP=<dir> (each file's W2 dump lands there as <file>.w2).
 TEST_P(W17NoArgument, CanonicalDumpW2Hash) {
     const VendoredHash& c = GetParam();
-    std::pmr::monotonic_buffer_resource mr;
-    const dd::Dictionary d = dd::load_any(std::filesystem::path{FIXPP_DICT_DATA_DIR} / c.file, &mr);
-    const dd::table_view tv = d.as_table_view();
+    const dd::table_view& tv = vendored_plain_table(c.file);
     const std::string dump = canonical_dump_w2(tv);
     ASSERT_GT(dump.size(), 100U) << "the dump read nothing, so its hash would say nothing";
     if (const char* dir = std::getenv("FIXPP_099_PRINT_DUMP")) {
@@ -349,9 +351,7 @@ TEST_P(W17NoArgument, CanonicalDumpW2Hash) {
 // one store only fails.
 TEST_P(W17NoArgument, OccurrenceAndContextRecordsAgreeAsSets) {
     const VendoredHash& c = GetParam();
-    std::pmr::monotonic_buffer_resource mr;
-    const dd::Dictionary d = dd::load_any(std::filesystem::path{FIXPP_DICT_DATA_DIR} / c.file, &mr);
-    const dd::table_view tv = d.as_table_view();
+    const dd::table_view& tv = vendored_plain_table(c.file);
     const auto& ctx = access::group_ctx(tv);
     const auto& occ = access::occurrence_records(tv);
     const auto as_set = [](std::vector<std::uint16_t> const& v) {
@@ -405,7 +405,8 @@ TEST(W17NoArgumentRows, EveryVendoredFileHasARow) {
 
 // ── The overload's half (tasks.md T024): data-model E-3's preservation contract ──────────────
 
-// One load per vendored file per process: each cell below builds its own tables from it.
+// One load per vendored file per process: the cells below build their own tables from it, but for
+// the plain one of vendored_plain_table.
 const dd::Dictionary& vendored(const char* file) {
     static std::pmr::monotonic_buffer_resource mr;
     static std::map<std::string, std::unique_ptr<const dd::Dictionary>> cache;
@@ -415,6 +416,17 @@ const dd::Dictionary& vendored(const char* file) {
             dd::load_any(std::filesystem::path{FIXPP_DICT_DATA_DIR} / file, &mr));
     }
     return *slot;
+}
+
+const dd::table_view& vendored_plain_table(const char* file) {
+    // Before the cache, so the dictionaries are destroyed after the tables built from them.
+    const dd::Dictionary& d = vendored(file);
+    static std::map<std::string, dd::table_view> cache;
+    auto it = cache.find(file);
+    if (it == cache.end()) {
+        it = cache.emplace(file, d.as_table_view()).first;
+    }
+    return it->second;
 }
 
 // A canonical dump's sections, keyed by store, so that every store it covers is compared and a
@@ -676,7 +688,7 @@ TEST_P(W17Overload, NoRootScalarIsARegisteredRootGroup) {
     const dd::Dictionary& d = vendored(GetParam().file);
     const std::array<fixpp::core::detail::length_data_pair, 1> extra{
         {{.length_tag = 5030, .data_tag = 5031}}};
-    EXPECT_EQ(root_scalars_registered_as_groups(d.as_table_view()).size(), 0U)
+    EXPECT_EQ(root_scalars_registered_as_groups(vendored_plain_table(GetParam().file)).size(), 0U)
         << GetParam().file << ": as_table_view()";
     EXPECT_EQ(root_scalars_registered_as_groups(d.as_table_view(dd::fixt_framing)).size(), 0U)
         << GetParam().file << ": as_table_view(fixt_framing)";

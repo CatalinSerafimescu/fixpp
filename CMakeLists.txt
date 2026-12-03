@@ -30,6 +30,7 @@ cmake_language(DEFER CALL fixpp_apply_common_flags_to_all_targets)
 include(cmake/Sanitizers.cmake)
 include(cmake/Coverage.cmake)
 include(cmake/fixpp_store_test.cmake)  # 008-message-store unified test helper
+include(cmake/FixppGtestParts.cmake)   # one gtest binary as several ctest entries
 
 # ── Conan-generated toolchain (present only after `conan install`) ───────────
 # The CMakePresets each point CMAKE_TOOLCHAIN_FILE to

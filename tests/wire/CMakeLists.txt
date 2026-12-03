@@ -162,7 +162,12 @@ if(TARGET fixpp_codegen_generate)
 endif()
 # fixpp#426: typed_read_split_agreement_test.cpp's half-threaded dict_hooks
 # probes build their bundles through tests/support/dict_hooks_test_access.hpp.
-add_test(NAME wire_dict_tests COMMAND wire_dict_tests)
+# Several entries over the one binary (cmake/FixppGtestParts.cmake), because under windows-msvc-asan
+# the W2 agreement sweeps together take most of what one entry may (the TIMEOUT comment below). Each
+# PART is whole cells; every other case is the `wire_dict_tests` entry.
+fixpp_add_gtest_parts(wire_dict_tests wire_dict_entries
+  PART "w2_sweep_route=W2ValidatorGroupRegistration.Item5_AgreementSweep_RouteForms"
+       "w2_sweep_plain_enveloped=W2ValidatorGroupRegistration.Item5_AgreementSweep_PlainForm:W2ValidatorGroupRegistration.Item5_AgreementSweep_Enveloped")
 # 075 (tasks.md Test-binary discipline note): sets LABELS on the buckets it
 # joins/adds. wire_dict_tests is a grouped add_test binary — one label set
 # covers the whole executable, not per-.cpp; the 3 pre-existing members ride
@@ -174,22 +179,22 @@ add_test(NAME wire_dict_tests COMMAND wire_dict_tests)
 # them: 081 shipped with this exact hole (its #203 accept witnesses sat in this
 # same bucket, unreachable by the feature selector, and only the unfiltered
 # debug leg ran them).
-set_tests_properties(wire_dict_tests PROPERTIES LABELS "075;083;wire;091")
+set_tests_properties(${wire_dict_entries} PROPERTIES LABELS "075;083;wire;091")
 # 092-garbled-frame-reject: label 092 (expected-ctest-092.txt). APPEND, after the
 # last LABELS setter for this entry, so the existing labels survive.
-set_property(TEST wire_dict_tests APPEND PROPERTY LABELS 092)
+set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS 092)
 # 099-fixt-appl-version-validation: label 099 (tasks.md T003). APPEND, after the last LABELS
 # setter for this entry, so the existing labels survive.
-set_property(TEST wire_dict_tests APPEND PROPERTY LABELS 099)
+set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS 099)
 # 100-wire-group-read-integrity: label 100 (tasks.md T003). APPEND, after the last LABELS
 # setter for this entry, so the existing labels survive.
-set_property(TEST wire_dict_tests APPEND PROPERTY LABELS 100)
+set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS 100)
 # 101-inbound-reject-fidelity: label 101 (tasks.md T019). APPEND, after the last LABELS setter for
 # this entry, so the existing labels survive.
-set_property(TEST wire_dict_tests APPEND PROPERTY LABELS 101)
+set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS 101)
 # 108-inbound-refusal-reasons: label 108 (tasks.md T008). APPEND, after the last LABELS setter for
 # this entry, so the existing labels survive.
-set_property(TEST wire_dict_tests APPEND PROPERTY LABELS 108)
+set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS 108)
 # 083 T021 (W-10a leg 4, contracts/typed_read_splitter.md): a BACKSTOP, never
 # the discriminator. Leg 4's depth-capped chain fixture drives
 # consume_group_extent's outer loop with an attacker-shaped declared count; an
@@ -210,12 +215,14 @@ set_property(TEST wire_dict_tests APPEND PROPERTY LABELS 108)
 #
 # TSan is not the slowest preset for this bucket: Tier 2's windows-msvc-asan
 # runs it slower still, so that is the preset to size against. To re-derive,
-# read the wire_dict_tests wall time from that leg's ctest output in the
-# latest Tier 2 run. Keep this value equal to the ctest `--timeout` wedge
-# guard in .github/workflows/tier2.yml, and below the timeout-minutes of every
+# read the wall time of each wire_dict_tests* entry from that leg's ctest
+# output in the latest Tier 2 run. An entry past about 60 % of this value is
+# split by another PART above (R-W2-65), never by a larger value.
+# Keep this value equal to the ctest `--timeout` wedge guard in
+# .github/workflows/tier2.yml, and below the timeout-minutes of every
 # job that runs this bucket, so a non-termination is still bounded short of
 # the job timeout — which is the whole point of having the property.
-set_tests_properties(wire_dict_tests PROPERTIES TIMEOUT 1800)
+set_tests_properties(${wire_dict_entries} PROPERTIES TIMEOUT 1800)
 
 # ── Standalone: 075 T007 QuickFIX enum-golden manifest gate ─────────────────
 # Isolation-sensitive per [const §VII.8] (a data-driven exact-hash gate) —
@@ -490,5 +497,5 @@ set_tests_properties(wire_seed_hook_tests PROPERTIES
 # with `-L '^w2$'`. APPEND, at the end of the file, so it follows every LABELS setter for these
 # entries.
 set_property(TEST wire_pure_tests APPEND PROPERTY LABELS w2)
-set_property(TEST wire_dict_tests APPEND PROPERTY LABELS w2)
+set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS w2)
 set_property(TEST wire_seed_hook_tests APPEND PROPERTY LABELS w2)

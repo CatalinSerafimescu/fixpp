@@ -166,8 +166,8 @@ add_dictionary_overlay_bucket(dictionary_overlay_w2_empty_tests 900
 # under CI's per-test timeout (the owner's ruling, tasks.md's **Binaries**).
 # Compiled as they were inside dictionary_pure_tests: the same link libraries, include
 # directories and definitions. No TIMEOUT property, so CI's `--timeout 1800` governs; the
-# condition is that this entry's run on CI's slowest lane stays under it. Re-derive from a CI
-# log: `grep -E 'Test +#[0-9]+: dictionary_(pure|099)_tests '`.
+# condition is that each entry's run on CI's slowest lane stays under it. Re-derive from a CI
+# log: `grep -E 'Test +#[0-9]+: dictionary_(pure|099)_tests[a-z_]* '`.
 add_executable(dictionary_099_tests
   test_099_fixt_framing_table_view.cpp  # 099 T006, T024 (W-17)
   test_099_fixt_header_tag_sets.cpp     # 099 T025 (W-21, dictionary half)
@@ -185,8 +185,12 @@ target_compile_definitions(dictionary_099_tests PRIVATE
   "FIXPP_DICT_DATA_DIR=\"${FIXPP_DICT_DATA_DIR}\""
   "FIXPP_ORCHESTRA_DATA_DIR=\"${CMAKE_SOURCE_DIR}/dictionaries/orchestra\""
   FIXPP_TEST_HOOKS)
-add_test(NAME dictionary_099_tests COMMAND dictionary_099_tests)
-set_tests_properties(dictionary_099_tests PROPERTIES LABELS "dictionary;099")
+# Several entries over the one binary (cmake/FixppGtestParts.cmake): the PART is the W17Overload
+# cells that build the most tables; every other case is the `dictionary_099_tests` entry. An entry
+# past about 60 % of the guard is split by another PART (R-W2-65).
+fixpp_add_gtest_parts(dictionary_099_tests dictionary_099_entries
+  PART "overload_tables=W17/W17Overload.ExtraPairsFormDiffersInThePairStoresOnly/*:W17/W17Overload.EveryStoreEqualButTheNamedExceptions/*:W17/W17Overload.EveryFormIsOneWalk/*")
+set_tests_properties(${dictionary_099_entries} PROPERTIES LABELS "dictionary;099")
 
 # ── fixpp#675: files split out of dictionary_pure_tests, each in an entry of its own ───────
 # Pure, single-threaded cells like the bucket above, so grouped (const §VII.8); out of
@@ -704,7 +708,7 @@ set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS 103)
 # W2 (.specify/665-736-group-context.md §2.6, the `w2` label): label w2 on each entry of this file
 # whose sources W2 edits (re-derive as for 103 above). Select with `-L '^w2$'`. APPEND, at the end
 # of the file, so it follows every LABELS setter for these entries.
-set_property(TEST dictionary_099_tests APPEND PROPERTY LABELS w2)
+set_property(TEST ${dictionary_099_entries} APPEND PROPERTY LABELS w2)
 set_property(TEST dictionary_100_tests APPEND PROPERTY LABELS w2)
 set_property(TEST dictionary_100_record_store_oom_test APPEND PROPERTY LABELS w2)
 set_property(TEST dictionary_overlay_tests APPEND PROPERTY LABELS w2)
