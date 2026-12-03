@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fixpp/dict/dictionary.hpp>
+#include <fixpp/dict/error.hpp>
 #include <fixpp/dict/orchestra_loader.hpp>
 #include <fixpp/dict/table_view.hpp>
 #include <fixpp/dict/xml_loader.hpp>
@@ -32,6 +33,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 #include <vector>
 
 #include "group_getters_100_support.hpp"
@@ -100,13 +102,17 @@ void expect_read(read_out const& r, want const& w, std::string const& what) {
     }
 }
 
-// The flat read of `tag`, asserted against `w` while the view is alive.
-void flat_expect(custom_dict const& d, std::string const& body, std::uint16_t tag, want const& w,
-                 std::string const& what) {
-    fixpp::test100::parsed44 const p{body, d.tv};
+// The flat read of `tag` with `tv`, asserted against `w` while the view is alive.
+void flat_expect(fixpp::dict::table_view const& tv, std::string const& body, std::uint16_t tag,
+                 want const& w, std::string const& what) {
+    fixpp::test100::parsed44 const p{body, tv};
     ASSERT_TRUE(p.mv.has_value()) << what << ": setup: the frame did not parse";
     inbound_handle const h{*p.mv};
     expect_read(get_group(h.ptr(), tag), w, what);
+}
+void flat_expect(custom_dict const& d, std::string const& body, std::uint16_t tag, want const& w,
+                 std::string const& what) {
+    flat_expect(d.tv, body, tag, w, what);
 }
 
 // The nested read of `nested_tag` in instance 0 of the top-level `outer_tag`, asserted against
@@ -435,12 +441,10 @@ TEST(Divergent100, A_Orchestra_Control_NestedUnderTheBareParent) {
     run_div_a(div_a_orch_dict(), "Orchestra", true);
 }
 
-// (B): NoT(630) in a declared message's body {T1, T2} and in the trailer {T3, T4}; the trailer
-// NoT read with the flat getter in an undeclared type.
-custom_dict const& div_b_xml_dict() {
-    static custom_dict const d = load_xml(div_b_xml());
-    return d;
-}
+// (B): NoT(630) {T1, T2} in a body and {T3, T4} in the trailer; the trailer NoT read with the flat
+// getter in an undeclared type. W2 D-665-2 (fixpp#665; R-W2-31 item 1): the XML fixture puts both
+// definitions at one key of its declared message, so its cell pins the load refusal; the
+// Orchestra fixture keeps (B)'s read (tests/support/divergent_dicts_100.hpp).
 custom_dict const& div_b_orch_dict() {
     static custom_dict const d = load_orch(div_b_orch());
     return d;
@@ -452,15 +456,30 @@ void run_div_b(custom_dict const& d, char const* loader) {
     flat_expect(d, head("ZZ") + kText + two_instances(630, 633, 634), 630,
                 {.n = 2, .first = 633, .last = 634}, L + " (B) trailer NoT in an undeclared type");
 }
-TEST(Divergent100, B_Xml_TrailerGroupAtTheTrailerDefinition) { run_div_b(div_b_xml_dict(), "XML"); }
+TEST(Divergent100, B_Xml_BodyAndTrailerDefinitionsRefused) {
+    try {
+        (void)load_xml(div_b_xml());
+        ADD_FAILURE() << "XML (B) loaded; one message key with two definitions must be refused";
+    } catch (fixpp::dict::xml_parse_error const& e) {
+        EXPECT_EQ(typeid(e), typeid(fixpp::dict::xml_parse_error)) << e.what();
+        std::string const what = e.what();
+        for (char const* n : {"NumInGroup tag 630", "in message 'M'", "(definition clash)"}) {
+            EXPECT_NE(what.find(n), std::string::npos) << "lacks \"" << n << "\": " << what;
+        }
+    }
+}
 TEST(Divergent100, B_Orchestra_TrailerGroupAtTheTrailerDefinition) {
     run_div_b(div_b_orch_dict(), "Orchestra");
 }
 
-// (C): NoB(603) at the root of declared message M {642, 643} and inside body group NoA {640, 641};
-// the surviving NoB FieldRef is the nested one, so M has no group_ctx_ key at the root. Message
-// L, which holds only NoA, makes the nested definition the one the loader reaches first, so the
-// bare store holds it; the precondition asserts that rather than relying on the order.
+// (C): NoB(603) at the root of declared message M {642, 643} and inside body group NoA {640, 641}.
+// Message L, which holds only NoA, makes the nested definition the one the loader reaches first,
+// so the bare store holds it; the precondition asserts that rather than relying on the order.
+// W2 D-665-1 (fixpp#665; R-W2-30 item 1) registers each occurrence's own capture, so M has a
+// group_ctx_ key for NoB at the root; the two loaded cells pin that the key exists, holds the root
+// definition, and that the root read answers through it while the bare store holds the other one.
+// The hand-built cell keeps (C)'s original condition, an occurrence record at a message key with
+// no group_ctx_ key there, which a table_view_builder can still build (R-W2-3).
 custom_dict const& div_c_xml_dict() {
     static custom_dict const d = load_xml(div_c_xml());
     return d;
@@ -469,14 +488,20 @@ custom_dict const& div_c_orch_dict() {
     static custom_dict const d = load_orch(div_c_orch());
     return d;
 }
+std::string div_c_root_frame() { return head("M") + two_instances(603, 642, 643) + kText; }
 void run_div_c(custom_dict const& d, char const* loader) {
     std::string const L = loader;
-    ASSERT_FALSE(d.tv.group_first_field_exact("M", {}, 603).has_value())
-        << L << " (C) precondition: M has no group_ctx_ key for NoB at the root";
+    ASSERT_EQ(d.tv.group_first_field_exact("M", {}, 603), std::optional<std::uint16_t>{642})
+        << L << " (C) M's group_ctx_ key for NoB at the root holds the root delimiter";
+    auto const span = d.tv.group_member_tags("M", {}, 603);
+    std::vector<std::uint16_t> members{span.begin(), span.end()};
+    std::ranges::sort(members);
+    EXPECT_EQ(members, (std::vector<std::uint16_t>{642, 643}))
+        << L << " (C) M's group_ctx_ key for NoB at the root holds the root members";
     ASSERT_TRUE(bare_differs_in_both(d.tv, 603, 642, {642, 643}))
         << L << " (C) precondition: the bare store does not hold the root definition";
-    flat_expect(d, head("M") + two_instances(603, 642, 643) + kText, 603,
-                {.n = 2, .first = 642, .last = 643}, L + " (C) root NoB at the root definition");
+    flat_expect(d, div_c_root_frame(), 603, {.n = 2, .first = 642, .last = 643},
+                L + " (C) root NoB at the root definition");
 }
 void run_div_c_control(custom_dict const& d, char const* loader) {
     std::string const L = loader;
@@ -495,6 +520,27 @@ TEST(Divergent100, C_Orchestra_RootGroupAtTheRootDefinition) {
 }
 TEST(Divergent100, C_Orchestra_Control_NestedUnderNoA) {
     run_div_c_control(div_c_orch_dict(), "Orchestra");
+}
+// (C) on a hand-built table: NoB's bare definition is NoA's {640, 641}, its only group_ctx_ key is
+// under NoA, and the root definition {642, 643} is held only by the per-occurrence record at
+// (M, [], NoB).
+TEST(Divergent100, C_HandBuilt_RootGroupAtItsOccurrenceRecord) {
+    std::vector<std::uint16_t> const under_noa{601};
+    fixpp::dict::table_view_builder b;
+    b.set_group_first(603, 640)
+        .add_group_member(603, 641)
+        .set_group_first_ctx("M", under_noa, 603, 640)
+        .add_group_member_ctx("M", under_noa, 603, 641)
+        .add_occurrence_group(
+            "M", {}, 603,
+            fixpp::dict::group_record{.delimiter = 642, .members = {642, 643}, .required = {}});
+    auto const tv = std::move(b).build();
+    ASSERT_FALSE(tv.group_first_field_exact("M", {}, 603).has_value())
+        << "(C) precondition: M has no group_ctx_ key for NoB at the root";
+    ASSERT_TRUE(bare_differs_in_both(tv, 603, 642, {642, 643}))
+        << "(C) precondition: the bare store does not hold the root definition";
+    flat_expect(tv, div_c_root_frame(), 603, {.n = 2, .first = 642, .last = 643},
+                "hand-built (C) root NoB at its occurrence record");
 }
 
 }  // namespace

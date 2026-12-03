@@ -13,6 +13,7 @@ refs:
   - include/fixpp/wire/validator.hpp
   - include/fixpp/wire/tag_scan.hpp
   - .specify/2b-wire.md
+  - .specify/665-736-group-context.md
   - specs/092-garbled-frame-reject/spec.md
   - specs/092-garbled-frame-reject/research.md
   - specs/092-garbled-frame-reject/data-model.md
@@ -467,9 +468,13 @@ decisions, each with what it rejected:
   asks registration, then presence (an allocation-free walk of the slice), at both exits. Rejected:
   deciding presence in the C getter (fixes the C ABI only; the typed nested accessor would still
   report a failure for an absent group). Condition: one (slice, bundle) is read under one `ctx`,
-  because the nested cache is keyed without `ctx` (fixpp#668).
+  because the nested cache is keyed without `ctx` (fixpp#668). *(W2's disposition, D-668-1: the
+  six-argument `nested_group_slices` serves a healthy row only under the context it was built for, a
+  failed row to every context, so this condition no longer binds it; the per-tag `group_index_` row
+  cache keeps a condition of one context per parse, `B-668-1`.)*
 - Leads filed, not fixed: a nested sub-table is built with the default `Config` whatever the root's
-  caps (fixpp#667), and the validator's bare fallback (fixpp#666).
+  caps (fixpp#667), and the validator's bare fallback (fixpp#666). *(W2's disposition: fixpp#667 by
+  D-667-1, `B-667-1`, in both directions; fixpp#666 by D-666-1 and D-666-2, `B-666-1`. Below.)*
 
 ### Superseded records, flagged in place
 
@@ -485,6 +490,41 @@ decisions, each with what it rejected:
   100's research D5 and D11 are current.
 - `.specify/2b-wire.md` and 093's contract C-3 are amended in place for 100, so they are not flagged
   here.
+- ⚠️ **Superseded by W2 (`.specify/665-736-group-context.md`)**, each frozen and not edited:
+  - 100's FR-011 ("At a nested level it is the sub-table's wire_offset_table_full (research D7)"),
+    research D7 (i) and its "Nested: defensive" paragraph, and the data-model, quickstart, tasks and
+    checklist lines that cite the sub-table's default `Config`: since D-667-1 a nested sub-table is
+    built under the root's `Config`. Re-derive with
+    `git grep -n -E 'D7 ?\(i\)|default .?Config|default entry cap' -- specs/100-wire-group-read-integrity`.
+  - 063's "GroupMembership — Option A, ONE context key" (data-model) and its contract C-1, where they
+    state that one key holds one membership "by FIX structure": since D-665-1 the key is registered
+    from each occurrence's capture, and since D-665-2 a dictionary in which two occurrences define
+    one key differently is refused at load. Re-derive with
+    `git grep -n -E 'Option A|GroupMembership' -- specs/063-nested-group-parse-correctness`.
+
+### The validator and the read ask one resolver; nested reads inherit the root (W2, fixpp#666, #667, #668, #736)
+
+The design record is `.specify/665-736-group-context.md`. Decisions, each with what it rejected:
+- **D-666-1, the validator's Step 3 asks `table_view::wire_group_resolve`**, the resolver the read
+  asks, for registration and for the definition at every level, so it walks a group wherever the read
+  splits one. **D-666-2:** a count tag the resolver does not register at a root ends as the note's §5.4
+  steps order it: a plain field when it is a count tag nowhere or a root scalar of the message, the
+  base verdict for a FIXT framing tag or an envelope-admitted header tag (R-W2-13, R-W2-16), otherwise
+  `wire_unexpected_tag` naming it (R-W2-1). Rejected: walking a tag the context misses with the bare
+  definition (the defect #666 names, R-W2-1 (b)); the session dictionary as the authority for FIXT
+  header groups (filed as fixpp#750, R-W2-16 (a)).
+- **One shape where the two still differ, on purpose (R-W2-57).** A hand-built table that registers a group's members and
+  no first field (`B-384-2`) is walked by the validator as a plain count field, the pre-W2 verdict, while the read splits
+  on the wire's own first member. Rejected: giving the validator that wire tag too, which adds count refusals such a table
+  never had. No loaded dictionary is in the state.
+- **D-667-1, a nested sub-table is built under the root's `Config`.** It tokenises its own slice, so
+  it need not index a subset of the root's entries (fixpp#751 is the unconfirmed Data-split lead).
+- **D-668-1, a cached nested row is matched by its sub-table's stored context.** Rejected: `ctx` in
+  the row key (the row grows and every arena-sizing cell moves, for information the sub-table holds).
+- **D-736-1, no `const` member writes a table with no entries**, so the shared empty view a null reify
+  handle returns is never written. Rejected: a per-handle empty view (a public layout change or an
+  allocation in a `noexcept` move); guards in `group<>()` only (`offsets()` is public); a
+  `thread_local` empty view (removes the race, not the writes).
 - ⚠️ **Superseded by W1 (`.specify/688-707-559-wire-headroom-token.md`)**, each frozen and not edited:
   - `specs/004-wire-codec/contracts/unknown_fields.hpp`, the shape oracle's `[[clang::lifetimebound]]`
     on `begin()` and `end()`: since D-688-1 the iterator holds its scan state by value, and the

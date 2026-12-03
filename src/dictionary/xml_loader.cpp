@@ -283,7 +283,8 @@ private:
 
     // 100 (research D2 "Section records"): fills the handle's section-group records
     // from `header_node_` and `trailer_node_`. Defined beside `collect_header_tags`.
-    void collect_section_groups(detail::dict_metadata_handle& h) const;
+    [[nodiscard]] std::optional<detail::group_ctx_clash> collect_section_groups(
+        detail::dict_metadata_handle& h) const;
 
     [[nodiscard]] static pugi::xml_node fix_root(pugi::xml_document const& doc);
     void parse_version(pugi::xml_node const& root);
@@ -320,7 +321,7 @@ private:
     // `component_required`, which threads through group boundaries unchanged
     // because it feeds the MESSAGE-root `required_out`. ANDed with a
     // componentRef's own `required` at every componentRef reached inside the
-    // CURRENT group's own subtree. Gates `group_required_pairs_out`: a field/
+    // CURRENT group's own subtree. Gates `detail::capture_required_member`: a field/
     // group's own `required='Y'` becomes a DIRECT group-required member of its
     // immediately-enclosing group only when this group-relative AND is ALSO
     // true — i.e. `required=="Y" && groupRequired` (QuickFIX `addXMLGroup`):
@@ -331,15 +332,15 @@ private:
     // outer accumulator, seeding fresh from ITS OWN `required=`). See Gate B
     // r1 triage F1 (NoMDStatistics(2474) over-include vs NoSides(552)
     // over-exclude counterexamples) + 081 research.md D-3.
-    void expand_field_list(
-        pugi::xml_node const& parent, std::vector<FieldRef>& out,
-        std::vector<std::uint16_t>& required_out,
-        std::vector<std::pair<std::uint16_t, std::uint16_t>>& group_required_pairs_out,
-        std::uint16_t enclosing_group_no_tag, std::uint32_t enclosing_component_index,
-        // 083 T026/T027: Entity-2 capture. NULL at the component-cache and
-        // group-cache call sites, which are not message-scoped (C-1.1).
-        detail::DelimCapture* delim_cap = nullptr, bool in_group = false,
-        bool component_required = true, bool group_scope_component_required = true);
+    void expand_field_list(pugi::xml_node const& parent, std::vector<FieldRef>& out,
+                           std::vector<std::uint16_t>& required_out,
+                           std::uint16_t enclosing_group_no_tag,
+                           std::uint32_t enclosing_component_index,
+                           // 083 T026/T027: Entity-2 capture. NULL at the component-cache and
+                           // group-cache call sites, which are not message-scoped (C-1.1).
+                           detail::DelimCapture* delim_cap = nullptr, bool in_group = false,
+                           bool component_required = true,
+                           bool group_scope_component_required = true);
 
     std::pmr::memory_resource* mr_;
 
@@ -557,13 +558,12 @@ void LoaderState::collect_messages(pugi::xml_node const& root) {
 // NOLINTBEGIN(misc-no-recursion,bugprone-easily-swappable-parameters) — recursive XML walk by
 // design (component refs expand inline); the group's no_tag and the component index params name
 // different domains and aren't interchangeable.
-void LoaderState::expand_field_list(
-    pugi::xml_node const& parent, std::vector<FieldRef>& out,
-    std::vector<std::uint16_t>& required_out,
-    std::vector<std::pair<std::uint16_t, std::uint16_t>>& group_required_pairs_out,
-    std::uint16_t enclosing_group_no_tag, std::uint32_t enclosing_component_index,
-    detail::DelimCapture* delim_cap, bool in_group, bool component_required,
-    bool group_scope_component_required) {
+void LoaderState::expand_field_list(pugi::xml_node const& parent, std::vector<FieldRef>& out,
+                                    std::vector<std::uint16_t>& required_out,
+                                    std::uint16_t enclosing_group_no_tag,
+                                    std::uint32_t enclosing_component_index,
+                                    detail::DelimCapture* delim_cap, bool in_group,
+                                    bool component_required, bool group_scope_component_required) {
     for (auto const& child : parent.children()) {
         // 098 (research R-5): one step per child node, the unit the overlay path's
         // pre-walk predicts. Armed only on that path; there, a count past the limit
@@ -606,7 +606,7 @@ void LoaderState::expand_field_list(
             // (reset at THIS group's own boundary), independent of the
             // message-root `component_required` above.
             if (req && group_scope_component_required && enclosing_group_no_tag != 0) {
-                group_required_pairs_out.emplace_back(enclosing_group_no_tag, info.tag);
+                detail::capture_required_member(delim_cap, info.tag);  // W2 D-665-1
             }
         } else if (tag_name == "component") {
             auto const cname = std::string{child.attribute("name").as_string("")};
@@ -625,9 +625,8 @@ void LoaderState::expand_field_list(
             // level, so the same capture frame carries through unchanged —
             // that is what makes a component's first field eligible to be the
             // enclosing group's delimiter (FR-004) with no extra machinery.
-            expand_field_list(def.node, out, required_out, group_required_pairs_out,
-                              enclosing_group_no_tag, cit->second + 1U, delim_cap, in_group,
-                              component_required && comp_req,
+            expand_field_list(def.node, out, required_out, enclosing_group_no_tag, cit->second + 1U,
+                              delim_cap, in_group, component_required && comp_req,
                               group_scope_component_required && comp_req);
         } else if (tag_name == "group") {
             auto const gname = std::string{child.attribute("name").as_string("")};
@@ -661,7 +660,7 @@ void LoaderState::expand_field_list(
             // OUTER group's own group-relative AND (this group's own `greq` is
             // handled separately, once we recurse into ITS scope below).
             if (greq && group_scope_component_required && enclosing_group_no_tag != 0) {
-                group_required_pairs_out.emplace_back(enclosing_group_no_tag, no_tag);
+                detail::capture_required_member(delim_cap, no_tag);  // W2 D-665-1
             }
             // FR-023 (082) is NOT implemented here. It is satisfied by 083's
             // T036 `captured == 0` disposition below, which rejects
@@ -708,7 +707,7 @@ void LoaderState::expand_field_list(
             // B r1 F1 "RESETS to true" rule below): group_scope_component_
             // required RESETS to `greq` — THIS group's own `required=` — not
             // unconditionally `true`. A direct member of an OPTIONAL group must
-            // NOT enter `group_required_pairs_out` even when its own
+            // NOT be captured as group-required even when its own
             // `required='Y'` (QuickFIX `addXMLGroup`'s
             // `required=="Y" && groupRequired`; research.md D-3). This is NOT
             // an AND across ancestor groups — each group's own boundary reset
@@ -725,21 +724,14 @@ void LoaderState::expand_field_list(
                 delim_cap->pending.push_back(0);
                 detail::open_member_level(*delim_cap);  // 100: this occurrence's members
             }
-            expand_field_list(child, out, required_out, group_required_pairs_out, no_tag,
-                              enclosing_component_index, delim_cap,
+            expand_field_list(child, out, required_out, no_tag, enclosing_component_index,
+                              delim_cap,
                               /*in_group=*/true, component_required,
                               /*group_scope_component_required=*/greq);
             if (delim_cap != nullptr) {
-                std::uint16_t const captured = delim_cap->pending.back();
-                detail::MsgFieldsRun const members = detail::close_member_level(*delim_cap);
-                delim_cap->pending.pop_back();
-                delim_cap->path.pop_back();
-                if (captured != 0) {
-                    delim_cap->out.push_back(detail::CapturedDelim{
-                        .rec = detail::make_group_ctx_delim(delim_cap->path, no_tag, captured),
-                        .full_path = delim_cap->path,
-                        .members = members});
-                }
+                // W2 (R-W2-43): pops the frame, then captures the occurrence when it emitted a
+                // first member.
+                std::uint16_t const captured = detail::close_group(*delim_cap, no_tag);
                 // 083 T036 (FR-006 / C-6.1): `captured == 0` means this
                 // <group> emitted no first member at all, so its delimiter is
                 // unresolvable and no message can ever be parsed against it.
@@ -755,7 +747,7 @@ void LoaderState::expand_field_list(
                 // reachable from no message expansion (C-6.1a's class 2, e.g.
                 // tags 384/627 in FIX50/SP1/SP2) is walked with a NULL sink at
                 // the component/group caches and never reaches here at all.
-                else if (unresolved_policy_ == unresolved_group_policy::fail_closed) {
+                if (captured == 0 && unresolved_policy_ == unresolved_group_policy::fail_closed) {
                     throw xml_parse_error(
                         "dict::xml_parse_error: <group name=\"" + gname + "\"> (NumInGroup tag " +
                         std::to_string(no_tag) +
@@ -1024,7 +1016,14 @@ void LoaderState::collect_header_tags(detail::dict_metadata_handle& h) const {
 // definition once per enclosing path and ends a cycle. A name the loader's maps cannot
 // resolve adds nothing, as in `collect_header_tags`. Header before trailer, declaration
 // order; the sink keeps the first record at a key.
-void LoaderState::collect_section_groups(detail::dict_metadata_handle& h) const {
+//
+// W2 D-665-2 (fixpp#665; .specify/665-736-group-context.md §2.5): each emission carries its
+// own `required="Y"` bit, and a component or group reference passes its own to
+// `SectionWalk::component` / `SectionWalk::group`, which hold the scope, replay (R-W2-24,
+// R-W2-22) and reference-time clash (R-W2-21) rules for both loaders. Returns the first
+// definition clash the sink saw.
+std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
+    detail::dict_metadata_handle& h) const {
     detail::SectionWalk w;
     auto const tag_of = [&](pugi::xml_node const& n) -> std::optional<std::uint16_t> {
         auto const it = by_name_.find(std::string{n.attribute("name").as_string("")});
@@ -1033,13 +1032,16 @@ void LoaderState::collect_section_groups(detail::dict_metadata_handle& h) const 
         }
         return it->second.tag;
     };
+    auto const required = [](pugi::xml_node const& n) {
+        return std::string_view{n.attribute("required").as_string("N")} == "Y";
+    };
     auto walk = [&](auto& self, pugi::xml_node const& node,
-                    std::vector<std::uint16_t>* level) -> void {
+                    std::vector<detail::section_emission>* level) -> void {
         for (auto const& child : node.children()) {
             std::string_view const kind{child.name()};
             if (kind == "field") {
                 if (auto const t = tag_of(child)) {
-                    detail::SectionWalk::add(level, *t);
+                    detail::SectionWalk::add(level, *t, required(child));
                 }
             } else if (kind == "component") {
                 auto const it = component_index_by_name_.find(
@@ -1048,26 +1050,17 @@ void LoaderState::collect_section_groups(detail::dict_metadata_handle& h) const 
                     continue;
                 }
                 auto const def = components_[it->second].node;
-                if (!w.enter(def.internal_object())) {
-                    continue;
-                }
-                self(self, def, level);
-                w.leave();
+                w.component(def.internal_object(), level, required(child),
+                            [&] { self(self, def, level); });
             } else if (kind == "group") {
                 auto const t = tag_of(child);
                 if (!t) {
                     continue;
                 }
-                detail::SectionWalk::add(level, *t);
-                if (!w.enter(child.internal_object())) {
-                    continue;
-                }
-                std::vector<std::uint16_t> members;
-                w.path.push_back(*t);
-                self(self, child, &members);
-                w.leave();
-                w.path.pop_back();
-                w.sink.record(w.path, *t, std::move(members));
+                w.group(child.internal_object(), *t, required(child), level,
+                        [&](std::vector<detail::section_emission>& members) {
+                            self(self, child, &members);
+                        });
             }
         }
     };
@@ -1077,7 +1070,7 @@ void LoaderState::collect_section_groups(detail::dict_metadata_handle& h) const 
     if (trailer_node_ != nullptr) {
         walk(walk, trailer_node_, nullptr);
     }
-    w.sink.flush(h);
+    return w.sink.flush(h);
 }
 
 detail::dict_metadata_handle_ptr LoaderState::finalize() {
@@ -1183,15 +1176,9 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         -> std::pair<detail::MsgFieldsRun, detail::MsgFieldsRun> {
         // Stable sort by tag for per-MsgType binary search (AC-D1 / AC-D5 D-6).
         // QuickFIX XML can have the same tag appear from both <header>/<trailer>
-        // and <messages>; dedupe by tag (first-seen wins).
-        std::ranges::sort(msg_fields, [](FieldRef const& a, FieldRef const& b) noexcept {
-            return a.tag < b.tag;
-        });
-        auto const last =
-            std::ranges::unique(msg_fields, [](FieldRef const& a, FieldRef const& b) noexcept {
-                return a.tag == b.tag;
-            }).begin();
-        msg_fields.erase(last, msg_fields.end());
+        // and <messages>; dedupe by tag (first-seen wins: detail::dedupe_message_fields,
+        // W2 D-685-1, which the Orchestra loader calls too).
+        detail::dedupe_message_fields(msg_fields);
 
         std::ranges::sort(msg_required);
         auto const rlast = std::ranges::unique(msg_required).begin();
@@ -1227,10 +1214,6 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
 
         std::vector<FieldRef> msg_fields;
         std::vector<std::uint16_t> msg_required;
-        // Gate B r1 F1 (fixpp#201): context-exact group-relative required
-        // (no_tag,tag) pairs, accumulated across header+body+trailer exactly
-        // like msg_fields/msg_required above.
-        std::vector<std::pair<std::uint16_t, std::uint16_t>> msg_group_required;
         // 083 T026 (C-1.1): the ONLY message-scoped expansion, and therefore
         // the only one that may emit Entity-2 records. One capture state spans
         // header + body + trailer, since all three contribute to the same
@@ -1238,43 +1221,31 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         detail::DelimCapture delim_cap;
         // Header fields first, then message-specific, then trailer.
         if (header_node_ != nullptr) {
-            expand_field_list(header_node_, msg_fields, msg_required, msg_group_required, 0, 0,
-                              &delim_cap);
+            expand_field_list(header_node_, msg_fields, msg_required, 0, 0, &delim_cap);
         }
-        expand_field_list(md.node, msg_fields, msg_required, msg_group_required, 0, 0, &delim_cap);
+        expand_field_list(md.node, msg_fields, msg_required, 0, 0, &delim_cap);
         if (trailer_node_ != nullptr) {
-            expand_field_list(trailer_node_, msg_fields, msg_required, msg_group_required, 0, 0,
-                              &delim_cap);
+            expand_field_list(trailer_node_, msg_fields, msg_required, 0, 0, &delim_cap);
         }
         auto const [field_run, req_run] = append_run(msg_fields, msg_required);
         h.per_msg_field_offsets_.push_back(field_run);
         h.per_msg_required_offsets_.push_back(req_run);
 
-        std::ranges::sort(msg_group_required);
-        auto const grlast = std::ranges::unique(msg_group_required).begin();
-        msg_group_required.erase(grlast, msg_group_required.end());
-        detail::MsgFieldsRun group_req_run{
-            .start = static_cast<std::uint32_t>(h.msg_group_required_pool_.size()),
-            .count = static_cast<std::uint32_t>(msg_group_required.size())};
-        h.msg_group_required_pool_.insert(h.msg_group_required_pool_.end(),
-                                          msg_group_required.begin(), msg_group_required.end());
-        h.per_msg_group_required_offsets_.push_back(group_req_run);
-
         // 083 T025/T027 (Entity 2): flush this message's per-context delimiter
-        // records. Sorted by `group_ctx_delim_less` so the accessor can binary
-        // -search; deduped by KEY (not by whole record) because one group can
+        // records. Sorted by `group_ctx_delim_less` (the order the run's binary
+        // searches read); deduped by KEY (not by whole record) because one group can
         // be reached twice in a message — e.g. via a component used in both
-        // header and body — and both walks read the same declaration, so the
-        // duplicates agree by construction and the first is kept.
+        // header and body — and the first is kept. The kept capture answers for
+        // the key only while every capture there holds one canonical definition,
+        // so W2 D-665-2 (fixpp#665) refuses a key whose captures differ in it.
         // #264 review: past kMaxGroupContextDepth two distinct contexts can
         // clamp to one key, and the key-dedup inside would silently drop the
         // second. Refuse the dictionary instead of answering for both.
+        // W2 D-686-1 (fixpp#686): the flush also refuses an ancestor delimiter collision, thrown as
+        // group_delimiter_collision_error (R-W2-31 item 4).
         if (auto const clash = detail::flush_group_ctx_delims(h, delim_cap); clash) {
-            throw xml_parse_error(
-                "dict::xml_parse_error: two distinct group contexts for NumInGroup tag " +
-                std::to_string(*clash) + " in message '" + std::string{md.msg_type} +
-                "' have ancestor chains longer than kMaxGroupContextDepth that collapse to the "
-                "same context key, so they cannot be stored separately");
+            detail::throw_group_ctx_clash<xml_parse_error>(*clash,
+                                                           "dict::xml_parse_error: ", md.msg_type);
         }
     }
 
@@ -1283,20 +1254,17 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     // PROJECTION of Entity 2, now that every message has been expanded and the
     // pool is complete.
     //
-    // WRITE ORDER IS LOAD-BEARING, not incidental: the 072 nested/parent
-    // delimiter collision guard below reads `first_field_tag` and THROWS on a
-    // match. It must see post-projection values — against a half-populated
-    // global it would compare 0 against 0 for every unprojected pair and either
-    // fire spuriously or (as the `!= 0` guard actually has it) silently pass
-    // over the very dialects it exists to reject. Hence this loop sits here,
-    // immediately after the message loop and well before the guard, rather than
-    // anywhere later in finalize().
+    // WRITE ORDER: its readers run after this loop and need the final values: the FR-023 sweep's
+    // `structural_group_tags` below (`first_field_tag != 0`) and the bare
+    // `group_first_field(no_tag)` store (`GroupRef::first_field_tag`, emitted with `groups_`).
+    // The delimiter collision check does not read it: W2 D-686-1 (fixpp#686) runs it per
+    // occurrence, in the message flush and in the section sink.
     //
     // "First-seen" is the pool's own order, which is `messages_` order — sorted
     // bytewise by msg_type (the research.md D-6 std::sort above) — so the projection is
     // deterministic across runs and platforms. Which message wins no longer matters for CORRECTNESS
     // (per-context resolution reads Entity 2 directly); the global survives
-    // only as an is-this-tag-a-group predicate and as this guard's input.
+    // only as an is-this-tag-a-group predicate and as the bare store's value.
     for (auto const& rec : h.group_ctx_delim_pool_) {
         auto const git = group_index_by_no_tag_.find(rec.no_tag);
         if (git == group_index_by_no_tag_.end()) {
@@ -1309,11 +1277,13 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     }
 
     // ── 083 T041 (FR-023 / C-3.4): Entity-2 completeness invariant ──────────
-    // Every context `as_table_view()` will register must have a record. Runs
+    // Every count tag a message's run marks as a group with members must own a
+    // capture record in that message, at any path (W2 D-665-1, R-W2-7:
+    // `as_table_view()` registers the capture records' own keys). Runs
     // AFTER the projection above (so `first_field_tag` is final) and at
     // finalize() rather than at as_table_view(), which is contractually
-    // non-throwing and stays so -- that is what makes a consumer-side miss
-    // unreachable by construction instead of merely unobserved.
+    // non-throwing and stays so. The sweep cross-checks the message's expansion
+    // against its captures; as_table_view() has no lookup that could miss.
     //
     // NO silent fallback is available here by design: falling back to
     // `group_first_field(no_tag)` would reinstate this feature's own defect,
@@ -1323,10 +1293,10 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     // FR-023a: a tolerantly-skipped group never reaches here as a violation --
     // `captured == 0` means no FieldRef was emitted at that group's level, so
     // no FieldRef carries its `group_no_tag`, so the `!members.empty()` leg
-    // excludes it from the registered set in the first place.
+    // excludes it from the checked set in the first place.
     //
-    // Gate B r1 F1: the sweep's candidate source is now STRUCTURAL, matching
-    // `as_table_view()` (`group_first_field(t) != 0`) rather than
+    // The sweep's candidate source is STRUCTURAL (a loader-side group with a
+    // non-zero `first_field_tag`) rather than
     // `fr.type == NumInGroup` — this loader-side `groups_` table IS final at
     // this point (the first-seen projection above just completed), unlike the
     // handle-side `h.groups_`, which is not filled until its own reserve/push_back loop further
@@ -1343,11 +1313,11 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
 
     detail::maybe_drop_first_group_ctx_delim_run_for_testing(h);  // Gate B r1 F1 test seam
     if (auto const bad = detail::find_incomplete_group_context(h, structural_group_tags); bad) {
-        throw xml_parse_error("dict::xml_parse_error: group context for NumInGroup tag " +
-                              std::to_string(bad->second) + " in message '" +
+        throw xml_parse_error("dict::xml_parse_error: NumInGroup tag " +
+                              std::to_string(bad->second) + " has members in message '" +
                               std::string{messages_[bad->first].msg_type} +
-                              "' is registered by as_table_view() but has no per-context delimiter "
-                              "record (FR-023 completeness invariant)");
+                              "' but no group occurrence record there (FR-023 completeness "
+                              "invariant)");
     }
 
     // Emit components (PMR ComponentRef array).
@@ -1367,10 +1337,7 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         // append to the flat component_fields_ table.
         std::vector<FieldRef> comp_fields;
         std::vector<std::uint16_t> comp_required;  // discard — component required-sets unused
-        std::vector<std::pair<std::uint16_t, std::uint16_t>> comp_group_required;  // discard —
-        // any group reached here is ALSO reached (and correctly captured) via
-        // its own standalone GroupDef walk below.
-        expand_field_list(def.node, comp_fields, comp_required, comp_group_required,
+        expand_field_list(def.node, comp_fields, comp_required,
                           /*enclosing_group_no_tag=*/0,
                           /*enclosing_component_index=*/static_cast<std::uint32_t>(i + 1),
                           // 083 C-1.1: NOT message-scoped — a record emitted
@@ -1400,30 +1367,6 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         cr.field_count = cnt;
         cr.parent_component_id = parent_comp_id;
         h.components_.push_back(cr);
-    }
-
-    // Load-time delimiter guard (072-nested-group-hardening FR-003 / L-063-4):
-    // reject a dialect in which any nested group's delimiter (`first_field_tag`)
-    // equals its immediate parent group's delimiter — a layout the flat instance
-    // splitter mis-splits, silently corrupting the outer group's boundaries.
-    // Runs here, BEFORE `groups_` is sorted by no_tag (which would stale
-    // `group_index_by_no_tag_`, whose indices are pre-sort), and before any
-    // `table_view` is built (that happens later in `as_table_view()`, which stays
-    // allocation-only / non-throwing). The whole load fails on a collision. This
-    // is the guard's first-seen `groups_` seam (one GroupDef per no_tag); the
-    // strictly-stronger all-contexts census lives in the test suite (FR-001).
-    for (auto const& g : groups_) {
-        if (g.parent_group_no_tag == 0) {
-            continue;
-        }
-        auto const pit = group_index_by_no_tag_.find(g.parent_group_no_tag);
-        if (pit == group_index_by_no_tag_.end()) {
-            continue;
-        }
-        auto const& parent = groups_[pit->second];
-        if (g.first_field_tag != 0 && g.first_field_tag == parent.first_field_tag) {
-            throw group_delimiter_collision_error::make(g.no_tag, g.first_field_tag, parent.no_tag);
-        }
     }
 
     // Emit groups sorted by no_tag.
@@ -1460,8 +1403,7 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         std::vector<std::uint16_t> grp_required;
         if (g.node) {
             // Expand the group's inner fields into the flat group_fields_ table.
-            std::vector<std::pair<std::uint16_t, std::uint16_t>> grp_group_required;  // discard
-            expand_field_list(g.node, grp_fields, grp_required, grp_group_required,
+            expand_field_list(g.node, grp_fields, grp_required,
                               /*enclosing_group_no_tag=*/g.no_tag,
                               /*enclosing_component_index=*/0,
                               // 083 C-1.1: the group cache is not
@@ -1562,8 +1504,11 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
     }
     std::ranges::sort(h.enum_runs_, {}, &detail::EnumRun::tag);
 
-    collect_header_tags(h);     // 098 FR-022: after the message loop (see its comment)
-    collect_section_groups(h);  // 100: research D2 "Section records"
+    collect_header_tags(h);  // 098 FR-022: after the message loop (see its comment)
+    // 100: research D2 "Section records"; W2 D-665-2: a section key's definition clash.
+    if (auto const clash = collect_section_groups(h); clash) {
+        detail::throw_group_ctx_clash<xml_parse_error>(*clash, "dict::xml_parse_error: ", {});
+    }
 
     return handle;
 }

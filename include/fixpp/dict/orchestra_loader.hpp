@@ -32,9 +32,11 @@ public:
     // Parse an OrchestraFIXLatest.xml file into an internal Dictionary.
     // Precondition: mr != nullptr (asserted).
     // Throws: orchestra_parse_error (malformed/unknown-datatype/wrong-root/
-    //         dangling-ref), unknown_version_error (root version= not FIX
-    //         Latest), group_delimiter_collision_error (nested delimiter ==
-    //         parent), xml_oom_error (PMR bad_alloc, via
+    //         dangling-ref; a count tag defined differently at one key, W2
+    //         D-665-2), unknown_version_error (root version= not FIX
+    //         Latest), group_delimiter_collision_error (a nested group's
+    //         delimiter equals that of an enclosing group, W2 D-686-1),
+    //         xml_oom_error (PMR bad_alloc, via
     //         trap_throw_or_throw), and -- 083 T038/FR-006c -- a further
     //         orchestra_parse_error when a group's delimiter cannot be
     //         resolved from its own declaration under the fail-closed

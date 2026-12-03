@@ -17,6 +17,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <fixpp/dict/table_view.hpp>
+#include <fixpp/dict/xml_loader.hpp>
 #include <fixpp/wire/framer.hpp>
 #include <fixpp/wire/parser.hpp>
 #include <fixpp/wire/validator.hpp>
@@ -26,6 +28,7 @@
 #include <vector>
 
 #include "group_getters_100_support.hpp"
+#include "support/divergent_dicts_100.hpp"
 #include "support/frame_view_factory.hpp"
 #include "support/group_read_100.hpp"
 #include "support/msvc_debug_arena_skip.hpp"
@@ -664,6 +667,8 @@ TEST(GroupGetters100, US2_5_NestedRecordMissModeA_TypeMismatch) {
 }
 
 // ── D5 top level (FR-011): an instance past the per-instance cap ───────────────────
+using fixpp::test100::d7_data_split_frame;
+using fixpp::test100::kD7RootEntryCap;
 using fixpp::test100::kPastInstanceCap;
 using fixpp::test100::oversized_instance;
 
@@ -681,52 +686,117 @@ TEST(GroupGetters100, D5_FlatInstancePastPerInstanceCap_WireLimitExceededTwice) 
     expect_code(get_group(h.ptr(), 453), FIXPP_ERR_WIRE_LIMIT_EXCEEDED, "D5 repeat read / FR-011");
 }
 
-// ── D7 (i) (FR-011): a nested sub-table over its entry cap ─────────────────────────
-// Raised root caps admit an instance larger than the sub-table's entry cap (the default
-// Config); the instance carries a nested NoPartySubIDs(802) group and the scalar 447.
+// ── D7 (i), W2 D-667-1 (fixpp#667): a nested read inherits the root's caps ─────────
+// Raised root caps admit an instance larger than the default entry cap; the instance carries a
+// nested NoPartySubIDs(802) group and the scalar 447. A nested sub-table is built under the
+// root's Config, so a nested read of that instance completes.
 fixpp::wire::OffsetTable::Config raised_caps() {
     return {.max_offset_entries = 4U * kPastInstanceCap,
             .max_group_entries_per_instance = 4U * kPastInstanceCap};
 }
-read_out d7_nested(std::uint16_t tag, bool repeat) {
-    static std::vector<std::byte> const buf = frame44(oversized_instance(kPastInstanceCap,
-                                                                         "802=1\x01"
-                                                                         "523=S\x01"
-                                                                         "803=1\x01"));
+// D7: a nested sub-table over its entry cap (R-W2-28). The sub-table is built under the root's
+// Config (W2 D-667-1), so it exceeds the root's entry cap only where it holds more entries than
+// the root does over the same bytes: group 690 is delimited by RawData(96) with RawDataLength(95)
+// a member, so the root reads instance 2's 96 whole by the 95 of instance 1, while the sub-table
+// over instance 2 alone splits that value at each SOH. In that instance, 700 is a registered
+// nested group the value carries and 58 is a scalar the split value carries. After the reads of
+// `tag`, a read of 700 on the same cursor must answer the sub-build's failure, which only a
+// sub-table that failed on that cap gives; under a raised entry cap the same 700 read completes.
+fixpp::dict::table_view d7_data_split_tv() {
+    fixpp::dict::table_view_builder b;
+    b.add_valid("U", 35).add_valid("U", 690);
+    b.set_group_first(690, 96).add_group_member(690, 96).add_group_member(690, 95);
+    b.add_group_member(690, 700);
+    b.set_group_first(700, 701).add_group_member(700, 701);
+    return std::move(b).build();
+}
+// The nested getter for `tag` in instance 1 of 690 under `entry_cap`, read twice when `repeat`;
+// `then_700`, when non-null, receives a read of 700 made on the same cursor after those reads.
+read_out d7_data_split_read(std::uint16_t tag, bool repeat, std::size_t entry_cap,
+                            read_out* then_700) {
+    auto const tv = d7_data_split_tv();
+    auto const buf = d7_data_split_frame();
     auto const fv = fixpp::wire::test::make_frame_view(buf);
     if (!fv) {
         ADD_FAILURE() << "setup: frame";
         return {};
     }
     std::pmr::monotonic_buffer_resource arena;
-    Parser<access_mode::Index> parser{fix44().tv};
-    auto const mv = parser.parse(*fv, &arena, raised_caps());
+    Parser<access_mode::Index> parser{tv};
+    auto const mv = parser.parse(*fv, &arena,
+                                 fixpp::wire::OffsetTable::Config{.max_offset_entries = entry_cap});
     if (!mv) {
-        ADD_FAILURE() << "setup: the raised caps admit the frame";
+        ADD_FAILURE() << "setup: the root fits entry cap " << entry_cap;
         return {};
     }
     inbound_handle const h{*mv};
-    auto const outer = get_group(h.ptr(), 453);
-    if (outer.rc != FIXPP_ERR_OK || outer.count != 1U) {
-        ADD_FAILURE() << "setup: the outer read with raised caps: " << rc_name(outer.rc);
+    auto const outer = get_group(h.ptr(), 690);
+    if (outer.rc != FIXPP_ERR_OK || outer.count != 2U) {
+        ADD_FAILURE() << "setup: the outer read: " << rc_name(outer.rc) << ", count "
+                      << outer.count;
         return {};
     }
-    auto const r1 = get_nested(outer.g, 0, tag);
-    if (!repeat) {
-        return r1;
+    auto r = get_nested(outer.g, 1, tag);
+    if (repeat) {
+        r = get_nested(outer.g, 1, tag);
     }
-    return get_nested(outer.g, 0, tag);
+    if (then_700 != nullptr) {
+        *then_700 = get_nested(outer.g, 1, 700);
+    }
+    return r;
 }
-TEST(GroupGetters100, D7i_NestedSubTableOverEntryCap_WireLimitExceeded) {
-    expect_code(d7_nested(802, false), FIXPP_ERR_WIRE_LIMIT_EXCEEDED, "D7 (i) first / FR-011");
+read_out d7_nested(std::uint16_t tag, bool repeat) {
+    read_out twin_700;
+    (void)d7_data_split_read(700, false, 100, &twin_700);
+    EXPECT_EQ(twin_700.rc, FIXPP_ERR_OK)
+        << "setup: under a raised entry cap the 700 read completes: " << rc_name(twin_700.rc);
+    EXPECT_EQ(twin_700.count, 1U) << "setup: under a raised entry cap, one 700 instance";
+    read_out reach_700;
+    auto const r = d7_data_split_read(tag, repeat, kD7RootEntryCap, &reach_700);
+    EXPECT_EQ(reach_700.rc, FIXPP_ERR_WIRE_LIMIT_EXCEEDED)
+        << "setup: the sub-table that served the read failed on the root's entry cap: "
+        << rc_name(reach_700.rc);
+    return r;
 }
-TEST(GroupGetters100, D7i_NestedSubTableOverEntryCap_RepeatWireLimitExceeded) {
-    expect_code(d7_nested(802, true), FIXPP_ERR_WIRE_LIMIT_EXCEEDED, "D7 (i) repeat / FR-011");
+// Reads NoPartySubIDs(802) from instance 0 `reads` times on one view; each read must answer the
+// one nested instance with its members PartySubID(523) = "S" and PartySubIDType(803) = 1.
+void expect_d7i_nested_ok(int reads) {
+    static std::vector<std::byte> const buf = frame44(oversized_instance(kPastInstanceCap,
+                                                                         "802=1\x01"
+                                                                         "523=S\x01"
+                                                                         "803=1\x01"));
+    auto const fv = fixpp::wire::test::make_frame_view(buf);
+    ASSERT_TRUE(fv.has_value()) << "setup: frame";
+    std::pmr::monotonic_buffer_resource arena;
+    Parser<access_mode::Index> parser{fix44().tv};
+    auto const mv = parser.parse(*fv, &arena, raised_caps());
+    ASSERT_TRUE(mv.has_value()) << "setup: the raised caps admit the frame";
+    inbound_handle const h{*mv};
+    auto const outer = get_group(h.ptr(), 453);
+    ASSERT_EQ(outer.rc, FIXPP_ERR_OK) << "setup: the outer read: " << rc_name(outer.rc);
+    ASSERT_EQ(outer.count, 1U) << "setup: one NoPartyIDs instance";
+    for (int read = 0; read < reads; ++read) {
+        auto const r = get_nested(outer.g, 0, 802);
+        ASSERT_EQ(r.rc, FIXPP_ERR_OK) << "D-667-1 nested read " << read << ": " << rc_name(r.rc);
+        ASSERT_EQ(r.count, 1U) << "D-667-1 nested read " << read << ": instances";
+        ASSERT_NE(r.g, nullptr) << "D-667-1 nested read " << read << ": cursor";
+        char const* v = nullptr;
+        std::size_t len = 0;
+        ASSERT_EQ(fixpp_group_get_field_string(r.g, 0, 523, &v, &len), FIXPP_ERR_OK)
+            << "D-667-1 nested read " << read << ": PartySubID(523)";
+        EXPECT_EQ(std::string(v, len), "S") << "D-667-1 nested read " << read;
+        std::int64_t type = 0;
+        ASSERT_EQ(fixpp_group_get_field_int(r.g, 0, 803, &type), FIXPP_ERR_OK)
+            << "D-667-1 nested read " << read << ": PartySubIDType(803)";
+        EXPECT_EQ(type, 1) << "D-667-1 nested read " << read;
+    }
 }
-// US2.5's D7 origin: a present scalar in the same instance.
+TEST(GroupGetters100, D7i_NestedReadInheritsRootCaps_Ok) { expect_d7i_nested_ok(1); }
+TEST(GroupGetters100, D7i_NestedReadInheritsRootCaps_RepeatOk) { expect_d7i_nested_ok(2); }
+// US2.5's D7 origin: a present scalar in the instance whose sub-table failed (`d7_nested`).
 TEST(GroupGetters100, US2_5_NestedPresentScalarD7_TypeMismatch) {
-    expect_code(d7_nested(447, false), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar first");
-    expect_code(d7_nested(447, true), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar repeat");
+    expect_code(d7_nested(58, false), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar first");
+    expect_code(d7_nested(58, true), FIXPP_ERR_TYPE_MISMATCH, "US2.5 D7 present scalar repeat");
 }
 
 // ── D10 (FR-007): the group cache records only completed reads ─────────────────────
@@ -839,6 +909,230 @@ TEST(GroupGetters100, Row3_NestedSubBuildMalformed_TypeMismatch) {
                 "row 3 malformed-data arm, first");
     expect_code(get_nested(outer.g, 1, 700), FIXPP_ERR_TYPE_MISMATCH,
                 "row 3 malformed-data arm, repeat");
+}
+
+// ── W2 D-665-1, ruling R-W2-59: a member one message declares at more than one place ────────────
+// The four groups the cells below read hold two instances each. U: NoN(600) {Y, Z} and NoM(601)
+// {W, Z} at the root share Z(613); V nests the same two under NoP(605). R: NoRA(620) {RA, H} shares
+// H(50) with the header, NoRB(622) {RB, X} shares X(624) with the body's root, which declares X
+// after the group. S: NoA(606) {AX, AZ} and NoB(607) {BX, BZ} share nothing.
+struct pair_group {
+    std::uint16_t count_tag;
+    std::uint16_t first;
+    std::uint16_t last;
+};
+
+std::string two_whole_instances(pair_group const& g) {
+    std::string const f = std::to_string(g.first) + "=";
+    std::string const l = std::to_string(g.last) + "=";
+    return std::to_string(g.count_tag) + "=2\x01" + f + "a\x01" + l + "b\x01" + f + "c\x01" + l +
+           "d\x01";
+}
+
+// The read of one of those groups: two instances, the second one whole.
+void expect_two_whole(read_out const& r, pair_group const& g, std::string const& what) {
+    expect_cursor(r, 2U, what);
+    if (r.g == nullptr || r.count != 2U) {
+        return;
+    }
+    char const* v = nullptr;
+    std::size_t len = 0;
+    EXPECT_EQ(fixpp_group_get_field_string(r.g, 1, g.last, &v, &len), FIXPP_ERR_OK) << what;
+    EXPECT_EQ((v != nullptr ? std::string{v, len} : std::string{}), "d") << what;
+}
+
+fixpp::test100::loaded_dictionary load_custom(std::string const& xml) {
+    auto dict = fixpp::dict::XmlLoader{}.load_from_string(xml, std::pmr::get_default_resource());
+    auto tv = dict.as_table_view();
+    return {std::move(dict), std::move(tv)};
+}
+
+fixpp::test100::loaded_dictionary shared_member_dictionary() {
+    using namespace fixpp::test100::div;
+    std::string const n = xgroup("NoN", xfield("Y") + xfield("Z"));
+    std::string const m = xgroup("NoM", xfield("W") + xfield("Z"));
+    return load_custom(
+        xml_dict({{50, "H", "STRING"},
+                  {600, "NoN", "NUMINGROUP"},
+                  {601, "NoM", "NUMINGROUP"},
+                  {610, "Y", "STRING"},
+                  {611, "W", "STRING"},
+                  {613, "Z", "STRING"},
+                  {605, "NoP", "NUMINGROUP"},
+                  {614, "P1", "STRING"},
+                  {606, "NoA", "NUMINGROUP"},
+                  {615, "AX", "STRING"},
+                  {616, "AZ", "STRING"},
+                  {607, "NoB", "NUMINGROUP"},
+                  {617, "BX", "STRING"},
+                  {618, "BZ", "STRING"},
+                  {620, "NoRA", "NUMINGROUP"},
+                  {621, "RA", "STRING"},
+                  {622, "NoRB", "NUMINGROUP"},
+                  {623, "RB", "STRING"},
+                  {624, "X", "STRING"}},
+                 xfield("H"), "",
+                 xmsg("U", n + m) + xmsg("V", xgroup("NoP", xfield("P1") + n + m)) +
+                     xmsg("R", xgroup("NoRA", xfield("RA") + xfield("H")) +
+                                   xgroup("NoRB", xfield("RB") + xfield("X")) + xfield("X")) +
+                     xmsg("S", xgroup("NoA", xfield("AX") + xfield("AZ")) +
+                                   xgroup("NoB", xfield("BX") + xfield("BZ")))));
+}
+
+constexpr pair_group kNoN{.count_tag = 600, .first = 610, .last = 613};
+constexpr pair_group kNoM{.count_tag = 601, .first = 611, .last = 613};
+
+void expect_flat_two_whole(char const* msg_type, pair_group const& g) {
+    auto const d = shared_member_dictionary();
+    parsed44 const p{header44(msg_type) + two_whole_instances(g), d.tv};
+    ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+    inbound_handle const h{*p.mv};
+    expect_two_whole(get_group(h.ptr(), g.count_tag), g,
+                     std::string{"35="} + msg_type + ", group " + std::to_string(g.count_tag));
+}
+
+TEST(GroupGetters100, W2SiblingsShareAMember_FlatBothWhole) {
+    expect_flat_two_whole("U", kNoN);
+    expect_flat_two_whole("U", kNoM);
+}
+
+TEST(GroupGetters100, W2SiblingsShareAMember_NestedBothWhole) {
+    auto const d = shared_member_dictionary();
+    for (pair_group const& g : {kNoN, kNoM}) {
+        std::string const what = "group " + std::to_string(g.count_tag) + " under NoP";
+        parsed44 const p{header44("V") +
+                             "605=1\x01"
+                             "614=p\x01" +
+                             two_whole_instances(g),
+                         d.tv};
+        ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+        inbound_handle const h{*p.mv};
+        auto const outer = get_group(h.ptr(), 605);
+        ASSERT_EQ(outer.rc, FIXPP_ERR_OK) << "setup: " << what;
+        ASSERT_EQ(outer.count, 1U) << "setup: " << what;
+        expect_two_whole(get_nested(outer.g, 0, g.count_tag), g, what);
+    }
+}
+
+TEST(GroupGetters100, W2RootAndGroupShareAMember_FlatBothWhole) {
+    expect_flat_two_whole("R", {.count_tag = 620, .first = 621, .last = 50});
+    expect_flat_two_whole("R", {.count_tag = 622, .first = 623, .last = 624});
+}
+
+TEST(GroupGetters100, W2Control_SiblingsWithDistinctMembers_FlatBothWhole) {
+    expect_flat_two_whole("S", {.count_tag = 606, .first = 615, .last = 616});
+    expect_flat_two_whole("S", {.count_tag = 607, .first = 617, .last = 618});
+}
+
+// M declares NoN(600) under two parents: {X, Y} in NoP1(605), {X, Z} in NoP2(608). Each nested read
+// splits at its own parent's definition: an instance with the other parent's member ends at it.
+TEST(GroupGetters100, W2TwoOccurrences_NestedAtItsOwnDefinition) {
+    using namespace fixpp::test100::div;
+    auto const d = load_custom(xml_dict(
+        {{600, "NoN", "NUMINGROUP"},
+         {605, "NoP1", "NUMINGROUP"},
+         {608, "NoP2", "NUMINGROUP"},
+         {610, "X", "STRING"},
+         {611, "Y", "STRING"},
+         {612, "Z", "STRING"},
+         {615, "P1", "STRING"},
+         {618, "P2", "STRING"}},
+        "", "",
+        xmsg("M", xgroup("NoP1", xfield("P1") + xgroup("NoN", xfield("X") + xfield("Y"))) +
+                      xgroup("NoP2", xfield("P2") + xgroup("NoN", xfield("X") + xfield("Z"))))));
+    struct arm {
+        std::uint16_t parent;
+        std::uint16_t parent_member;
+        std::uint16_t own;
+        std::uint16_t other;
+    };
+    for (arm const& a : {arm{.parent = 605, .parent_member = 615, .own = 611, .other = 612},
+                         arm{.parent = 608, .parent_member = 618, .own = 612, .other = 611}}) {
+        for (bool const own : {true, false}) {
+            pair_group const g{.count_tag = 600, .first = 610, .last = own ? a.own : a.other};
+            std::string const what = "NoN under " + std::to_string(a.parent) +
+                                     (own ? ", its own member" : ", the other parent's member");
+            parsed44 const p{header44("M") + std::to_string(a.parent) + "=1\x01" +
+                                 std::to_string(a.parent_member) + "=p\x01" +
+                                 two_whole_instances(g),
+                             d.tv};
+            ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+            inbound_handle const h{*p.mv};
+            auto const outer = get_group(h.ptr(), a.parent);
+            ASSERT_EQ(outer.rc, FIXPP_ERR_OK) << "setup: " << what;
+            ASSERT_EQ(outer.count, 1U) << "setup: " << what;
+            auto const r = get_nested(outer.g, 0, g.count_tag);
+            if (own) {
+                expect_two_whole(r, g, what);
+            } else {
+                expect_cursor(r, 1U, what);
+            }
+        }
+    }
+}
+
+// Two sibling groups of D whose one member Y(610) is the same, read where the dictionary does not
+// declare them as groups: in E, at D's own root, and inside G's NoQ(608), whose plain members they
+// are. NoA and NoB, siblings of D that share nothing, are the near miss. D alone declares the
+// four count tags as groups.
+TEST(GroupGetters100, W2SiblingsShareTheirOnlyMember_UndeclaredPlace_TypeMismatch) {
+    using namespace fixpp::test100::div;
+    auto const d = load_custom(xml_dict(
+        {{600, "NoN", "NUMINGROUP"},
+         {601, "NoM", "NUMINGROUP"},
+         {610, "Y", "STRING"},
+         {605, "NoP", "NUMINGROUP"},
+         {614, "P1", "STRING"},
+         {606, "NoA", "NUMINGROUP"},
+         {615, "AX", "STRING"},
+         {607, "NoB", "NUMINGROUP"},
+         {617, "BX", "STRING"},
+         {608, "NoQ", "NUMINGROUP"},
+         {619, "Q1", "STRING"}},
+        "", "",
+        xmsg("D",
+             xgroup("NoP", xfield("P1") + xgroup("NoN", xfield("Y")) + xgroup("NoM", xfield("Y")) +
+                               xgroup("NoA", xfield("AX")) + xgroup("NoB", xfield("BX")))) +
+            xmsg("E", xfield("Text")) +
+            xmsg("G",
+                 xgroup("NoQ", xfield("Q1") + xfield("NoN") + xfield("NoM") + xfield("NoA") +
+                                   xfield("NoB") + xfield("Y") + xfield("AX") + xfield("BX")))));
+    struct one_member {
+        std::uint16_t count_tag;
+        std::uint16_t member;
+    };
+    std::vector<std::uint16_t> const under_nop{605};
+    for (one_member const& g :
+         {one_member{.count_tag = 600, .member = 610}, one_member{.count_tag = 601, .member = 610},
+          one_member{.count_tag = 606, .member = 615},
+          one_member{.count_tag = 607, .member = 617}}) {
+        std::string const what = "group " + std::to_string(g.count_tag);
+        std::string const body =
+            std::to_string(g.count_tag) + "=1\x01" + std::to_string(g.member) + "=y\x01";
+        EXPECT_FALSE(d.tv.group_registered("E", {}, g.count_tag)) << what;
+        EXPECT_FALSE(d.tv.wire_group_resolve("E", {}, g.count_tag).registered) << what;
+        EXPECT_TRUE(d.tv.group_registered("D", under_nop, g.count_tag))
+            << what << ": control, D declares it under NoP";
+        for (char const* mt : {"E", "D"}) {
+            parsed44 const p{header44(mt) + body, d.tv};
+            ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+            inbound_handle const h{*p.mv};
+            expect_code(get_group(h.ptr(), g.count_tag), FIXPP_ERR_TYPE_MISMATCH,
+                        what + " at the root of " + mt);
+        }
+        parsed44 const p{header44("G") +
+                             "608=1\x01"
+                             "619=q\x01" +
+                             body,
+                         d.tv};
+        ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+        inbound_handle const h{*p.mv};
+        auto const outer = get_group(h.ptr(), 608);
+        ASSERT_EQ(outer.rc, FIXPP_ERR_OK) << "setup: " << what;
+        ASSERT_EQ(outer.count, 1U) << "setup: " << what;
+        expect_code(get_nested(outer.g, 0, g.count_tag), FIXPP_ERR_TYPE_MISMATCH,
+                    what + ", a plain member of NoQ");
+    }
 }
 
 }  // namespace

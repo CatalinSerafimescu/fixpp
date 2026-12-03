@@ -307,10 +307,11 @@ TEST(TypedReads100, T040_D5_TopLevelInstancePastPerInstanceCap_ReadFailedNotAllo
     }
 }
 
-// ── D7 (i) (FR-011): a nested sub-table over its entry cap, typed nested accessor ────
-// Raised root caps admit an instance larger than the sub-table's entry cap (the default Config);
-// the instance carries NoPartySubIDs(802), read through the generated `party_sub_i_ds()`.
-TEST(TypedReads100, T040_D7i_TypedNestedSubTableOverEntryCap_ReadFailedTwice) {
+// ── D7 (i), W2 D-667-1 (fixpp#667): a nested read inherits the root's caps, typed accessor ──
+// Raised root caps admit an instance larger than the default entry cap; the instance carries
+// NoPartySubIDs(802), read through the generated `party_sub_i_ds()`. A nested sub-table is built
+// under the root's Config, so both reads answer the one nested instance and its members.
+TEST(TypedReads100, T040_D7i_TypedNestedReadInheritsRootCaps_OkTwice) {
     auto const buf = frame44(oversized_instance(kPastInstanceCap,
                                                 "802=1\x01"
                                                 "523=S\x01"
@@ -329,9 +330,16 @@ TEST(TypedReads100, T040_D7i_TypedNestedSubTableOverEntryCap_ReadFailedTwice) {
     G_453 const entry = parties[0];
     for (int read = 0; read < 2; ++read) {
         auto const subs = entry.party_sub_i_ds();
-        EXPECT_EQ(subs.size(), 0U) << "D7 (i) typed, read " << read;
-        EXPECT_TRUE(subs.read_failed()) << "D7 (i) typed / FR-011, read " << read;
-        EXPECT_FALSE(subs.alloc_failed()) << "D7 (i) typed: a wire limit; read " << read;
+        EXPECT_FALSE(subs.read_failed()) << "D-667-1 typed, read " << read;
+        EXPECT_FALSE(subs.alloc_failed()) << "D-667-1 typed, read " << read;
+        ASSERT_EQ(subs.size(), 1U) << "D-667-1 typed: one NoPartySubIDs instance; read " << read;
+        G_802 const sub = subs[0];
+        auto const sub_id = sub.party_sub_id();
+        ASSERT_TRUE(sub_id.has_value()) << "D-667-1 typed: PartySubID(523); read " << read;
+        EXPECT_EQ(*sub_id, "S") << "D-667-1 typed, read " << read;
+        auto const sub_type = sub.party_sub_id_type();
+        ASSERT_TRUE(sub_type.has_value()) << "D-667-1 typed: PartySubIDType(803); read " << read;
+        EXPECT_EQ(*sub_type, 1) << "D-667-1 typed, read " << read;
     }
 }
 

@@ -21,7 +21,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -204,25 +203,8 @@ std::span<std::uint16_t const> dict_metadata_handle::group_required_members_impl
     return std::span<std::uint16_t const>{group_required_pool_.data() + run.start, run.count};
 }
 
-// Gate B r1 F1 (fixpp#201): reuses `find_msg_index`'s message-row lookup (SAME
-// index as `per_msg_field_offsets_`) but indexes the parallel
-// `per_msg_group_required_offsets_`/`msg_group_required_pool_` pair store.
-std::span<std::pair<std::uint16_t, std::uint16_t> const>
-dict_metadata_handle::msg_group_required_pairs_impl(std::string_view msg_type) const noexcept {
-    auto const idx = find_msg_index(messages_, msg_type);
-    if (idx == SIZE_MAX || idx >= per_msg_group_required_offsets_.size()) {
-        return {};
-    }
-    auto const run = per_msg_group_required_offsets_[idx];
-    if (run.count == 0 || !run_fits(run.start, run.count, msg_group_required_pool_.size())) {
-        return {};
-    }
-    return std::span<std::pair<std::uint16_t, std::uint16_t> const>{
-        msg_group_required_pool_.data() + run.start, run.count};
-}
-
-// 083 T025 (Entity 2). Same run-lookup shape as msg_group_required_pairs_impl
-// above — the message scoping IS the run.
+// 083 T025 (Entity 2). `find_msg_index`'s message-row lookup, then the parallel
+// per-message run table: the message scoping IS the run.
 MsgFieldsRun dict_metadata_handle::msg_group_ctx_delim_run(
     std::string_view msg_type) const noexcept {
     auto const idx = find_msg_index(messages_, msg_type);
@@ -236,33 +218,11 @@ MsgFieldsRun dict_metadata_handle::msg_group_ctx_delim_run(
     return run;
 }
 
-std::span<GroupCtxDelim const> dict_metadata_handle::msg_group_ctx_delims_impl(
+// W2 D-666-2 (fixpp#666). `find_msg_index` answers SIZE_MAX for an unknown message, which
+// `run_at` reads as "no run".
+std::span<std::uint16_t const> dict_metadata_handle::msg_root_tags_impl(
     std::string_view msg_type) const noexcept {
-    auto const run = msg_group_ctx_delim_run(msg_type);
-    if (run.count == 0) {
-        return {};
-    }
-    return std::span<GroupCtxDelim const>{group_ctx_delim_pool_.data() + run.start, run.count};
-}
-
-std::uint16_t dict_metadata_handle::group_ctx_delimiter_impl(
-    std::string_view msg_type, std::span<std::uint16_t const> parent_path,
-    std::uint16_t no_tag) const noexcept {
-    auto const run = msg_group_ctx_delims_impl(msg_type);
-    // Build the probe through the SAME helper the store side uses, so the
-    // depth clamp is one rule rather than two that can drift (C-2.2).
-    GroupCtxDelim const probe = make_group_ctx_delim(parent_path, no_tag, /*delimiter=*/0);
-    auto const* const begin = run.data();
-    auto const* const end = begin + run.size();
-    auto const* it = std::lower_bound(begin, end, probe, group_ctx_delim_less);
-    // `group_ctx_delim_less` orders by (no_tag, depth, path) and the probe
-    // carries all three, so an exact hit lands here or nowhere. Confirm the
-    // key rather than trusting the position: lower_bound returns the insertion
-    // point on a miss.
-    if (it == end || group_ctx_delim_less(probe, *it)) {
-        return 0;  // no record — FR-006 fail-closed is the caller's decision
-    }
-    return it->delimiter;
+    return run_at(per_msg_root_tag_offsets_, root_tag_pool_, find_msg_index(messages_, msg_type));
 }
 
 // 074-orchestra-native-reader (FR-002): enum {value, description} pairs for a
@@ -494,6 +454,7 @@ table_view Dictionary::build_table_view(
     }
 
     auto const msgs = messages();
+    std::vector<std::uint16_t> ascending;  // the context pass's sort buffer, reused per record
 
     for (auto const& msg_entry : msgs) {
         auto const mt = msg_entry.msg_type;
@@ -552,186 +513,59 @@ table_view Dictionary::build_table_view(
             }
         }
 
-        // ── group structure (063 Defect-A: context-scoped, per-message) ───
-        // Bare no_tag-keyed `group_first_field(no_tag)`/`group_fields(no_tag)`
-        // (the Dictionary handle's OWN global, first-seen-wins accessors) are
-        // deliberately NOT used here: a NumInGroup tag reused with different
-        // membership across contexts (e.g. FIX44 295 — MassQuote's
-        // QuotEntryGrp vs QuotCxlEntriesGrp) would silently resolve to
-        // whichever variant the loader saw FIRST across the whole dictionary
-        // (Defect A). Instead, derive membership from THIS message's own
-        // per-message expansion (`all_fields = message_fields(mt)`, already
-        // fetched above): `FieldRef::group_no_tag` persists
-        // each field's IMMEDIATE enclosing group's no_tag within this
-        // specific message's expansion — a pre-dedup context that survives
-        // finalize() (data-model.md "GroupMembership", Option A).
+        // ── group structure (W2 D-665-1, fixpp#665: context-scoped, per occurrence) ──
+        // One pass over THIS message's delimiter records (Entity 2): each is one group
+        // occurrence the loader's expansion reached, keyed by its own path, with its own
+        // delimiter, direct members and group-relative required members. `group_ctx_` gets
+        // a key per record, so a count tag reached under two parents, or with two
+        // definitions at two paths, is registered at each with that occurrence's members.
+        // The de-duplicated run (`all_fields`) keeps one `FieldRef` per tag, so its
+        // `group_no_tag` cannot say which occurrence a member belongs to, and nothing here
+        // reads it. Nor the bare no_tag-keyed accessors: a NumInGroup tag reused with
+        // different membership across contexts (FIX44 295 in MassQuote) would resolve to
+        // the variant seen first (063 Defect A).
         //
-        // 1) immediate_parent[G] = the enclosing group of G's OWN count-tag
-        //    entry (0 = top level) — this is exactly `fr.group_no_tag` on the
-        //    FieldRef whose `.tag == G` and `group_first_field(G) != 0`.
-        std::unordered_map<std::uint16_t, std::uint16_t> immediate_parent;
-        for (auto const& fr : all_fields) {
-            if (group_first_field(fr.tag) != 0) {
-                immediate_parent[fr.tag] = fr.group_no_tag;
-            }
-        }
-        for (auto const& fr : all_fields) {
-            if (group_first_field(fr.tag) == 0) {
-                continue;
-            }
-            std::uint16_t const no_tag = fr.tag;
-
-            // 2) Members of `no_tag` IN THIS MESSAGE = every FieldRef whose
-            //    immediate enclosing group is `no_tag`. This per-message set is
-            //    context-exact (the Defect-A fix) — NOT the global, deduped
-            //    `group_fields(no_tag)`. `all_fields` (message_fields) is
-            //    tag-SORTED (xml_loader.cpp), so `members` is a SET, not
-            //    declaration order; the DELIMITER is taken separately in (4).
-            std::vector<std::uint16_t> members;
-            for (auto const& m : all_fields) {
-                if (m.group_no_tag == no_tag) {
-                    members.push_back(m.tag);
+        // `group_ctx_` order: the delimiter, then the other direct members in ascending tag
+        // order, then the required members in the run's order (sorted). The delimiter is
+        // the group's DECLARATION-first member (083 C-3.1), never the lowest-tag member.
+        //
+        // 100 (research D2 arm 1, "Arm-1 records"): the same pass fills the per-occurrence
+        // store with the record as captured (members in emission order) and its required
+        // members (W2 D-665-2), so the two stores hold, at each key, the same delimiter and
+        // equal member and required sets (R-W2-6).
+        handle_->for_each_group_ctx_record(
+            mt, [&](auto const& rec, std::span<std::uint16_t const> members,
+                    std::span<std::uint16_t const> required) {
+                std::span<std::uint16_t const> const path{rec.parent_path.data(), rec.depth};
+                b.set_group_first_ctx(mt, path, rec.no_tag, rec.delimiter);
+                ascending.assign(members.begin(), members.end());
+                std::ranges::sort(ascending);
+                for (auto const member_tag : ascending) {
+                    b.add_group_member_ctx(mt, path, rec.no_tag, member_tag);
                 }
-            }
-            if (members.empty()) {
-                continue;  // not a real group in this message (plain scalar reuse of the tag)
-            }
-
-            // Gate B r1 F1 (fixpp#201): DIRECT required members, sourced from
-            // the context-exact GROUP-RELATIVE pairs store (own_req gated by
-            // a component-AND accumulator reset at this group's own boundary
-            // — NOT the blind `m.rule==Required` filter, which over-included
-            // a member required only inside an OPTIONAL component nested
-            // within the group; see `dict_metadata_handle::
-            // msg_group_required_pairs_impl`). Filtered to THIS no_tag from
-            // the whole-message pairs list (small counts — RC5 pin: max
-            // observed direct required-member count is 6).
-            std::vector<std::uint16_t> required_members;
-            for (auto const& [pair_no_tag, pair_tag] : handle_->msg_group_required_pairs_impl(mt)) {
-                if (pair_no_tag == no_tag) {
-                    required_members.push_back(pair_tag);
+                for (auto const req_tag : required) {  // fixpp#201
+                    b.add_group_required_member_ctx(mt, path, rec.no_tag, req_tag);
                 }
-            }
-
-            // 3) Full parent-no_tag path (outermost first, EXCLUDING no_tag
-            //    itself): walk the immediate_parent chain up from no_tag's
-            //    OWN enclosing group to the root (0). For FIX44 295 in
-            //    MassQuote: fr.group_no_tag == 296 (295's count-field's own
-            //    enclosing group), immediate_parent[296] == 0 (296 is
-            //    top-level) → path == [296].
-            //
-            //    fixpp#264: the walk itself is `detail::group_parent_path`,
-            //    shared with the FR-023 completeness probe that has to build
-            //    the identical key. It is unclamped; `make_group_ctx_delim` /
-            //    `make_group_ctx_key` apply the K clamp downstream.
-            auto const path_opt = detail::group_parent_path(fr.group_no_tag, immediate_parent);
-            if (!path_opt) {
-                // Cyclic ancestor relation (#264 review): registering the
-                // truncated path would COLLIDE with a legitimately-registered
-                // context rather than miss it, merging two groups' membership.
-                // Both loaders' FR-023 sweep rejects such a dictionary at
-                // finalize(), so this is belt-and-braces for a handle that did
-                // not come through them; it fails closed by declining to
-                // register, never by throwing (`as_table_view()` is
-                // contractually non-throwing — 072, L-063-4). Skipped BEFORE any
-                // partial registration, so no half-built context is left behind.
-                //
-                // COVERAGE, assessed rather than chased [const §IX.1]: this
-                // branch is UNCOVERED and stays so. Both loaders run the FR-023
-                // sweep UNCONDITIONALLY — it is not gated by
-                // `unresolved_group_policy` — and that sweep walks the same
-                // relation with the same group-ness predicate, so a cyclic
-                // dictionary is rejected at finalize() and never reaches here.
-                // The only way in is a `Dictionary` not built by a loader, which
-                // the private handle-ctor (friended to XmlLoader and
-                // OrchestraLoader alone) makes unconstructible — including from
-                // a test. Covering it would mean widening that friendship purely
-                // to exercise a guard, which buys less than it costs.
-                //
-                // It is kept rather than deleted because the two sides' group-ness
-                // predicates are EQUIVALENT TODAY BUT NOT STRUCTURALLY FORCED to
-                // be (`group_first_field(fr.tag) != 0` here vs a binary_search over
-                // caller-supplied `structural_group_tags` there) — and an
-                // unforced equivalence between these two exact call sites is
-                // what #264 was. Without this, that drift returns as a hang.
-                continue;
-            }
-            auto const& path = *path_opt;
-
-            // 4) Delimiter = the group's DECLARATION first field, NOT
-            //    members.front(): `all_fields` is tag-sorted, so members.front()
-            //    is the lowest-tag member, not the delimiter (e.g. FIX44
-            //    NoPartyIDs(453): lowest member PartyIDSource(447), real
-            //    delimiter PartyID(448)). Using members.front() made the
-            //    validator reject valid real-dict groups. [This paragraph is
-            //    unchanged and still TRUE.]
-            //
-            //    083 T031 (C-3.1): the SOURCE is now Entity 2 — this context's
-            //    OWN declaration — not the global `group_first_field(no_tag)`.
-            //
-            //    083 T032 (FR-011 / C-3.2) — CORRECTION of the sentence that
-            //    used to close this comment. It read: "a reused tag with
-            //    divergent per-context delimiters is an L-063-3 residual; the
-            //    per-context MEMBER SET above stays exact regardless." The
-            //    second clause is FALSE, and believing it is why the defect
-            //    survived inspection. The member set does NOT stay exact: it is
-            //    `set_group_first_ctx`'s own unconditional
-            //    `add_group_member_ctx(msg_type, parent_path, no_tag, first)`
-            //    (table_view.hpp's `set_group_first_ctx`) that INJECTS the wrong
-            //    global delimiter into this context's member set — measured on
-            //    48 contexts. A wrong delimiter therefore corrupts the member
-            //    set too, which is fixpp#210 Consequence 1/2. With the source
-            //    corrected the injected tag is already a declared member, so
-            //    that injection becomes a no-op (D-5 / C-3.3) and the pollution
-            //    disappears by construction rather than by a second fix.
-            //
-            //    There is deliberately NO fallback here: falling back to the
-            //    global would reinstate the defect, and to members.front() a
-            //    worse one already fixed above. A 0 means the context has no
-            //    Entity-2 record, which is FR-006's fail-closed condition and is
-            //    rejected at LOAD time in the loaders' finalize() (FR-023 /
-            //    C-3.4), never silently absorbed here — `as_table_view()` is
-            //    contractually non-throwing (072, L-063-4) and stays so.
-            std::uint16_t const delim = handle_->group_ctx_delimiter_impl(mt, path, no_tag);
-
-            // Register into the CONTEXT-KEYED store (in ADDITION to the
-            // legacy bare store populated above — see the escalation note
-            // there). Every context-aware consumer (parser lambda,
-            // validator.hpp) queries THIS store first, so Defect A stays
-            // fixed on those call sites regardless of the legacy loop above.
-            b.set_group_first_ctx(mt, path, no_tag, delim);
-            for (auto const member_tag : members) {
-                b.add_group_member_ctx(mt, path, no_tag, member_tag);
-            }
-            for (auto const req_tag : required_members) {  // fixpp#201
-                b.add_group_required_member_ctx(mt, path, no_tag, req_tag);
-            }
-        }
-
-        // ── 100 (research D2 arm 1, "Arm-1 records"): one per-occurrence key per
-        // delimiter record this message's expansion captured, every occurrence with its
-        // full path (the loop above keys one parent per count tag), each holding that
-        // occurrence's record. No `group_ctx_` key is created, so the validator's
-        // accessors are unchanged (FR-009).
-        handle_->for_each_group_ctx_record(mt, [&](auto const& rec,
-                                                   std::span<std::uint16_t const> members) {
-            b.add_occurrence_group(
-                mt, std::span<std::uint16_t const>{rec.parent_path.data(), rec.depth}, rec.no_tag,
-                group_record{
-                    .delimiter = rec.delimiter,
-                    .members = std::vector<std::uint16_t>(members.begin(), members.end())});
-        });
+                b.add_occurrence_group(
+                    mt, path, rec.no_tag,
+                    group_record{
+                        .delimiter = rec.delimiter,
+                        .members = std::vector<std::uint16_t>(members.begin(), members.end()),
+                        .required = std::vector<std::uint16_t>(required.begin(), required.end())});
+            });
     }
 
     // ── 100 (research D2 arm 2, "Section records"): the dictionary's header and
     // trailer groups at every depth, copied from the handle (filled at the loaders'
     // finalize). MsgType-free.
     handle_->for_each_section_group_record([&](auto const& rec,
-                                               std::span<std::uint16_t const> members) {
+                                               std::span<std::uint16_t const> members,
+                                               std::span<std::uint16_t const> required) {
         b.add_section_group(
             std::span<std::uint16_t const>{rec.parent_path.data(), rec.depth}, rec.no_tag,
             group_record{.delimiter = rec.delimiter,
-                         .members = std::vector<std::uint16_t>(members.begin(), members.end())});
+                         .members = std::vector<std::uint16_t>(members.begin(), members.end()),
+                         .required = std::vector<std::uint16_t>(required.begin(), required.end())});
     });
 
     // ── global tag→field_type map (+ T016 multi-value bit) ─────────────────
@@ -830,6 +664,28 @@ table_view Dictionary::build_table_view(
         // Last, so that a pair here displaces one of the dictionary's own that shares a tag.
         for (auto const& pair : extra) {
             b.set_length_pair_data_tag(pair.length_tag, pair.data_tag);
+        }
+    }
+
+    // ── W2 D-666-2 (fixpp#666, R-W2-10, R-W2-15): the root-scalar store. Each message's root-level
+    // tags as its expansion emitted them (`msg_root_tags_impl`), never `message_fields(mt)`
+    // filtered on `group_no_tag == 0`: that run keeps one FieldRef per tag, so for a tag declared
+    // both at the root and in a group the survivor would decide. After every population step
+    // above has set its group bits, so the filter sees each tag's final answer; the filter keeps
+    // only the tags the validator asks the store about: count tags somewhere in this table, less
+    // the message's own root groups (R-W2-43 (g)), which a delimiter record at depth 0 makes a
+    // `group_ctx_` key, so the resolver answers them first.
+    for (auto const& msg_entry : msgs) {
+        auto const mt = msg_entry.msg_type;
+        auto const run = handle_->msg_group_ctx_delim_run(mt);
+        std::span<detail::GroupCtxDelim const> const records{
+            handle_->group_ctx_delim_pool_.data() + run.start, run.count};
+        for (auto const tag : handle_->msg_root_tags_impl(mt)) {
+            bool const root_group = std::ranges::binary_search(
+                records, detail::make_group_ctx_delim({}, tag, 0), detail::group_ctx_delim_less);
+            if (b.count_tag_anywhere(tag) && !root_group) {
+                b.add_root_scalar(mt, tag);
+            }
         }
     }
 

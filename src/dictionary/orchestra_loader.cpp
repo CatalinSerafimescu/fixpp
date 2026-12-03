@@ -326,7 +326,8 @@ private:
 
     // 100 (research D2 "Section records"): fills the handle's section-group records
     // from components 1024 and 1025. Defined beside `collect_header_tags`.
-    void collect_section_groups(detail::dict_metadata_handle& h) const;
+    [[nodiscard]] std::optional<detail::group_ctx_clash> collect_section_groups(
+        detail::dict_metadata_handle& h) const;
 
     // Expand a list of <fixr:fieldRef>/<fixr:componentRef>/<fixr:groupRef>
     // child rows into a flat FieldRef vector. componentRefs are resolved
@@ -343,17 +344,17 @@ private:
     // amends the reset value): a SEPARATE component-AND accumulator, RESET on
     // entry to each `<fixr:groupRef>` to THAT groupRef's own
     // `presence='required'` (081 D-3; was unconditionally `true` under 079),
-    // gating `group_required_pairs_out` — see xml_loader.cpp's
+    // gating `detail::capture_required_member` — see xml_loader.cpp's
     // expand_field_list doc-comment for the full mechanism note.
-    void expand_field_list(
-        pugi::xml_node const& parent, std::vector<FieldRef>& out,
-        std::vector<std::uint16_t>& required_out,
-        std::vector<std::pair<std::uint16_t, std::uint16_t>>& group_required_pairs_out,
-        std::uint16_t enclosing_group_no_tag, std::uint32_t enclosing_component_index,
-        // 083 T030: Entity-2 capture, symmetric with xml_loader.cpp. NULL at
-        // the component-cache and group-cache call sites (C-1.1).
-        detail::DelimCapture* delim_cap = nullptr, bool in_group = false,
-        bool component_required = true, bool group_scope_component_required = true);
+    void expand_field_list(pugi::xml_node const& parent, std::vector<FieldRef>& out,
+                           std::vector<std::uint16_t>& required_out,
+                           std::uint16_t enclosing_group_no_tag,
+                           std::uint32_t enclosing_component_index,
+                           // 083 T030: Entity-2 capture, symmetric with xml_loader.cpp. NULL at
+                           // the component-cache and group-cache call sites (C-1.1).
+                           detail::DelimCapture* delim_cap = nullptr, bool in_group = false,
+                           bool component_required = true,
+                           bool group_scope_component_required = true);
     // NOLINTEND(misc-no-recursion,bugprone-easily-swappable-parameters)
 
     // 083 T030: `first_member_tag()` — the best-effort one-level delimiter scan
@@ -657,11 +658,9 @@ void OrchestraLoaderState::parse_document(pugi::xml_document const& doc) {
 
 void OrchestraLoaderState::expand_field_list(
     pugi::xml_node const& parent, std::vector<FieldRef>& out,
-    std::vector<std::uint16_t>& required_out,
-    std::vector<std::pair<std::uint16_t, std::uint16_t>>& group_required_pairs_out,
-    std::uint16_t enclosing_group_no_tag, std::uint32_t enclosing_component_index,
-    detail::DelimCapture* delim_cap, bool in_group, bool component_required,
-    bool group_scope_component_required) {
+    std::vector<std::uint16_t>& required_out, std::uint16_t enclosing_group_no_tag,
+    std::uint32_t enclosing_component_index, detail::DelimCapture* delim_cap, bool in_group,
+    bool component_required, bool group_scope_component_required) {
     for (auto const& child : parent.children()) {
         // 098 (research R-5): one step per child node, the unit the overlay path's
         // pre-walk predicts. Armed only on that path; there, a count past the limit
@@ -706,7 +705,7 @@ void OrchestraLoaderState::expand_field_list(
             // Gate B r1 F1 (fixpp#201, symmetric with xml_loader.cpp): a DIRECT
             // group-required member of the CURRENT immediately-enclosing group.
             if (req && group_scope_component_required && enclosing_group_no_tag != 0) {
-                group_required_pairs_out.emplace_back(enclosing_group_no_tag, tag);
+                detail::capture_required_member(delim_cap, tag);  // W2 D-665-1
             }
         } else if (tag_name == "fixr:componentRef") {
             auto const xml_id =
@@ -726,9 +725,8 @@ void OrchestraLoaderState::expand_field_list(
                 std::string_view{child.attribute("presence").as_string("")} == "required";
             // 083 C-1.2: a componentRef expands INLINE at the enclosing level,
             // so the same capture frame carries through (FR-004).
-            expand_field_list(def.node, out, required_out, group_required_pairs_out,
-                              enclosing_group_no_tag, cit->second + 1U, delim_cap, in_group,
-                              component_required && comp_req,
+            expand_field_list(def.node, out, required_out, enclosing_group_no_tag, cit->second + 1U,
+                              delim_cap, in_group, component_required && comp_req,
                               group_scope_component_required && comp_req);
         } else if (tag_name == "fixr:groupRef") {
             auto const xml_id = parse_orchestra_ref_id(child.attribute("id"), "<fixr:groupRef>");
@@ -780,7 +778,7 @@ void OrchestraLoaderState::expand_field_list(
             // of the OUTER group, gated by the OUTER group's own group-relative
             // AND (symmetric with xml_loader.cpp).
             if (greq && group_scope_component_required && enclosing_group_no_tag != 0) {
-                group_required_pairs_out.emplace_back(enclosing_group_no_tag, no_tag);
+                detail::capture_required_member(delim_cap, no_tag);  // W2 D-665-1
             }
 
             // FR-023 (082) is NOT implemented here — the Orchestra sibling of
@@ -814,7 +812,7 @@ void OrchestraLoaderState::expand_field_list(
             // group_scope_component_required RESETS to `greq` — THIS
             // groupRef's own `presence='required'` — at this new group's own
             // boundary (symmetric with xml_loader.cpp). A direct member of an
-            // OPTIONAL group must not enter `group_required_pairs_out` even
+            // OPTIONAL group must not be captured as group-required even
             // when its own `presence='required'` (QuickFIX `addXMLGroup`'s
             // `required=="Y" && groupRequired`); NOT an AND across ancestor
             // groups — each group's own boundary reset discards whatever the
@@ -828,21 +826,14 @@ void OrchestraLoaderState::expand_field_list(
                 delim_cap->pending.push_back(0);
                 detail::open_member_level(*delim_cap);  // 100: this occurrence's members
             }
-            expand_field_list(group_node, out, required_out, group_required_pairs_out, no_tag,
-                              enclosing_component_index, delim_cap,
+            expand_field_list(group_node, out, required_out, no_tag, enclosing_component_index,
+                              delim_cap,
                               /*in_group=*/true, component_required,
                               /*group_scope_component_required=*/greq);  // 081 D-3
             if (delim_cap != nullptr) {
-                std::uint16_t const captured = delim_cap->pending.back();
-                detail::MsgFieldsRun const members = detail::close_member_level(*delim_cap);
-                delim_cap->pending.pop_back();
-                delim_cap->path.pop_back();
-                if (captured != 0) {
-                    delim_cap->out.push_back(detail::CapturedDelim{
-                        .rec = detail::make_group_ctx_delim(delim_cap->path, no_tag, captured),
-                        .full_path = delim_cap->path,
-                        .members = members});
-                }
+                // W2 (R-W2-43): pops the frame, then captures the occurrence when it emitted a
+                // first member.
+                std::uint16_t const captured = detail::close_group(*delim_cap, no_tag);
                 // 083 T036 (FR-006 / C-6.1), symmetric with xml_loader.cpp:
                 // `captured == 0` means this group emitted no first member, so
                 // its delimiter is unresolvable. Fail-closed by default.
@@ -862,7 +853,7 @@ void OrchestraLoaderState::expand_field_list(
                 // disposition. `name` is optional on `<fixr:group>`, so an
                 // absent attribute degrades to the id-only form rather than
                 // printing an empty `name=""`.
-                else if (unresolved_policy_ == unresolved_group_policy::fail_closed) {
+                if (captured == 0 && unresolved_policy_ == unresolved_group_policy::fail_closed) {
                     std::string_view const gname{group_node.attribute("name").as_string("")};
                     throw orchestra_parse_error(
                         "dict::orchestra_parse_error: <fixr:group" +
@@ -965,21 +956,30 @@ void OrchestraLoaderState::collect_header_tags(detail::dict_metadata_handle& h) 
 // `fixr:numInGroup` id, with its record (the first tag emitted at its level as the
 // delimiter, every tag emitted there as a member, components inline, a nested
 // group's count tag included and its members excluded). A component or group
-// definition is visited once per enclosing path (`detail::SectionWalk`), not gated by
+// definition is walked once per enclosing path (`detail::SectionWalk`), not gated by
 // `collect_header_tags`' `walked` / `walked_groups` sets. An id the maps cannot resolve
 // adds nothing. Header before trailer, declaration order; the sink keeps the first
 // record at a key.
-void OrchestraLoaderState::collect_section_groups(detail::dict_metadata_handle& h) const {
+//
+// W2 D-665-2 (fixpp#665): the required bits as in the XML twin, from `presence="required"`;
+// a `fixr:componentRef` and a `fixr:groupRef` pass their own to `SectionWalk::component` and
+// `SectionWalk::group`; the roots, components 1024 and 1025, use the plain `enter`. Returns the
+// first definition clash the sink saw.
+std::optional<detail::group_ctx_clash> OrchestraLoaderState::collect_section_groups(
+    detail::dict_metadata_handle& h) const {
     // 102 D1b: split by kind (`tag_of`, `ref_of`), as in `collect_header_tags`.
     detail::SectionWalk w;
+    auto const required = [](pugi::xml_node const& n) {
+        return std::string_view{n.attribute("presence").as_string("")} == "required";
+    };
     auto walk = [&](auto& self, pugi::xml_node const& node,
-                    std::vector<std::uint16_t>* level) -> void {
+                    std::vector<detail::section_emission>* level) -> void {
         for (auto const& child : node.children()) {
             std::string_view const kind{child.name()};
             if (kind == "fixr:fieldRef") {
                 std::uint16_t tag = 0;
                 if (tag_of(child, tag) && fields_by_tag_.contains(tag)) {
-                    detail::SectionWalk::add(level, tag);
+                    detail::SectionWalk::add(level, tag, required(child));
                 }
             } else if (kind == "fixr:componentRef") {
                 detail::orch_ref_id id{};
@@ -991,10 +991,8 @@ void OrchestraLoaderState::collect_section_groups(detail::dict_metadata_handle& 
                     continue;
                 }
                 auto const def = components_[it->second].node;
-                if (w.enter(def.internal_object())) {
-                    self(self, def, level);
-                    w.leave();
-                }
+                w.component(def.internal_object(), level, required(child),
+                            [&] { self(self, def, level); });
             } else if (kind == "fixr:groupRef") {
                 detail::orch_ref_id id{};
                 if (!ref_of(child, id)) {
@@ -1009,16 +1007,10 @@ void OrchestraLoaderState::collect_section_groups(detail::dict_metadata_handle& 
                     !fields_by_tag_.contains(no_tag)) {
                     continue;
                 }
-                detail::SectionWalk::add(level, no_tag);
-                if (!w.enter(it->second.internal_object())) {
-                    continue;
-                }
-                std::vector<std::uint16_t> members;
-                w.path.push_back(no_tag);
-                self(self, it->second, &members);
-                w.path.pop_back();
-                w.leave();
-                w.sink.record(w.path, no_tag, std::move(members));
+                w.group(it->second.internal_object(), no_tag, required(child), level,
+                        [&](std::vector<detail::section_emission>& members) {
+                            self(self, it->second, &members);
+                        });
             }
         }
     };
@@ -1034,7 +1026,7 @@ void OrchestraLoaderState::collect_section_groups(detail::dict_metadata_handle& 
             w.leave();
         }
     }
-    w.sink.flush(h);
+    return w.sink.flush(h);
 }
 
 detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
@@ -1140,18 +1132,12 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     }
 
     // Build the flat fields_ vector and the per-message offset table
-    // (identical shape to xml_loader.cpp's append_run).
+    // (identical shape to xml_loader.cpp's append_run; both de-duplicate through
+    // detail::dedupe_message_fields, W2 D-685-1).
     auto append_run = [&](std::vector<FieldRef>& msg_fields,
                           std::vector<std::uint16_t>& msg_required)
         -> std::pair<detail::MsgFieldsRun, detail::MsgFieldsRun> {
-        std::ranges::sort(msg_fields, [](FieldRef const& a, FieldRef const& b) noexcept {
-            return a.tag < b.tag;
-        });
-        auto const last =
-            std::ranges::unique(msg_fields, [](FieldRef const& a, FieldRef const& b) noexcept {
-                return a.tag == b.tag;
-            }).begin();
-        msg_fields.erase(last, msg_fields.end());
+        detail::dedupe_message_fields(msg_fields);
 
         std::ranges::sort(msg_required);
         auto const rlast = std::ranges::unique(msg_required).begin();
@@ -1187,9 +1173,6 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
 
         std::vector<FieldRef> msg_fields;
         std::vector<std::uint16_t> msg_required;
-        // Gate B r1 F1 (fixpp#201): context-exact group-relative required
-        // (no_tag,tag) pairs (mirrors xml_loader.cpp).
-        std::vector<std::pair<std::uint16_t, std::uint16_t>> msg_group_required;
         // No separate header/trailer nodes in Orchestra — StandardHeader
         // (component 1024) / StandardTrailer (1025) are ordinary componentRefs
         // inside each message's own <fixr:structure> (brief).
@@ -1197,43 +1180,30 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         // the only one that may emit Entity-2 records.
         detail::DelimCapture delim_cap;
         if (md.node) {
-            expand_field_list(md.node, msg_fields, msg_required, msg_group_required, 0, 0,
-                              &delim_cap);
+            expand_field_list(md.node, msg_fields, msg_required, 0, 0, &delim_cap);
         }
         auto const [field_run, req_run] = append_run(msg_fields, msg_required);
         h.per_msg_field_offsets_.push_back(field_run);
         h.per_msg_required_offsets_.push_back(req_run);
 
-        std::ranges::sort(msg_group_required);
-        auto const grlast = std::ranges::unique(msg_group_required).begin();
-        msg_group_required.erase(grlast, msg_group_required.end());
-        detail::MsgFieldsRun group_req_run{
-            .start = static_cast<std::uint32_t>(h.msg_group_required_pool_.size()),
-            .count = static_cast<std::uint32_t>(msg_group_required.size())};
-        h.msg_group_required_pool_.insert(h.msg_group_required_pool_.end(),
-                                          msg_group_required.begin(), msg_group_required.end());
-        h.per_msg_group_required_offsets_.push_back(group_req_run);
-
         // 083 T030 (Entity 2): flush this message's records — same sort, same
-        // key-dedup and same run shape as xml_loader.cpp.
+        // key-dedup, same definition-clash refusal (W2 D-665-2) and same run shape
+        // as xml_loader.cpp.
         // #264 review: same clamp-collision refusal as xml_loader.cpp — FR-005 /
         // C-1.5, a one-loader fix is a half-restructure. Only the exception type
         // differs (FR-006c), which is why the shared helper returns.
+        // W2 D-686-1: the same ancestor delimiter refusal, thrown as
+        // group_delimiter_collision_error.
         if (auto const clash = detail::flush_group_ctx_delims(h, delim_cap); clash) {
-            throw orchestra_parse_error(
-                "dict::orchestra_parse_error: two distinct group contexts for NumInGroup tag " +
-                std::to_string(*clash) + " in message '" + std::string{md.msg_type} +
-                "' have ancestor chains longer than kMaxGroupContextDepth that collapse to the "
-                "same context key, so they cannot be stored separately");
+            detail::throw_group_ctx_clash<orchestra_parse_error>(
+                *clash, "dict::orchestra_parse_error: ", md.msg_type);
         }
     }
 
     // ── 083 T030 (research D-10 / C-1.4b / C-7.2's write-order leg) ─────────
     // Repopulate the global `first_field_tag` as a FIRST-SEEN PROJECTION of
-    // Entity 2, symmetric with xml_loader.cpp. WRITE ORDER IS LOAD-BEARING:
-    // the 072 nested/parent delimiter collision guard below reads
-    // `first_field_tag` and THROWS on a match, so it must see post-projection
-    // values rather than a half-populated global.
+    // Entity 2, symmetric with xml_loader.cpp, whose comment names the readers that
+    // run after this loop (the delimiter collision check is not one: W2 D-686-1).
     for (auto const& rec : h.group_ctx_delim_pool_) {
         auto const git = group_index_by_no_tag_.find(rec.no_tag);
         if (git == group_index_by_no_tag_.end()) {
@@ -1246,11 +1216,13 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     }
 
     // ── 083 T041 (FR-023 / C-3.4): Entity-2 completeness invariant ──────────
-    // Every context `as_table_view()` will register must have a record. Runs
+    // Every count tag a message's run marks as a group with members must own a
+    // capture record in that message, at any path (W2 D-665-1, R-W2-7:
+    // `as_table_view()` registers the capture records' own keys). Runs
     // AFTER the projection above (so `first_field_tag` is final) and at
     // finalize() rather than at as_table_view(), which is contractually
-    // non-throwing and stays so -- that is what makes a consumer-side miss
-    // unreachable by construction instead of merely unobserved.
+    // non-throwing and stays so. The sweep cross-checks the message's expansion
+    // against its captures; as_table_view() has no lookup that could miss.
     //
     // NO silent fallback is available here by design: falling back to
     // `group_first_field(no_tag)` would reinstate this feature's own defect,
@@ -1260,7 +1232,7 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     // FR-023a: a tolerantly-skipped group never reaches here as a violation --
     // `captured == 0` means no FieldRef was emitted at that group's level, so
     // no FieldRef carries its `group_no_tag`, so the `!members.empty()` leg
-    // excludes it from the registered set in the first place.
+    // excludes it from the checked set in the first place.
     //
     // Gate B r1 F1: the sweep's candidate source is now STRUCTURAL, symmetric
     // with xml_loader.cpp — see that file's finalize() for the full rationale
@@ -1278,11 +1250,9 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     detail::maybe_drop_first_group_ctx_delim_run_for_testing(h);  // Gate B r1 F1 test seam
     if (auto const bad = detail::find_incomplete_group_context(h, structural_group_tags); bad) {
         throw orchestra_parse_error(
-            "dict::orchestra_parse_error: group context for NumInGroup tag " +
-            std::to_string(bad->second) + " in message '" +
-            std::string{messages_[bad->first].msg_type} +
-            "' is registered by as_table_view() but has no per-context delimiter "
-            "record (FR-023 completeness invariant)");
+            "dict::orchestra_parse_error: NumInGroup tag " + std::to_string(bad->second) +
+            " has members in message '" + std::string{messages_[bad->first].msg_type} +
+            "' but no group occurrence record there (FR-023 completeness invariant)");
     }
 
     // Emit components (PMR ComponentRef array) — mirrors xml_loader.cpp's "Emit components" block.
@@ -1296,10 +1266,7 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
 
         std::vector<FieldRef> comp_fields;
         std::vector<std::uint16_t> comp_required;  // discard — component required-sets unused
-        std::vector<std::pair<std::uint16_t, std::uint16_t>> comp_group_required;  // discard —
-        // any group reached here is ALSO reached (and correctly captured) via
-        // its own standalone OrchestraGroupDef walk below.
-        expand_field_list(def.node, comp_fields, comp_required, comp_group_required,
+        expand_field_list(def.node, comp_fields, comp_required,
                           /*enclosing_group_no_tag=*/0,
                           /*enclosing_component_index=*/static_cast<std::uint32_t>(i + 1),
                           // 083 C-1.1: not message-scoped — emits nothing.
@@ -1325,25 +1292,6 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         h.components_.push_back(cr);
     }
 
-    // T017 — load-time delimiter guard (mirrors xml_loader.cpp's "Load-time delimiter guard" /
-    // 072-nested-group-hardening FR-003): reject a dialect in which a nested
-    // group's delimiter (first_field_tag) equals its immediate parent group's
-    // delimiter. Runs BEFORE groups_ is sorted by no_tag (which would stale
-    // group_index_by_no_tag_, whose indices are pre-sort).
-    for (auto const& g : groups_) {
-        if (g.parent_group_no_tag == 0) {
-            continue;
-        }
-        auto const pit = group_index_by_no_tag_.find(g.parent_group_no_tag);
-        if (pit == group_index_by_no_tag_.end()) {
-            continue;
-        }
-        auto const& parent = groups_[pit->second];
-        if (g.first_field_tag != 0 && g.first_field_tag == parent.first_field_tag) {
-            throw group_delimiter_collision_error::make(g.no_tag, g.first_field_tag, parent.no_tag);
-        }
-    }
-
     // Emit groups sorted by no_tag — mirrors xml_loader.cpp's "Emit groups sorted by no_tag" block.
     std::ranges::sort(groups_, [](OrchestraGroupDef const& a, OrchestraGroupDef const& b) noexcept {
         return a.no_tag < b.no_tag;
@@ -1364,8 +1312,7 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         std::vector<FieldRef> grp_fields;
         std::vector<std::uint16_t> grp_required;
         if (g.node) {
-            std::vector<std::pair<std::uint16_t, std::uint16_t>> grp_group_required;  // discard
-            expand_field_list(g.node, grp_fields, grp_required, grp_group_required,
+            expand_field_list(g.node, grp_fields, grp_required,
                               /*enclosing_group_no_tag=*/g.no_tag,
                               /*enclosing_component_index=*/0,
                               // 083 C-1.1: not message-scoped — emits nothing.
@@ -1464,8 +1411,12 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     }
     std::ranges::sort(h.enum_runs_, {}, &detail::EnumRun::tag);
 
-    collect_header_tags(h);     // 098 FR-022: after the message loop (see its comment)
-    collect_section_groups(h);  // 100: research D2 "Section records"
+    collect_header_tags(h);  // 098 FR-022: after the message loop (see its comment)
+    // 100: research D2 "Section records"; W2 D-665-2: a section key's definition clash.
+    if (auto const clash = collect_section_groups(h); clash) {
+        detail::throw_group_ctx_clash<orchestra_parse_error>(*clash,
+                                                             "dict::orchestra_parse_error: ", {});
+    }
 
     return handle;
 }

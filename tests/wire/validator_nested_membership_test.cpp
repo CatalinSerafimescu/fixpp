@@ -272,9 +272,9 @@ namespace {
 // `group_first` is populated from `group_first_field(no_tag)` — the
 // dictionary's single GLOBAL, first-seen `GroupRef.first_field_tag` — so
 // BOTH contexts' stored delimiter is 610 (U1's), even though U2's real
-// declared delimiter is 620. No nested group is involved, so the 072
-// nested==parent delimiter load guard (finalize(), parent_group_no_tag==0
-// here) does not fire and this dialect loads cleanly.
+// declared delimiter is 620. No nested group is involved, so the load-time
+// delimiter collision check (each occurrence against its enclosing occurrences,
+// W2 D-686-1) has nothing to compare and this dialect loads cleanly.
 constexpr std::string_view kReusedTagDivergentDelimXml =
     R"(<fix type='FIX' major='4' minor='4' servicepack='0'>)"
     R"(<fields>)"

@@ -103,7 +103,8 @@ constexpr std::uint16_t kNo = 700;
 // Members with a repeat, enough of them that copying them grows the stored vector more than once.
 group_record record_with_repeats() {
     return group_record{.delimiter = 701,
-                        .members = {701, 702, 703, 702, 704, 705, 706, 707, 708, 709, 701}};
+                        .members = {701, 702, 703, 702, 704, 705, 706, 707, 708, 709, 701},
+                        .required = {}};
 }
 
 using store_of = table_view_test_access::record_store const& (*)(table_view const&) noexcept;

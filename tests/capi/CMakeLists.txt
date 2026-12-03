@@ -101,6 +101,7 @@ add_executable(capi_pure_tests
   test_100_group_getters.cpp          # 100 T010/T012: the C group getters' table
   test_100_section_divergent.cpp      # 100 T011: section arm, divergent definitions
   test_102_dict_load_capi.cpp         # 102 T021a: the loads' C-ABI result classes
+  test_w2_dict_load_capi.cpp          # W2 R-W2-36 (1): dict.h's C-ABI 1.20 paragraphs
 )
 target_link_libraries(capi_pure_tests PRIVATE
   fixpp_capi
@@ -837,6 +838,23 @@ add_test(NAME capi_099_fixt_live_test COMMAND capi_099_fixt_live_test)
 set_tests_properties(capi_099_fixt_live_test PROPERTIES
   LABELS "capi;099" TIMEOUT 300)
 
+# W2 R-W2-36 (1) (.specify/665-736-group-context.md §11.2): session.h's C-ABI 1.20 validation
+# paragraph from pure C. Standalone ([const §VII.8]): threads and a socket. TIMEOUT is explicit.
+# Re-derive by timing `ctest --test-dir build/<preset> -R '^capi_w2_validator_live_test$'` on every
+# lane.
+add_executable(capi_w2_validator_live_test capi_w2_validator_live_test.cpp)
+target_link_libraries(capi_w2_validator_live_test PRIVATE
+  fixpp_capi
+  GTest::gtest
+  GTest::gtest_main
+)
+target_include_directories(capi_w2_validator_live_test PRIVATE ${FIXPP_CAPI_FEATURE_B_INCLUDES})
+target_compile_definitions(capi_w2_validator_live_test PRIVATE
+  "FIXPP_DICT_DATA_DIR=\"${CMAKE_SOURCE_DIR}/dictionaries\"")
+add_test(NAME capi_w2_validator_live_test COMMAND capi_w2_validator_live_test)
+set_tests_properties(capi_w2_validator_live_test PROPERTIES
+  LABELS "capi" TIMEOUT 300)
+
 # 103-resend-logon-reset-fidelity (tasks.md T017): label 103 on each entry of this file whose
 # sources a 103 task edits (re-derive from tasks.md's paths; tasks.md T167 re-derives the set).
 # APPEND, at the end of the file, so it follows every LABELS setter for these entries.
@@ -846,3 +864,11 @@ set_property(TEST capi_public_roundtrip APPEND PROPERTY LABELS 103)
 set_property(TEST capi_099_route_set_oom_test APPEND PROPERTY LABELS 103)
 set_property(TEST capi_099_fixt_live_test APPEND PROPERTY LABELS 103)
 set_property(TEST capi_inbound_frame_dispositions APPEND PROPERTY LABELS 103)
+
+# W2 (.specify/665-736-group-context.md §2.6, the `w2` label): label w2 on each entry of this file
+# whose sources W2 edits (re-derive: `git diff --name-only origin/main..HEAD -- tests`, mapped
+# through compile_commands.json to targets and `ctest --show-only=json-v1` to entries). Select
+# with `-L '^w2$'`. APPEND, at the end of the file, so it follows every LABELS setter for these
+# entries.
+set_property(TEST capi_pure_tests APPEND PROPERTY LABELS w2)
+set_property(TEST capi_w2_validator_live_test APPEND PROPERTY LABELS w2)

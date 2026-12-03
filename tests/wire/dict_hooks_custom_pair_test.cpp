@@ -259,9 +259,10 @@ TEST(DictHooksCustomPair, CustomPairSplitsThroughEveryDictAwarePath) {
 
     // 100 (FR-001, FR-003; research D2): a nested read is context-exact. NoCustom(6001) is
     // registered under NoOuter(7001) only, so read under the message root's context it is not
-    // a group there. A fresh parse, because `nested_cache_` rows are keyed without the context
-    // (research D11 "Condition"), so a second read of the same slice under another context
-    // would be answered by the first.
+    // a group there. A fresh parse keeps this probe independent of the read below: before
+    // W2 D-668-1 a `nested_cache_` row built under one context answered a later read of the
+    // same slice under another (research D11 "Condition"); since W2 a healthy row serves only
+    // the context it was built for.
     {
         std::pmr::monotonic_buffer_resource probe_arena;
         auto probe = parser.parse(*fv, &probe_arena);

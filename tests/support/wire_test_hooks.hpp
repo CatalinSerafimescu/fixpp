@@ -38,6 +38,9 @@ namespace fixpp::wire {
 // trigger a build: the caller must already have invoked
 // `nested_group_slices(slice_data, ..., nested_no_tag, ...)` once so the row
 // exists. Production code must not call it.
+// W2 D-668-1 (fixpp#668): one key can hold a row per context, since a healthy row
+// serves only its own sub-table's context; this returns the key's FIRST row,
+// whatever that sub-table's context.
 struct offset_table_test_access {
     // fixpp#426 (Gate B r11 T-1): `hooks` is REQUIRED and has NO default. The
     // cache key is `(slice_data, hooks.opaque_dict(), nested_no_tag)`, and this
@@ -77,6 +80,19 @@ struct offset_table_test_access {
     // row) without restating the private structs' layout.
     static constexpr std::size_t group_span_size = sizeof(OffsetTable::group_span);
     static constexpr std::size_t nested_cache_row_size = sizeof(OffsetTable::nested_cache_row);
+
+    // W2 (fixpp#736; .specify/665-736-group-context.md §1.5): the number of `group_index_` rows
+    // a table holds, so a cell can tell whether a `const` read cached a row on a table.
+    [[nodiscard]] static std::size_t group_index_size(OffsetTable const& table) noexcept {
+        return table.group_index_.size();
+    }
+
+    // W2 (fixpp#668; .specify/665-736-group-context.md §7.4): the number of `nested_cache_` rows
+    // a root holds. `resolve` answers nullptr both for a row whose sub-table is null and for no
+    // row, so a cell tells them apart by this count.
+    [[nodiscard]] static std::size_t nested_cache_size(OffsetTable const& root) noexcept {
+        return root.nested_cache_.size();
+    }
 };
 // 389: `reserve_bound_access_for_testing` was DELETED here along with
 // `OffsetTable::group_slices_reserve_bound()` itself. There is no reservation

@@ -1281,7 +1281,10 @@ TEST(OverlayRefusalW3XmlWalk, TwoEmptyChainsRefusedByTheBudget) {
 // Header expansion: a base with an empty <messages>, an overlay whose
 // header holds nested groups that each reference one large component. The
 // declared header store then holds BeginString, both NumInGroup tags and every
-// field of the component (the visited-set walk, research R-7).
+// field of the component (the visited-set walk, research R-7). The nested group
+// comes first in NoVenueH1, so NoVenueH1's delimiter is NoVenueH2's count tag, not
+// the component's first field that NoVenueH2 starts with: a nested group whose
+// delimiter equals an enclosing group's is refused at load (W2 D-686-1).
 TEST(OverlayRefusalW3XmlWalk, HeaderExpansionLoadsAtThePrediction) {
     std::string const base = std::string{kOpen} +
                              " <header>\n  <field name='BeginString' required='Y' />\n"
@@ -1299,10 +1302,10 @@ TEST(OverlayRefusalW3XmlWalk, HeaderExpansionLoadsAtThePrediction) {
     std::string const overlay = overlay_doc(
         " <header>\n"
         "  <group name='NoVenueH1' required='N'>\n"
-        "   <component name='VenueBig' required='N' />\n"
         "   <group name='NoVenueH2' required='N'>\n"
         "    <component name='VenueBig' required='N' />\n"
         "   </group>\n"
+        "   <component name='VenueBig' required='N' />\n"
         "  </group>\n"
         " </header>\n <components>\n" +
         big + " </components>\n" + fields);

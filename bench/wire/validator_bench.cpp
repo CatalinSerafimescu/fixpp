@@ -197,16 +197,9 @@ constexpr std::size_t kScratchArena = 512;
 // path). 079-required-presence-scope T021: reuses the (e) message-level
 // required prefix; each NoUnderlyings(711) instance carries its two direct
 // required members (732/733, PosUndInstrmtGrp) AND a nested optional
-// UndSecAltIDGrp component (dictionaries/FIX44.xml's UndSecAltIDGrp component declaration — tag 457
-// is declared EXACTLY ONCE in FIX44.xml, so its delimiter (458) cannot hit the known, tracked
-// L-063-3(b) global-first-seen-delimiter residual that a reused NUMINGROUP tag (e.g.
-// NoQuoteEntries(295), reused 3x with DIVERGENT first children across
-// QuotCxlEntriesGrp/QuotEntryAckGrp/ QuotEntryGrp) would hit — as_table_view() derives even the
-// CONTEXT-scoped delimiter from the dictionary's single global first-seen GroupRef
-// (as_table_view()'s group_ctx_delimiter_impl call), not per-real-context; MassQuote's
-// NoQuoteEntries(295) was tried first for this row and rejected the
-// warm-up conformance check for exactly this documented, out-of-scope-for-
-// T021 reason). Exercises the recursive per-instance required-member scan
+// UndSecAltIDGrp component (dictionaries/FIX44.xml's UndSecAltIDGrp component declaration: tag 457
+// is declared as a group in that one component, so it has one delimiter, 458, wherever it is
+// reached). Exercises the recursive per-instance required-member scan
 // at TWO group levels, TWICE (711=2), each with a nested-group recursion
 // into 457.
 [[nodiscard]] std::string position_report_nested_group_body() {
