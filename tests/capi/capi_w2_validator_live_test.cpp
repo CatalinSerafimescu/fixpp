@@ -9,7 +9,7 @@
 // NewOrderSingle declares only under NoPartyIDs(453), met at D's root is Rejected naming 802 and
 // is not delivered. The same count with its instance meets the count of 802's only definition, so
 // the frame names a count tag at a level that does not declare it, not a short group. The second
-// cell reads the paragraph's D-665-1 clause over FIX44.xml with four groups added (R-W2-59).
+// cell reads the paragraph's D-665-1 clause over FIX44.xml with groups added (R-W2-59).
 //
 // After fixpp_engine_start every check is non-fatal, so a failing check still reaches the close
 // and the destroys and the binary exits with a test failure.
@@ -211,9 +211,10 @@ struct ScratchFile {
     ScratchFile& operator=(ScratchFile const&) = delete;
 };
 
-// FIX44.xml with four root groups more in NewOrderSingle: NoW2N(9600) {W2Y, W2Z} and NoW2M(9601)
+// FIX44.xml with root groups added to NewOrderSingle: NoW2N(9600) {W2Y, W2Z} and NoW2M(9601)
 // {W2W, W2Z}, which share W2Z(9613); NoW2P(9602) and NoW2Q(9603), which hold NoW2K(9604) at two
-// definitions, {W2X, W2KY} and {W2X, W2KZ}.
+// definitions, {W2X, W2KY} and {W2X, W2KZ}; NoW2U(9606) and NoW2V(9607), which hold the required
+// group NoW2L(9605) {W2LX, W2LY, W2LZ} at two required sets, W2LY in NoW2U and W2LZ in NoW2V.
 std::string fix44_with_shared_tags() {
     std::ifstream in{std::filesystem::path{FIXPP_DICT_DATA_DIR} / "FIX44.xml", std::ios::binary};
     std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
@@ -239,18 +240,33 @@ std::string fix44_with_shared_tags() {
                 "<field number='9621' name='W2QA' type='STRING'/>"
                 "<field number='9622' name='W2X' type='STRING'/>"
                 "<field number='9623' name='W2KY' type='STRING'/>"
-                "<field number='9624' name='W2KZ' type='STRING'/>");
-    text.insert(order_at + kOrder.size(),
-                "<group name='NoW2N' required='N'><field name='W2Y' required='N'/>"
-                "<field name='W2Z' required='N'/></group>"
-                "<group name='NoW2M' required='N'><field name='W2W' required='N'/>"
-                "<field name='W2Z' required='N'/></group>"
-                "<group name='NoW2P' required='N'><field name='W2PA' required='N'/>"
-                "<group name='NoW2K' required='N'><field name='W2X' required='N'/>"
-                "<field name='W2KY' required='N'/></group></group>"
-                "<group name='NoW2Q' required='N'><field name='W2QA' required='N'/>"
-                "<group name='NoW2K' required='N'><field name='W2X' required='N'/>"
-                "<field name='W2KZ' required='N'/></group></group>");
+                "<field number='9624' name='W2KZ' type='STRING'/>"
+                "<field number='9605' name='NoW2L' type='NUMINGROUP'/>"
+                "<field number='9606' name='NoW2U' type='NUMINGROUP'/>"
+                "<field number='9607' name='NoW2V' type='NUMINGROUP'/>"
+                "<field number='9633' name='W2UA' type='STRING'/>"
+                "<field number='9634' name='W2VA' type='STRING'/>"
+                "<field number='9630' name='W2LX' type='STRING'/>"
+                "<field number='9631' name='W2LY' type='STRING'/>"
+                "<field number='9632' name='W2LZ' type='STRING'/>");
+    text.insert(
+        order_at + kOrder.size(),
+        "<group name='NoW2N' required='N'><field name='W2Y' required='N'/>"
+        "<field name='W2Z' required='N'/></group>"
+        "<group name='NoW2M' required='N'><field name='W2W' required='N'/>"
+        "<field name='W2Z' required='N'/></group>"
+        "<group name='NoW2P' required='N'><field name='W2PA' required='N'/>"
+        "<group name='NoW2K' required='N'><field name='W2X' required='N'/>"
+        "<field name='W2KY' required='N'/></group></group>"
+        "<group name='NoW2Q' required='N'><field name='W2QA' required='N'/>"
+        "<group name='NoW2K' required='N'><field name='W2X' required='N'/>"
+        "<field name='W2KZ' required='N'/></group></group>"
+        "<group name='NoW2U' required='N'><field name='W2UA' required='N'/>"
+        "<group name='NoW2L' required='Y'><field name='W2LX' required='N'/>"
+        "<field name='W2LY' required='Y'/><field name='W2LZ' required='N'/></group></group>"
+        "<group name='NoW2V' required='N'><field name='W2VA' required='N'/>"
+        "<group name='NoW2L' required='Y'><field name='W2LX' required='N'/>"
+        "<field name='W2LY' required='N'/><field name='W2LZ' required='Y'/></group></group>");
     return text;
 }
 
@@ -262,11 +278,19 @@ std::string two_under(int parent, int parent_member, int member) {
            "9604=2\x01" + pair + pair;
 }
 
+// One NoW2U(9606) or NoW2V(9607) instance whose NoW2L(9605) holds one instance, W2LX(9630) then
+// `member`.
+std::string required_under(int parent, int parent_member, int member) {
+    return std::to_string(parent) + "=1\x01" + std::to_string(parent_member) + "=p\x01" +
+           "9605=1\x01" + "9630=a\x01" + std::to_string(member) + "=b\x01";
+}
+
 // session.h's 1.20 clause on a tag a custom dictionary declares at more than one place of one
 // message (ruling R-W2-59): each group is validated at its own occurrence's definition. N and M
 // share W2Z; P and Q hold their own NoW2K member; XP and XQ hold the other occurrence's, so the
-// count is not met. SHORT names one instance more than it holds. The order is the peer's, so the
-// last control's delivery means every frame before it was decided.
+// count is not met. LU and LV hold the W2L member their own occurrence requires, and XLU and XLV
+// the one the other occurrence requires. SHORT names one instance more than it holds. The order is
+// the peer's, so the last control's delivery means every frame before it was decided.
 TEST(W2SessionCapi, ValidatingSessionReadsEachGroupAtItsOwnDefinition) {
     ScratchFile const file{fix44_with_shared_tags()};
     with_validating_session(file.path.string(), [](FixtRawPeer& peer, Delivered& delivered) {
@@ -287,20 +311,24 @@ TEST(W2SessionCapi, ValidatingSessionReadsEachGroupAtItsOwnDefinition) {
         EXPECT_TRUE(peer.write(order(6, "Q", two_under(9603, 9621, 9624))));
         EXPECT_TRUE(peer.write(order(7, "XP", two_under(9602, 9620, 9624))));
         EXPECT_TRUE(peer.write(order(8, "XQ", two_under(9603, 9621, 9623))));
-        EXPECT_TRUE(peer.write(order(9, "SHORT",
+        EXPECT_TRUE(peer.write(order(9, "LU", required_under(9606, 9633, 9631))));
+        EXPECT_TRUE(peer.write(order(10, "LV", required_under(9607, 9634, 9632))));
+        EXPECT_TRUE(peer.write(order(11, "XLU", required_under(9606, 9633, 9632))));
+        EXPECT_TRUE(peer.write(order(12, "XLV", required_under(9607, 9634, 9631))));
+        EXPECT_TRUE(peer.write(order(13, "SHORT",
                                      "9600=2\x01"
                                      "9610=a\x01"
                                      "9613=b\x01")));
-        EXPECT_TRUE(peer.write(order(10, "C10", "")));
+        EXPECT_TRUE(peer.write(order(14, "C14", "")));
         EXPECT_TRUE(fixpp::test_support::wait_until_observed(
             [&] {
                 auto const ids = delivered.snapshot();
-                return !ids.empty() && ids.back() == "C10";
+                return !ids.empty() && ids.back() == "C14";
             },
             kStep))
             << "the last control frame did not reach the callback";
         EXPECT_EQ(delivered.snapshot(),
-                  (std::vector<std::string>{"C2", "N", "M", "P", "Q", "C10"}));
+                  (std::vector<std::string>{"C2", "N", "M", "P", "Q", "LU", "LV", "C14"}));
     });
 }
 
