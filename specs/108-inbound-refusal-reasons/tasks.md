@@ -1634,10 +1634,10 @@ nothing.
 - [X] T155 `src/session/scan_frame_header.hpp`: M-4, two arms: drop the scan's empty test → RED `Refusal108Tc14.Tc14d_NonValidating`,
   `Refusal108.Scan_EmptyLengthAndEmptyData_Reason4` and the non-validating instances of `Refusal108Precedence.Precedence_EmptyValue`
   except its `Overflow` pin (S-R79 (1)); `first_empty_tag` set at every empty field (the last one wins) → RED `Refusal108.Row4b_FirstEmptyInWireOrder`.
-- [ ] T156 `include/fixpp/wire/validator.hpp`: M-5, two arms (S-R78 (4)): has-value alone after membership → RED
+- [X] T156 `include/fixpp/wire/validator.hpp`: M-5, two arms (S-R78 (4)): has-value alone after membership → RED
   `ValueChecks108.UndefinedEmpty_Reason4`; the whole value check after membership (M-5/2) → RED
   `ValueChecks108.OrderPerField_FirstFaultDecides`, `ValueChecks108.UndefinedEmpty_Reason4`.
-- [ ] T157 `include/fixpp/wire/validator.hpp`: M-6, enumeration before format. RED:
+- [X] T157 `include/fixpp/wire/validator.hpp`: M-6, enumeration before format. RED:
   `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
 - [X] T158 `src/session/session.cpp` (the shaping step): M-7, always write 373. RED: `Refusal108.RejectShape_ByBeginString`,
   `Refusal108.FixppPair_NoRejectOfOwnReject`.
@@ -1680,7 +1680,7 @@ nothing.
   `Refusal108.EmptyMsgType_NonValidating_Reason4_371Is35`.
 - [X] T173 `src/session/session.cpp`: M-20, the shape judged by `inbound_tv_` on FIXT. RED:
   `Refusal108.RejectShape_Fixt_SessionDictionaryWithItsOwnMsgType3_JudgedByTransport` (S-R79 (3)).
-- [ ] T174 `include/fixpp/wire/validator.hpp`: M-21, `decimal_overflow` mapped with `decimal_invalid_input` to 6. RED:
+- [X] T174 `include/fixpp/wire/validator.hpp`: M-21, `decimal_overflow` mapped with `decimal_invalid_input` to 6. RED:
   `ValueChecks108.DecimalOverflow_Reason5`.
 - [X] T175 `src/session/session.cpp`: M-22, FR-004's 35=5 exemption dropped. RED: `Refusal108.Row4b_LogoutExempt`.
 
@@ -1770,7 +1770,7 @@ nothing.
 - [X] T202d `dictionaries/FIXT11.xml` and the code regenerated from it (protocol step 2's dictionary case): M-49, 1409's
   values 9 and 10 removed. RED: `Refusal108.InboundLogon1409Is9_ValidatingFixt_Accepted`. Revert restores the generated
   tree too (`git -C "$M" restore . && git -C "$M" clean -fd` covers it; check `git -C "$M" status --porcelain` is empty).
-- [ ] T202e `include/fixpp/wire/validator.hpp`: M-50 (row 4), the format check reports `wire_field_value_out_of_range` in
+- [X] T202e `include/fixpp/wire/validator.hpp`: M-50 (row 4), the format check reports `wire_field_value_out_of_range` in
   place of `wire_invalid_field_format`. RED: `ValueChecks108.BadFormat_Reason6`, `Refusal108Tc14.Tc14_Validating`'s 14f
   instances.
 - [X] T202f `src/session/session.cpp`: M-51 (row 6), two arms: the identity sub-arm's Reject 9 deleted → RED
@@ -1783,7 +1783,7 @@ nothing.
   `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset` (its hold of the claim's `reset_to`).
 - [X] T202h `src/session/session.cpp`: M-53 (S-R27 on the CompID arm), the CompID arm consumes a 35=4 or a 35=A too. RED:
   `Refusal108Tc2kNotConsumed.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
-- [ ] T202i `include/fixpp/wire/validator.hpp`: M-54 (row 4), the has-value test deleted for every type. RED:
+- [X] T202i `include/fixpp/wire/validator.hpp`: M-54 (row 4), the has-value test deleted for every type. RED:
   `ValueChecks108.EmptyValue_EveryType_Reason4`, `Refusal108Tc14.Tc14_Validating`'s 14d instances,
   `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0`.
 - [X] T202j `src/session/session.cpp`: M-55 (S-R41, the record's encoding), an absent 45, 371 or 373 written by
