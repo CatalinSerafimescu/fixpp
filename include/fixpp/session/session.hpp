@@ -1628,14 +1628,15 @@ private:
     // BeginString advances NextNumIn at the expected number whatever the frame's MsgSeqNum and
     // MsgType say, and for a wrong CompID consumes the frame's number as a Reject does and writes
     // Reject 9 (persisted either way); then it writes the identity Logout through
-    // send_ending_logout_, handing it the claim, with the identity flag: the R-2 wait, or for a 35=5
-    // frame the reply with no wait. The frame is not processed.
+    // send_ending_logout_, handing it the claim, with the identity flag: the R-2 wait, or for a
+    // 35=5 frame the reply with no wait. The frame is not processed.
     [[nodiscard]] inbound_result_t on_inbound_active_identity_refused_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept;
     // 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end"; contract C-4.3): the
-    // peer's Logout while the identity Logout's wait is armed ends it. With the identity the session
-    // checks (BeginString; CompIDs with check_comp_id on) correct, it is processed as LogoutSent's
-    // confirming Logout (on_inbound_logout_sent_'s 35=5 branch); wrong, it ends the wait unprocessed.
+    // peer's Logout while the identity Logout's wait is armed ends it. With the identity the
+    // session checks (BeginString; CompIDs with check_comp_id on) correct, it is processed as
+    // LogoutSent's confirming Logout (on_inbound_logout_sent_'s 35=5 branch); wrong, it ends the
+    // wait unprocessed.
     [[nodiscard]] inbound_result_t on_inbound_identity_wait_end_(
         bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
         inbound_route const& route) noexcept;
