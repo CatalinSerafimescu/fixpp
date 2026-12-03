@@ -28,8 +28,7 @@ TEST(CapiVersion, CApiVersionMatchesPatchMacro) {
 // downgrade stays coherent: a reset would place the version below the
 // introducing_minor of already-published codes. Every later C-ABI change bumps
 // MINOR ([const §X.7]); what each minor changed is recorded in version.h.
-// 108-inbound-refusal-reasons: C-ABI 1.21, BREAKING, behaviour only (research D15; contract C-8.2;
-// the minor after W2's, S-R82).
+// 108-inbound-refusal-reasons: C-ABI 1.21, BREAKING, behaviour only (research D15; contract C-8.2).
 TEST(CapiVersion, CApiVersionIsExactly_1_21_0) {
     fixpp_version_t v = fixpp_version();
     EXPECT_EQ(v.major, uint16_t{1});
