@@ -759,32 +759,16 @@ private:
         return {};
     }
 
-    // A field's value, by `table`: has-value and format (check_field_type), then enumeration.
-    // 108 D5 (B106) supersedes 075's order (enumeration, then type, both answering
-    // wire_field_value_out_of_range): owner Q3 puts format before enumeration, so PossDupFlag(43)=X
-    // is a format fault.
+    // A field's value, by `table`: has-value, format (check_field_type), then enumeration. An empty
+    // value of any type is wire_field_value_empty (108 D5). 108 D5 (B106) supersedes 075's order
+    // (enumeration, then type, both answering wire_field_value_out_of_range): owner Q3 puts format
+    // before enumeration, so PossDupFlag(43)=X is a format fault.
+    // A String or Data value has no syntax to check, so only the other types pay
+    // the call to check_field_type, whose arms are out of line so that this function can inline
+    // into the field walk. To re-derive: look for a check_value symbol in `nm -C` of a Release
+    // validator_bench.
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
     [[nodiscard]] static core::expected_t<void> check_value(
-        fixpp::dict::table_view const& table, std::uint16_t tag, std::span<const std::byte> value,
-        std::pmr::memory_resource* mr) noexcept {
-        auto const check = check_field_type(table, tag, value, mr);
-        if (!check) {
-            return check;
-        }
-        if (!table.enum_valid(tag, value)) {
-            return core::expected_t<void>{std::unexpect,
-                                          core::error::wire_field_value_out_of_range};
-        }
-        return {};
-    }
-
-    // Has-value, then the structural type check for a single field value ([2b §6.5 rule 3]), by
-    // `table`'s type for it. An empty value of any type is wire_field_value_empty (108 D5); a
-    // value that does not match its type's syntax is wire_invalid_field_format (108 D5 supersedes
-    // 075's wire_field_value_out_of_range here). mr is only used for the Float/decimal parse path.
-    // Returns success or a wire_* error; never throws.
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-    [[nodiscard]] static core::expected_t<void> check_field_type(
         fixpp::dict::table_view const& table, std::uint16_t tag, std::span<const std::byte> value,
         std::pmr::memory_resource* mr) noexcept {
         using ft = fixpp::dict::field_type;
@@ -797,7 +781,35 @@ private:
         // attached in a v50/v50sp1/v50sp2 dict, so never set_field_type'd),
         // silently under-constraining a malformed Int-typed header field
         // (34=abc, 1156=abc). No-op for every other tag/version.
-        switch (table.field_type_of_with_framing(tag)) {
+        ft const type = table.field_type_of_with_framing(tag);
+        if (type != ft::String && type != ft::Data) {
+            auto const check = check_field_type(type, value, mr);
+            if (!check) {
+                return check;
+            }
+        }
+        if (!table.enum_valid(tag, value)) {
+            return core::expected_t<void>{std::unexpect,
+                                          core::error::wire_field_value_out_of_range};
+        }
+        return {};
+    }
+
+    // The structural type check for a single non-empty field value ([2b §6.5 rule 3]), by its type.
+    // A value that does not match its type's syntax is wire_invalid_field_format (108 D5 supersedes
+    // 075's wire_field_value_out_of_range here). mr is only used for the Float/decimal parse path.
+    // Returns success or a wire_* error; never throws. Out of line: see check_value.
+    [[nodiscard]]
+#if defined(_MSC_VER) && !defined(__clang__)
+    __declspec(noinline)
+#else
+    [[gnu::noinline]]
+#endif
+    static core::expected_t<void> check_field_type(fixpp::dict::field_type type,
+                                                   std::span<const std::byte> value,
+                                                   std::pmr::memory_resource* mr) noexcept {
+        using ft = fixpp::dict::field_type;
+        switch (type) {
             case ft::Float: {
                 // (C1) trap_throw fences the potentially-throwing 2a decode
                 // boundary (FR-013, [arch §5.3]). Result is
@@ -836,8 +848,8 @@ private:
                 return {};
             }
             case ft::Int: {
-                // An Int field (non-empty, tested above): optional leading '-'; then only ASCII
-                // digits [0-9].
+                // An Int field (non-empty, tested by check_value): optional leading '-'; then only
+                // ASCII digits [0-9].
                 std::size_t start = 0;
                 if (static_cast<unsigned char>(value[0]) == '-') {
                     start = 1;
@@ -870,7 +882,7 @@ private:
             }
             case ft::Length: {
                 // A LENGTH field is a non-negative integer (a byte count):
-                // ASCII digits only (non-empty, tested above), no leading '-'
+                // ASCII digits only (non-empty, tested by check_value), no leading '-'
                 // (stricter than Int — negative lengths are never valid).
                 for (auto const ch_raw : value) {
                     auto const ch = static_cast<unsigned char>(ch_raw);
@@ -884,7 +896,8 @@ private:
             case ft::String:
             case ft::Data:
             default:
-                // No structural constraint beyond non-degenerate framing.
+                // No structural constraint beyond non-degenerate framing (check_value does not
+                // call for these).
                 return {};
         }
     }
