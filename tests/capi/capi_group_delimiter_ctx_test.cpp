@@ -130,6 +130,83 @@ constexpr std::string_view kDivergentNestedXml = R"xml(
 </fix>
 )xml";
 
+// D reaches NoN(500) under two parents, NoP1(400) and NoP2(700), and NoB(510), whose delimiter
+// is the Data field RawData(96), under the same two. W2 D-665-1 registers one context key per
+// occurrence, so commit and the entry Data setter have an answer under each parent.
+constexpr std::string_view kTwoParentsXml = R"xml(
+<fix type="FIX" major="4" minor="2" servicepack="0">
+  <header>
+    <field name="BeginString"  required="Y"/>
+    <field name="BodyLength"   required="Y"/>
+    <field name="MsgType"      required="Y"/>
+    <field name="SenderCompID" required="Y"/>
+    <field name="TargetCompID" required="Y"/>
+    <field name="MsgSeqNum"    required="Y"/>
+    <field name="SendingTime"  required="Y"/>
+  </header>
+  <trailer>
+    <field name="CheckSum" required="Y"/>
+  </trailer>
+  <fields>
+    <field number="8"   name="BeginString"   type="STRING"/>
+    <field number="9"   name="BodyLength"    type="INT"/>
+    <field number="10"  name="CheckSum"      type="STRING"/>
+    <field number="34"  name="MsgSeqNum"     type="SEQNUM"/>
+    <field number="35"  name="MsgType"       type="STRING"/>
+    <field number="49"  name="SenderCompID"  type="STRING"/>
+    <field number="52"  name="SendingTime"   type="UTCTIMESTAMP"/>
+    <field number="56"  name="TargetCompID"  type="STRING"/>
+    <field number="95"  name="RawDataLength" type="LENGTH"/>
+    <field number="96"  name="RawData"       type="DATA"/>
+    <field number="400" name="NoP1"          type="NUMINGROUP"/>
+    <field number="401" name="P1A"           type="STRING"/>
+    <field number="500" name="NoN"           type="NUMINGROUP"/>
+    <field number="501" name="NX"            type="STRING"/>
+    <field number="502" name="NY"            type="STRING"/>
+    <field number="510" name="NoB"           type="NUMINGROUP"/>
+    <field number="511" name="BX"            type="STRING"/>
+    <field number="700" name="NoP2"          type="NUMINGROUP"/>
+    <field number="701" name="P2A"           type="STRING"/>
+  </fields>
+  <messages>
+    <message name="MsgD" msgtype="D" msgcat="app">
+      <group name="NoP1" required="N">
+        <field name="P1A" required="N"/>
+        <group name="NoN" required="N">
+          <field name="NX" required="N"/>
+          <field name="NY" required="N"/>
+        </group>
+        <group name="NoB" required="N">
+          <field name="RawData" required="N"/>
+          <field name="RawDataLength" required="N"/>
+          <field name="BX" required="N"/>
+        </group>
+      </group>
+      <group name="NoP2" required="N">
+        <field name="P2A" required="N"/>
+        <group name="NoN" required="N">
+          <field name="NX" required="N"/>
+          <field name="NY" required="N"/>
+        </group>
+        <group name="NoB" required="N">
+          <field name="RawData" required="N"/>
+          <field name="RawDataLength" required="N"/>
+          <field name="BX" required="N"/>
+        </group>
+      </group>
+    </message>
+  </messages>
+</fix>
+)xml";
+
+// The two parents of kTwoParentsXml: each one's count tag and its own delimiter.
+struct ParentGroup {
+    uint16_t count_tag;
+    uint16_t delimiter;
+};
+constexpr std::array<ParentGroup, 2> kTwoParents{
+    {{.count_tag = 400, .delimiter = 401}, {.count_tag = 700, .delimiter = 701}}};
+
 // Builds a session config over an inline dictionary, mirroring
 // message_write_test.cpp's PMR/shared_ptr pattern.
 fixpp_session_config_t* make_cfg_with_dict(std::string_view xml, const char* sender,
@@ -235,6 +312,62 @@ fixpp_error_t build_and_commit_nested(fixpp_session_t* sess, uint16_t inner_firs
     const uint8_t* out = nullptr;
     std::size_t len = 0;
     fixpp_error_t const rc = fixpp_msg_commit(msg, &out, &len);
+    fixpp_msg_destroy(msg);
+    return rc;
+}
+
+// Builds `35=D` with one NoN(500) instance under `parent`, whose own first field is its
+// delimiter, and commits. The NoN instance holds `first`, then `second`.
+fixpp_error_t commit_non_under(fixpp_session_t* sess, ParentGroup parent, uint16_t first,
+                               uint16_t second) {
+    fixpp_msg_t* msg = nullptr;
+    EXPECT_EQ(fixpp_msg_create_outbound(sess, "D", 1, &msg), FIXPP_ERR_OK);
+    if (msg == nullptr) {
+        return FIXPP_ERR_INVALID_HANDLE;
+    }
+    fixpp_group_builder_t* outer = nullptr;
+    EXPECT_EQ(fixpp_msg_group_begin(msg, parent.count_tag, &outer), FIXPP_ERR_OK);
+    fixpp_entry_t* oe = nullptr;
+    EXPECT_EQ(fixpp_group_builder_add_entry(outer, &oe), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_entry_set_string(oe, parent.delimiter, "W", 1), FIXPP_ERR_OK);
+    fixpp_group_builder_t* inner = nullptr;
+    EXPECT_EQ(fixpp_entry_group_begin(oe, 500, &inner), FIXPP_ERR_OK);
+    fixpp_entry_t* ie = nullptr;
+    EXPECT_EQ(fixpp_group_builder_add_entry(inner, &ie), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_entry_set_string(ie, first, "A", 1), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_entry_set_string(ie, second, "B", 1), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_msg_group_end(msg, inner), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_msg_group_end(msg, outer), FIXPP_ERR_OK);
+    const uint8_t* out = nullptr;
+    std::size_t len = 0;
+    fixpp_error_t const rc = fixpp_msg_commit(msg, &out, &len);
+    fixpp_msg_destroy(msg);
+    return rc;
+}
+
+// The code fixpp_entry_set_data(96) returns on an instance of `group_tag` under `parent`, after
+// `first` (0: none) is set on that instance.
+fixpp_error_t set_data_under(fixpp_session_t* sess, ParentGroup parent, uint16_t group_tag,
+                             uint16_t first) {
+    fixpp_msg_t* msg = nullptr;
+    EXPECT_EQ(fixpp_msg_create_outbound(sess, "D", 1, &msg), FIXPP_ERR_OK);
+    if (msg == nullptr) {
+        return FIXPP_ERR_INVALID_HANDLE;
+    }
+    fixpp_group_builder_t* outer = nullptr;
+    EXPECT_EQ(fixpp_msg_group_begin(msg, parent.count_tag, &outer), FIXPP_ERR_OK);
+    fixpp_entry_t* oe = nullptr;
+    EXPECT_EQ(fixpp_group_builder_add_entry(outer, &oe), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_entry_set_string(oe, parent.delimiter, "W", 1), FIXPP_ERR_OK);
+    fixpp_group_builder_t* inner = nullptr;
+    EXPECT_EQ(fixpp_entry_group_begin(oe, group_tag, &inner), FIXPP_ERR_OK);
+    fixpp_entry_t* ie = nullptr;
+    EXPECT_EQ(fixpp_group_builder_add_entry(inner, &ie), FIXPP_ERR_OK);
+    if (first != 0) {
+        EXPECT_EQ(fixpp_entry_set_string(ie, first, "A", 1), FIXPP_ERR_OK);
+    }
+    constexpr std::array<uint8_t, 3> kBlob{'a', 'b', 'c'};
+    fixpp_error_t const rc = fixpp_entry_set_data(ie, 96, kBlob.data(), kBlob.size());
     fixpp_msg_destroy(msg);
     return rc;
 }
@@ -431,6 +564,43 @@ TEST(CapiGroupDelimiterCtx, CommitFailsClosedOnAContextMissRatherThanUsingTheBar
            "UNKNOWN in this message's grammar. Resolving it from the bare global store instead "
            "is the fallback 083 T052 forbids; the commit must fail closed.";
     fixpp_msg_destroy(msg);
+    fixpp_engine_destroy(f.eng);
+}
+
+// ============================================================================
+// W2 D-665-1 (.specify/665-736-group-context.md §0, ruling R-W2-57): the C writers read the same
+// context store. A count tag one message reaches under two parents has a context key under each,
+// so fixpp_msg_commit checks the group's delimiter there instead of failing closed on a context
+// miss, and fixpp_entry_set_data refuses the occurrence's Data delimiter (message.h, C-ABI 1.20).
+// Both parents are asserted, so the cells do not depend on which of the two a per-tag store keeps.
+// ============================================================================
+TEST(CapiGroupDelimiterCtx, W2CommitAcceptsAGroupUnderEachOfItsTwoParents) {
+    auto f = open_session(make_cfg_with_dict(kTwoParentsXml, "TWOPA", "TWOPB"));
+    for (ParentGroup const p : kTwoParents) {
+        EXPECT_EQ(commit_non_under(f.sess, p, 501, 502), FIXPP_ERR_OK)
+            << "NoN(500), delimiter first, under " << p.count_tag;
+    }
+    fixpp_engine_destroy(f.eng);
+}
+
+// The near miss: the same groups with a member that is not the delimiter first.
+TEST(CapiGroupDelimiterCtx, W2CommitRefusesAWrongFirstFieldUnderEachOfItsTwoParents) {
+    auto f = open_session(make_cfg_with_dict(kTwoParentsXml, "TWOPC", "TWOPD"));
+    for (ParentGroup const p : kTwoParents) {
+        EXPECT_EQ(commit_non_under(f.sess, p, 502, 501), FIXPP_ERR_TYPE_MISMATCH)
+            << "NoN(500), NY first, under " << p.count_tag;
+    }
+    fixpp_engine_destroy(f.eng);
+}
+
+TEST(CapiGroupDelimiterCtx, W2EntrySetDataRefusesADataDelimiterUnderEachOfItsTwoParents) {
+    auto f = open_session(make_cfg_with_dict(kTwoParentsXml, "TWOPE", "TWOPF"));
+    for (ParentGroup const p : kTwoParents) {
+        EXPECT_EQ(set_data_under(f.sess, p, 510, 0), FIXPP_ERR_TYPE_MISMATCH)
+            << "RawData(96) is NoB(510)'s delimiter under " << p.count_tag;
+        EXPECT_EQ(set_data_under(f.sess, p, 500, 501), FIXPP_ERR_OK)
+            << "control: 96 is not NoN(500)'s delimiter under " << p.count_tag;
+    }
     fixpp_engine_destroy(f.eng);
 }
 

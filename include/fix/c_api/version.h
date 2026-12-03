@@ -390,8 +390,9 @@
 /*  1.20 (BREAKING, [const §X.7]; W2: fixpp#665, #666, #667, #668, #685, #686, #736): behaviour
  *  only. No symbol, signature, type, constant or error code changes. The observers, each with a
  *  C-ABI 1.20 paragraph: fixpp_dict_load_from_xml and fixpp_dict_load_from_xml_with_overlay
- *  (dict.h), fixpp_session_config_set_validate_inbound_messages (session.h), and the two group
- *  getters' table in message.h's CA-010 block.
+ *  (dict.h), fixpp_session_config_set_validate_inbound_messages (session.h), the two group
+ *  getters' table in message.h's CA-010 block, and fixpp_msg_commit and fixpp_entry_set_data
+ *  (message.h).
  *  - The two loads refuse a custom dictionary they loaded: one that defines a count tag
  *    differently at one key, in delimiter, member set or required set (an Orchestra group
  *    referenced at one key with two presence values that give two required sets included), and
@@ -415,6 +416,12 @@
  *  - Both group getters, custom dictionaries only: a count tag a declared message reaches under
  *    two parents, or at two paths with different definitions, is split at each occurrence's own
  *    definition, where instances read through one shared context entry could merge or mis-split.
+ *  - The writers, custom dictionaries only, with such a count tag: fixpp_msg_commit checks the
+ *    group against the delimiter of the occurrence it is built at, so one at an occurrence with
+ *    no context entry of its own, which returned FIXPP_ERR_TYPE_MISMATCH whatever its fields,
+ *    returns FIXPP_ERR_OK when every instance opens with that delimiter; and
+ *    fixpp_entry_set_data on the Data field that is the delimiter there returns
+ *    FIXPP_ERR_TYPE_MISMATCH, where it returned FIXPP_ERR_OK and the commit refused the group.
  *  Migration: no code change. A custom dictionary the loads now refuse is corrected: one
  *  definition per count tag per key, and a nested group's delimiter distinct from every
  *  enclosing group's. */

@@ -223,7 +223,7 @@ and the recipe that re-derives the member list:
 | C14 | the route-table form's NoHops (`build_table_view`'s `route_table` block): a framing count tag registered in the BARE store only (`set_group_first(kNoHops, …)`, no context key), which the base validator reaches at every message root through the context overloads' bare fallback, and which D-666-1 would stop registering wherever `ctx_key_bit(627)` is set (Opus r2 N-1) | #666 | D-666-2's framing step (§5.4; R-W2-13): today's verdict kept, no store moved |
 | C15 | the validator's group walk on a FIXT route: `validate_group_level` reads the application table alone, while Step 1 admits a session-header tag through the envelope (`check_fields<true>`; the envelope set by `Session::bind_fixt_routes_`), so a session-header group or scalar the application table knows only as a count tag elsewhere would reach D-666-2's step 4 (Codex r4 1, Opus r4 N-1) | #666 | D-666-2's step 2b (§5.4; R-W2-16): the base verdict kept at every level of that group; the session dictionary as the authority for header groups (QuickFIX's parse) filed as a lead, not done in W2 |
 | C16 | the section walks' visited dedup at a COMPONENT reference (`SectionWalk::enter`'s `visited_`, keyed by `(definition, path)`; both `collect_section_groups`' component branches skip a refused definition): the key holds no accumulator, so a component met again at one path, by another group definition sharing the count tag (R-W2-24) or twice inside one group (R-W2-22), adds nothing to the current member list, while both `expand_field_list`s expand every reference | #665 (scoped review of v0.7, Codex P1 3; v0.7's open point) | D-665-2's component replay (§2.5; R-W2-22, R-W2-24) |
-| — | the C-ABI writer's bare count-tag reads (`Dictionary::group_first_field(tag)` in `is_group_collision`, `fixpp_msg_group_begin` and `fixpp_entry_group_begin`; recipe 7) | — (Opus r5 N-7) | Not in the class: "is this a count tag anywhere" is a genuinely per-tag fact at those gates; the writer's grammar walk is already exact through `group_first_field_exact` (`validate_group_grammar`, 215), and `B-215-1` (live B&L) records that check |
+| — | the C-ABI writer's bare count-tag reads (`Dictionary::group_first_field(tag)` in `is_group_collision`, `fixpp_msg_group_begin` and `fixpp_entry_group_begin`; recipe 7) | — (Opus r5 N-7) | Not in the class: "is this a count tag anywhere" is a genuinely per-tag fact at those gates; the writer's grammar walk is already exact through `group_first_field_exact` (`validate_group_grammar`, 215), and `B-215-1` (live B&L) records that check. **This disposes of the bare reads only (Gate B round 1, O-1; R-W2-57).** `group_first_field_exact` is exact, and its store is what D-665-1 moves, so `fixpp_msg_commit` and `fixpp_entry_set_data` move with it: §8's `B-665-1` states the effect, and recipe 9 enumerates the readers |
 | — | `group_index_` (the per-tag row cache at the top of `group_slices_status`), keyed without context while the split depends on the stored context | — (Opus N-8) | Not in the class, by `set_group_context`'s contract ("safe to call repeatedly with the SAME value within one parse", FR-005); `offsets().set_group_context` is public, so the condition is stated in `B-668-1` |
 
 **The recipe re-derives the class by READERS, not by the stores the issues named** (root cause 2 of round 1).
@@ -255,6 +255,11 @@ Each command's every hit is dispositioned in the table above (in the class, or a
    key, from the same definition), and R-W2-21 covers its required scope (§2.5). `overlay_merge.cpp`'s
    `visit_definition` is not in the class (a revisit returns the first walk's memoized step count, so it loses
    nothing). A hit that is neither one of these nor a comment is a new member to disposition.
+9. Readers of the stores the decisions move (R-W2-57; a store's readers, whichever layer they live in):
+   `git grep -n -E '(group_ctx_|occurrence_records_|section_records_|root_scalars_)\.(find|contains)' -- include/fixpp/dict/table_view.hpp`,
+   then `git grep` the callers of each enclosing accessor over `src`, `include`, `bindings` and `tools/codegen`, up to a
+   C entry point or a public C++ one. Known positives: `validate_group_grammar` and `fixpp_entry_set_data`
+   (`src/capi/message_write.cpp`), both through `group_first_field_exact`.
 
 A run of a command that misses one of its named known positives is not this recipe.
 
@@ -1663,6 +1668,11 @@ In `tests/wire/nested_group_slices_cache_test.cpp` (`wire_pure_tests`):
     `const` member writes a table with no entries. A nested read through an empty root declines.
   - `B-665-1` — group membership is per occurrence: a count tag reached under two parents, or at two paths with
     different definitions, reads each at its own definition, required members included (QuickFIX parity).
+    **BREAKING by `[const §X.7]`, custom dictionaries only (R-W2-57):** the C writers read the same context store, so
+    `fixpp_msg_commit` returns `FIXPP_ERR_OK` for a well-formed group at an occurrence that had no key of its own
+    (`FIXPP_ERR_TYPE_MISMATCH` before, `B-215-1`), and `fixpp_entry_set_data` refuses that occurrence's Data delimiter
+    with `FIXPP_ERR_TYPE_MISMATCH` (`FIXPP_ERR_OK` before, the commit then refusing). Both declarations carry a C-ABI
+    1.20 paragraph.
   - `B-665-2` — **deviation from QuickFIX, BREAKING (a load that succeeded now fails):** a dictionary that defines
     one count tag differently at one key, in delimiter, member set or required set (body and trailer at the root;
     header and trailer in Orchestra; one Orchestra group referenced at one key with two `presence` values that give two
@@ -1785,7 +1795,7 @@ Each list comes from a recipe, re-run at implementation; every hit is dispositio
 | Threading / concurrency | **yes** | D-736-1 (a shared object's writes removed) |
 | Wire format / parser | **yes** | offset-table semantics: D-667-1, D-668-1, D-736-1; validator change: D-666-1, D-666-2 |
 | Codegen layout (dictionary loader) | **yes** | D-665-1, D-665-2 (with R-W2-21's change to the shared `SectionWalk`, v0.7, and the component replay, R-W2-22 and R-W2-24, v0.8), D-685-1, D-686-1 (loader output and refusals; no generated header is expected to change, §12 item 5) |
-| ABI surface / error semantics | **yes**: C-ABI documented results, and a C++ public-header layout change | C-ABI: D-667-1 (`message.h` row 2), D-666-1 / D-666-2 (session Reject verdicts), D-665-2 and D-686-1 (new load refusals), R-W2-4 and the FR-023 narrowing (loads that used to fail), D-665-1's per-occurrence split (added at P11), all under one minor, the next after `origin/main`'s (1.20 at P11; §8, R-W2-5, R-W2-33), each marked BREAKING in its own declaration's docs: `message.h`, `session.h`, and `dict.h`'s two load declarations (§8; v0.7, analyze D1); no symbol, constant or error code is added. C++: `group_record`, `table_view`, `table_view_builder` (`B-665-3`), including `table_view::group_store_bit` and `table_view_builder::count_tag_anywhere` (R-W2-35 (3)); `dictionary_driven_validator`'s public `consume_group` and `validate_group_level` keep their pre-W2 signatures as forwarders (R-W2-35 (2)) |
+| ABI surface / error semantics | **yes**: C-ABI documented results, and a C++ public-header layout change | C-ABI: D-667-1 (`message.h` row 2), D-666-1 / D-666-2 (session Reject verdicts), D-665-2 and D-686-1 (new load refusals), R-W2-4 and the FR-023 narrowing (loads that used to fail), D-665-1's per-occurrence split (added at P11) and its effect on the two C writers (added at Gate B round 1, R-W2-57), all under one minor, the next after `origin/main`'s (1.20 at P11; §8, R-W2-5, R-W2-33), each marked BREAKING in its own declaration's docs: `message.h` (the CA-010 table, `fixpp_msg_commit`, `fixpp_entry_set_data`), `session.h`, and `dict.h`'s two load declarations (§8; v0.7, analyze D1); no symbol, constant or error code is added. C++: `group_record`, `table_view`, `table_view_builder` (`B-665-3`), including `table_view::group_store_bit` and `table_view_builder::count_tag_anywhere` (R-W2-35 (3)); `dictionary_driven_validator`'s public `consume_group` and `validate_group_level` keep their pre-W2 signatures as forwarders (R-W2-35 (2)) |
 | a new `.specify/` document | **yes** | this note |
 
 All four Appendix A controls apply: Codex Gate A on this note; `/clarify` by hand (the rulings record holds
@@ -2026,6 +2036,8 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | Gate B round 1's §5.5 item 6b: `W2ValidatorGroupRegistration.MembersWithoutADelimiter_AtTheRoot_CountFieldOnly`, `MembersWithoutADelimiter_Nested_CountFieldOnly` (R-W2-57; each bare and by context) | RED | 42e6c02c; the round's RC#2 fix | accepted |
 | Gate B round 1's `W2ValidatorGroupRegistration.Item6_DelimiterWithoutMembersConsumesTheCountFieldOnly` (a record with a delimiter and no member, under a set `group_bit`) | pin (the mutant that drops the `members.empty()` term) | none: read on 42e6c02c | `wire_required_field_missing`, the bare definition's delimiter |
 | Gate B round 1's `W2ValidatorGroupRegistration.MembersWithADelimiter_WrongFirstTagRefused` | control | none: read on 42e6c02c | the same verdicts |
+| Gate B round 1's `CapiGroupDelimiterCtx.W2CommitAcceptsAGroupUnderEachOfItsTwoParents`, `W2EntrySetDataRefusesADataDelimiterUnderEachOfItsTwoParents` (R-W2-57, O-1) | pin (the mutant that skips the context setters for a count tag's second capture) | none: added after P6a's fix; read on 42e6c02c | RED at one parent each: the commit `FIXPP_ERR_TYPE_MISMATCH`, the Data setter `FIXPP_ERR_OK` |
+| Gate B round 1's `CapiGroupDelimiterCtx.W2CommitRefusesAWrongFirstFieldUnderEachOfItsTwoParents` | control | none: read on 42e6c02c | refused |
 
 Not cells, so not in the ledger: §2.6 items 8 and 9.5, §1.5 item 7, §4.5 item 6 and every other mutation arm (Gate B
 evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed verdicts); §2.6 item 11 and §3.5 item 4

@@ -469,7 +469,7 @@ Re-derive: `grep -n '1\.19' include/fix/c_api/*.h`.
 ## C-ABI 1.20: behaviour only (W2, fixpp#665, #666, #667, #686)
 
 One MINOR bump, declared BREAKING (`[const §X.7]`), with no symbol, constant, type or error code added. The
-user-facing rows are B&L `B-665-2`, `B-666-1`, `B-667-1` and `B-686-1`; the design is
+user-facing rows are B&L `B-665-1`, `B-665-2`, `B-666-1`, `B-667-1` and `B-686-1`; the design is
 `.specify/665-736-group-context.md` §8. The minor is the next one after `origin/main`'s: 108 was planned to merge
 first at 1.20 and W2 at 1.21, and whichever merges second takes the next number (R-W2-5, R-W2-33), so re-read
 `version.h` after every `git merge origin/main`. What follows is the half the headers do not state.
@@ -478,8 +478,13 @@ first at 1.20 and W2 at 1.21, and whichever merges second takes the next number 
   definition clash at one key; a nested delimiter equal to any enclosing group's), a validating session Rejects a
   count tag at a root that does not declare it where it walked it as a group, and the nested group getter can answer
   `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` where it answered `FIXPP_ERR_OK` under the root's caps.
-- **Each declaration carries its own mark** (analyze D1): `dict.h`'s two loads, `session.h`'s validation clause and
-  `message.h`'s CA-010 block, not only `version.h`.
+- **The writers move too, with no line of `src/capi` logic changed** (Gate B round 1, O-1; R-W2-57). `fixpp_msg_commit`'s
+  grammar check and `fixpp_entry_set_data` ask `table_view::group_first_field_exact`, and D-665-1 gives its store a key per
+  occurrence. Over a custom dictionary that reaches a count tag under two parents, the occurrence that had no key
+  commits where it was refused, and its Data delimiter is refused at the setter where it was accepted (`B-665-1`). The
+  lesson: declare a store change for every reader of the store (note §0 recipe 9), not for the layer the issue named.
+- **Each declaration carries its own mark** (analyze D1): `dict.h`'s two loads, `session.h`'s validation clause,
+  `message.h`'s CA-010 block, `fixpp_msg_commit` and `fixpp_entry_set_data`, not only `version.h`.
 - **What is not in the C-ABI entry:** the FIXT envelope route keeps every verdict step 2b covers (R-W2-16), and the
   six-argument `nested_group_slices` (D-668-1) and the shared empty view (D-736-1) are C++ surfaces; the C getters
   reach the nested cache through the four-argument overload with the cursor's own context.
