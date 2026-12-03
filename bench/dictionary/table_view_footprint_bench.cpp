@@ -204,6 +204,38 @@ static void BM_TableView_CopyFix44(benchmark::State& state) {
 BENCHMARK(BM_TableView_CopyFix44)->Unit(benchmark::kMicrosecond);
 
 // -----------------------------------------------------------------------
+// BM_TableView_LoadFixLatest / BM_TableView_BuildFixLatest (W2,
+// .specify/665-736-group-context.md §12 item 4): the Orchestra loader's load time,
+// `load_any` of the FIX Latest repository the defined-tag row below loads, and that
+// dictionary's `as_table_view()` build time. The load row gives each iteration a
+// fresh resource, made outside the timed region, as xml_loader_bench.cpp's rows do;
+// the build row loads once, outside the timed loop.
+// -----------------------------------------------------------------------
+static void BM_TableView_LoadFixLatest(benchmark::State& state) {
+    auto const path = dict_path("orchestra/OrchestraFIXLatest.xml");
+    for (auto _ : state) {
+        state.PauseTiming();
+        std::pmr::monotonic_buffer_resource mr;
+        state.ResumeTiming();
+        auto d = fixpp::dict::load_any(path, &mr);
+        benchmark::DoNotOptimize(d);
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_TableView_LoadFixLatest)->Unit(benchmark::kMillisecond);
+
+static void BM_TableView_BuildFixLatest(benchmark::State& state) {
+    std::pmr::monotonic_buffer_resource mr;
+    auto const dictionary =
+        fixpp::dict::load_any(dict_path("orchestra/OrchestraFIXLatest.xml"), &mr);
+    for (auto _ : state) {
+        auto tv = dictionary.as_table_view();
+        benchmark::DoNotOptimize(tv);
+    }
+}
+BENCHMARK(BM_TableView_BuildFixLatest)->Unit(benchmark::kMicrosecond);
+
+// -----------------------------------------------------------------------
 // 101-inbound-reject-fidelity (research D8, "Footprint"): the defined-tag store's bytes,
 // report-only. Not timed (Iterations(1), as BM_TableView_Sizeof), and named outside the
 // BM_TableView_Build* / BM_TableView_Copy* rows, so the timed row set stays the base's.

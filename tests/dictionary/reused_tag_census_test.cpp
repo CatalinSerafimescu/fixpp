@@ -4,8 +4,8 @@
 // Loader-faithful reused-NumInGroup-tag census over all nine runtime XMLs
 // (research.md census methodology; tasks.md T016 / [pin#3-report]).
 //
-// MEMBERSHIP DERIVATION mirrors `Dictionary::as_table_view()`
-// (src/dictionary/dictionary.cpp) EXACTLY: walks the real,
+// MEMBERSHIP DERIVATION (reused_tag_census.hpp; not what as_table_view() registers
+// since W2 D-665-1, which reads the loaders' capture records): walks the real,
 // loader-produced `Dictionary::messages()` / `Dictionary::message_fields()`
 // (NOT a hand-rolled XML parser), builds each message's immediate-parent
 // chain from `FieldRef.group_no_tag`, and derives the full outermost-first

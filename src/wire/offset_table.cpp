@@ -404,6 +404,12 @@ void OffsetTable::check_alive() const noexcept {
 // contract. Copies the constituent fields (never the `group_context` type
 // itself, which offset_table.hpp only forward-declares).
 void OffsetTable::set_group_context(group_context const& ctx) const noexcept {
+    // W2 D-736-1 (fixpp#736): a table with no entries stores no context. No group read on such a
+    // table reaches the stored context (group_resolved returns first), and the shared empty view
+    // dict::reify hands every null handle is such a table, so a `const` call must not write it.
+    if (entries_.empty()) {
+        return;
+    }
     group_ctx_msg_type_ = ctx.msg_type;
     group_ctx_parent_path_ = ctx.parent_path;
     group_ctx_depth_ = ctx.depth;
@@ -823,25 +829,14 @@ group_slices_result OffsetTable::group_slices_status(std::uint16_t no_tag) const
                 // (`add_group_member` without `set_group_first` — pinned by
                 // tests/wire/offset_table_test.cpp
                 // `GroupSlicesKeepsWireDelimiterWhenDelimStoreAnswersZero`).
-                // A LOADED dictionary cannot reach it, and the reason is
-                // TWO loader facts, neither of them the one that comes to
-                // mind first (`as_table_view()` does NOT read the capture
-                // directly — it does a store lookup and writes back whatever
-                // it gets, including 0):
-                //   (1) neither loader ever STORES a record with delimiter
-                //       0 — both guard the push on `captured != 0`
-                //       (xml_loader.cpp / orchestra_loader.cpp, 083 T036 /
-                //       FR-006 / C-6.1), so a 0 from the lookup can only
-                //       mean NO RECORD; and
-                //   (2) the FR-023 / C-3.4 completeness sweep in both
-                //       loaders' finalize() THROWS if a context
-                //       as_table_view() will register has no record.
-                // (1)+(2) => the delimiter written is non-zero. ⚠️ An earlier
-                // version of this comment said the FR-023 sweep was NOT
-                // load-bearing "because it never inspects delimiter" — that
-                // is backwards, and it pointed the reader away from the
-                // guard that carries the claim. See B&L B-384-2, which keeps
-                // both wrong versions on purpose.
+                // A LOADED dictionary cannot reach it, for two reasons together:
+                //   (1) no loader STORES a record with delimiter 0:
+                //       `detail::close_group` (src/dictionary/dictionary_internal.hpp)
+                //       captures an occurrence only on `captured != 0` (083 T036 /
+                //       FR-006 / C-6.1); and
+                //   (2) `as_table_view()` registers a context key only from a
+                //       capture record, writing that record's delimiter (W2 D-665-1).
+                // B&L B-384-2 keeps the history of this argument.
                 // 100 (T071 fix): the resolver's delimiter, from `group()`'s one
                 // lookup, when it names the definition; the delimiter callback answers
                 // the same key the same way.
@@ -964,11 +959,16 @@ group_slices_result OffsetTable::group_slices_status(std::uint16_t no_tag) const
     // 100 (research D10): an answer that needs no slices (absent, not a
     // group, zero instances read). Recomputing it allocates nothing and
     // yields the same answer, so a row that does not fit leaves it uncached.
-    try {
-        group_index_.push_back(
-            group_span{.data = nullptr, .count = 0, .no_tag = no_tag, .is_group = is_group});
-    } catch (std::bad_alloc const&) {
-        // Served uncached: the repeat recomputes the same answer.
+    // W2 D-736-1 (fixpp#736): a table with no entries caches no row either, so
+    // a `const` read never writes the shared empty view dict::reify hands
+    // every null handle (nor a table whose own build failed).
+    if (!entries_.empty()) {
+        try {
+            group_index_.push_back(
+                group_span{.data = nullptr, .count = 0, .no_tag = no_tag, .is_group = is_group});
+        } catch (std::bad_alloc const&) {
+            // Served uncached: the repeat recomputes the same answer.
+        }
     }
     return {.slices = {}, .status = group_read_status::ok, .is_group = is_group};
 }
@@ -978,8 +978,8 @@ group_slices_result OffsetTable::group_slices_status(std::uint16_t no_tag) const
 // mirroring the established `mr->allocate(size, align)` + placement-new
 // arena pattern (`async_mutex::async_lock`'s `mr->allocate` call).
 OffsetTable* OffsetTable::build_nested_subview(std::byte const* data, std::size_t len,
-                                               std::pmr::memory_resource* mr, dict_hooks hooks,
-                                               detail::generation_token gen,
+                                               std::pmr::memory_resource* mr, Config cfg,
+                                               dict_hooks hooks, detail::generation_token gen,
                                                group_context const& ctx) noexcept {
     try {
         // RC1: slice-scoped `len+1` — the terminal SOH is provably already
@@ -999,9 +999,13 @@ OffsetTable* OffsetTable::build_nested_subview(std::byte const* data, std::size_
         // bundled with the SAME dictionary's membership oracle, so this sub-
         // table can no longer resolve one from a different dictionary than
         // the other — see nested_group_slices()'s doc comment.
+        // W2 D-667-1 (fixpp#667): the sub-table is built under the root's `cfg`. It
+        // tokenises the slice itself, so its entries need not be a subset of the
+        // root's (a Data value the root read whole can split here), and a nested
+        // read can meet a cap the root's read did not.
         // cppcheck-suppress-begin legacyUninitvar  -- placement new initialises table
         // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        auto* table = ::new (mem) OffsetTable(fv, mr, hooks);
+        auto* table = ::new (mem) OffsetTable(fv, mr, cfg, hooks);
         // cppcheck-suppress-end legacyUninitvar
         // 063 T008: seed the new sub-table's stored context VERBATIM (no
         // further push — see nested_group_slices()'s doc comment).
@@ -1073,6 +1077,26 @@ static bool slice_has_tag(std::byte const* data, std::size_t len, std::uint16_t 
 // and present in the instance slice, in that order; otherwise the read answers
 // as for a tag it cannot establish as a group. It never reads the root table's
 // own `hooks_`, so the caller's split decides both (fixpp#426).
+//
+// R-W2-43 (h): the failure half is `nested_failure_result`, out of line, so a healthy answer
+// carries neither the slice scan nor its frame.
+#if defined(_MSC_VER) && !defined(__clang__)
+__declspec(noinline)
+#else
+[[gnu::noinline, gnu::cold]]
+#endif
+static nested_slices_result nested_failure_result(
+    group_read_status failure, std::byte const* slice_data, std::size_t slice_len,
+    std::uint16_t nested_no_tag, dict_hooks const& hooks, group_context const& ctx) noexcept {
+    bool const registered =
+        hooks.can_establish_groups() &&
+        hooks.group_resolve_fn()(hooks.opaque_dict(), ctx, nested_no_tag).registered;
+    if (!registered || !slice_has_tag(slice_data, slice_len, nested_no_tag, hooks)) {
+        return nested_slices_result{.slices = {}, .status = group_read_status::ok};
+    }
+    return nested_slices_result{.slices = {}, .status = failure};
+}
+
 static nested_slices_result resolve_nested_result(
     OffsetTable const* table, std::byte const* slice_data, std::size_t slice_len,
     std::uint16_t nested_no_tag, dict_hooks const& hooks, group_context const& ctx) noexcept {
@@ -1095,13 +1119,7 @@ static nested_slices_result resolve_nested_result(
         }
         failure = s.status;
     }
-    bool const registered =
-        hooks.can_establish_groups() &&
-        hooks.group_resolve_fn()(hooks.opaque_dict(), ctx, nested_no_tag).registered;
-    if (!registered || !slice_has_tag(slice_data, slice_len, nested_no_tag, hooks)) {
-        return nested_slices_result{.slices = {}, .status = group_read_status::ok};
-    }
-    return nested_slices_result{.slices = {}, .status = failure};
+    return nested_failure_result(failure, slice_data, slice_len, nested_no_tag, hooks, ctx);
 }
 
 // 062 T006: single flat nested-subview cache (see offset_table.hpp for the
@@ -1137,9 +1155,10 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
     // on `nested_cache_row::hooks_key` in offset_table.hpp — and re-derive it
     // there rather than trusting it here.
     void const* const hooks_key = hooks.opaque_dict();
-    // Single pass over the flat cache:
-    //  - exact (slice, hooks, no_tag) hit → serve immediately (build-once per key);
-    //  - otherwise remember the FIRST row for this slice AND bundle so a second
+    // Single pass over the flat cache, over the rows the D-668-1 rule below does
+    // not pass over:
+    //  - exact (slice, hooks, no_tag) hit → serve that row;
+    //  - otherwise remember the FIRST such row for this slice AND bundle so a second
     //    distinct no_tag on the SAME slice reuses its already-built
     //    sub-OffsetTable (one sub-table indexes every nested group in the
     //    slice). FIRST-wins keeps the prior `break`-on-first-same-slice
@@ -1151,10 +1170,24 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
     //    adding the bundle to the key changed which rows are candidates and
     //    falsified it silently, because nothing re-runs a comment. The
     //    CONDITION (first-wins per (slice, bundle)) is what survives an edit.
+    // W2 D-668-1 (fixpp#668): a row is passed over only when its sub-table built
+    // healthy and was seeded with a context other than `ctx`. A null row and a row
+    // whose build failed stay candidates in every context: the null row serves its
+    // exact key and, as the first candidate for its slice, makes the call build; a
+    // failed build answers from its build status and the call's own `ctx`
+    // (resolve_nested_result), never its stored context, which a table with no
+    // entries does not hold (D-736-1), so a context check there would place one
+    // more failing sub-table per context.
     OffsetTable* table = nullptr;
     bool found_slice = false;
     for (auto const& row : nested_cache_) {
         if (row.slice_data != slice_data || row.hooks_key != hooks_key) {
+            continue;
+        }
+        if (row.table != nullptr && row.table->build_status().has_value() &&
+            !detail::same_group_context(row.table->group_ctx_msg_type_,
+                                        row.table->group_ctx_parent_path_,
+                                        row.table->group_ctx_depth_, ctx)) {
             continue;
         }
         if (row.nested_no_tag == nested_no_tag) {
@@ -1173,6 +1206,17 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
             table = row.table;
             found_slice = true;
         }
+    }
+    // W2 D-736-1 (fixpp#736; R-W2-43 (h), R-W2-44 (4)): a root with no entries has handed
+    // out no instance slice, so any slice passed here belongs to another table, outside
+    // this overload's precondition. Declined as a tag the read cannot establish as a
+    // group, before both writes to the cache below, so nothing is cached or built on the
+    // root (the shared empty view dict::reify hands every null handle is one). A row is
+    // written only past this test, so such a root's cache has none and the scan above
+    // serves it nothing; the test costs a warm hit nothing.
+    if (entries_.empty()) [[unlikely]] {
+        return nested_slices_result{
+            .slices = {}, .status = group_read_status::ok, .is_group = false};
     }
     if (table == nullptr) {
         // 100 (research D10): the row is pushed BEFORE the build, so a call whose
@@ -1194,7 +1238,7 @@ nested_slices_result OffsetTable::nested_group_slices(std::byte const* slice_dat
         // ITS delimiter oracle on the nested split too, closing the
         // mismatched-pairing sibling brain/components/wire.md records
         // ("the DELIMITER oracle (#384)").
-        table = build_nested_subview(slice_data, slice_len, resource(), hooks, gen, ctx);
+        table = build_nested_subview(slice_data, slice_len, resource(), cfg_, hooks, gen, ctx);
         nested_cache_[row].table = table;
     } else {
         // 100 (research D10): this call reuses an earlier row's sub-table for the

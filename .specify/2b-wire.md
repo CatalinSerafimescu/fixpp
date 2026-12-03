@@ -537,6 +537,8 @@ public:
 
 `group_view<GroupT>::size()` and `operator[]` use the offset-table's group sub-index (built on first call). `.iter()` walks the raw byte stream from the `NoXxx` field forward, identifying group-instance boundaries by the dictionary's first-field-of-group rule (per `[FIX50SP2 §3]`); no sub-index construction.
 
+Updated (W2, `.specify/665-736-group-context.md` D-667-1, D-668-1, D-666-1; fixpp#667, #668, #666): as built since W2. A nested group read builds its instance's sub-table under the root message's `OffsetTable::Config`, its caps included, where it used the default `Config`. A cached nested sub-table serves a call only under the group context it was built for; one whose build failed answers every context on its slice. The validator's group walk asks the same registration and definition, `table_view::wire_group_resolve`, so it walks a group wherever the read splits one.
+
 ### 4.8 Unknown-fields view
 
 ```cpp
@@ -662,6 +664,7 @@ All public surfaces are `noexcept`. Internal helpers that *might* throw (e.g., c
 
 - `Framer` is not thread-safe — one per session, owned by the session's I/O strand.
 - `Parser`, `Writer`, `OffsetTable`, `MessageView`, `Validator` are value types (or virtual interfaces with value-semantics-on-substitution). Safe on a single thread; not synchronized for concurrent access.
+- Updated (W2, `.specify/665-736-group-context.md` D-736-1, fixpp#736): as built since W2, no `const` member writes an `OffsetTable` that holds no entries, so a view shared without entries (the one a null reify handle returns) may be read by any number of threads; any other `MessageView` is still read by one thread at a time.
 
 #### View-escape contract — load-bearing, distinct from 2a
 

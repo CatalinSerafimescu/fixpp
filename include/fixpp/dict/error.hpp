@@ -52,12 +52,14 @@ public:
     }
 };
 
-// Thrown by `XmlLoader::load*` when a nested repeating group's delimiter
-// (`first_field_tag`, the first declared field) equals its immediate parent
-// group's delimiter — a structural convention the nested-group read machinery
-// relies on (a flat instance splitter would mis-split the outer group's
-// boundaries). Rejecting such a dialect at load closes a public-API path to a
-// silent wire-corruption mis-split (072-nested-group-hardening FR-003 / L-063-4).
+// Thrown by `XmlLoader::load*` and `OrchestraLoader::load*` when a nested repeating
+// group's delimiter (`first_field_tag`, the first declared field) equals the
+// delimiter of any group enclosing it in that occurrence, its parent, a grandparent
+// or further — a structural convention the nested-group read machinery relies on (a
+// flat instance splitter would mis-split the outer group's boundaries). Rejecting such
+// a dialect at load closes a public-API path to a silent wire-corruption mis-split
+// (072-nested-group-hardening FR-003 / L-063-4; widened to every enclosing group of
+// every occurrence by W2 D-686-1, .specify/665-736-group-context.md §4.4).
 //
 // DERIVES from `xml_parse_error` (so existing `catch (xml_parse_error&)`
 // bad-dictionary handlers still catch it) and REUSES the inherited `code()`
@@ -70,17 +72,18 @@ public:
         : xml_parse_error(message) {}
 
     // Build a message naming the offending group's no_tag, the shared delimiter,
-    // and the parent group's no_tag — the three facts an operator needs to fix
-    // the offending dialect.
+    // and the no_tag of the enclosing group whose delimiter it equals (its parent or
+    // a further ancestor) — the three facts an operator needs to fix the offending
+    // dialect.
     [[nodiscard]] static group_delimiter_collision_error make(std::uint16_t no_tag,
                                                               std::uint16_t delimiter,
-                                                              std::uint16_t parent_no_tag) {
+                                                              std::uint16_t ancestor_no_tag) {
         return group_delimiter_collision_error(
             std::string("fixpp::dict::group_delimiter_collision_error: nested group ") +
             std::to_string(no_tag) + " has delimiter (first_field_tag) " +
-            std::to_string(delimiter) + " equal to its parent group " +
-            std::to_string(parent_no_tag) +
-            "'s delimiter; a nested group's delimiter must differ from its parent's");
+            std::to_string(delimiter) + " equal to an enclosing group " +
+            std::to_string(ancestor_no_tag) +
+            "'s delimiter; a nested group's delimiter must differ from every enclosing group's");
     }
 };
 

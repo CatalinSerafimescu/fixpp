@@ -95,6 +95,14 @@ struct table_view_test_access {
     [[nodiscard]] static record_store const& section_records(table_view const& tv) noexcept {
         return tv.section_records_;
     }
+    // W2 (fixpp#666): the "has a record key" bits and the root-scalar store.
+    using root_scalar_store = decltype(table_view::root_scalars_);
+    [[nodiscard]] static bit_store const& record_key_bits(table_view const& tv) noexcept {
+        return tv.record_key_bits_;
+    }
+    [[nodiscard]] static root_scalar_store const& root_scalars(table_view const& tv) noexcept {
+        return tv.root_scalars_;
+    }
     [[nodiscard]] static bool group_bit(table_view const& tv, std::uint16_t no_tag) noexcept {
         return tv.group_bit(no_tag);
     }

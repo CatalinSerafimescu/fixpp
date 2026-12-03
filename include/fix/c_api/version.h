@@ -387,8 +387,55 @@
  *    only, unreachable from C: a C session runs with the write limit off and keeps the
  *    handshake bounds of 1.18.
  *  Migration: no code change. */
+/*  1.20 (BREAKING, [const §X.7]; W2: fixpp#665, #666, #667, #668, #685, #686, #736): behaviour
+ *  only. No symbol, signature, type, constant or error code changes. The observers, each with a
+ *  C-ABI 1.20 paragraph: fixpp_dict_load_from_xml and fixpp_dict_load_from_xml_with_overlay
+ *  (dict.h), fixpp_session_config_set_validate_inbound_messages (session.h), the two group
+ *  getters' table in message.h's CA-010 block, and fixpp_msg_commit and fixpp_entry_set_data
+ *  (message.h).
+ *  - The two loads refuse a custom dictionary they loaded: one that defines a count tag
+ *    differently at one key, in delimiter, member set or required set (an Orchestra group
+ *    referenced at one key with two presence values that give two required sets included), and
+ *    one in which a nested group's delimiter equals that of any enclosing group, in any
+ *    occurrence, a grandparent or further included.
+ *  - The two loads load a custom dictionary they refused: one only the former first-seen
+ *    delimiter check refused (a parent's and a child's delimiter taken from different
+ *    occurrences), and one the former completeness check refused although each of its count
+ *    tags has a capture in its message.
+ *  - A validating session decides whether a count tag opens a group as the group read does, at
+ *    every level: at a message root, a count tag the message declares only at another level is
+ *    Rejected with RefTagID(371) = that tag and the reason wire_error_to_session_reject_reason
+ *    maps wire_unexpected_tag to, where it was walked as a group; one the message declares there
+ *    as a plain field, or as a plain member of the enclosing group, is a plain field, where its
+ *    group walk could Reject the frame. Shipped dictionaries reach the refusal, for example
+ *    NoPartySubIDs(802) at a FIX 4.4 NewOrderSingle's root.
+ *  - The nested group getter reads under the root message's caps: a nested read the default
+ *    caps admitted and the root's do not answers FIXPP_ERR_WIRE_LIMIT_EXCEEDED where it answered
+ *    FIXPP_ERR_OK, and one that exceeded the default caps within the root's answers FIXPP_ERR_OK
+ *    with its instances where it answered FIXPP_ERR_WIRE_LIMIT_EXCEEDED.
+ *  - The shared-tag condition (custom dictionaries only): one message declares a tag, a count tag
+ *    or any other, at more than one place: at its root (header, body or trailer) and in a group,
+ *    in two groups, or in two occurrences of one group. The table before 1.20 gave that tag to one
+ *    of the places, so a group's context entry could be missing, lack members the message declares
+ *    at another place too, or hold another occurrence's members. Where it holds:
+ *    - both group getters split a group at the definition of the occurrence it is read at, where
+ *      an instance ended at a member the entry lacked (at a nested group's count tag, the nested
+ *      getter answered FIXPP_ERR_TAG_NOT_FOUND), or kept another occurrence's member;
+ *    - a count tag with no context entry in any message read as a group wherever it was met; at a
+ *      place that does not declare it as a group both getters answer FIXPP_ERR_TYPE_MISMATCH,
+ *      where they answered FIXPP_ERR_OK;
+ *    - fixpp_msg_commit of a group with an instance, built at an occurrence whose entry was
+ *      missing, returned FIXPP_ERR_TYPE_MISMATCH; it now passes the group-grammar check at that
+ *      group when every instance opens with the occurrence's delimiter;
+ *    - fixpp_entry_set_data on the Data field that is the delimiter at such an occurrence returns
+ *      FIXPP_ERR_TYPE_MISMATCH, where it returned FIXPP_ERR_OK and the commit refused the group;
+ *    - a validating session: each group is validated at its own definition, so a frame that was
+ *      Rejected can be delivered, and one that was delivered can be Rejected.
+ *  Migration: no code change. A custom dictionary the loads now refuse is corrected: one
+ *  definition per count tag per key, and a nested group's delimiter distinct from every
+ *  enclosing group's. */
 #define FIXPP_C_ABI_VERSION_MAJOR 1
-#define FIXPP_C_ABI_VERSION_MINOR 19 /* 1.19: identity gates first, NextNumIn kept (106), BREAKING */
+#define FIXPP_C_ABI_VERSION_MINOR 20 /* 1.20: group context per occurrence; the validator decides group-ness as the read (W2), BREAKING */
 #define FIXPP_C_ABI_VERSION_PATCH 0
 
 /** Composite: (MAJOR<<16)|(MINOR<<8)|PATCH — single-integer compatibility check. */

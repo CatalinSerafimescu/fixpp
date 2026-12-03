@@ -57,10 +57,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fixpp/core/error.hpp>
+#include <fixpp/dict/dictionary.hpp>
+#include <fixpp/dict/load_any.hpp>
 #include <fixpp/dict/table_view.hpp>
 #include <fixpp/wire/framer.hpp>
 #include <fixpp/wire/parser.hpp>
 #include <fixpp/wire/validator.hpp>
+#include <initializer_list>
 #include <memory_resource>
 #include <new>
 #include <string>
@@ -522,3 +527,228 @@ TEST(ValidateGateAllocGuard, LongMsgTypeNoGlobalHeapAlloc) {
 }
 
 }  // namespace
+
+// ── ValidateGateAllocGuard / W2WrongLevelEndingNoGlobalHeapAlloc ─────────────────────────────────
+//
+// W2 D-666-2 (fixpp#666; .specify/665-736-group-context.md §12 item 11): the root scanner's new
+// probes, the three-bit accessor and the root-scalar store, on the validate() path after a parse.
+// Two tables:
+//   (a) FIX 4.4 D (FIXPP_DICT_DATA_DIR) with §5.5 item 4's frames: a count tag refused at the
+//       root (802; 457 after a complete NoPartyIDs instance), a count not met, and a registered
+//       root and nested group. "D" fits every standard library's small-string buffer, so these
+//       frames measure the whole path but cannot show a probe that builds an owned key.
+//   (b) a hand-built table whose message type is 32 characters: one frame the root-scalar store
+//       accepts (step 3) and one it refuses (step 4), both reaching the probe, which would
+//       allocate here if it built an owned group_ctx_key.
+// Each frame is validated once before the window and once inside it, under the TU-local
+// counter; its verdict is asserted after the window.
+namespace {
+
+struct w2_verdict {
+    bool ran = false;
+    bool ok = false;
+    fixpp::core::error err{};
+    std::uint16_t ref_tag = 0;
+};
+
+std::vector<std::byte> w2_frame(std::string_view begin_string, std::string const& body) {
+    std::string full = "8=" + std::string(begin_string) + "\x01" +
+                       "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char c : full) {
+        cs += c;
+    }
+    cs &= 0xFFU;
+    char csbuf[4];
+    std::snprintf(csbuf, sizeof(csbuf), "%03u", cs);
+    full += "10=" + std::string(csbuf) + "\x01";
+    std::vector<std::byte> frame;
+    frame.reserve(full.size());
+    for (char c : full) {
+        frame.push_back(static_cast<std::byte>(c));
+    }
+    return frame;
+}
+
+// One parse→validate round as validate_inbound_() runs it (the arenas of the cells above).
+w2_verdict w2_validate(dictionary_driven_validator const& validator,
+                       std::vector<std::byte> const& frame) {
+    w2_verdict out;
+    std::pmr::monotonic_buffer_resource vg_mr{g_parse_buffer.data(), g_parse_buffer.size(),
+                                              std::pmr::null_memory_resource()};
+    std::array<std::byte, kCarryArena> vg_carry_store{};
+    std::pmr::monotonic_buffer_resource vg_carry_mr{vg_carry_store.data(), vg_carry_store.size(),
+                                                    std::pmr::null_memory_resource()};
+    pmr_carry_buffer vg_carry{vg_carry_store.size(), &vg_carry_mr};
+    Framer vg_framer;
+    std::array<fixpp::wire::frame_view, 1> vg_out{};
+    auto vg_feed = vg_framer.feed(std::span<const std::byte>{frame.data(), frame.size()}, vg_carry,
+                                  std::span<fixpp::wire::frame_view>{vg_out});
+    if (!vg_feed || vg_feed->empty()) {
+        return out;
+    }
+    Parser<access_mode::Index> vg_parser;
+    std::array<std::byte, kScratchArena> vg_scratch_buf{};
+    std::pmr::monotonic_buffer_resource vg_scratch_mr{vg_scratch_buf.data(), vg_scratch_buf.size(),
+                                                      std::pmr::null_memory_resource()};
+    auto vg_mv_r = vg_parser.parse((*vg_feed)[0], &vg_mr, parse_config(),
+                                   parse_reserve((*vg_feed)[0].bytes().size()));
+    if (!vg_mv_r) {
+        return out;
+    }
+    out.ran = true;
+    auto const r = validator.validate(*vg_mv_r, &vg_scratch_mr, &out.ref_tag);
+    out.ok = r.has_value();
+    if (!r) {
+        out.err = r.error();
+    }
+    return out;
+}
+
+struct w2_case {
+    char const* name;
+    std::vector<std::byte> frame;
+    bool ok;
+    fixpp::core::error err;
+    std::uint16_t ref_tag;
+};
+
+// Validates each case once outside the window and once inside it; returns the window's count of
+// global operator new calls (0 under a sanitizer, which owns the allocator).
+std::size_t w2_measure(dictionary_driven_validator const& validator,
+                       std::vector<w2_case> const& cases) {
+    for (auto const& c : cases) {
+        auto const warm = w2_validate(validator, c.frame);
+        EXPECT_TRUE(warm.ran) << c.name << ": warm-up parse";
+    }
+    std::vector<w2_verdict> got(cases.size());
+#if !FIXPP_SANITIZER_REPLACES_NEW
+    g_new_count.store(0, std::memory_order_relaxed);
+    g_arming = true;
+#endif
+    if (alloc_guard_start) alloc_guard_start();
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        got[i] = w2_validate(validator, cases[i].frame);
+    }
+    if (alloc_guard_end) alloc_guard_end();
+#if !FIXPP_SANITIZER_REPLACES_NEW
+    g_arming = false;
+    std::size_t const count = g_new_count.load(std::memory_order_relaxed);
+#else
+    std::size_t const count = 0;
+#endif
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        auto const& c = cases[i];
+        EXPECT_TRUE(got[i].ran) << c.name << ": parse inside the window";
+        EXPECT_EQ(got[i].ok, c.ok) << c.name;
+        if (!c.ok) {
+            EXPECT_EQ(got[i].err, c.err) << c.name;
+            EXPECT_EQ(got[i].ref_tag, c.ref_tag) << c.name;
+        }
+    }
+    return count;
+}
+
+}  // namespace
+
+TEST(ValidateGateAllocGuard, W2WrongLevelEndingNoGlobalHeapAlloc) {
+    FIXPP_SKIP_ON_MSVC_DEBUG_ARENA();
+    using fixpp::core::error;
+
+    // (a) FIX 4.4 D: its required fields, each with a value its type and enum domain accept.
+    std::pmr::monotonic_buffer_resource dict_mr;
+    auto const d44 =
+        fixpp::dict::load_any(std::filesystem::path{FIXPP_DICT_DATA_DIR} / "FIX44.xml", &dict_mr);
+    auto const tv44 = d44.as_table_view();
+    dictionary_driven_validator const v44{tv44};
+    std::string skeleton = "35=D\x01";
+    for (auto const t : tv44.required_fields("D")) {
+        if (t == 8 || t == 9 || t == 10 || t == 35) {
+            continue;
+        }
+        std::string value = "x";
+        if (auto const codes = d44.enum_values(t); !codes.empty()) {
+            value = std::string{codes.front().value};
+        } else {
+            switch (tv44.field_type_of_with_framing(t)) {
+                case fixpp::dict::field_type::Int:
+                case fixpp::dict::field_type::Float:
+                case fixpp::dict::field_type::Length:
+                    value = "1";
+                    break;
+                case fixpp::dict::field_type::Char:
+                    value = "Y";
+                    break;
+                default:
+                    break;
+            }
+        }
+        skeleton += std::to_string(t) + "=" + value + "\x01";
+    }
+    std::vector<w2_case> const fix44{{"802 at the root",
+                                      w2_frame("FIX.4.4", skeleton + "802=2\x01"
+                                                                     "523=x\x01"),
+                                      false, error::wire_unexpected_tag, 802},
+                                     {"457 after a complete NoPartyIDs instance",
+                                      w2_frame("FIX.4.4", skeleton + "453=1\x01"
+                                                                     "448=a\x01"
+                                                                     "457=1\x01"
+                                                                     "458=x\x01"),
+                                      false, error::wire_unexpected_tag, 457},
+                                     {"count not met",
+                                      w2_frame("FIX.4.4", skeleton + "453=2\x01"
+                                                                     "448=a\x01"
+                                                                     "457=1\x01"
+                                                                     "458=x\x01"),
+                                      false, error::wire_required_field_missing, 448},
+                                     {"registered root group",
+                                      w2_frame("FIX.4.4", skeleton + "453=1\x01"
+                                                                     "448=a\x01"),
+                                      true, error{}, 0},
+                                     {"registered nested group",
+                                      w2_frame("FIX.4.4", skeleton + "453=1\x01"
+                                                                     "448=a\x01"
+                                                                     "802=1\x01"
+                                                                     "523=x\x01"),
+                                      true, error{}, 0}};
+    std::size_t const fix44_count = w2_measure(v44, fix44);
+
+    // (b) The 32-character message type: 600 is a group at its root with member 601; 601 is a
+    // count tag only under [600]; 602 is a count tag only at another message and is declared a
+    // root-level field of this one.
+    constexpr std::string_view kLong = "W2-MSGTYPE-OF-32-CHARACTERS-0001";
+    static_assert(kLong.size() == 32);
+    std::vector<std::uint16_t> const under_600{600};
+    fixpp::dict::table_view_builder b;
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 58, 600, 601, 602, 610, 620}) {
+        b.add_valid(kLong, t);
+    }
+    b.set_group_first_ctx(kLong, {}, 600, 610)
+        .add_group_member_ctx(kLong, {}, 600, 601)
+        .set_group_first_ctx(kLong, under_600, 601, 620)
+        .set_group_first_ctx("OTHER", {}, 602, 610)
+        .add_root_scalar(kLong, 602);
+    auto const tv_long = std::move(b).build();
+    dictionary_driven_validator const v_long{tv_long};
+    std::string const head = "35=" + std::string{kLong} + "\x01";
+    std::vector<w2_case> const long_type{{"root-scalar store: declared",
+                                          w2_frame("FIX.4.4", head + "602=2\x01"
+                                                                     "58=t\x01"),
+                                          true, error{}, 0},
+                                         {"root-scalar store: not declared",
+                                          w2_frame("FIX.4.4", head + "601=1\x01"
+                                                                     "58=t\x01"),
+                                          false, error::wire_unexpected_tag, 601}};
+    std::size_t const long_count = w2_measure(v_long, long_type);
+
+#if !FIXPP_SANITIZER_REPLACES_NEW
+    EXPECT_EQ(fix44_count, std::size_t{0}) << "FIX 4.4 D frames: global operator new in the window";
+    EXPECT_EQ(long_count, std::size_t{0})
+        << "32-character message type: global operator new in the window";
+#else
+    (void)fix44_count;
+    (void)long_count;
+    GTEST_SKIP() << "operator-new replacement disabled under sanitizers; mallocnesia is the gate";
+#endif
+}

@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <fixpp/dict/dictionary.hpp>
+#include <fixpp/dict/error.hpp>
 #include <fixpp/dict/orchestra_loader.hpp>
 #include <fixpp/dict/table_view.hpp>
 #include <fixpp/dict/xml_loader.hpp>
@@ -39,6 +40,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <typeinfo>
 #include <utility>
 #include <vector>
 
@@ -689,7 +691,21 @@ void sweep_divergent_orch(char const* shape, std::string const& text) {
           false, false);
 }
 TEST(RegistrationRecords100, Sweep_DivergentA_Xml) { sweep_divergent_xml("(A)", div_a_xml()); }
-TEST(RegistrationRecords100, Sweep_DivergentB_Xml) { sweep_divergent_xml("(B)", div_b_xml()); }
+// W2 D-665-2 (fixpp#665; R-W2-31 item 1): the XML (B) fixture puts two definitions at one key of
+// its declared message, so it is refused at load; the cell pins the refusal.
+TEST(RegistrationRecords100, DivergentB_Xml_Refused) {
+    try {
+        (void)fixpp::dict::XmlLoader{}.load_from_string(div_b_xml(),
+                                                        std::pmr::get_default_resource());
+        ADD_FAILURE() << "XML (B) loaded; one message key with two definitions must be refused";
+    } catch (fixpp::dict::xml_parse_error const& e) {
+        EXPECT_EQ(typeid(e), typeid(fixpp::dict::xml_parse_error)) << e.what();
+        std::string const what = e.what();
+        for (char const* n : {"NumInGroup tag 630", "in message 'M'", "(definition clash)"}) {
+            EXPECT_NE(what.find(n), std::string::npos) << "lacks \"" << n << "\": " << what;
+        }
+    }
+}
 TEST(RegistrationRecords100, Sweep_DivergentC_Xml) { sweep_divergent_xml("(C)", div_c_xml()); }
 TEST(RegistrationRecords100, Sweep_DivergentA_Orchestra) {
     sweep_divergent_orch("(A)", div_a_orch());
@@ -740,8 +756,9 @@ constexpr tag_t kDelimB = 703;
 // `group_bit` is clear, even when a record holds it; with the bit set the record answers.
 TEST(RegistrationRecords100, WireLookup_RecordWithoutGroupBit_AnswersNothing) {
     table_view_builder b;
-    b.add_occurrence_group("A", kRoot, kNo,
-                           fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}});
+    b.add_occurrence_group(
+        "A", kRoot, kNo,
+        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}, .required = {}});
     auto const tv = std::move(b).build();
     ASSERT_FALSE(table_view_test_access::group_bit(tv, kNo)) << "precondition: bit clear";
     EXPECT_EQ(tv.wire_group_first_field("A", kRoot, kNo), 0U);
@@ -755,8 +772,9 @@ TEST(RegistrationRecords100, WireLookup_RecordWithoutGroupBit_AnswersNothing) {
 TEST(RegistrationRecords100, WireLookup_RecordWithGroupBit_AnswersTheRecord) {
     table_view_builder b;
     b.set_group_first(kNo, kDelimB);
-    b.add_occurrence_group("A", kRoot, kNo,
-                           fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}});
+    b.add_occurrence_group(
+        "A", kRoot, kNo,
+        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}, .required = {}});
     auto const tv = std::move(b).build();
     EXPECT_EQ(tv.wire_group_first_field("A", kRoot, kNo), kDelimA);
     EXPECT_EQ(as_vec(tv.wire_group_member_tags("A", kRoot, kNo)), (std::vector<tag_t>{kDelimA}));
@@ -813,13 +831,16 @@ TEST(RegistrationRecords100, AddRecord_SecondRecordAtAKey_FirstWins) {
     b.set_group_first(kNo, kDelimA);
     b.add_occurrence_group(
         "A", kRoot, kNo,
-        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA, 702}});
-    b.add_occurrence_group("A", kRoot, kNo,
-                           fixpp::dict::group_record{.delimiter = kDelimB, .members = {kDelimB}});
-    b.add_section_group(kRoot, 705,
-                        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}});
-    b.add_section_group(kRoot, 705,
-                        fixpp::dict::group_record{.delimiter = kDelimB, .members = {kDelimB}});
+        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA, 702}, .required = {}});
+    b.add_occurrence_group(
+        "A", kRoot, kNo,
+        fixpp::dict::group_record{.delimiter = kDelimB, .members = {kDelimB}, .required = {}});
+    b.add_section_group(
+        kRoot, 705,
+        fixpp::dict::group_record{.delimiter = kDelimA, .members = {kDelimA}, .required = {}});
+    b.add_section_group(
+        kRoot, 705,
+        fixpp::dict::group_record{.delimiter = kDelimB, .members = {kDelimB}, .required = {}});
     b.set_group_first(705, kDelimA);
     auto const tv = std::move(b).build();
     EXPECT_EQ(tv.wire_group_first_field("A", kRoot, kNo), kDelimA);
@@ -904,12 +925,14 @@ TEST(RegistrationRecords100, SectionWalkXml_GroupWithoutMember_StoresNoRecord) {
     EXPECT_FALSE(section_record(tv, kRoot, 606).has_value());
     expect_record(tv, kRoot, 601, 602, {602}, "XML group after the empty one");
 }
-// The same key in the header and the trailer: the header's record is kept.
+// The same key in the header and the trailer, one definition in two emission orders: the
+// header's record is kept, in the header's order. Two definitions there are refused (W2 D-665-2,
+// fixpp#665; R-W2-31 item 1).
 TEST(RegistrationRecords100, SectionWalkXml_SameKeyInHeaderAndTrailer_HeaderWins) {
-    auto const tv = load_xml_tv(xml_dict(kDivFields, xgroup("NoT", xfield("T1") + xfield("T2")),
-                                         xgroup("NoT", xfield("T3") + xfield("T4")),
-                                         xmsg("M", xfield("Text"))));
-    expect_record(tv, kRoot, 630, 631, {631, 632}, "XML header before trailer");
+    auto const tv = load_xml_tv(xml_dict(
+        kDivFields, xgroup("NoT", xfield("T1") + xfield("T2") + xfield("T3")),
+        xgroup("NoT", xfield("T1") + xfield("T3") + xfield("T2")), xmsg("M", xfield("Text"))));
+    expect_record(tv, kRoot, 630, 631, {631, 632, 633}, "XML header before trailer");
 }
 // A component referenced twice at one path is walked once. Line coverage of the
 // visited refusal: the sink's first-wins rule gives the same store without it.
@@ -984,14 +1007,14 @@ TEST(RegistrationRecords100, DelimCapture_MemberLevels_EachRunHoldsItsOwnLevel) 
     fixpp::dict::detail::open_member_level(cap);
     emit(20);
     emit(21);
-    MsgFieldsRun const inner = fixpp::dict::detail::close_member_level(cap);
+    MsgFieldsRun const inner = fixpp::dict::detail::close_member_level(cap).members;
     emit(11);
-    MsgFieldsRun const outer = fixpp::dict::detail::close_member_level(cap);
+    MsgFieldsRun const outer = fixpp::dict::detail::close_member_level(cap).members;
     fixpp::dict::detail::open_member_level(cap);
     fixpp::dict::detail::open_member_level(cap);
     emit(30);
-    MsgFieldsRun const reopened = fixpp::dict::detail::close_member_level(cap);
-    MsgFieldsRun const empty_outer = fixpp::dict::detail::close_member_level(cap);
+    MsgFieldsRun const reopened = fixpp::dict::detail::close_member_level(cap).members;
+    MsgFieldsRun const empty_outer = fixpp::dict::detail::close_member_level(cap).members;
     emit(2);  // no level open
     std::vector<tag_t> const want_inner{20, 21};
     std::vector<tag_t> const want_outer{10, 11};

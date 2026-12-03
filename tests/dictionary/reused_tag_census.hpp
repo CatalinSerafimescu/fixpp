@@ -7,8 +7,11 @@
 // membership computation the census uses, instead of a second hand-rolled
 // copy that could silently drift from what the census actually finds.
 //
-// Mirrors Dictionary::as_table_view()'s Defect-A membership derivation
-// (src/dictionary/dictionary.cpp) field-for-field — see
+// Membership is derived from the de-duplicated `message_fields()` run and its
+// `group_no_tag` chain, the derivation 063 gave Dictionary::as_table_view(). Since
+// W2 D-665-1 (fixpp#665) as_table_view() registers the loaders' per-occurrence
+// capture records instead, so this census enumerates reused tags in the
+// dictionaries and is not a mirror of `table_view::group_ctx_` — see
 // reused_tag_census_test.cpp's file header for the full rationale.
 //
 // 082-structural-group-detection T008 (FR-018): `census_for`'s own group-tag
@@ -65,17 +68,14 @@ struct DictCensus {
     std::string name;
     // no_tag -> distinct member-set variants observed anywhere in the dict.
     std::map<std::uint16_t, std::vector<Variant>> per_tag;
-    // Total distinct (msg_type, path, no_tag) triples registered — mirrors
-    // exactly what Dictionary::as_table_view() would insert into
-    // table_view::group_ctx_ (the census-derived table-size report).
+    // Total distinct (msg_type, path, no_tag) triples the derivation finds, for the
+    // printed report.
     std::size_t total_context_entries = 0;
 };
 
-// Mirrors Dictionary::as_table_view()'s Defect-A membership derivation
-// (src/dictionary/dictionary.cpp) field-for-field, except the
-// group-tag gate itself: `group_tags` (082 T005/T008) replaces the datatype
-// test with the independent oracle's reachability-restricted structural set
-// — see the file header for why.
+// The membership derivation the file header describes. Its group-tag gate,
+// `group_tags` (082 T005/T008), is the independent oracle's
+// reachability-restricted structural set — see the file header for why.
 inline DictCensus census_for(Dictionary const& dict, std::string name,
                              std::set<std::uint16_t> const& group_tags) {
     DictCensus dc;

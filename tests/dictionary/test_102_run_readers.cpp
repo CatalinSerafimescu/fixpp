@@ -23,9 +23,9 @@
 // and the child exits 0 only after it checked the reader's ending. Re-derive the set: research
 // D7's two recipes and tasks `## Census manifest`'s D7 sum supplement over `src/dictionary`.
 // `for_each_group_ctx_record` has no cell of its own: it reads through
-// `msg_group_ctx_delim_run`, the guard `msg_group_ctx_delims_impl`'s cell witnesses, and under
-// a wrapped guard it would read past its pool. `run_at` already sums in `std::size_t`; its cell
-// is a control.
+// `msg_group_ctx_delim_run`, whose guard that function's cell witnesses, and under a wrapped
+// guard it would read past its pool. `run_at` already sums in `std::size_t`; its cell is a
+// control. `msg_root_tags_impl` (W2 D-666-2) reads through `run_at` too.
 
 #include <gtest/gtest.h>
 
@@ -87,21 +87,12 @@ TEST(RunReaders102, GroupRequiredMembersOverrunIsEmpty) {
     EXPECT_TRUE(h.group_required_members_impl(100).empty());
 }
 
-TEST(RunReaders102, MsgGroupRequiredPairsOverrunIsEmpty) {
-    dict_metadata_handle h{mr()};
-    one_message(h);
-    h.msg_group_required_pool_.resize(kTableSize);
-    h.per_msg_group_required_offsets_.push_back(MsgFieldsRun{.start = kStart, .count = kCount});
-    EXPECT_TRUE(h.msg_group_required_pairs_impl(kMsgType).empty());
-}
-
 // The guard is `msg_group_ctx_delim_run`'s, which `for_each_group_ctx_record` also reads.
 TEST(RunReaders102, MsgGroupCtxDelimsOverrunIsEmpty) {
     dict_metadata_handle h{mr()};
     one_message(h);
     h.group_ctx_delim_pool_.resize(kTableSize);
     h.per_msg_group_ctx_delim_offsets_.push_back(MsgFieldsRun{.start = kStart, .count = kCount});
-    EXPECT_TRUE(h.msg_group_ctx_delims_impl(kMsgType).empty());
     EXPECT_EQ(h.msg_group_ctx_delim_run(kMsgType).count, 0U);
 }
 

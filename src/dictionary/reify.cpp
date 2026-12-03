@@ -123,6 +123,12 @@ resolved_message_version owning_message_handle::version() const noexcept {
 }
 
 wire::MessageView<wire::access_mode::Index> const& owning_message_handle::view() const noexcept {
+    // W2 D-736-1 (fixpp#736): one view shared by every null handle on every thread. Its table has
+    // no entries, and the invariant that keeps concurrent reads of it safe is that no `const` call
+    // writes a table with no entries (W1 D-688-2 is the same rule for unknown_fields()). Every
+    // `mutable` member of OffsetTable or MessageView needs that guard on each of its writers; to
+    // list them:
+    //   git grep -n 'mutable ' -- include/fixpp/wire/offset_table.hpp include/fixpp/wire/parser.hpp
     static wire::MessageView<wire::access_mode::Index> const kEmpty{};
     // fixpp#458 D-4: a pure read of the cache the factory populated eagerly
     // (rationale at detail::owning_message_handle_from_frame). The factory seats

@@ -48,6 +48,7 @@
 #include "support/frame_view_factory.hpp"
 #include "support/group_read_100.hpp"
 #include "support/msvc_debug_arena_skip.hpp"
+#include "support/wire_test_hooks.hpp"
 
 namespace {
 
@@ -252,40 +253,82 @@ TEST(GroupReadStatus100, D11_NestedRecordMissModeA_NotFailed) {
         << "setup: no room made the sub-table shell the first to fail";
 }
 
-// D7: a sub-table over its entry cap (raised root caps admit an instance larger than the
-// sub-table's default entry cap). On an ample arena, so the only failure is the sub-build's.
+// D7: a nested sub-table over its entry cap (R-W2-28). The sub-table is built under the root's
+// Config (W2 D-667-1), so it exceeds the root's entry cap only where it holds more entries than
+// the root does over the same bytes: group 690 is delimited by RawData(96) with RawDataLength(95)
+// a member, so the root reads instance 2's 96 whole by the 95 of instance 1, while the sub-table
+// over instance 2 alone splits that value at each SOH. In that instance, 700 is a registered
+// nested group the value carries, 720 is registered under [690] and absent, 58 is a scalar the
+// split value carries, and 9000 is in no definition. On an ample arena, so the only failure is the
+// sub-build's; each read checks, through the test seam, that the sub-table it was served is the
+// one whose build failed on that cap.
+using fixpp::test100::d7_data_split_frame;
+using fixpp::test100::kD7RootEntryCap;
 using fixpp::test100::kPastInstanceCap;
-// `with_802`: the instance carries a NoPartySubIDs(802) group after its members.
-wire_read d7_nested(std::uint16_t tag, bool with_802 = true, bool repeat = false) {
-    auto const buf =
-        frame44(fixpp::test100::oversized_instance(kPastInstanceCap, with_802 ? "802=1\x01"
-                                                                                "523=S\x01"
-                                                                                "803=1\x01"
-                                                                              : ""));
+fixpp::dict::table_view d7_data_split_tv() {
+    fixpp::dict::table_view_builder b;
+    b.add_valid("U", 35).add_valid("U", 690);
+    b.set_group_first(690, 96).add_group_member(690, 96).add_group_member(690, 95);
+    b.add_group_member(690, 700).add_group_member(690, 720);
+    b.set_group_first(700, 701).add_group_member(700, 701);
+    b.set_group_first(720, 721).add_group_member(720, 721);
+    return std::move(b).build();
+}
+wire_read d7_nested(std::uint16_t tag, bool repeat = false) {
+    auto const tv = d7_data_split_tv();
+    auto const buf = d7_data_split_frame();
     auto const fv = fixpp::wire::test::make_frame_view(buf);
     if (!fv) {
         ADD_FAILURE() << "setup: frame";
         return {};
     }
+    Parser<access_mode::Index> parser{tv};
+    {
+        // Twin: under a raised entry cap the same nested read builds a healthy sub-table, so the
+        // cap below is what fails it.
+        std::pmr::monotonic_buffer_resource arena;
+        auto const mv = parser.parse(*fv, &arena, OffsetTable::Config{.max_offset_entries = 100});
+        if (!mv) {
+            ADD_FAILURE() << "setup: the raised cap admits the frame";
+            return {};
+        }
+        auto const outer = mv->offsets().group_slices_status(690);
+        if (outer.slices.size() != 2U) {
+            ADD_FAILURE() << "setup: two outer instances under the raised cap";
+            return {};
+        }
+        auto const r = mv->offsets().nested_group_slices(outer.slices[1].data, outer.slices[1].len,
+                                                         700, mv->offsets().group_context_for(690));
+        EXPECT_EQ(r.status, fixpp::wire::group_read_status::ok)
+            << "setup: the raised-cap twin's nested read";
+        EXPECT_TRUE(r.is_group) << "setup: the raised-cap twin's nested read";
+    }
     std::pmr::monotonic_buffer_resource arena;
-    Parser<access_mode::Index> parser{fix44().tv};
     auto const mv =
-        parser.parse(*fv, &arena,
-                     OffsetTable::Config{.max_offset_entries = 4U * kPastInstanceCap,
-                                         .max_group_entries_per_instance = 4U * kPastInstanceCap});
+        parser.parse(*fv, &arena, OffsetTable::Config{.max_offset_entries = kD7RootEntryCap});
     if (!mv) {
-        ADD_FAILURE() << "setup: the raised caps admit the frame";
+        ADD_FAILURE() << "setup: the root fits its entry cap";
         return {};
     }
-    auto const outer = mv->offsets().group_slices_status(453);
-    if (outer.slices.size() != 1U) {
-        ADD_FAILURE() << "setup: one outer instance";
+    auto const outer = mv->offsets().group_slices_status(690);
+    if (outer.slices.size() != 2U) {
+        ADD_FAILURE() << "setup: two outer instances";
         return {};
     }
-    auto const ctx = mv->offsets().group_context_for(453);
-    auto r = mv->offsets().nested_group_slices(outer.slices[0].data, outer.slices[0].len, tag, ctx);
+    auto const ctx = mv->offsets().group_context_for(690);
+    auto r = mv->offsets().nested_group_slices(outer.slices[1].data, outer.slices[1].len, tag, ctx);
     if (repeat) {
-        r = mv->offsets().nested_group_slices(outer.slices[0].data, outer.slices[0].len, tag, ctx);
+        r = mv->offsets().nested_group_slices(outer.slices[1].data, outer.slices[1].len, tag, ctx);
+    }
+    auto const* sub = fixpp::wire::offset_table_test_access::resolve(
+        mv->offsets(), outer.slices[1].data, mv->hooks(), tag);
+    if (sub == nullptr) {
+        ADD_FAILURE() << "setup: no sub-table was placed for the read";
+    } else if (sub->build_status().has_value()) {
+        ADD_FAILURE() << "setup: the sub-build did not fail";
+    } else {
+        EXPECT_EQ(sub->build_status().error(), fixpp::core::error::wire_offset_table_full)
+            << "setup: the sub-build failed on the root's entry cap";
     }
     return to_wire_read(r);
 }
@@ -297,7 +340,7 @@ TEST(GroupReadStatus100, D11_NestedAbsentD7_NotFailed) {
     EXPECT_EQ(r.slices, 0U);
 }
 TEST(GroupReadStatus100, D11_NestedPresentScalarD7_NotFailed) {
-    auto const r = d7_nested(447);
+    auto const r = d7_nested(58);
     EXPECT_FALSE(r.alloc_failed) << "D11 nested present scalar, D7 sub-table over its entry cap";
     EXPECT_EQ(r.status, fixpp::wire::group_read_status::ok)
         << "D11 nested present scalar, D7 sub-table over its entry cap: not a failed read";
@@ -624,20 +667,21 @@ TEST(GroupReadStatus100, T039_D11_NestedRecordMissModeA_OkNotAGroup) {
               0U)
         << "setup: no room made the sub-table shell the first to fail";
 }
-// D7 origin, on an ample arena: the sub-table is over its entry cap. Controls at `H4`, where the
-// sub-build's `wire_offset_table_full` is not yet a failure (tasks Mutant table: M-20 for the
-// absent tag, registered under [453]; M-21 for the present scalar).
+// D7 origin, on an ample arena: the sub-table is over its entry cap (`d7_nested`'s Data-split
+// construction). Controls at `H4`, where the sub-build's `wire_offset_table_full` is not yet a
+// failure (tasks Mutant table: M-20 for the absent tag, registered under [690]; M-21 for the
+// present scalar).
 TEST(GroupReadStatus100, T039_D11_Control_NestedAbsentD7_OkNotAGroup) {
-    auto const first = d7_nested(802, /*with_802=*/false);
-    auto const repeat = d7_nested(802, /*with_802=*/false, /*repeat=*/true);
+    auto const first = d7_nested(720);
+    auto const repeat = d7_nested(720, /*repeat=*/true);
     expect_invariants(first, false, "D11 nested absent, D7, first read");
     expect_invariants(repeat, false, "D11 nested absent, D7, repeat read");
     expect_ending(first, group_read_status::ok, false, "D11 nested absent, D7, first read");
     expect_ending(repeat, group_read_status::ok, false, "D11 nested absent, D7, repeat read");
 }
 TEST(GroupReadStatus100, T039_D11_Control_NestedPresentScalarD7_OkNotAGroup) {
-    auto const first = d7_nested(447);
-    auto const repeat = d7_nested(447, /*with_802=*/true, /*repeat=*/true);
+    auto const first = d7_nested(58);
+    auto const repeat = d7_nested(58, /*repeat=*/true);
     expect_invariants(first, false, "D11 nested present scalar, D7, first read");
     expect_invariants(repeat, false, "D11 nested present scalar, D7, repeat read");
     expect_ending(first, group_read_status::ok, false, "D11 nested present scalar, D7, first");
@@ -662,15 +706,44 @@ TEST(GroupReadStatus100, T039_D5_FlatInstancePastPerInstanceCap_LimitExceededTwi
     }
 }
 
-// ── D7 (i) / FR-011: a nested sub-table over its entry cap, at the wire layer ─────────
-// 802 is in the instance and registered under [453].
-TEST(GroupReadStatus100, T039_D7i_NestedSubTableOverEntryCap_LimitExceededTwice) {
-    auto const first = d7_nested(802);
-    auto const repeat = d7_nested(802, /*with_802=*/true, /*repeat=*/true);
-    expect_invariants(first, true, "D7 (i) first read");
-    expect_invariants(repeat, true, "D7 (i) repeat read");
-    expect_ending(first, group_read_status::limit_exceeded, false, "D7 (i) first read");
-    expect_ending(repeat, group_read_status::limit_exceeded, false, "D7 (i) repeat read");
+// ── D7 (i), W2 D-667-1 (fixpp#667): a nested read inherits the root's caps ─────────────
+// Raised root caps admit an instance larger than the default entry cap; 802 is in the instance and
+// registered under [453]. A nested sub-table is built under the root's Config, so both reads
+// answer the one nested instance, whose members read PartySubID(523) = "S" and
+// PartySubIDType(803) = "1".
+TEST(GroupReadStatus100, T039_D7i_NestedReadInheritsRootCaps_OkTwice) {
+    auto const buf = frame44(fixpp::test100::oversized_instance(kPastInstanceCap,
+                                                                "802=1\x01"
+                                                                "523=S\x01"
+                                                                "803=1\x01"));
+    auto const fv = fixpp::wire::test::make_frame_view(buf);
+    ASSERT_TRUE(fv.has_value());
+    std::pmr::monotonic_buffer_resource arena;
+    Parser<access_mode::Index> parser{fix44().tv};
+    auto const mv =
+        parser.parse(*fv, &arena,
+                     OffsetTable::Config{.max_offset_entries = 4U * kPastInstanceCap,
+                                         .max_group_entries_per_instance = 4U * kPastInstanceCap});
+    ASSERT_TRUE(mv.has_value()) << "setup: the raised caps admit the frame";
+    auto const outer = mv->offsets().group_slices_status(453);
+    ASSERT_EQ(outer.status, group_read_status::ok) << "setup: the outer read";
+    ASSERT_EQ(outer.slices.size(), 1U) << "setup: one outer instance";
+    auto const ctx = mv->offsets().group_context_for(453);
+    for (int read = 0; read < 2; ++read) {
+        std::string const what = "D-667-1 nested read " + std::to_string(read);
+        auto const r =
+            mv->offsets().nested_group_slices(outer.slices[0].data, outer.slices[0].len, 802, ctx);
+        EXPECT_EQ(r.status, group_read_status::ok) << what << ": status " << status_name(r.status);
+        EXPECT_TRUE(r.is_group) << what;
+        ASSERT_EQ(r.slices.size(), 1U) << what << ": one NoPartySubIDs instance";
+        auto const sub_id = fixpp::wire::get({r.slices[0].data, r.slices[0].len}, 523, fv->token());
+        ASSERT_TRUE(sub_id.has_value()) << what << ": PartySubID(523)";
+        EXPECT_EQ(sub_id->as_string(), "S") << what;
+        auto const sub_type =
+            fixpp::wire::get({r.slices[0].data, r.slices[0].len}, 803, fv->token());
+        ASSERT_TRUE(sub_type.has_value()) << what << ": PartySubIDType(803)";
+        EXPECT_EQ(sub_type->as_string(), "1") << what;
+    }
 }
 
 // ── D11 step 1: a dict-aware bundle with no registration callback, under mode (a) ─────

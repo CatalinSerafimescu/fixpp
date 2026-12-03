@@ -138,6 +138,9 @@ target_include_directories(test_validate_gate_alloc_guard PRIVATE
 set_target_properties(test_validate_gate_alloc_guard PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+# W2 (fixpp#666, D-666-2): W2WrongLevelEndingNoGlobalHeapAlloc loads FIX44.xml.
+target_compile_definitions(test_validate_gate_alloc_guard PRIVATE
+  "FIXPP_DICT_DATA_DIR=\"${CMAKE_SOURCE_DIR}/dictionaries\"")
 # ── fixpp#448: the malloc POSITIVE CONTROL for the mallocnesia population ─────
 # Eighteen gates reporting "no allocations detected" cannot tell a clean tree from a
 # dead interceptor. This one allocates on purpose and must be CAUGHT; if interception
@@ -662,4 +665,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set_tests_properties(alloc_guard_106_connection_bound_count PROPERTIES
       LABELS "alloc_guard;106" TIMEOUT 300)
   endif()
+endif()
+
+# W2 (.specify/665-736-group-context.md §2.6, the `w2` label): label w2 on each entry of this file
+# whose sources W2 edits (re-derive: `git diff --name-only origin/main..HEAD -- tests`, mapped
+# through compile_commands.json to targets and `ctest --show-only=json-v1` to entries). Select
+# with `-L '^w2$'`. APPEND, at the end of the file, so it follows every LABELS setter for these
+# entries.
+set_property(TEST alloc_guard_validate_gate APPEND PROPERTY LABELS w2)
+# The twin exists only where fixpp_add_mallocnesia_test registers it.
+if(TEST alloc_guard_validate_gate_mallocnesia)
+  set_property(TEST alloc_guard_validate_gate_mallocnesia APPEND PROPERTY LABELS w2)
 endif()

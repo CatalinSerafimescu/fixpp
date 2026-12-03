@@ -86,6 +86,18 @@ extern "C" {
  * passes UINT16_MAX entries, whose groups' members are now their own. The calls that read
  * such a dictionary carry C-ABI 1.16 paragraphs in message.h and session.h.
  *
+ * BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#665, #686): a custom dictionary this
+ * call loaded is now refused with FIXPP_ERR_CAPI_CONFIG_INVALID when it defines one
+ * count tag differently at one key, in delimiter, member set or required set (in the
+ * body and the trailer of one message, in the header and the trailer, or as an
+ * Orchestra group referenced at one key with two presence values that give two
+ * required sets), and when a nested group's delimiter equals that of any group
+ * enclosing it in any occurrence, a grandparent or further included. A custom
+ * dictionary it refused now returns FIXPP_ERR_OK when only the former first-seen
+ * delimiter check refused it (a parent's and a child's delimiter taken from different
+ * occurrences), or when the former completeness check refused it although each of its
+ * count tags has a capture in its message.
+ *
  * THUNK: construction-time — catches all exceptions thrown by XmlLoader
  * (xml_parse_error / unknown_version_error / xml_oom_error on bad or missing
  * input) and maps them to FIXPP_ERR_CAPI_CONFIG_INVALID; no exception escapes
@@ -131,6 +143,12 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_dict_load_from_xml(const char*     path,
  *  later guards. The return code is the same, but the dictionary this call yields is corrected
  *  as fixpp_dict_load_from_xml's C-ABI 1.16 note states, for a base past 65,535 components or
  *  a group side table past UINT16_MAX entries.
+ *
+ *  BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#665, #686): a custom base or overlay
+ *  this call loaded is now refused with FIXPP_ERR_DICT_CONFIG for the definition clash
+ *  and the enclosing-delimiter collision fixpp_dict_load_from_xml's C-ABI 1.20 note
+ *  names, and one it refused with FIXPP_ERR_DICT_CONFIG for the two checks that note
+ *  names as removed or narrowed now returns FIXPP_ERR_OK, or the code of a later check.
  *
  *  @return FIXPP_ERR_OK                   *out_dict owns a new handle (destroy with
  *                                         fixpp_dict_destroy)

@@ -996,9 +996,9 @@ static fixpp_error_t validate_group_grammar(const std::pmr::vector<AccumulatorEn
         // well-formed loader-built `session_tv_` (Gate B r1 O2; the retracted
         // "not reachable from dictionary data" reasoning previously here is
         // recorded, not deleted, in
-        // .specify/decisions/215-simplify-followups-verify.md). FR-023's
-        // completeness invariant guarantees a record for every context
-        // `as_table_view()` itself registers, but `fixpp_msg_group_begin`
+        // .specify/decisions/215-simplify-followups-verify.md). `as_table_view()`
+        // registers each context key from its own occurrence record (W2
+        // D-665-1), so it answers at each, but `fixpp_msg_group_begin`
         // and `fixpp_entry_group_begin` gate only on the bare
         // no_tag store, and the entry setters run no `check_dict` — so a
         // caller can open a group on a message type, or nest it under a

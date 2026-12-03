@@ -132,7 +132,10 @@ inline std::string div_a_orch() {
                      omsg("M", ofield(58)));
 }
 
-// (B): NoT(630) in a declared message's body {T1, T2} and in the trailer {T3, T4}.
+// (B): NoT(630) {T1, T2} in a body and {T3, T4} in the trailer. XML: in a declared message's body;
+// every XML message expands the trailer, so that message reaches one key with two definitions,
+// which W2 D-665-2 (fixpp#665) refuses at load. Orchestra: message L, which does not reference
+// 1025, holds the body definition; M reaches only the trailer's.
 inline std::string div_b_xml() {
     return xml_dict(kDivFields, "", xgroup("NoT", xfield("T3") + xfield("T4")),
                     xmsg("M", xfield("Text") + xgroup("NoT", xfield("T1") + xfield("T2"))));
@@ -141,7 +144,8 @@ inline std::string div_b_orch() {
     return orch_dict(
         orch_types(kDivFields), "", ogroupref(2632), "",
         ogroup(2631, 630, ofield(631) + ofield(632)) + ogroup(2632, 630, ofield(633) + ofield(634)),
-        omsg("M", ofield(58) + ogroupref(2631)));
+        "<fixr:message name='ML' msgType='L'><fixr:structure>" + ocompref(1024) + ofield(58) +
+            ogroupref(2631) + "</fixr:structure></fixr:message>" + omsg("M", ofield(58)));
 }
 
 // (C): NoB(603) at the root of declared message M {642, 643} and inside body group NoA {640, 641};

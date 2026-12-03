@@ -19,6 +19,7 @@ refs:
   - src/session/session_strand.cpp
   - .specify/544-hot-path-zero-alloc.md
   - .specify/536-537-538-recovery-liveness.md
+  - .specify/665-736-group-context.md
   - specs/015-runtime-engine/research.md
   - specs/092-garbled-frame-reject/spec.md
   - specs/092-garbled-frame-reject/research.md
@@ -286,6 +287,15 @@ The session half is on [`session`](./session.md); this section keeps what the in
 - **An overflowed reply is rebuilt in a per-Session slot, on the inbound chain only** (D7). Every inbound-fed Reject and BusinessMessageReject builder goes through one helper; the census recipe is `git grep -nE 'build_reject(_with_text)?\(|build_business_message_reject\(' -- src/session`, every hit outside `admin_messages.cpp` either the helper or a literal-372 site. The slot is held from the rebuild until the site's tail returns, after `store_then_emit`, and released by an RAII holder on every exit, a close that destroys the coroutine frame included.
 - **Why nothing else can take the slot.** Within a frame the reply sites run one after another; a callback cannot begin an inbound frame (`FIXPP_ASSERT_NO_CALLBACK_AT_PARSE_SITE`); across frames the next `on_inbound_frame` begins only after the current one returns, the serialized-caller precondition the Engine's read pump meets by construction; and the slot is per Session, so sessions sharing a strand never share one. A violation asserts in builds with assertions (`FIXPP_ASSERT_INBOUND_REPLY_SLOT_FREE`); a release build does not catch it (`B-101-10`).
 - **Rejected:** a coroutine-owned buffer per overflowed reply (a peer-repeatable allocation on the inbound path, `[const §XV.1]`), `send_frame_slot_` (a send may hold it), and one buffer shared with the strand's other chains (#544 §2.2). [`session`](./session.md) has the rest of D7's list.
+
+## The validate gate decides group-ness as the read does (W2, fixpp#666)
+
+The validator half is on [`wire`](./wire.md); this section keeps what the inbound chain carries. Design: `.specify/665-736-group-context.md` §5 (D-666-1, D-666-2); behaviour: B&L `B-666-1`.
+
+- **A validating session's verdict on a count tag follows the read's registration.** The validate gate's Step 3 asks the resolver the read asks, so a frame the read splits as a group is walked as one, and a count tag the message declares only at another level, met at a root, is Rejected naming it: RefTagID(371) = that tag, with the reason `wire_error_to_session_reject_reason` maps `wire_unexpected_tag` to (108 edits that map, so this page names the function, not its number). A count tag declared at that level as a plain field passes.
+- **On a FIXT route** the framing hop group (627) and a header tag Step 1 admits through the session dictionary keep the verdict they had (the note's §5.4 steps 1b and 2b, R-W2-13, R-W2-16).
+- **Zero allocation holds on the new probes** `[const §VIII.5]`: the root-scalar store is probed with the transparent `make_ctx_query` key `group_ctx_` already uses, so a message type longer than the small-string buffer builds no owned key. Witnessed by `GroupContextLookupAllocGate.RootScalarProbeZeroAlloc`, `CountTagAnywhereZeroAlloc`, `WireGroupResolveZeroAlloc` and `ValidateGateAllocGuard.W2WrongLevelEndingNoGlobalHeapAlloc`.
+- **Rejected** (R-W2-1): walking a count tag the context misses with the bare definition, the base's behaviour and the defect fixpp#666 names; and a non-transparent `(msg_type, tag)` key, which would allocate per probe inside `validate()` (R-W2-15).
 
 ## The guard order, and the scan's empty-value record (108)
 

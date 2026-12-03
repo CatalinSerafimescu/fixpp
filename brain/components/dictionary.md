@@ -19,6 +19,7 @@ refs:
   - .specify/495-493-486-dict-reify-copy.md
   - .specify/456-table-view-seal.md
   - .specify/447-458-452-capi-refusals.md
+  - .specify/665-736-group-context.md
   - specs/090-capi-refusals/contracts/msg-clone.md
   - specs/090-capi-refusals/data-model.md
   - specs/090-capi-refusals/quickstart.md
@@ -134,6 +135,13 @@ the **why**; verify any behavioural statement against source before citing it.
 does NOT clamp; the clamp lives only in `make_group_ctx_delim` / `make_group_ctx_key`, which keep the
 first — i.e. OUTERMOST — K entries.
 
+> ⚠️ **Superseded by W2 (D-665-1, `.specify/665-736-group-context.md` §2.4).** `detail::group_parent_path`
+> is removed. `as_table_view()` registers each context key from the loaders' captures, and the FR-023
+> completeness check asks only that each count tag have a capture in its message (R-W2-7), so nothing
+> walks the de-duplicated run's parent relation any more. The captures still carry an unclamped chain
+> beside the clamped key, and the clamp still keeps the OUTERMOST K. The rejected alternatives below
+> stay as the why: they are what a re-introduced parent walk would have to avoid.
+
 **REJECTED — clamping inside the walk.** Stopping the walk at K keeps the INNERMOST K, which is a
 *different key for the same context* once the chain is longer than K. That was issue #264: the FR-023
 completeness probe clamped during its walk while the loaders' capture path and `as_table_view()`
@@ -148,6 +156,10 @@ it can COLLIDE with one. A self-parented group truncates to `[G]`, which is exac
 group's own inner occurrence, so the probe *matches* and reports the dictionary complete. A cycle now
 yields no path at all, and both callers treat that as a violation.
 
+> ⚠️ **Superseded by W2 (D-685-1, D-665-1).** Both loaders now de-duplicate with one stable helper
+> (`detail::dedupe_message_fields`, the first occurrence in emission order wins), and no walk over the
+> parent relation remains. The paragraph below is kept as the reason the cyclic case was guarded.
+>
 > ⚠️ **The parent relation is NOT guaranteed acyclic, and the reason is easy to miss.** Both loaders
 > reduce a message's field run to one `FieldRef` per tag using an **unstable** sort, so which of two
 > equal-tag occurrences survives is *unspecified* — and when the inner occurrence of a self-nested
@@ -168,6 +180,18 @@ dropped parent resolving the *wrong delimiter*. Each record now carries its uncl
 clamped key, so the flush can tell "same key, same chain" (a benign duplicate — a group declared in
 both header and body) from "same key, different chain" (unrepresentable, refused). Loader-local: the
 store, `group_ctx_key` and every query path are untouched.
+
+**DECIDED (W2, D-665-2) — refuse a definition CLASH at one key as well.** Two occurrences that reach
+one key with a different delimiter, member set or required set cannot both be represented: the read
+context carries no section, so one record answers for both, and keeping the first is a silent merge or
+mis-split. The loaders refuse it, naming the kind; equal definitions (order and repeats aside) load.
+QuickFIX has no such check. **REJECTED** (note §2.3): refusing every message in which a count tag
+occurs at two occurrences with different definitions (refuses what a per-occurrence key holds and
+QuickFIX reads); a section discriminator in the read context (the wire read has no section boundary to
+key on, and every context consumer would change); fixing only the flush and leaving `group_ctx_` from
+the de-duplicated run. An Orchestra group referenced at one section key with two `presence` values is
+detected at the reference, without walking the definition twice (R-W2-21), and a component the section
+walk meets again replays its cached projection rather than being skipped (R-W2-22, R-W2-24).
 
 ⚠️ **This check REJECTS a dictionary, so its false-positive arm is the load-bearing one.** A test that
 only proves it fires cannot catch it firing when it should not — and a spurious hit here is a hard
@@ -190,8 +214,9 @@ No production caller can reach it. Every context lookup builds its span as
 `{ctx.parent_path.data(), ctx.depth}` from a `wire::group_context`, whose `parent_path` is a fixed
 `kMaxGroupContextDepth` array and whose `pushed()` DROPS the push at capacity. The residual hazard is a
 TYPE one: "clamped key" and "raw ancestor chain" are both `std::span<std::uint16_t const>`, so nothing
-at a call site distinguishes them — and the dict layer now has an unclamped chain builder
-(`detail::group_parent_path`) one step away.
+at a call site distinguishes them — and the dict layer had an unclamped chain builder
+(`detail::group_parent_path`) one step away *(removed by W2, D-665-1; the loaders' captures still hold
+unclamped chains)*.
 
 The precondition is stated ONCE, in `make_ctx_query`, which all four context accessors go through. It
 is `assert`-based deliberately: those accessors are `noexcept` and sit on the validator's per-group
@@ -494,7 +519,24 @@ shipped fixtures pass a null delimiter callback with a membership callback and w
 
 **Not fixed: custom dictionaries that define one count tag differently at one key** (`L-100-1`,
 fixpp#665; the validator's bare fallback is fixpp#666). The census scripts of research D2's recipe
-re-derive that shipped dictionaries reach none of them.
+re-derive that shipped dictionaries reach none of them. *(W2's disposition: `L-100-1` is closed. A
+group reads at its own occurrence's definition (D-665-1; `B-665-1`'s shared-tag condition); the same-key
+shapes are refused at load (D-665-2, `B-665-2`); the validator asks the same resolver, keeping the
+bare fallback only in the base-verdict walks of the note's §5.4 steps 1b and 2b (D-666-1, D-666-2,
+`B-666-1`). The note's §A census re-derives that shipped dictionaries load unchanged.)*
+
+⚠️ **Superseded by W2 (`.specify/665-736-group-context.md`), each frozen and not edited:**
+- 072's load guard as specified: contract `load-guard.md`, data-model "Guard walk", research's guard
+  decision, spec FR-005(b) and checklist `correctness-and-abi.md` CHK007, which check one first-seen
+  parent per `no_tag` in `finalize()` and record FR-005b as unguarded. Since D-686-1 the check runs at
+  the message expansions and the section walk against every enclosing group of every occurrence, and
+  the `finalize()` block is deleted (R-W2-4); FR-005a stays (`L-063-4`).
+- 100's records that the validator keeps the bare fallback (research D2's validator lead, plan and tasks
+  lines): since D-666-1 the validator asks `wire_group_resolve`, keeping the bare definition only in the
+  base-verdict walks (`B-666-1`).
+- Re-derive the population with
+  `git grep -n -E 'FR-005b|first-seen|GroupMembership|D7 ?\(i\)|bare fallback' -- specs/072-nested-group-hardening specs/063-nested-group-parse-correctness specs/100-wire-group-read-integrity`;
+  063's and 100's D7 (i) hits are flagged on [`wire.md`](./wire.md).
 
 ## A defined-tag store on `table_view` (101) — what was decided, and what was rejected
 

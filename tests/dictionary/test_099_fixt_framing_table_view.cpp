@@ -188,8 +188,31 @@ std::vector<std::string> group_ctx_lines(Store const& store) {
     return lines;
 }
 
+// A record store's entries (100's `occurrence_records_` / `section_records_`), keyed as
+// `group_ctx_lines` keys them; a section record's key has an empty msg_type. Each record is
+// rendered as its delimiter and its members in stored order only: a field `group_record` gains
+// later goes to a dump of its own, so this one's literal does not move with it
+// (.specify/665-736-group-context.md §2.6 item 9).
+template <class Store>
+std::vector<std::string> record_lines(Store const& store) {
+    std::vector<std::string> lines;
+    lines.reserve(store.size());
+    for (auto const& [key, record] : store) {
+        std::string s = key.msg_type + "/depth=" + std::to_string(key.depth) + "/path=";
+        for (std::size_t i = 0; i < key.depth; ++i) {
+            s += std::to_string(key.parent_path[i]);
+            s += '.';
+        }
+        s += "/no=" + std::to_string(key.no_tag) +
+             " delimiter=" + std::to_string(record.delimiter) +
+             " members=" + join_in_order(record.members);
+        lines.push_back(std::move(s));
+    }
+    return lines;
+}
+
 // The canonical dump of a table: every store `table_view_test_access` reads, one call each. Add a
-// store here when that header gains one.
+// store here when that header gains one, unless it is W2's (`canonical_dump_w2` below).
 std::string canonical_dump(dd::table_view const& tv) {
     std::string out;
     emit(out, "valid", msg_set_lines(access::valid(tv)));
@@ -214,12 +237,57 @@ std::string canonical_dump(dd::table_view const& tv) {
     emit(out, "data_pair_length_tag", tag_value_lines(access::data_pair_length_tag(tv)));
     emit(out, "has_nonstandard_pair", {access::has_nonstandard_pair(tv) ? "1" : "0"});
     emit(out, "header_bits", word_lines(access::header_bits(tv)));
+    {
+        std::vector<std::string> tags;
+        for (const auto t : access::defined_tags(tv)) {
+            tags.push_back(std::to_string(t));
+        }
+        emit(out, "defined_tags", std::move(tags));
+    }
+    emit(out, "ctx_key_bits", word_lines(access::ctx_key_bits(tv)));
+    emit(out, "occurrence_records", record_lines(access::occurrence_records(tv)));
+    emit(out, "section_records", record_lines(access::section_records(tv)));
+    return out;
+}
+
+// W2 (.specify/665-736-group-context.md §2.6 item 9.3): what W2 adds to the stores, which
+// canonical_dump leaves out so its literal stays the pre-W2 projection: each record's required
+// set (stored order), the "has a record key" bits and the root-scalar store.
+template <class Store>
+std::vector<std::string> record_required_lines(Store const& store) {
+    std::vector<std::string> lines;
+    lines.reserve(store.size());
+    for (auto const& [key, record] : store) {
+        std::string s = key.msg_type + "/depth=" + std::to_string(key.depth) + "/path=";
+        for (std::size_t i = 0; i < key.depth; ++i) {
+            s += std::to_string(key.parent_path[i]);
+            s += '.';
+        }
+        s += "/no=" + std::to_string(key.no_tag) + " required=" + join_in_order(record.required);
+        lines.push_back(std::move(s));
+    }
+    return lines;
+}
+
+std::string canonical_dump_w2(dd::table_view const& tv) {
+    std::string out;
+    emit(out, "occurrence_required", record_required_lines(access::occurrence_records(tv)));
+    emit(out, "section_required", record_required_lines(access::section_records(tv)));
+    emit(out, "record_key_bits", word_lines(access::record_key_bits(tv)));
+    {
+        std::vector<std::string> lines;
+        for (auto const& key : access::root_scalars(tv)) {
+            lines.push_back(key.msg_type + ":" + std::to_string(key.no_tag));
+        }
+        emit(out, "root_scalars", std::move(lines));
+    }
     return out;
 }
 
 struct VendoredHash {
     const char* file;
     std::uint64_t literal;
+    std::uint64_t literal_w2;  // canonical_dump_w2's (§2.6 item 9.3)
 };
 
 // One row per file of dictionaries/, every file a loader reads. A literal is its file's
@@ -227,16 +295,18 @@ struct VendoredHash {
 // that file (dictionaries/README.md's exceptions); re-derive what an edit moved by diffing the
 // dumps that FIXPP_099_PRINT_DUMP writes for the file before and after it.
 const VendoredHash kVendored[] = {
-    {.file = "FIX40.xml", .literal = 0xe84640c9433acba2ULL},
-    {.file = "FIX41.xml", .literal = 0x7c58f6abfe64a108ULL},
-    {.file = "FIX42.xml", .literal = 0xe5739dda716d8732ULL},
-    {.file = "FIX43.xml", .literal = 0x6e4beab588e9e5d1ULL},
-    {.file = "FIX44.xml", .literal = 0x645442c49557393aULL},
-    {.file = "FIX50.xml", .literal = 0xe6be16b585a12850ULL},
-    {.file = "FIX50SP1.xml", .literal = 0x33af764d534a765dULL},
-    {.file = "FIX50SP2.xml", .literal = 0x85e0014214253c0bULL},
-    {.file = "FIXT11.xml", .literal = 0x6fdac2e6ba36a1f8ULL},
-    {.file = "orchestra/OrchestraFIXLatest.xml", .literal = 0xd55ac82e9e1883baULL},
+    {.file = "FIX40.xml", .literal = 0x8469e46ba1f7f2d1ULL, .literal_w2 = 0x7026ebdd169e1bdbULL},
+    {.file = "FIX41.xml", .literal = 0xcb00e466de3877afULL, .literal_w2 = 0xe7cbe4d09be66d59ULL},
+    {.file = "FIX42.xml", .literal = 0xcbf154f05f4e76eaULL, .literal_w2 = 0x4c2271f44b347c56ULL},
+    {.file = "FIX43.xml", .literal = 0x72ab7f01e6d13908ULL, .literal_w2 = 0x8a4ef26366d009b8ULL},
+    {.file = "FIX44.xml", .literal = 0x585ab61ee004589eULL, .literal_w2 = 0xa892d18fa5180c1dULL},
+    {.file = "FIX50.xml", .literal = 0xdd2fbc226a2dada4ULL, .literal_w2 = 0x1b596d9ccbf6b2b1ULL},
+    {.file = "FIX50SP1.xml", .literal = 0xa2de91ba671ed5e9ULL, .literal_w2 = 0x3ccc1d9a69560ec4ULL},
+    {.file = "FIX50SP2.xml", .literal = 0xbc40d962f3b01251ULL, .literal_w2 = 0x1dd5fc702d457ca3ULL},
+    {.file = "FIXT11.xml", .literal = 0x762337cd74ba4e21ULL, .literal_w2 = 0xc195f256ca878904ULL},
+    {.file = "orchestra/OrchestraFIXLatest.xml",
+     .literal = 0x436cfc12ef6b42d8ULL,
+     .literal_w2 = 0x996dc618c21f4e43ULL},
 };
 
 class W17NoArgument : public testing::TestWithParam<VendoredHash> {};
@@ -254,6 +324,60 @@ TEST_P(W17NoArgument, CanonicalDumpHash) {
         std::ofstream{p, std::ios::binary} << dump;
     }
     EXPECT_EQ(hex64(fnv1a64(dump)), hex64(c.literal)) << c.file;
+}
+
+// W2 (.specify/665-736-group-context.md §2.6 item 9.3): canonical_dump_w2's hash. Re-derive a
+// literal with FIXPP_099_PRINT_DUMP=<dir> (each file's W2 dump lands there as <file>.w2).
+TEST_P(W17NoArgument, CanonicalDumpW2Hash) {
+    const VendoredHash& c = GetParam();
+    std::pmr::monotonic_buffer_resource mr;
+    const dd::Dictionary d = dd::load_any(std::filesystem::path{FIXPP_DICT_DATA_DIR} / c.file, &mr);
+    const dd::table_view tv = d.as_table_view();
+    const std::string dump = canonical_dump_w2(tv);
+    ASSERT_GT(dump.size(), 100U) << "the dump read nothing, so its hash would say nothing";
+    if (const char* dir = std::getenv("FIXPP_099_PRINT_DUMP")) {
+        const std::filesystem::path p = std::filesystem::path{dir} /
+                                        (std::filesystem::path{c.file}.filename().string() + ".w2");
+        std::ofstream{p, std::ios::binary} << dump;
+    }
+    EXPECT_EQ(hex64(fnv1a64(dump)), hex64(c.literal_w2)) << c.file;
+}
+
+// W2 (.specify/665-736-group-context.md §2.6 item 9.4; R-W2-6): at every message key, the
+// per-occurrence record and the group_ctx_ entry hold the same delimiter and equal member and
+// required SETS. Sets, because the two stores keep different member orders (§2.5). A key held by
+// one store only fails.
+TEST_P(W17NoArgument, OccurrenceAndContextRecordsAgreeAsSets) {
+    const VendoredHash& c = GetParam();
+    std::pmr::monotonic_buffer_resource mr;
+    const dd::Dictionary d = dd::load_any(std::filesystem::path{FIXPP_DICT_DATA_DIR} / c.file, &mr);
+    const dd::table_view tv = d.as_table_view();
+    const auto& ctx = access::group_ctx(tv);
+    const auto& occ = access::occurrence_records(tv);
+    const auto as_set = [](std::vector<std::uint16_t> const& v) {
+        return std::set<std::uint16_t>{v.begin(), v.end()};
+    };
+    std::size_t keys = 0;
+    for (const auto& [key, entry] : ctx) {
+        ++keys;
+        const auto it = occ.find(key);
+        if (it == occ.end()) {
+            ADD_FAILURE() << c.file << ": group_ctx_ key " << key.msg_type << "/" << key.no_tag
+                          << " has no per-occurrence record";
+            continue;
+        }
+        EXPECT_EQ(entry.group_first, it->second.delimiter)
+            << c.file << ": " << key.msg_type << "/" << key.no_tag << " delimiter";
+        EXPECT_EQ(as_set(entry.members), as_set(it->second.members))
+            << c.file << ": " << key.msg_type << "/" << key.no_tag << " members";
+        EXPECT_EQ(as_set(entry.required_members), as_set(it->second.required))
+            << c.file << ": " << key.msg_type << "/" << key.no_tag << " required members";
+    }
+    for (const auto& [key, record] : occ) {
+        EXPECT_TRUE(ctx.contains(key)) << c.file << ": per-occurrence record " << key.msg_type
+                                       << "/" << key.no_tag << " has no group_ctx_ key";
+    }
+    EXPECT_GT(keys, 0U) << c.file << ": no message key was compared";
 }
 
 INSTANTIATE_TEST_SUITE_P(W17, W17NoArgument, testing::ValuesIn(kVendored),
@@ -320,6 +444,41 @@ const std::set<std::string>& kBareGroupStores() {
     static const std::set<std::string> value{"group_first", "group_members", "group_bits"};
     return value;
 }
+// Compared as sets by the two W17Overload cells below, not line by line: the framed and paired
+// forms define tags the narrower form does not.
+constexpr std::string_view kDefinedTagsStore = "defined_tags";
+
+std::set<unsigned> defined_tag_set(dd::table_view const& tv) {
+    const auto& tags = access::defined_tags(tv);
+    return {tags.begin(), tags.end()};
+}
+
+std::set<unsigned> set_minus(std::set<unsigned> const& a, std::set<unsigned> const& b) {
+    std::set<unsigned> out;
+    std::ranges::set_difference(a, b, std::inserter(out, out.end()));
+    return out;
+}
+
+// The tags `as_table_view(fixt_framing)` defines and `as_table_view()` does not, per vendored
+// file. Spelled out here rather than read from the framing table the builder walks, so a change to
+// that table moves only one side of the comparison.
+const std::map<std::string, std::set<unsigned>>& kFramingOnlyDefinedTags() {
+    static const std::map<std::string, std::set<unsigned>> value{
+        {"FIX40.xml",
+         {142, 143, 144, 145, 212, 213, 347, 369, 627, 628, 629, 630, 1128, 1129, 1156}},
+        {"FIX41.xml", {212, 213, 347, 369, 627, 628, 629, 630, 1128, 1129, 1156}},
+        {"FIX42.xml", {627, 628, 629, 630, 1128, 1129, 1156}},
+        {"FIX43.xml", {1128, 1129, 1156}},
+        {"FIX44.xml", {1128, 1129, 1156}},
+        {"FIX50.xml", {}},
+        {"FIX50SP1.xml", {}},
+        {"FIX50SP2.xml", {}},
+        {"FIXT11.xml", {}},
+        {"orchestra/OrchestraFIXLatest.xml", {}},
+    };
+    return value;
+}
+
 const std::set<std::string>& kPairStores() {
     static const std::set<std::string> value{"length_pair_data_tag", "data_pair_length_tag",
                                              "has_nonstandard_pair"};
@@ -357,8 +516,19 @@ TEST_P(W17Overload, EveryStoreEqualButTheNamedExceptions) {
         if (!own_header_declares && kBareGroupStores().contains(store)) {
             continue;  // the next cell reads these, entry by entry
         }
+        if (store == kDefinedTagsStore) {
+            continue;  // compared as sets below
+        }
         EXPECT_EQ(framed_stores.at(store), text) << GetParam().file << ": store " << store;
     }
+
+    const auto plain_tags = defined_tag_set(plain);
+    const auto framed_tags = defined_tag_set(framed);
+    EXPECT_EQ(set_minus(plain_tags, framed_tags), std::set<unsigned>{})
+        << GetParam().file << ": the framed form drops a tag the plain form defines";
+    const auto expected = kFramingOnlyDefinedTags().find(GetParam().file);
+    ASSERT_NE(expected, kFramingOnlyDefinedTags().end()) << GetParam().file << ": no expected set";
+    EXPECT_EQ(set_minus(framed_tags, plain_tags), expected->second) << GetParam().file;
 }
 
 TEST_P(W17Overload, NoHopsMetadata_ExactlyOnFilesWhoseHeaderDoesNotDeclareIt) {
@@ -445,10 +615,15 @@ TEST_P(W17Overload, ExtraPairsFormDiffersInThePairStoresOnly) {
     const auto paired_stores = by_store(canonical_dump(paired));
     ASSERT_EQ(framed_stores.size(), paired_stores.size());
     for (const auto& [store, text] : framed_stores) {
-        if (!kPairStores().contains(store)) {
+        if (!kPairStores().contains(store) && store != kDefinedTagsStore) {
             EXPECT_EQ(paired_stores.at(store), text) << GetParam().file << ": store " << store;
         }
     }
+    const auto framed_tags = defined_tag_set(framed);
+    const auto paired_tags = defined_tag_set(paired);
+    EXPECT_EQ(set_minus(framed_tags, paired_tags), std::set<unsigned>{}) << GetParam().file;
+    EXPECT_EQ(set_minus(paired_tags, framed_tags), (std::set<unsigned>{5030, 5031}))
+        << GetParam().file;
 
     EXPECT_FALSE(framed.has_nonstandard_pair());
     EXPECT_TRUE(paired.has_nonstandard_pair());
@@ -481,6 +656,41 @@ TEST_P(W17Overload, EveryFormIsOneWalk) {
     EXPECT_EQ(dt::as_table_view_call_count(), 3U);
     (void)dd::header_length_pairs(d);
     EXPECT_EQ(dt::as_table_view_call_count(), 3U);
+}
+
+// W2 (R-W2-43 (g), R-W2-44 (3)): the root-scalar entries whose tag the table's own resolver
+// registers as a group at that message's root, the entries the validator never reads: it asks the
+// store only after a "not registered" answer. The resolver decides, not the capture records
+// `build_table_view` filters on.
+std::vector<std::string> root_scalars_registered_as_groups(const dd::table_view& tv) {
+    std::vector<std::string> out;
+    for (const auto& key : access::root_scalars(tv)) {
+        if (tv.wire_group_resolve(key.msg_type, {}, key.no_tag).registered) {
+            out.push_back(key.msg_type + ":" + std::to_string(key.no_tag));
+        }
+    }
+    return out;
+}
+
+TEST_P(W17Overload, NoRootScalarIsARegisteredRootGroup) {
+    const dd::Dictionary& d = vendored(GetParam().file);
+    const std::array<fixpp::core::detail::length_data_pair, 1> extra{
+        {{.length_tag = 5030, .data_tag = 5031}}};
+    EXPECT_EQ(root_scalars_registered_as_groups(d.as_table_view()).size(), 0U)
+        << GetParam().file << ": as_table_view()";
+    EXPECT_EQ(root_scalars_registered_as_groups(d.as_table_view(dd::fixt_framing)).size(), 0U)
+        << GetParam().file << ": as_table_view(fixt_framing)";
+    EXPECT_EQ(root_scalars_registered_as_groups(d.as_table_view(dd::fixt_framing, extra)).size(),
+              0U)
+        << GetParam().file << ": as_table_view(fixt_framing, extra)";
+}
+
+// The census above, on a table that holds one such entry and one that it must not report.
+TEST(W17Overload, RootScalarCensusReportsARegisteredRootGroup) {
+    dd::table_view_builder b;
+    b.set_group_first_ctx("M", {}, 600, 610).add_root_scalar("M", 600).add_root_scalar("N", 600);
+    const dd::table_view tv = std::move(b).build();
+    EXPECT_EQ(root_scalars_registered_as_groups(tv), (std::vector<std::string>{"M:600"}));
 }
 
 // No vendored file declares a pair outside the standard table, so none pays for a route's table.

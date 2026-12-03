@@ -29,6 +29,7 @@
 #include "support/expired_parser_parse.hpp"
 #include "support/frame_view_factory.hpp"
 #include "support/mock_dict_table.hpp"
+#include "support/wire_test_hooks.hpp"
 
 namespace {
 
@@ -115,6 +116,34 @@ TEST(WireOffsetTable, DoSCapOffsetTableFull) {
     ASSERT_FALSE(s.has_value());
     EXPECT_EQ(s.error(), error::wire_offset_table_full);
     EXPECT_EQ(t.size(), 0U) << "the table is left empty on a cap breach";
+}
+
+// W2 D-736-1 (`.specify/665-736-group-context.md` §1.4, §1.5 item 8): a table whose build failed
+// is a table with no entries, so it caches no no-slices row; its answer is computed as before, on
+// the first read and on the repeat.
+TEST(WireOffsetTable, FailedBuildAnswersGroupSlicesStatusWithoutCachingARow) {
+    std::string body;
+    for (int i = 0; i < 4097; ++i) {
+        body += "1=x\x01";
+    }
+    auto buf = make_raw_frame(body);
+    auto fv = fixpp::wire::test::make_frame_view(buf);
+    ASSERT_TRUE(fv.has_value());
+
+    std::pmr::monotonic_buffer_resource arena;
+    OffsetTable t{*fv, &arena};
+    ASSERT_FALSE(t.build_status().has_value());
+    ASSERT_EQ(t.build_status().error(), error::wire_offset_table_full);
+    ASSERT_EQ(t.size(), 0U);
+
+    for (int read = 0; read < 2; ++read) {
+        auto const r = t.group_slices_status(453);
+        EXPECT_TRUE(r.slices.empty()) << "read " << read;
+        EXPECT_EQ(r.status, fixpp::wire::group_read_status::ok) << "read " << read;
+        EXPECT_FALSE(r.is_group) << "read " << read;
+        EXPECT_EQ(fixpp::wire::offset_table_test_access::group_index_size(t), 0U)
+            << "read " << read << ": a row cached on a table with no entries";
+    }
 }
 
 TEST(WireOffsetTable, DoSCapTagOutOfRange) {
@@ -865,11 +894,11 @@ TEST(WireOffsetTable, FR001_NoFlatInstanceWalkInGroup) {
 // guard. The second half was elsewhere dismissed as "not load-bearing", which
 // is backwards: it is one of the two braces.
 //
-// The reason that holds is two LOADER-side facts, not one: (1) neither loader
-// ever STORES a record with delimiter 0 — both gate the flush on
-// `captured != 0` — so a 0 from the lookup can only mean *no record*; and
-// (2) both loaders' `finalize()` THROWS if a context that will be registered
-// has no Entity-2 record. (1) + (2) ⇒ the delimiter written is non-zero.
+// The reason that holds is two facts, not one: (1) no loader ever STORES a record
+// with delimiter 0 (`detail::close_group` captures an occurrence only on
+// `captured != 0`); and (2) since W2 D-665-1 `as_table_view()` registers a context
+// key only from a capture record, writing that record's delimiter. (The lookup and
+// the FR-023 brace the withdrawn carrier names are the pre-W2 shape.)
 //
 // The hand-built table_view surface can reach it, which is why this cell exists
 // at all. See B&L B-384-2, which carries every wrong version of this on purpose.

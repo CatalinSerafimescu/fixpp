@@ -295,7 +295,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_get_msg_type(const fixpp_msg_t* msg,
  *       row, a nested sub-table, the cursor shell), or a group wire limit was
  *       hit (top level: the per-instance entry cap, the nesting depth; nested:
  *       the sub-table's wire_offset_table_full, its entry cap or its index probe
- *       budget). A nested group whose sub-table could not be built is included,
+ *       budget, where a nested sub-table is built under the root message's
+ *       Config, its caps included; fixpp#667, W2 D-667-1). A nested group whose
+ *       sub-table could not be built is included,
  *       a zero-count one too: FIXPP_ERR_WIRE_LIMIT_EXCEEDED, NULL / 0. A read
  *       that failed answers row 2 on the first and on every repeat read. A
  *       completed read answers row 2 on a repeat only when that call's cursor
@@ -317,9 +319,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_get_msg_type(const fixpp_msg_t* msg,
  * absent tag nor a present scalar answers FIXPP_ERR_WIRE_LIMIT_EXCEEDED; rows 1
  * and 3 need no memory, so an exhausted arena does not change them. A nested
  * group stopped by the per-instance entry cap or the nesting depth
- * (wire_group_too_large) maps to row 2 too, and is defensive: a nested sub-table
- * is built with the default entry cap, which equals the per-instance cap, so an
- * instance that large fails the sub-table's build first; and a parent read that
+ * (wire_group_too_large) maps to row 2 too; a nested sub-table is built under
+ * the root message's Config, its per-instance cap included. A parent read that
  * completed bounds the nested depth when the nested read uses the bundle the
  * parent was read with, as both getters do. Row 4 has no cursor, so there is
  * nothing to read with fixpp_group_get_*; a cursor is never released in any
@@ -382,6 +383,27 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_get_msg_type(const fixpp_msg_t* msg,
  * a group", FIXPP_ERR_TAG_NOT_FOUND for "absent", and
  * FIXPP_ERR_WIRE_LIMIT_EXCEEDED for "could not complete", which includes a
  * cursor shell that does not fit (in 1.14 an escaping exception).
+ * BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#667, #665). Changes from 1.19:
+ *   - nested, rows 2 and 5: a nested sub-table is built under the root message's
+ *     Config, its caps included. A nested read that the default Config admitted
+ *     and the root's caps do not now answers row 2, FIXPP_ERR_WIRE_LIMIT_EXCEEDED,
+ *     where it answered FIXPP_ERR_OK; one that exceeded the default caps within
+ *     the root's now answers row 5 with its instances, where it answered row 2;
+ *   - both, rows 1, 3 and 5, where the shared-tag condition (custom
+ *     dictionaries only) holds: one message declares a tag, a count tag or any
+ *     other, at more than one place: at its root (header, body or trailer) and
+ *     in a group, in two groups, or in two occurrences of one group. The table
+ *     before 1.20 gave that tag to one of the places, so a group's context
+ *     entry could be missing, lack members the message declares at another
+ *     place too, or hold another occurrence's members.
+ *     Row 5: a group is split at the definition of the occurrence it is read
+ *     at, where an instance ended at a member the entry lacked (at a nested
+ *     group's count tag, the nested getter answered row 1,
+ *     FIXPP_ERR_TAG_NOT_FOUND), or kept another occurrence's member. Row 3: a
+ *     count tag with no context entry in any message read as a group wherever
+ *     it was met; at a place that does not declare it as a group it is
+ *     FIXPP_ERR_TYPE_MISMATCH, where it was FIXPP_ERR_OK.
+ * Migration from 1.19: no code change.
  */
 
 /** Obtain the group cursor and instance count for group_tag (the NoXxx count field).
@@ -455,9 +477,11 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_group_get_field_decimal(const fixpp_group_t
  *                                    sub-table, a cache row, the instance slices
  *                                    or the cursor shell, or the sub-table's
  *                                    build exceeded its entry cap or its index
- *                                    probe budget (wire_offset_table_full). A
- *                                    nested wire_group_too_large maps here too
- *                                    and is defensive (the CA-010 block).
+ *                                    probe budget (wire_offset_table_full); the
+ *                                    sub-table is built under the root
+ *                                    message's Config (fixpp#667). A nested
+ *                                    wire_group_too_large maps here too (the
+ *                                    CA-010 block).
  *    FIXPP_ERR_TYPE_MISMATCH       — nested_tag is present in instance i and not
  *                                    a group there, or instance i's sub-table
  *                                    build failed for malformed data
@@ -705,6 +729,14 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_msg_remove_tag(fixpp_msg_t* msg, uint16_t t
  *  group, which returned FIXPP_ERR_OK when its instance-count digits completed
  *  the pair, now returns FIXPP_ERR_WIRE_CONFORMANCE.
  *
+ *  BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#665), where the shared-tag
+ *  condition (custom dictionaries only) of the CA-010 block's changes from 1.19
+ *  holds: a group with an instance, built at an occurrence whose context entry
+ *  was missing, returned FIXPP_ERR_TYPE_MISMATCH. It now passes the
+ *  group-grammar check at that group when every instance opens with the
+ *  occurrence's delimiter. A group with an instance, built where the message
+ *  does not declare it, is still refused.
+ *
  *  Return codes:
  *    FIXPP_ERR_OK              -- success
  *    FIXPP_ERR_NULL_HANDLE     -- msg or payload_out or len_out is NULL
@@ -780,6 +812,11 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_entry_set_string(fixpp_entry_t* entry, uint
  *  Data half); that refusal no longer fires, and the call reaches the later
  *  refusals of fixpp_msg_set_data's contract, e.g. FIXPP_ERR_WIRE_CONFORMANCE
  *  for len == 0.
+ *  BREAKING (C-ABI 1.20, [const §X.7]; W2, fixpp#665), where the shared-tag
+ *  condition (custom dictionaries only) of the CA-010 block's changes from 1.19
+ *  holds: on the Data field that is the delimiter at an occurrence whose
+ *  context entry was missing, this call returns FIXPP_ERR_TYPE_MISMATCH, where
+ *  it returned FIXPP_ERR_OK and fixpp_msg_commit refused the group.
  *  FIXPP_ERR_INVALID_HANDLE, assessed-unreachable defence-in-depth
  *  ([const §IX.1], not BREAKING — msg-index-bounds.md), if the entry's
  *  resolved group or its resolved instance index is out of range.

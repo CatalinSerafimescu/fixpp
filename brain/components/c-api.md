@@ -19,6 +19,7 @@ refs:
   - .specify/447-458-452-capi-refusals.md
   - .specify/536-537-538-recovery-liveness.md
   - .specify/495-493-486-dict-reify-copy.md
+  - .specify/665-736-group-context.md
   - specs/090-capi-refusals/contracts/msg-clone.md
   - specs/090-capi-refusals/data-model.md
   - specs/090-capi-refusals/quickstart.md
@@ -464,6 +465,37 @@ What follows is the half the headers do not state.
   an ending comes, not which application messages are delivered or originated; no C callback carries `onLogout`.
 
 Re-derive: `grep -n '1\.19' include/fix/c_api/*.h`.
+
+## C-ABI 1.20: behaviour only (W2, fixpp#665, #666, #667, #686)
+
+One MINOR bump, declared BREAKING (`[const §X.7]`), with no symbol, constant, type or error code added. The
+user-facing rows are B&L `B-665-1`, `B-665-2`, `B-666-1`, `B-667-1` and `B-686-1`; the design is
+`.specify/665-736-group-context.md` §8. The minor is the next one after `origin/main`'s: 108 was planned to merge
+first at 1.20 and W2 at 1.21, and whichever merges second takes the next number (R-W2-5, R-W2-33), so re-read
+`version.h` after every `git merge origin/main`. What follows is the half the headers do not state.
+
+- **Why BREAKING with no surface change.** The two dictionary loads refuse custom dictionaries they loaded (a
+  definition clash at one key; a nested delimiter equal to any enclosing group's), a validating session Rejects a
+  count tag at a root that does not declare it where it walked it as a group, and the nested group getter can answer
+  `FIXPP_ERR_WIRE_LIMIT_EXCEEDED` where it answered `FIXPP_ERR_OK` under the root's caps.
+- **The writers move too, with no line of `src/capi` logic changed** (Gate B round 1, O-1; R-W2-57). `fixpp_msg_commit`'s
+  grammar check and `fixpp_entry_set_data` ask `table_view::group_first_field_exact`, and D-665-1 gives its store a key per
+  occurrence. Where `B-665-1`'s shared-tag condition holds (custom dictionaries only), a group at an occurrence whose
+  entry was missing commits where it was refused, and its Data delimiter is refused at the setter where it was accepted.
+  The lesson, in two halves: declare a store change for every reader of the store (note §0 recipe 9), not for the layer
+  the issue named; and state the condition from the keys whose content moved (recipe 10), not from the issue's shapes
+  (Gate B round 2, O-6; R-W2-59: a member two groups share moves an entry with every count tag declared once).
+- **Each declaration carries its own mark** (analyze D1): `dict.h`'s two loads, `session.h`'s validation clause,
+  `message.h`'s CA-010 block, `fixpp_msg_commit` and `fixpp_entry_set_data`, not only `version.h`.
+- **What is not in the C-ABI entry:** the FIXT envelope route keeps every verdict step 2b covers (R-W2-16), and the
+  six-argument `nested_group_slices` (D-668-1) and the shared empty view (D-736-1) are C++ surfaces; the C getters
+  reach the nested cache through the four-argument overload with the cursor's own context.
+- **Gate files.** `tools/capi_freeze.sha256` is refreshed for the headers that moved (`dict.h`, `message.h`,
+  `session.h`, `version.h`; R-W2-51); the occupancy and error-code history files are unchanged because no code is
+  minted. Any later edit to one of those headers refreshes its line again. `tools/check_capi_freeze.sh` runs in
+  `tier1.yml`'s `python-wheel-build` job, not in `check-layers`, so run it by hand on every C header edit.
+
+Re-derive: `grep -n '1\.20' include/fix/c_api/*.h`.
 
 ## ⚠️ What the ABI gate actually checks — and what it does not
 

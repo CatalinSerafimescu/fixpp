@@ -679,8 +679,8 @@ TEST(OrchestraFailClosed, MalformedStructuralIdThrows) {
 
 // (q) T017 — nested-group delimiter collision: a nested group whose delimiter
 // (first member field) equals its enclosing group's delimiter fails loud with
-// group_delimiter_collision_error (the 072 load-time check, applied to the
-// Orchestra reader). group A (numInGroup 100) and nested group B (numInGroup
+// group_delimiter_collision_error (the load-time delimiter collision check,
+// applied to the Orchestra reader). group A (numInGroup 100) and nested group B (numInGroup
 // 300) BOTH have field 200 as their first member → B.delimiter == A.delimiter.
 TEST(OrchestraFailClosed, NestedDelimiterCollisionThrows) {
     constexpr std::string_view kXml = R"xml(

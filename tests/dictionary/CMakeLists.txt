@@ -54,6 +54,7 @@ add_executable(dictionary_pure_tests
   test_102_name_offset.cpp         # 102 T010: the name-offset oracle (name pool, src/dictionary)
   test_102_component_identity.cpp  # 102 T011: XML component identity, overlay crossing
   test_102_run_readers.cpp         # 102 T018: run readers, hand-built handle (src/dictionary)
+  test_w2_dedup_first_seen.cpp     # W2 D-685-1: the first-seen survivor (design note §3.5)
 )
 target_link_libraries(dictionary_pure_tests PRIVATE
   fixpp_dictionary
@@ -103,6 +104,9 @@ set_property(TEST dictionary_pure_tests APPEND PROPERTY LABELS 100)
 # 102-dict-width-multichar-type: label 102 (tasks.md T004). APPEND, after the last LABELS
 # setter for this entry, so the existing labels survive.
 set_property(TEST dictionary_pure_tests APPEND PROPERTY LABELS 102)
+# W2 (B96): label w2 (design note §2.6 header). APPEND, after the last LABELS setter for this
+# entry, so the existing labels survive.
+set_property(TEST dictionary_pure_tests APPEND PROPERTY LABELS w2)
 
 # ── 098-dialect-overlay: the overlay witnesses W-0..W-4 and W-9's status-mapping rows ──
 # Pure, single-threaded cells like the bucket above, so grouped (const §VII.8); buckets of
@@ -642,6 +646,42 @@ if(TARGET fixpp_codegen_generate)
   set_tests_properties(dictionary_reify_shared_empty_view_concurrency_test PROPERTIES
     LABELS "dictionary;tsan")
 
+  # W2 D-736-1 (`.specify/665-736-group-context.md` §1.5): threads, a TSan target. Defined
+  # outside FIXPP_REIFY_STANDALONE, whose foreach would add a whole-binary entry: the cells share
+  # one process-wide view, so each runs in its own process, as its own entry. A filter that
+  # matches nothing runs zero tests and exits 0, so each entry must print the one-test PASSED
+  # line; a pass expression makes ctest ignore the exit code, so the fail expression catches a
+  # failed assertion or a sanitizer report.
+  add_executable(dictionary_reify_empty_view_group_concurrency_test
+    reify_empty_view_group_concurrency_test.cpp)
+  add_dependencies(dictionary_reify_empty_view_group_concurrency_test fixpp_codegen_generate)
+  target_link_libraries(dictionary_reify_empty_view_group_concurrency_test PRIVATE
+    fixpp_dictionary
+    GTest::gtest
+    GTest::gtest_main
+  )
+  target_include_directories(dictionary_reify_empty_view_group_concurrency_test PRIVATE
+    "${_REIFY_CODEGEN_INC}"
+    "${CMAKE_SOURCE_DIR}/tests")
+  target_compile_definitions(dictionary_reify_empty_view_group_concurrency_test PRIVATE
+    "FIXPP_DICT_DATA_DIR=\"${FIXPP_DICT_DATA_DIR}\"")
+  foreach(_cell IN ITEMS
+      GroupReadOnTwoNullHandles
+      GroupSlicesStatusOnDisjointTags
+      SetGroupContextThroughOffsets
+      NestedGroupSlicesThroughOffsets
+      StoredContextNotSeenThroughTheOtherHandle
+      GroupSlicesStatusCachesNoRow
+      NestedGroupSlicesCachesNoRow)
+    add_test(NAME dictionary_reify_empty_view_group_concurrency_test_${_cell}
+      COMMAND dictionary_reify_empty_view_group_concurrency_test
+        --gtest_filter=ReifyEmptyViewGroupConcurrency.${_cell})
+    set_tests_properties(dictionary_reify_empty_view_group_concurrency_test_${_cell} PROPERTIES
+      LABELS "dictionary;tsan;736;w2"
+      PASS_REGULAR_EXPRESSION "\\[  PASSED  \\] 1 test\\."
+      FAIL_REGULAR_EXPRESSION "FAILED|ThreadSanitizer|AddressSanitizer|runtime error:")
+  endforeach()
+
   # 066-dict-backed-inbound-parse T008: label override so `ctest -L 066`
   # (and the T021/T022 coverage-index / completeness audit) picks these up.
   set_tests_properties(dictionary_reify_membership_identity_test PROPERTIES
@@ -660,3 +700,26 @@ endif()
 set_property(TEST dictionary_overlay_tests APPEND PROPERTY LABELS 103)
 set_property(TEST dictionary_overlay_w2_tests APPEND PROPERTY LABELS 103)
 set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS 103)
+
+# W2 (.specify/665-736-group-context.md §2.6, the `w2` label): label w2 on each entry of this file
+# whose sources W2 edits (re-derive as for 103 above). Select with `-L '^w2$'`. APPEND, at the end
+# of the file, so it follows every LABELS setter for these entries.
+set_property(TEST dictionary_099_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_100_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_100_record_store_oom_test APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_overlay_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_101_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_orchestra_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_098_header_census_test APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_group_context_lookup_alloc_gate_test APPEND PROPERTY LABELS w2)
+# Entries whose sources include a tests/ header W2 edits (reused_tag_census.hpp,
+# table_view_test_access.hpp), so a change there is selected by the label too.
+set_property(TEST dictionary_collision_guards_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_dict_enum_census_test APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_overlay_pugi_oom_test APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_overlay_w2_tests APPEND PROPERTY LABELS w2)
+set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS w2)
+# The twin exists only where fixpp_add_mallocnesia_test registers it.
+if(TEST dictionary_group_context_lookup_alloc_gate_test_mallocnesia)
+  set_property(TEST dictionary_group_context_lookup_alloc_gate_test_mallocnesia APPEND PROPERTY LABELS w2)
+endif()
