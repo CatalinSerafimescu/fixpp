@@ -522,8 +522,8 @@ public:
     // loader-built dictionary — not merely a caller-side context-construction
     // bug (Gate B r1 O2; the retracted reasoning previously here is recorded,
     // not deleted, in .specify/decisions/215-simplify-followups-verify.md).
-    // FR-023's completeness invariant guarantees a record for every context
-    // `as_table_view()` itself registers, but nothing upstream of THIS
+    // `as_table_view()` registers each context key from its own occurrence
+    // record (W2 D-665-1), so it answers at each, but nothing upstream of THIS
     // accessor confines a caller to those contexts: `fixpp_msg_group_begin`
     // and `fixpp_entry_group_begin` (src/capi/message_write.cpp) gate only on
     // the bare no_tag store, and the entry setters run no `check_dict` at
@@ -535,10 +535,10 @@ public:
     // reimplemented on top of this one: hand-built bare-API fixtures (the
     // 041-era `set_group_first(no_tag, first)` surface, e.g.
     // tests/dictionary/table_view_test.cpp) never populate `group_ctx_` at
-    // all, so for them EVERY context probe is a miss. `validator.hpp`'s
-    // group descent and `offset_table.cpp`'s extent walk are bound to those
-    // fixtures and must keep falling through. The commit-path caller
-    // (`src/capi/message_write.cpp`) is not: it is reachable only with the
+    // all, so for them EVERY context probe is a miss. The validator's
+    // base-verdict walks (W2 D-666-2) read the three-arg overloads; its other
+    // walk and the read ask the `wire_group_*` accessors. The commit-path caller
+    // (`src/capi/message_write.cpp`) asks neither: it is reachable only with the
     // session's own loader-built view, and 083 T052 already states it must
     // never resolve a delimiter from the bare global store — so it uses THIS
     // accessor and fails the commit closed on a miss.
