@@ -1824,7 +1824,7 @@ nothing.
   <that tree>` with the `--min-gates` value `.github/workflows/tier1.yml` passes (read it there, not from here). Zero is
   expected; a residual amends `L-497-1` (T146 is re-opened) and goes to the orchestrator. The refusal arms claim no
   zero (544 R-6, R-7).
-- [ ] T207 `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`, `tests/fuzz/fuzz_wire_validator.cpp` and their corpus
+- [X] T207 `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`, `tests/fuzz/fuzz_wire_validator.cpp` and their corpus
   directories (re-derive the harnesses that reach the scan: `git grep -l scan_frame_header -- tests/fuzz`): the scan
   harness asserts `first_empty_tag` names an empty field whenever it is set and that each presence bit is set exactly when
   the frame carries that tag before any fault; the validator harness asserts that a `wire_field_value_empty` result names
