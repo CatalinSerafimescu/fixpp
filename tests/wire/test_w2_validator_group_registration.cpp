@@ -586,6 +586,108 @@ TEST(W2ValidatorGroupRegistration, MembersWithADelimiter_WrongFirstTagRefused) {
               (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 448}));
 }
 
+// ── D-665-1's definitions in the validator (R-W2-59): one tag a message declares at more than one
+// place ──────────────────────────────────────────────────────────────────────────────────────────
+// Two instances of group `no`, each `first` then `last`.
+std::string two_of(int no, int first, int last) {
+    std::string const pair = std::to_string(first) + "=a\x01" + std::to_string(last) + "=b\x01";
+    return std::to_string(no) + "=2\x01" + pair + pair;
+}
+
+// U: NoN(600) {Y, Z} and NoM(601) {W, Z} share Z(613). R: NoRA(620) {RA, H} shares H(50) with the
+// header, NoRB(622) {RB, X} shares X(624) with the body's root, which declares X after the group.
+// S: NoA(606) and NoB(607) share nothing. Both groups of a pair are asserted, so the cell does not
+// depend on which place a per-tag store keeps.
+TEST(W2ValidatorGroupRegistration, SharedMember_EachGroupAtItsOwnDefinition) {
+    std::string const h = kXmlFramingHeader + div::xfield("H");
+    auto const d = load_xml(div::xml_dict(
+        {{50, "H", "STRING"},
+         {600, "NoN", "NUMINGROUP"},
+         {601, "NoM", "NUMINGROUP"},
+         {610, "Y", "STRING"},
+         {611, "W", "STRING"},
+         {613, "Z", "STRING"},
+         {606, "NoA", "NUMINGROUP"},
+         {615, "AX", "STRING"},
+         {616, "AZ", "STRING"},
+         {607, "NoB", "NUMINGROUP"},
+         {617, "BX", "STRING"},
+         {618, "BZ", "STRING"},
+         {620, "NoRA", "NUMINGROUP"},
+         {621, "RA", "STRING"},
+         {622, "NoRB", "NUMINGROUP"},
+         {623, "RB", "STRING"},
+         {624, "X", "STRING"}},
+        h, kXmlFramingTrailer,
+        div::xmsg("U", div::xgroup("NoN", div::xfield("Y") + div::xfield("Z")) +
+                           div::xgroup("NoM", div::xfield("W") + div::xfield("Z"))) +
+            div::xmsg("R", div::xgroup("NoRA", div::xfield("RA") + div::xfield("H")) +
+                               div::xgroup("NoRB", div::xfield("RB") + div::xfield("X")) +
+                               div::xfield("X")) +
+            div::xmsg("S", div::xgroup("NoA", div::xfield("AX") + div::xfield("AZ")) +
+                               div::xgroup("NoB", div::xfield("BX") + div::xfield("BZ")))));
+    auto const tv = d.as_table_view();
+    struct arm {
+        char const* msg_type;
+        std::uint16_t no;
+        int first;
+        int last;
+    };
+    for (arm const& a : {arm{.msg_type = "U", .no = 600, .first = 610, .last = 613},
+                         arm{.msg_type = "U", .no = 601, .first = 611, .last = 613},
+                         arm{.msg_type = "R", .no = 620, .first = 621, .last = 50},
+                         arm{.msg_type = "R", .no = 622, .first = 623, .last = 624},
+                         arm{.msg_type = "S", .no = 606, .first = 615, .last = 616},
+                         arm{.msg_type = "S", .no = 607, .first = 617, .last = 618}}) {
+        auto const [verdict, read] =
+            run(tv, std::string{"35="} + a.msg_type + "\x01" + two_of(a.no, a.first, a.last), a.no);
+        EXPECT_EQ(verdict, kPass) << "35=" << a.msg_type << ", group " << a.no;
+        EXPECT_EQ(read.instances, 2U) << "35=" << a.msg_type << ", group " << a.no;
+    }
+}
+
+// M declares NoN(600) under two parents: {X, Y} in NoP1(605), {X, Z} in NoP2(608). An instance with
+// the other parent's member ends at it, so the count is not met; the read splits it the same way.
+TEST(W2ValidatorGroupRegistration, TwoOccurrences_TheOtherOccurrencesMemberEndsTheInstance) {
+    auto const d = load_xml(div::xml_dict(
+        {{600, "NoN", "NUMINGROUP"},
+         {605, "NoP1", "NUMINGROUP"},
+         {608, "NoP2", "NUMINGROUP"},
+         {610, "X", "STRING"},
+         {611, "Y", "STRING"},
+         {612, "Z", "STRING"},
+         {615, "P1", "STRING"},
+         {618, "P2", "STRING"}},
+        kXmlFramingHeader, kXmlFramingTrailer,
+        div::xmsg(
+            "M",
+            div::xgroup("NoP1", div::xfield("P1") +
+                                    div::xgroup("NoN", div::xfield("X") + div::xfield("Y"))) +
+                div::xgroup("NoP2", div::xfield("P2") +
+                                        div::xgroup("NoN", div::xfield("X") + div::xfield("Z"))))));
+    auto const tv = d.as_table_view();
+    struct arm {
+        std::uint16_t parent;
+        int parent_member;
+        int own;
+        int other;
+    };
+    for (arm const& a : {arm{.parent = 605, .parent_member = 615, .own = 611, .other = 612},
+                         arm{.parent = 608, .parent_member = 618, .own = 612, .other = 611}}) {
+        std::string const head = "35=M\x01" + std::to_string(a.parent) + "=1\x01" +
+                                 std::to_string(a.parent_member) + "=p\x01";
+        ReadAnswer nested;
+        EXPECT_EQ(run(tv, head + two_of(600, 610, a.own), a.parent, 600, &nested).first, kPass)
+            << "under " << a.parent << ", its own member";
+        EXPECT_EQ(nested.instances, 2U) << "under " << a.parent << ", its own member";
+        nested = {};
+        EXPECT_EQ(run(tv, head + two_of(600, 610, a.other), a.parent, 600, &nested).first,
+                  (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 610}))
+            << "under " << a.parent << ", the other parent's member";
+        EXPECT_EQ(nested.instances, 1U) << "under " << a.parent << ", the other parent's member";
+    }
+}
+
 // The loader twin: an Orchestra repository whose component 1024 holds group NoB(603) {610}, and
 // whose one message M references neither 1024 nor 1025 and declares 603 as a root scalar. The cell
 // asserts the shape on the loaded table first (Step 1 admits 603 at M's root; 603 has neither

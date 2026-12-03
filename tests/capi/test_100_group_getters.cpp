@@ -17,6 +17,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <fixpp/dict/table_view.hpp>
+#include <fixpp/dict/xml_loader.hpp>
 #include <fixpp/wire/framer.hpp>
 #include <fixpp/wire/parser.hpp>
 #include <fixpp/wire/validator.hpp>
@@ -26,6 +28,7 @@
 #include <vector>
 
 #include "group_getters_100_support.hpp"
+#include "support/divergent_dicts_100.hpp"
 #include "support/frame_view_factory.hpp"
 #include "support/group_read_100.hpp"
 #include "support/msvc_debug_arena_skip.hpp"
@@ -906,6 +909,183 @@ TEST(GroupGetters100, Row3_NestedSubBuildMalformed_TypeMismatch) {
                 "row 3 malformed-data arm, first");
     expect_code(get_nested(outer.g, 1, 700), FIXPP_ERR_TYPE_MISMATCH,
                 "row 3 malformed-data arm, repeat");
+}
+
+// ── W2 D-665-1, ruling R-W2-59: a member one message declares at more than one place ────────────
+// The four groups the cells below read hold two instances each. U: NoN(600) {Y, Z} and NoM(601)
+// {W, Z} at the root share Z(613); V nests the same two under NoP(605). R: NoRA(620) {RA, H} shares
+// H(50) with the header, NoRB(622) {RB, X} shares X(624) with the body's root, which declares X
+// after the group. S: NoA(606) {AX, AZ} and NoB(607) {BX, BZ} share nothing.
+struct pair_group {
+    std::uint16_t count_tag;
+    std::uint16_t first;
+    std::uint16_t last;
+};
+
+std::string two_whole_instances(pair_group const& g) {
+    std::string const f = std::to_string(g.first) + "=";
+    std::string const l = std::to_string(g.last) + "=";
+    return std::to_string(g.count_tag) + "=2\x01" + f + "a\x01" + l + "b\x01" + f + "c\x01" + l +
+           "d\x01";
+}
+
+// The read of one of those groups: two instances, the second one whole.
+void expect_two_whole(read_out const& r, pair_group const& g, std::string const& what) {
+    expect_cursor(r, 2U, what);
+    if (r.g == nullptr || r.count != 2U) {
+        return;
+    }
+    char const* v = nullptr;
+    std::size_t len = 0;
+    EXPECT_EQ(fixpp_group_get_field_string(r.g, 1, g.last, &v, &len), FIXPP_ERR_OK) << what;
+    EXPECT_EQ((v != nullptr ? std::string{v, len} : std::string{}), "d") << what;
+}
+
+fixpp::test100::loaded_dictionary load_custom(std::string const& xml) {
+    auto dict = fixpp::dict::XmlLoader{}.load_from_string(xml, std::pmr::get_default_resource());
+    auto tv = dict.as_table_view();
+    return {std::move(dict), std::move(tv)};
+}
+
+fixpp::test100::loaded_dictionary shared_member_dictionary() {
+    using namespace fixpp::test100::div;
+    std::string const n = xgroup("NoN", xfield("Y") + xfield("Z"));
+    std::string const m = xgroup("NoM", xfield("W") + xfield("Z"));
+    return load_custom(
+        xml_dict({{50, "H", "STRING"},
+                  {600, "NoN", "NUMINGROUP"},
+                  {601, "NoM", "NUMINGROUP"},
+                  {610, "Y", "STRING"},
+                  {611, "W", "STRING"},
+                  {613, "Z", "STRING"},
+                  {605, "NoP", "NUMINGROUP"},
+                  {614, "P1", "STRING"},
+                  {606, "NoA", "NUMINGROUP"},
+                  {615, "AX", "STRING"},
+                  {616, "AZ", "STRING"},
+                  {607, "NoB", "NUMINGROUP"},
+                  {617, "BX", "STRING"},
+                  {618, "BZ", "STRING"},
+                  {620, "NoRA", "NUMINGROUP"},
+                  {621, "RA", "STRING"},
+                  {622, "NoRB", "NUMINGROUP"},
+                  {623, "RB", "STRING"},
+                  {624, "X", "STRING"}},
+                 xfield("H"), "",
+                 xmsg("U", n + m) + xmsg("V", xgroup("NoP", xfield("P1") + n + m)) +
+                     xmsg("R", xgroup("NoRA", xfield("RA") + xfield("H")) +
+                                   xgroup("NoRB", xfield("RB") + xfield("X")) + xfield("X")) +
+                     xmsg("S", xgroup("NoA", xfield("AX") + xfield("AZ")) +
+                                   xgroup("NoB", xfield("BX") + xfield("BZ")))));
+}
+
+constexpr pair_group kNoN{.count_tag = 600, .first = 610, .last = 613};
+constexpr pair_group kNoM{.count_tag = 601, .first = 611, .last = 613};
+
+void expect_flat_two_whole(char const* msg_type, pair_group const& g) {
+    auto const d = shared_member_dictionary();
+    parsed44 const p{header44(msg_type) + two_whole_instances(g), d.tv};
+    ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+    inbound_handle const h{*p.mv};
+    expect_two_whole(get_group(h.ptr(), g.count_tag), g,
+                     std::string{"35="} + msg_type + ", group " + std::to_string(g.count_tag));
+}
+
+TEST(GroupGetters100, W2SiblingsShareAMember_FlatBothWhole) {
+    expect_flat_two_whole("U", kNoN);
+    expect_flat_two_whole("U", kNoM);
+}
+
+TEST(GroupGetters100, W2SiblingsShareAMember_NestedBothWhole) {
+    auto const d = shared_member_dictionary();
+    for (pair_group const& g : {kNoN, kNoM}) {
+        std::string const what = "group " + std::to_string(g.count_tag) + " under NoP";
+        parsed44 const p{header44("V") +
+                             "605=1\x01"
+                             "614=p\x01" +
+                             two_whole_instances(g),
+                         d.tv};
+        ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+        inbound_handle const h{*p.mv};
+        auto const outer = get_group(h.ptr(), 605);
+        ASSERT_EQ(outer.rc, FIXPP_ERR_OK) << "setup: " << what;
+        ASSERT_EQ(outer.count, 1U) << "setup: " << what;
+        expect_two_whole(get_nested(outer.g, 0, g.count_tag), g, what);
+    }
+}
+
+TEST(GroupGetters100, W2RootAndGroupShareAMember_FlatBothWhole) {
+    expect_flat_two_whole("R", {.count_tag = 620, .first = 621, .last = 50});
+    expect_flat_two_whole("R", {.count_tag = 622, .first = 623, .last = 624});
+}
+
+TEST(GroupGetters100, W2Control_SiblingsWithDistinctMembers_FlatBothWhole) {
+    expect_flat_two_whole("S", {.count_tag = 606, .first = 615, .last = 616});
+    expect_flat_two_whole("S", {.count_tag = 607, .first = 617, .last = 618});
+}
+
+// Two sibling groups of D whose one member Y(610) is the same, read where the dictionary does not
+// declare them as groups: in E, at D's own root, and inside G's NoQ(608), whose plain members they
+// are. NoA and NoB, siblings of D that share nothing, are the near miss. D alone declares the
+// four count tags as groups.
+TEST(GroupGetters100, W2SiblingsShareTheirOnlyMember_UndeclaredPlace_TypeMismatch) {
+    using namespace fixpp::test100::div;
+    auto const d = load_custom(xml_dict(
+        {{600, "NoN", "NUMINGROUP"},
+         {601, "NoM", "NUMINGROUP"},
+         {610, "Y", "STRING"},
+         {605, "NoP", "NUMINGROUP"},
+         {614, "P1", "STRING"},
+         {606, "NoA", "NUMINGROUP"},
+         {615, "AX", "STRING"},
+         {607, "NoB", "NUMINGROUP"},
+         {617, "BX", "STRING"},
+         {608, "NoQ", "NUMINGROUP"},
+         {619, "Q1", "STRING"}},
+        "", "",
+        xmsg("D",
+             xgroup("NoP", xfield("P1") + xgroup("NoN", xfield("Y")) + xgroup("NoM", xfield("Y")) +
+                               xgroup("NoA", xfield("AX")) + xgroup("NoB", xfield("BX")))) +
+            xmsg("E", xfield("Text")) +
+            xmsg("G",
+                 xgroup("NoQ", xfield("Q1") + xfield("NoN") + xfield("NoM") + xfield("NoA") +
+                                   xfield("NoB") + xfield("Y") + xfield("AX") + xfield("BX")))));
+    struct one_member {
+        std::uint16_t count_tag;
+        std::uint16_t member;
+    };
+    std::vector<std::uint16_t> const under_nop{605};
+    for (one_member const& g :
+         {one_member{.count_tag = 600, .member = 610}, one_member{.count_tag = 601, .member = 610},
+          one_member{.count_tag = 606, .member = 615},
+          one_member{.count_tag = 607, .member = 617}}) {
+        std::string const what = "group " + std::to_string(g.count_tag);
+        std::string const body =
+            std::to_string(g.count_tag) + "=1\x01" + std::to_string(g.member) + "=y\x01";
+        EXPECT_FALSE(d.tv.group_registered("E", {}, g.count_tag)) << what;
+        EXPECT_FALSE(d.tv.wire_group_resolve("E", {}, g.count_tag).registered) << what;
+        EXPECT_TRUE(d.tv.group_registered("D", under_nop, g.count_tag))
+            << what << ": control, D declares it under NoP";
+        for (char const* mt : {"E", "D"}) {
+            parsed44 const p{header44(mt) + body, d.tv};
+            ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+            inbound_handle const h{*p.mv};
+            expect_code(get_group(h.ptr(), g.count_tag), FIXPP_ERR_TYPE_MISMATCH,
+                        what + " at the root of " + mt);
+        }
+        parsed44 const p{header44("G") +
+                             "608=1\x01"
+                             "619=q\x01" +
+                             body,
+                         d.tv};
+        ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+        inbound_handle const h{*p.mv};
+        auto const outer = get_group(h.ptr(), 608);
+        ASSERT_EQ(outer.rc, FIXPP_ERR_OK) << "setup: " << what;
+        ASSERT_EQ(outer.count, 1U) << "setup: " << what;
+        expect_code(get_nested(outer.g, 0, g.count_tag), FIXPP_ERR_TYPE_MISMATCH,
+                    what + ", a plain member of NoQ");
+    }
 }
 
 }  // namespace

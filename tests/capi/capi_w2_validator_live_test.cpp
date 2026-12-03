@@ -8,7 +8,8 @@
 // real TCP peer writes the frames byte for byte. NoPartySubIDs(802), which FIX 4.4's
 // NewOrderSingle declares only under NoPartyIDs(453), met at D's root is Rejected naming 802 and
 // is not delivered. The same count with its instance meets the count of 802's only definition, so
-// the frame names a count tag at a level that does not declare it, not a short group.
+// the frame names a count tag at a level that does not declare it, not a short group. The second
+// cell reads the paragraph's D-665-1 clause over FIX44.xml with two sibling groups added (R-W2-59).
 //
 // After fixpp_engine_start every check is non-fatal, so a failing check still reaches the close
 // and the destroys and the binary exits with a test failure.
@@ -19,10 +20,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -102,8 +106,10 @@ fixpp_session_config_t* fix44_config(fixpp_dict_t* dict, std::uint16_t port) {
     return sc;
 }
 
-TEST(W2SessionCapi, ValidatingSessionRejects802AtTheRoot) {
-    std::string const path = (std::filesystem::path{FIXPP_DICT_DATA_DIR} / "FIX44.xml").string();
+// A validating C session over the dictionary file at path, its Logon exchange done, then
+// `drive(peer, delivered)`. Every check after fixpp_engine_start is non-fatal.
+template <class Drive>
+void with_validating_session(std::string const& path, Drive drive) {
     fixpp_dict_t* dict = nullptr;
     ASSERT_EQ(fixpp_dict_load_from_xml(path.c_str(), &dict), FIXPP_ERR_OK) << path;
     fixpp_engine_config_t* ec = nullptr;
@@ -129,7 +135,6 @@ TEST(W2SessionCapi, ValidatingSessionRejects802AtTheRoot) {
     EXPECT_EQ(fixpp_session_register_callback(h, on_message, &delivered), FIXPP_ERR_OK);
     EXPECT_EQ(fixpp_engine_start(engine), FIXPP_ERR_OK);
 
-    std::optional<std::string> reject;
     if (peer.accept(kStep)) {
         auto const logon = peer.read_msg_type("A", kStep);
         EXPECT_TRUE(logon.has_value()) << "no Logon from the initiator";
@@ -145,6 +150,21 @@ TEST(W2SessionCapi, ValidatingSessionRejects802AtTheRoot) {
             kStep))
             << "the session did not reach Active";
 
+        drive(peer, delivered);
+    } else {
+        ADD_FAILURE() << "the session did not connect";
+    }
+
+    EXPECT_EQ(fixpp_session_close(h), FIXPP_ERR_OK);
+    fixpp_engine_destroy(engine);
+    fixpp_dict_destroy(dict);
+    peer.close();
+}
+
+TEST(W2SessionCapi, ValidatingSessionRejects802AtTheRoot) {
+    std::string const path = (std::filesystem::path{FIXPP_DICT_DATA_DIR} / "FIX44.xml").string();
+    with_validating_session(path, [](FixtRawPeer& peer, Delivered& delivered) {
+        std::optional<std::string> reject;
         // The positive control before: D's fields alone are delivered.
         EXPECT_TRUE(peer.write(order(2, "C2", "")));
         // 802 at D's root, its count met by one instance.
@@ -161,21 +181,99 @@ TEST(W2SessionCapi, ValidatingSessionRejects802AtTheRoot) {
         EXPECT_TRUE(fixpp::test_support::wait_until_observed(
             [&] { return delivered.snapshot().size() >= 2U; }, kStep))
             << "the two control frames did not both reach the callback";
-    } else {
-        ADD_FAILURE() << "the session did not connect";
+
+        EXPECT_TRUE(reject.has_value()) << "no Reject for 802 at D's root";
+        EXPECT_EQ(frame_field(reject.value_or(""), 45), "3");
+        EXPECT_EQ(frame_field(reject.value_or(""), 371), "802");
+        EXPECT_EQ(frame_field(reject.value_or(""), 372), "D");
+        EXPECT_EQ(frame_field(reject.value_or(""), 373), "2");
+        EXPECT_EQ(delivered.snapshot(), (std::vector<std::string>{"C2", "C4"}));
+    });
+}
+
+// A file in its own directory, removed on scope exit.
+struct ScratchFile {
+    std::filesystem::path dir;
+    std::filesystem::path path;
+    explicit ScratchFile(std::string const& text)
+        : dir{std::filesystem::temp_directory_path() /
+              ("fixpp_w2_session_" +
+               std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))},
+          path{dir / "dict.xml"} {
+        std::filesystem::create_directories(dir);
+        std::ofstream{path, std::ios::binary} << text;
     }
+    ~ScratchFile() {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+    ScratchFile(ScratchFile const&) = delete;
+    ScratchFile& operator=(ScratchFile const&) = delete;
+};
 
-    EXPECT_TRUE(reject.has_value()) << "no Reject for 802 at D's root";
-    EXPECT_EQ(frame_field(reject.value_or(""), 45), "3");
-    EXPECT_EQ(frame_field(reject.value_or(""), 371), "802");
-    EXPECT_EQ(frame_field(reject.value_or(""), 372), "D");
-    EXPECT_EQ(frame_field(reject.value_or(""), 373), "2");
-    EXPECT_EQ(delivered.snapshot(), (std::vector<std::string>{"C2", "C4"}));
+// FIX44.xml with two groups more in NewOrderSingle, NoW2N(9600) {W2Y, W2Z} and NoW2M(9601)
+// {W2W, W2Z}, which share W2Z(9613).
+std::string fix44_with_sibling_groups() {
+    std::ifstream in{std::filesystem::path{FIXPP_DICT_DATA_DIR} / "FIX44.xml", std::ios::binary};
+    std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+    constexpr std::string_view kOrder = "<message name='NewOrderSingle' msgtype='D' msgcat='app'>";
+    constexpr std::string_view kFields = "</fields>";
+    auto const order_at = text.find(kOrder);
+    auto const fields_at = text.rfind(kFields);
+    EXPECT_NE(order_at, std::string::npos);
+    EXPECT_NE(fields_at, std::string::npos);
+    if (order_at == std::string::npos || fields_at == std::string::npos) {
+        return {};
+    }
+    text.insert(fields_at,
+                "<field number='9600' name='NoW2N' type='NUMINGROUP'/>"
+                "<field number='9601' name='NoW2M' type='NUMINGROUP'/>"
+                "<field number='9610' name='W2Y' type='STRING'/>"
+                "<field number='9611' name='W2W' type='STRING'/>"
+                "<field number='9613' name='W2Z' type='STRING'/>");
+    text.insert(order_at + kOrder.size(),
+                "<group name='NoW2N' required='N'><field name='W2Y' required='N'/>"
+                "<field name='W2Z' required='N'/></group>"
+                "<group name='NoW2M' required='N'><field name='W2W' required='N'/>"
+                "<field name='W2Z' required='N'/></group>");
+    return text;
+}
 
-    EXPECT_EQ(fixpp_session_close(h), FIXPP_ERR_OK);
-    fixpp_engine_destroy(engine);
-    fixpp_dict_destroy(dict);
-    peer.close();
+// session.h's 1.20 clause on a tag a custom dictionary declares at more than one place of one
+// message (ruling R-W2-59): each of the two groups that share W2Z is validated at its own
+// definition, so both frames are delivered. The frame between the controls names one instance more
+// than it holds, so the cell sees the validator refuse a group; the order is the peer's, so the
+// last control's delivery means every frame before it was decided.
+TEST(W2SessionCapi, ValidatingSessionDeliversGroupsThatShareAMember) {
+    ScratchFile const file{fix44_with_sibling_groups()};
+    with_validating_session(file.path.string(), [](FixtRawPeer& peer, Delivered& delivered) {
+        EXPECT_TRUE(peer.write(order(2, "C2", "")));
+        EXPECT_TRUE(peer.write(order(3, "N",
+                                     "9600=2\x01"
+                                     "9610=a\x01"
+                                     "9613=b\x01"
+                                     "9610=c\x01"
+                                     "9613=d\x01")));
+        EXPECT_TRUE(peer.write(order(4, "M",
+                                     "9601=2\x01"
+                                     "9611=a\x01"
+                                     "9613=b\x01"
+                                     "9611=c\x01"
+                                     "9613=d\x01")));
+        EXPECT_TRUE(peer.write(order(5, "SHORT",
+                                     "9600=2\x01"
+                                     "9610=a\x01"
+                                     "9613=b\x01")));
+        EXPECT_TRUE(peer.write(order(6, "C6", "")));
+        EXPECT_TRUE(fixpp::test_support::wait_until_observed(
+            [&] {
+                auto const ids = delivered.snapshot();
+                return !ids.empty() && ids.back() == "C6";
+            },
+            kStep))
+            << "the last control frame did not reach the callback";
+        EXPECT_EQ(delivered.snapshot(), (std::vector<std::string>{"C2", "N", "M", "C6"}));
+    });
 }
 
 }  // namespace
