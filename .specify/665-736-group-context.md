@@ -1148,6 +1148,18 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   tag to equal `delim_tag`, which is 0 here, and returns `wire_required_field_missing` with RefTagID 0. So the new
   `consume_group` path tests "registered with an empty definition" before its count parse and returns past the count
   field. Agreement with the read is D-666-1's invariant.
+- **A registered answer with members and no delimiter (R-W2-57; Gate B round 1, O-2).** The degenerate definitions
+  are a state space, not one branch: {members empty, members present} × {delimiter 0, delimiter present}. The
+  empty-members half is the bullet above, whatever the delimiter. Members with delimiter 0 is what the public
+  builder holds after `add_group_member` or `add_group_member_ctx` with no first field (`B-384-2`); the resolver's
+  last two arms answer it. `consume_group` then consumes the count field only: with no delimiter there is no
+  instance rule to check, and that is the base's verdict (the base gate `group_first_field(mt, path, no)` answers 0, a
+  plain field, at the root and at both nested probes). **Here the validator does not split as the read does:** the
+  read keeps the membership-validated wire delimiter and answers the instances
+  (`WireOffsetTable.GroupSlicesKeepsWireDelimiterWhenDelimStoreAnswersZero`). Taking that wire tag in the validator
+  too (the alternative weighed) would add count refusals the base never made on such a table. No loaded dictionary is in
+  this state: `detail::close_group` stores no capture with delimiter 0. The base walk (§5.4 steps 1b and 2b) starts
+  only on a non-zero base gate and is unchanged. §5.5 item 6b.
 - **Who reaches that branch (read; settled, Codex r2 3).** A key with a record and no `group_bit`:
   - the public builder, directly: `add_occurrence_group` / `add_section_group` with no `set_group_first` for that
     `no_tag` (§5.5 item 6's table);
@@ -1310,6 +1322,7 @@ In `tests/dictionary/loader_disposition_test.cpp`:
   | `as_table_view()` (non-FIXT session; `shared_dictionary_view` of a snapshot) | steps 1–4; step 1b too where the version gives the table a framing surface (v50, v50sp1, v50sp2) | §5.5 items 4, 5, 8 |
   | `as_table_view(fixt_framing)` / `(fixt_framing, pairs)` (the route set) | steps 1–4, and step 1b for a framing count tag | §5.5 items 5, 8 |
   | a record key without `group_bit` (builder; section-only loader tag) | step 1, empty definition: the count field only | §5.5 item 6 |
+  | a hand-built group with members and no delimiter, bare or by context (`B-384-2`) | step 1, then the count field only (R-W2-57), at the root and at both nested probes; the read splits on the wire's own first member | §5.5 item 6b |
   | a hand-built table with context-only keys and no root-scalar store | step 4 at an unregistered root (fail closed) | §5.5 item 9 |
   | `validate(…, envelope)`: every FIXT route-set entry but the session dictionary's carries that dictionary's table as its envelope (`Session::bind_fixt_routes_`; Opus r3 N-4, Codex r4 1) | Step 1 admits a tag the envelope's header declares and the route does not answer (`dict::is_route_answered_header_tag`), without `valid_tags_for(mt)`. The group walk runs steps 1, 1b and 2 on the application table, then step 2b: a tag the envelope admitted gets the base gate's answer and the base walk (R-W2-16, the envelope bullet above), before steps 3 and 4 | §5.5 item 10 (custom FIXT pair; a pin, with two mutants); §5.5 item 5's enveloped arm (shipped routes: a regression pin for step 2b's removal, which cannot turn it RED because 627 is answered by step 1 or 1b, and the witness of step 2b's over-reach, with its widened-predicate mutant; Opus r5 N-1) |
 
@@ -1401,6 +1414,12 @@ seeds may omit: the loaders refuse or skip an undeclared tag.
      references 1024 or 1025, and message `M` declares 603 as a root `fieldRef`. The cell's first assertion is that
      Step 1 admits 603 at `M`'s root; if it does, the same `validate()` / read pair is asserted on the loaded table;
      if it does not, the twin is recorded as unreachable from this loader and dropped.
+   **6b. Members and no delimiter (R-W2-57).** Tables built through `table_view_builder` with 453's members and no
+   first field, bare and by context, at the root and under a normal group: `validate()` accepts a two-instance 453, and
+   in the same cell the read answers two instances. Green at `43b56978`, RED at 42e6c02c (`wire_required_field_missing`,
+   RefTagID 0). The nested cell also asserts that the enclosing group's own count is still checked. Control: the same
+   members with a first field still refuse a wrong first tag. A record with a delimiter and no member, under a set
+   `group_bit`, pins the other half of the condition. Mutants: the early return deleted; either term dropped.
    100's comparison cells in `tests/dictionary/test_100_registration_records.cpp`, which compare
    `wire_group_resolve` with `group_registered` / `wire_group_first_field` / `wire_group_member_tags` at every key
    of every shipped dictionary, stay green unchanged.
@@ -2004,6 +2023,9 @@ recorded before the fix (§12 item 1; v0.8, R-W2-23).
 | `W17NoArgument.CanonicalDumpW2Hash`'s literals, re-derived by (g) | RED (each old literal, on (g)'s fix) | (g)'s commit | — |
 | P13's `LoaderDisposition.W2SectionComponentTwiceBothOptionalRequiredSetEmpty`, `…Orchestra` (6e's fixtures, both references optional) | pin (`and_scope` called with `true`; `replay` without the AND) | none: added in P13; read on the commit that adds them | — |
 | `RunReaders102.MsgGroupRequiredPairsOverrunIsEmpty` | deleted with its accessor (R-W2-43 (a)); `MsgGroupCtxDelimsOverrunIsEmpty` keeps its run-reader assertion (R-W2-43 (e)) | — | — |
+| Gate B round 1's §5.5 item 6b: `W2ValidatorGroupRegistration.MembersWithoutADelimiter_AtTheRoot_CountFieldOnly`, `MembersWithoutADelimiter_Nested_CountFieldOnly` (R-W2-57; each bare and by context) | RED | 42e6c02c; the round's RC#2 fix | accepted |
+| Gate B round 1's `W2ValidatorGroupRegistration.Item6_DelimiterWithoutMembersConsumesTheCountFieldOnly` (a record with a delimiter and no member, under a set `group_bit`) | pin (the mutant that drops the `members.empty()` term) | none: read on 42e6c02c | `wire_required_field_missing`, the bare definition's delimiter |
+| Gate B round 1's `W2ValidatorGroupRegistration.MembersWithADelimiter_WrongFirstTagRefused` | control | none: read on 42e6c02c | the same verdicts |
 
 Not cells, so not in the ledger: §2.6 items 8 and 9.5, §1.5 item 7, §4.5 item 6 and every other mutation arm (Gate B
 evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed verdicts); §2.6 item 11 and §3.5 item 4
@@ -2179,6 +2201,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
     | D-686-1 (R-W2-4) | the deleted 072 block | §4.5 item 4; census `686pool` | restoring the block; `seed_686pool.xml` |
     | D-666-1 | the validator's gate and nested probes (verdicts) | §5.5 items 1–5 | §5.5 item 5's base RED at FIX 4.4 `D` / 802 |
     | D-666-1 | the empty-definition branch | §5.5 item 6 | its early-return mutant |
+    | D-666-1 (R-W2-57) | the no-delimiter half of the same branch | §5.5 item 6b | the mutants that drop either term of its condition |
     | D-666-1 | allocation on the new probes | item 11's cells | item 11's two mutants |
     | D-666-1 / D-666-2 | validation time | `validator_bench` (`paired`), `validate_group_bench` by hand | the `_NoGroup` / `_FirstSeenContext` / `_DivergentContext` cases call the gate |
     | D-666-2 (R-W2-16) | validation time with an envelope (the enveloped `validate_group_level`) | `BM_Session_OnInboundFrame_Fixt_Validated`, A-B-A-B by hand (item 4) | its `SkipWithError` unless every NewOrderSingle reached `fromApp` on the FIXT route |

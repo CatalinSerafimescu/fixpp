@@ -373,11 +373,14 @@ private:
         auto const def = group_definition<kWalk>(ctx.msg_type, parent_path, no_tag);
         // A registered answer that names no members is consumed as the read consumes
         // it: OffsetTable::group_resolved's step 5 finds no member after the count and
-        // answers "present, zero instances", whatever the count. So only the count
-        // field is consumed, before the count is parsed. The base walk keeps the base's
-        // reading of its definition.
+        // answers "present, zero instances", whatever the count. One that names members
+        // and no delimiter (a hand-built table that registers members and no first
+        // field, B-384-2) gives no instance rule to check, so it keeps the pre-W2
+        // verdict, a plain count field (R-W2-57), where the read splits on the wire's
+        // own first member. In both, only the count field is consumed, before the count
+        // is parsed. The base walk keeps the base's reading of its definition.
         if constexpr (kWalk == group_walk::resolver) {
-            if (def.members.empty()) {
+            if (def.members.empty() || def.delimiter == 0) {
                 return pos + 1;
             }
         }

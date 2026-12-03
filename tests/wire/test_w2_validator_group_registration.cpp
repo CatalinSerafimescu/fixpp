@@ -437,6 +437,154 @@ TEST(W2ValidatorGroupRegistration, Item6_EmptyDefinitionConsumesTheCountFieldOnl
     }
 }
 
+// A record that names a delimiter and no member, where 603 has its group_bit: the definition has
+// no member, so the read answers "present, zero instances" and the validator consumes the count
+// field only, whatever the record's delimiter.
+TEST(W2ValidatorGroupRegistration, Item6_DelimiterWithoutMembersConsumesTheCountFieldOnly) {
+    dd::table_view_builder b;
+    for (std::uint16_t const t : std::initializer_list<std::uint16_t>{8, 9, 10, 35, 603, 642}) {
+        b.add_valid("M", t);
+    }
+    b.set_group_first(603, 640)
+        .set_group_first_ctx("Z", {}, 603, 640)
+        .add_occurrence_group("M", {}, 603,
+                              dd::group_record{.delimiter = 642, .members = {}, .required = {}});
+    auto const tv = std::move(b).build();
+    auto const def = tv.wire_group_resolve("M", {}, 603);
+    ASSERT_TRUE(def.registered);
+    ASSERT_EQ(def.delimiter, 642);
+    ASSERT_TRUE(def.members.empty());
+    auto const [verdict, read] = run(tv,
+                                     "35=M\x01"
+                                     "603=2\x01"
+                                     "642=a\x01",
+                                     603);
+    EXPECT_EQ(verdict, kPass);
+    ASSERT_TRUE(read.parsed);
+    EXPECT_TRUE(read.is_group) << "the read answers present";
+    EXPECT_EQ(read.instances, 0U) << "with zero instances";
+}
+
+// ── A registered definition with members and no delimiter (R-W2-57) ──────────────────────────────
+// The public builder reaches it by registering members and no first field (B-384-2), bare or by
+// context. With no delimiter there is no instance rule to check, so the validator consumes the count
+// field only. The read keeps the membership-validated wire delimiter and splits the instances: the
+// two differ in structure here, and agree that the frame is well formed.
+struct MemberOnly {
+    char const* name;
+    bool by_context;
+};
+constexpr std::array<MemberOnly, 2> kMemberOnly{
+    {{.name = "bare", .by_context = false}, {.name = "by context", .by_context = true}}};
+
+// 453's members {448, 447} at `path` of D, with no first field.
+void add_member_only_453(dd::table_view_builder& b, MemberOnly form,
+                         std::vector<std::uint16_t> const& path) {
+    for (std::uint16_t const m : std::initializer_list<std::uint16_t>{448, 447}) {
+        if (form.by_context) {
+            b.add_group_member_ctx("D", path, 453, m);
+        } else {
+            b.add_group_member(453, m);
+        }
+    }
+}
+dd::table_view_builder d_with_453_fields() {
+    dd::table_view_builder b;
+    for (std::uint16_t const t :
+         std::initializer_list<std::uint16_t>{8, 9, 10, 35, 34, 453, 448, 447, 600, 610}) {
+        b.add_valid("D", t);
+    }
+    return b;
+}
+std::string const kTwoInstancesOf453 =
+    "453=2\x01"
+    "448=PA\x01"
+    "447=D\x01"
+    "448=PB\x01"
+    "447=E\x01";
+
+TEST(W2ValidatorGroupRegistration, MembersWithoutADelimiter_AtTheRoot_CountFieldOnly) {
+    for (MemberOnly const form : kMemberOnly) {
+        SCOPED_TRACE(form.name);
+        auto b = d_with_453_fields();
+        add_member_only_453(b, form, {});
+        auto const tv = std::move(b).build();
+        auto const def = tv.wire_group_resolve("D", {}, 453);
+        ASSERT_TRUE(def.registered) << "shape: 453 is registered at D's root";
+        ASSERT_EQ(def.delimiter, 0) << "shape: with no delimiter";
+        ASSERT_FALSE(def.members.empty()) << "shape: and with members";
+        auto const [verdict, read] = run(tv,
+                                         "35=D\x01"
+                                         "34=1\x01" +
+                                             kTwoInstancesOf453,
+                                         453);
+        EXPECT_EQ(verdict, kPass);
+        ASSERT_TRUE(read.parsed);
+        EXPECT_EQ(read.status, group_read_status::ok);
+        EXPECT_TRUE(read.is_group);
+        EXPECT_EQ(read.instances, 2U) << "the read splits on the wire delimiter 448";
+    }
+}
+
+// The nested twin: 600 is a normal group (delimiter 610) whose members hold 453's count tag and
+// fields, so the frame stays in 600's instance after 453, and 600's own count is still checked.
+TEST(W2ValidatorGroupRegistration, MembersWithoutADelimiter_Nested_CountFieldOnly) {
+    std::vector<std::uint16_t> const under_600{600};
+    for (MemberOnly const form : kMemberOnly) {
+        SCOPED_TRACE(form.name);
+        auto b = d_with_453_fields();
+        b.set_group_first(600, 610)
+            .add_group_member(600, 453)
+            .add_group_member(600, 448)
+            .add_group_member(600, 447);
+        add_member_only_453(b, form, under_600);
+        auto const tv = std::move(b).build();
+        auto const def = tv.wire_group_resolve("D", under_600, 453);
+        ASSERT_TRUE(def.registered) << "shape: 453 is registered under [600]";
+        ASSERT_EQ(def.delimiter, 0) << "shape: with no delimiter";
+        ASSERT_FALSE(def.members.empty()) << "shape: and with members";
+        auto const body = [](char const* count) {
+            return std::string{"35=D\x01"
+                               "600="} +
+                   count +
+                   "\x01"
+                   "610=x\x01" +
+                   kTwoInstancesOf453 + "610=y\x01";
+        };
+        ReadAnswer nested;
+        auto const [verdict, read] = run(tv, body("2"), 600, 453, &nested);
+        EXPECT_EQ(verdict, kPass);
+        EXPECT_EQ(read.instances, 2U);
+        ASSERT_TRUE(nested.parsed);
+        EXPECT_TRUE(nested.is_group);
+        EXPECT_EQ(nested.instances, 2U) << "the read splits 453 inside 600's first instance";
+        EXPECT_EQ(run(tv, body("3")).first,
+                  (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 610}))
+            << "control: 600's own count is checked past the 453 it holds";
+    }
+}
+
+// Control: the same members with a first field keep the instance rules.
+TEST(W2ValidatorGroupRegistration, MembersWithADelimiter_WrongFirstTagRefused) {
+    auto b = d_with_453_fields();
+    b.set_group_first(453, 448).add_group_member(453, 447);
+    auto const tv = std::move(b).build();
+    EXPECT_EQ(run(tv,
+                  "35=D\x01"
+                  "34=1\x01" +
+                      kTwoInstancesOf453)
+                  .first,
+              kPass);
+    EXPECT_EQ(run(tv,
+                  "35=D\x01"
+                  "34=1\x01"
+                  "453=1\x01"
+                  "447=D\x01"
+                  "448=PA\x01")
+                  .first,
+              (Verdict{.ok = false, .err = error::wire_required_field_missing, .ref_tag = 448}));
+}
+
 // The loader twin: an Orchestra repository whose component 1024 holds group NoB(603) {610}, and
 // whose one message M references neither 1024 nor 1025 and declares 603 as a root scalar. The cell
 // asserts the shape on the loaded table first (Step 1 admits 603 at M's root; 603 has neither
