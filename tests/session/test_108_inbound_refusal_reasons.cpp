@@ -751,13 +751,19 @@ TEST_P(Refusal108, RejectShape_ByBeginString) {
             Shape const want = c13_shape(v, k->reason);
             bool const tag_written = want.ref_tag && k->ref_tag > 0;
             EXPECT_EQ(has_field(rj, 371), tag_written) << "RefTagID(371)'s presence: " << rj;
-            if (tag_written) EXPECT_EQ(rg::field(rj, 371), std::to_string(k->ref_tag)) << rj;
+            if (tag_written) {
+                EXPECT_EQ(rg::field(rj, 371), std::to_string(k->ref_tag)) << rj;
+            }
             EXPECT_EQ(has_field(rj, 372), want.ref_msg_type)
                 << "RefMsgType(372)'s presence: " << rj;
-            if (want.ref_msg_type) EXPECT_EQ(rg::field(rj, 372), k->ref_msg_type) << rj;
+            if (want.ref_msg_type) {
+                EXPECT_EQ(rg::field(rj, 372), k->ref_msg_type) << rj;
+            }
             EXPECT_EQ(has_field(rj, 373), want.reason)
                 << "SessionRejectReason(373)'s presence: " << rj;
-            if (want.reason) EXPECT_EQ(rg::field(rj, 373), std::to_string(k->reason)) << rj;
+            if (want.reason) {
+                EXPECT_EQ(rg::field(rj, 373), std::to_string(k->reason)) << rj;
+            }
             std::string const text = c12_text(want, *k);
             EXPECT_EQ(has_field(rj, 58), !text.empty()) << "Text(58)'s presence: " << rj;
             EXPECT_EQ(rg::field(rj, 58), text) << "Text(58): " << rj;
@@ -5316,7 +5322,9 @@ TEST_P(Refusal108PrecedenceAbsentCompId, Precedence_AbsentCompId) {
                 EXPECT_EQ(s.sent.size() - mark, 1U) << "the frame drew " << s.written(mark);
                 auto const logouts = s.of_type("5", mark);
                 EXPECT_EQ(logouts.size(), 1U) << "the frame drew " << s.written(mark);
-                if (!logouts.empty()) EXPECT_FALSE(rg::field(logouts.front(), 58).empty());
+                if (!logouts.empty()) {
+                    EXPECT_FALSE(rg::field(logouts.front(), 58).empty());
+                }
                 EXPECT_EQ(s.state(), fsm_state::Disconnected);
             } else {
                 EXPECT_TRUE(rg::deadline_logout_written(s, mark, r));
@@ -5585,7 +5593,9 @@ TEST_P(Refusal108PrecedencePossDup52, Precedence_PossDupLogoutUnparseable52) {
         EXPECT_EQ(s.sent.size() - mark, 1U) << "the frame drew " << s.written(mark);
         auto const logouts = s.of_type("5", mark);
         EXPECT_EQ(logouts.size(), 1U) << "the frame drew " << s.written(mark);
-        if (!logouts.empty()) EXPECT_FALSE(rg::field(logouts.front(), 58).empty());
+        if (!logouts.empty()) {
+            EXPECT_FALSE(rg::field(logouts.front(), 58).empty());
+        }
         EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
         EXPECT_EQ(counter(s).from_admin_types.size(), fa) << "fromAdmin reached";
         EXPECT_EQ(s.state(), fsm_state::Disconnected);

@@ -215,7 +215,8 @@ std::optional<Placement> place(std::string const& type) {
 std::set<std::string> stock_datatypes() {
     std::set<std::string> out;
     for (const char* f : kStockFiles) {
-        for (RawField const& rf : raw_fields(f)) out.insert(rf.type);
+        std::string const file{f};
+        for (RawField const& rf : raw_fields(file)) out.insert(rf.type);
     }
     return out;
 }
@@ -329,7 +330,8 @@ TEST(ValueChecks108, Boolean43X_FormatBeforeEnum_Reason6) {
 // OrderQty(38)=1.A draws 6 and Side(54)=Z draws 5, each naming the tag (neither is a member of
 // Heartbeat, which alone would draw 2).
 TEST(ValueChecks108, OrderPerField_FirstFaultDecides) {
-    auto const& tv = stock_table("FIX44.xml");
+    std::string const file{"FIX44.xml"};
+    auto const& tv = stock_table(file);
     ASSERT_FALSE(tv.field_valid_for("0", 38)) << "38 must not be a member of Heartbeat";
     ASSERT_FALSE(tv.field_valid_for("0", 54)) << "54 must not be a member of Heartbeat";
     ASSERT_TRUE(tv.tag_defined(38) && tv.tag_defined(54));
@@ -350,7 +352,8 @@ TEST(ValueChecks108, OrderPerField_FirstFaultDecides) {
 // [RED-first] tasks.md T043 (spec D-8): a tag no stock table defines draws 4 when its value is
 // empty (has-value runs first) and keeps 0 when it carries a value. FIX 4.4 Heartbeat, tag 9999.
 TEST(ValueChecks108, UndefinedEmpty_Reason4) {
-    auto const& tv = stock_table("FIX44.xml");
+    std::string const file{"FIX44.xml"};
+    auto const& tv = stock_table(file);
     ASSERT_FALSE(tv.tag_defined(9999)) << "9999 must be undefined";
     auto const empty = validate108(tv, "FIX.4.4", kHb44 + "9999=\x01");
     EXPECT_EQ(empty.reason, 4) << "9999=: " << empty;
@@ -364,7 +367,8 @@ TEST(ValueChecks108, UndefinedEmpty_Reason4) {
 // (a mantissa past INT64_MAX: decimal_overflow) is out of range, 5, naming the tag; teeth M-21.
 // FIX 4.4 NewOrderSingle, OrderQty(38).
 TEST(ValueChecks108, DecimalOverflow_Reason5) {
-    auto const& tv = stock_table("FIX44.xml");
+    std::string const file{"FIX44.xml"};
+    auto const& tv = stock_table(file);
     ASSERT_TRUE(tv.field_valid_for("D", 38));
     auto const got = validate108(tv, "FIX.4.4",
                                  "35=D\x01"
