@@ -2,9 +2,9 @@
 // tests/wire/validator_type_check_test.cpp — T055/Round-2 coverage hardening.
 // Targeted tests covering uncovered branches in include/fixpp/wire/validator.hpp:
 //   - check_field_type Float path (valid decimal, invalid decimal)
-//   - check_field_type Int path (empty value, leading minus, non-digit char)
+//   - check_field_type Int path (leading minus, non-digit char); check_value (empty value)
 //   - check_field_type Char path (wrong length)
-//   - check_field_type String/Boolean/Data/Length/default (accepted values)
+//   - String/Data (check_value's skip) and Boolean/Length (check_field_type): accepted values
 //   - validate_field(): enum-violation path
 //   - validate_field(): valid enum path
 //   - validate() with type structural error (Int field with bad value)
@@ -231,7 +231,7 @@ TEST(ValidatorTypeCheck, CharFieldWrongLengthRejected) {
     EXPECT_EQ(rc.error(), error::wire_invalid_field_format);
 }
 
-// ── check_field_type: String/Boolean/Data/Length default paths ───────────────
+// ── accepted values: String/Data (check_value's skip), Boolean/Length ────────
 
 TEST(ValidatorTypeCheck, StringFieldAlwaysAccepted) {
     table_view_builder tb;
