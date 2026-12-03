@@ -163,7 +163,7 @@ named; `session.cpp` unless said). S-R75 fixes `Hm` after these edits.
 | M-42 | the same two in `on_inbound_active_sending_time_reject_`; its read after Reject 10's write is `if (writes_withheld_()) {` |
 | M-43a, M-43b, M-43c, M-45 | `bool const own_logout_at_entry = !arm_c && own_logout_on_the_wire_();` and `if (!arm_c && (own_logout_at_entry || writes_withheld_())) {` in `on_inbound_active_poss_dup_` |
 | M-44 | the two `if (writes_withheld_()) {` of `on_inbound_active_identity_refused_`: after the persist (steps 1b and 2), and before `send_ending_logout_` (step 3) |
-| M-52 | arm 1: `auto const claim = identity ? *identity : claim_peer_logout_none_();` in `send_ending_logout_`; arm 2: `receipt_owner.emplace(*this);` in `on_inbound_active_identity_refused_` |
+| M-52 | arm 1: `auto const claim = identity ? *identity : claim_peer_logout_none_();` in `send_ending_logout_`; arm 2: `receipt_owner.emplace(*this);` in `on_inbound_active_identity_refused_` not run, and the same statement run under `identity` before the reset point in `send_ending_logout_` |
 | M-56 | `writes_withheld_()` replaced by `own_logout_on_the_wire_()` at the arm's site, one site per arm |
 
 - **M-1** restore 35=3's exemption at the validate gate → `Refusal108.InboundReject_EmptyRefusedBeforeFromAdmin`.
@@ -260,7 +260,8 @@ non-validating instances).
   nothing either; its reset made whatever the frame class → those two `Seq0_KnobOn` instances (a reset at MsgSeqNum 0).
 - **M-37** step 3a's identity test removed, so every peer Logout during the wait is processed as LogoutSent's →
   `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset under
-  `reset_on_logout`).
+  `reset_on_logout`), except its `Seq0` instances (S-R80 (1): with MsgSeqNum 0 LogoutSent's processing calls no
+  `fromAdmin` and makes no reset; teeth M-33's first arm).
 - **M-38** E-1 step 5c removed (an absent CompID read as a mismatch again) → `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp`
   (its non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId`
   except its three pins, `GapDeadline`, `PossDupStage1GapDeadline` and `Overflow` with `_CheckOff_NonValidating` (S-R57 (6),
@@ -316,8 +317,10 @@ non-validating instances).
   `Refusal108.Tc2k_BothWrong_371Is49`.
 - **M-52** (FR-013, the arm's claim) two arms: the claim made at step 0a is not handed to `send_ending_logout_` (the new
   parameter ignored, no re-claim), so the identity Logout carries no owed outcome →
-  `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark` (both instances); the pending receipt not taken with the claim →
-  `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset`.
+  `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark` (both instances); the pending receipt not taken with the claim, only at
+  the reset point (S-R80 (2): with no receipt at all the cells die in a Debug assert, and an abort is not a RED reading) →
+  `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing/TerminalClose` and
+  `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset` (its hold of the claim's `reset_to`).
 - **M-53** (S-R27 on the CompID arm) the CompID arm consumes a 35=4 or a 35=A too (S-R27's exception bypassed) →
   `Refusal108Tc2kNotConsumed.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
 - **M-54** (row 4) the validator's has-value test deleted for every type → `ValueChecks108.EmptyValue_EveryType_Reason4`,

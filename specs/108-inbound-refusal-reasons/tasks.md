@@ -1727,7 +1727,8 @@ nothing.
   `Refusal108IdentityWaitCorrect.IdentityWait_CorrectIdentityLogout_ProcessedAsLogoutSent` (its `fromAdmin` count and its reset)
   except its two `Seq0_KnobOn` instances; that branch's reset made whatever the frame class → RED those two.
 - [ ] T190 `src/session/session.cpp`: M-37, step 3a's identity test removed. RED:
-  `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset).
+  `Refusal108IdentityWaitWrong.IdentityWait_WrongIdentityLogout_EndsUnprocessed` (its `fromAdmin` count and its reset), except
+  its `Seq0` instances (S-R80 (1); teeth M-33's first arm).
 - [X] T191 `src/session/session.cpp`: M-38, E-1 step 5c removed. RED: `Refusal108AbsentCompId.AbsentCompId_Reason1_StaysUp` (its
   non-validating and 35=5 instances) and every row of `Refusal108PrecedenceAbsentCompId.Precedence_AbsentCompId` except T099's
   three pins (S-R58 (2)).
@@ -1776,7 +1777,9 @@ nothing.
   `Refusal108.Tc2k_BothWrong_371Is49`.
 - [ ] T202g `src/session/session.cpp`: M-52 (FR-013's claim), two arms: the step 0a claim not handed to
   `send_ending_logout_` (no re-claim) → RED both instances of `Refusal108ClaimsMark.IdentityLogout_ClaimsPendingMark`; the pending
-  receipt not taken → RED `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset`.
+  receipt not taken with the claim, only at the reset point (S-R80 (2)) → RED
+  `Refusal108TerminalCloseInPersist.Identity_TerminalCloseDuringAdvancePersist_WritesNothing/TerminalClose` and
+  `Refusal108.Identity_ClaimHoldsReceipt_CloseWaitsForReset` (its hold of the claim's `reset_to`).
 - [X] T202h `src/session/session.cpp`: M-53 (S-R27 on the CompID arm), the CompID arm consumes a 35=4 or a 35=A too. RED:
   `Refusal108Tc2kNotConsumed.Tc2k_SequenceResetAndLogon_NotConsumed` (its NextNumIn).
 - [ ] T202i `include/fixpp/wire/validator.hpp`: M-54 (row 4), the has-value test deleted for every type. RED:

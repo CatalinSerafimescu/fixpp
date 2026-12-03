@@ -3883,11 +3883,11 @@ TEST(Refusal108, Identity_AdvanceWakesBound_Reject9ThenOneLogout) {
 }
 
 // [RED-first] tasks.md T081 (B-104-2; contract C-4.3; teeth M-52's second arm): reset_on_logout on,
-// an unvetoed mark pending, a Heartbeat at N whose SenderCompID(49) is XX. The arm's second outbound
-// store, its identity Logout's (numbered by then; Reject 9's is the first), is held, and
-// close(terminal) is begun there. Then that store is released and the claim's reset_to held: close()
-// may return only after the reset_to returns. The first hold alone does not show the receipt:
-// close() also joins that Logout's bound.
+// an unvetoed mark pending, a Heartbeat at N whose SenderCompID(49) is XX. The arm's second
+// outbound store, its identity Logout's (numbered by then; Reject 9's is the first), is held, and
+// close(terminal) is begun there. Then that store is released and the claim's reset_to held:
+// close() may return only after the reset_to returns. The first hold alone does not show the
+// receipt: close() also joins that Logout's bound.
 TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
     // Declared before the rig, so they outlive every store call its teardown resumes.
     bool count_stores = false;
