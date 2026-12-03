@@ -14,8 +14,9 @@
 //     catch any std::terminate() call).
 //   - Every rejection returned by validate() is a defined wire_* error slot —
 //     never a raw decimal_* error. This directly witnesses the T009a remap:
-//     hostile Float-field bytes must emerge as wire_field_value_out_of_range,
-//     not decimal_invalid_input or decimal_overflow.
+//     hostile Float-field bytes must emerge as a wire_* slot, not
+//     decimal_invalid_input or decimal_overflow (108 D5: wire_invalid_field_format
+//     for a syntax fault, wire_field_value_out_of_range for an overflow).
 //
 // The dictionary_driven_validator is constructed ONCE at static scope from a
 // real Dictionary-backed table_view (T008 / Dictionary::as_table_view()), so
@@ -49,6 +50,12 @@
 // 099-fixt-appl-version-validation (contracts/witnesses.md W-24): every parsed input is also
 // validated with an envelope, a routed table with FIXT11's as S's. A process that validated none
 // exits non-zero.
+//
+// 108-inbound-refusal-reasons (tasks.md T207; research D5, D6; [const §VII.7]): both validations'
+// answers are compared with a walk of the same view under the validator's own hooks. A
+// wire_field_value_empty names the walk's first empty field; a wire_invalid_field_format names a
+// field with a value, ahead of any empty one; a conformant answer leaves no empty field. The seeds
+// are `seed_108_*`. Its counters are checked at exit, and a zero fails the process.
 
 #include <array>
 #include <cassert>
@@ -118,6 +125,8 @@ bool is_valid_wire_error(fixpp::core::error e) noexcept {
         case error::wire_length_data_mismatch:      // reason 5
         case error::wire_invalid_msg_type:          // reason 11
         case error::wire_undefined_tag:             // reason 0
+        case error::wire_field_value_empty:         // reason 4 (108 D5)
+        case error::wire_invalid_field_format:      // reason 6 (108 D5)
             return true;
         default:
             return false;
@@ -155,6 +164,65 @@ void report_envelope_arm() {
 }
 
 [[maybe_unused]] const int g_envelope_report_registered = std::atexit(report_envelope_arm);
+
+// 108 (research D5; tasks T207): the positive controls, registered as the envelope arm's is.
+std::uint64_t g_108_empty_refused = 0;
+std::uint64_t g_108_format_refused = 0;
+
+void report_108_arm() {
+    std::cerr << "[108 fuzz arm] wire_field_value_empty " << g_108_empty_refused
+              << ", wire_invalid_field_format " << g_108_format_refused << '\n';
+    if (g_108_empty_refused == 0 || g_108_format_refused == 0) {
+        std::cerr << "[108 fuzz arm] a counter read zero\n";
+        std::_Exit(1);
+    }
+}
+
+[[maybe_unused]] const int g_108_report_registered = std::atexit(report_108_arm);
+
+// 108 D5: `r` and `ref` are what `validator` answered for `mv`.
+void check_value_verdict(fixpp::wire::dictionary_driven_validator const& validator,
+                         fixpp::wire::MessageView<fixpp::wire::access_mode::Index> const& mv,
+                         fixpp::core::expected_t<void> const& r, std::uint16_t ref) {
+    using fixpp::core::error;
+    using iter_t = fixpp::wire::MessageView<fixpp::wire::access_mode::Index>::field_iterator;
+    auto const hooks = fixpp::wire::dict_hooks::for_table_view(validator.table());
+    iter_t it{mv.bytes(), 0, &hooks};
+    iter_t const end{mv.bytes(), mv.bytes().size(), &hooks};
+    constexpr std::size_t kNone = static_cast<std::size_t>(-1);
+    std::size_t first_empty = kNone;
+    std::uint16_t first_empty_tag = 0;
+    std::size_t first_ref_with_value = kNone;
+    for (std::size_t k = 0; !(it == end) && it.fault() == fixpp::wire::field_fault::none;
+         ++it, ++k) {
+        auto const& fld = *it;
+        if (fld.value.empty()) {
+            if (first_empty == kNone) {
+                first_empty = k;
+                first_empty_tag = fld.tag;
+            }
+        } else if (fld.tag == ref && first_ref_with_value == kNone) {
+            first_ref_with_value = k;
+        }
+    }
+    if (r.has_value()) {
+        if (first_empty != kNone) {
+            __builtin_trap();  // an empty value in a frame called conformant
+        }
+        return;
+    }
+    if (r.error() == error::wire_field_value_empty) {
+        if (first_empty == kNone || first_empty_tag != ref) {
+            __builtin_trap();  // does not name the first empty field
+        }
+        ++g_108_empty_refused;
+    } else if (r.error() == error::wire_invalid_field_format) {
+        if (first_ref_with_value == kNone || first_empty < first_ref_with_value) {
+            __builtin_trap();  // names a field with no value, or passed an empty one
+        }
+        ++g_108_format_refused;
+    }
+}
 
 // 092 R-7: one (input, hooks) comparison of the iterator's fault record with
 // OffsetTable::build.
@@ -335,6 +403,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         }
     }
 
+    // 108 D5: the same input again, for the tag it names.
+    std::array<std::byte, 4 * 1024> ref_scratch_buf{};
+    std::pmr::monotonic_buffer_resource ref_scratch_mr{
+        ref_scratch_buf.data(), ref_scratch_buf.size(), std::pmr::null_memory_resource()};
+    std::uint16_t ref = 0;
+    auto const ref_result = validator.validate(mv, &ref_scratch_mr, &ref);
+    check_value_verdict(validator, mv, ref_result, ref);
+
     // 099 W-24: the same input, with an envelope. The allowlist is the same.
     std::array<std::byte, 4 * 1024> envelope_scratch_buf{};
     std::pmr::monotonic_buffer_resource envelope_scratch_mr{
@@ -346,6 +422,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (!envelope_result && !is_valid_wire_error(envelope_result.error())) {
         __builtin_trap();
     }
+    check_value_verdict(routed_validator(), mv, envelope_result, envelope_ref);
 
     return 0;
 }
