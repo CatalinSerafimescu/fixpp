@@ -1528,7 +1528,7 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
 
 ---
 
-## Phase 16: Surfaces and records — C-ABI 1.20, B&L, the coverage index, the brain, the follow-ups (FR-023, FR-024; S-R7, S-R16, S-R25; research D15, D17, D19; plan "C ABI, Python and configuration", "B&L and brain"; contract C-8.2)
+## Phase 16: Surfaces and records — C-ABI 1.21, B&L, the coverage index, the brain, the follow-ups (FR-023, FR-024; S-R7, S-R16, S-R25; research D15, D17, D19; plan "C ABI, Python and configuration", "B&L and brain"; contract C-8.2)
 
 **Purpose**: the C-ABI bump (behaviour only), every record the PR carries, and the follow-up issues, before the Polish
 phases read them.
@@ -1540,12 +1540,12 @@ phases read them.
   diverges from C++ is confirmed in source. Record each issue number in the evidence; T146 cites them.
 - [ ] T144 `include/fix/c_api/version.h`, `include/fix/c_api/session.h`, `tools/capi_freeze.sha256` (research D15;
   S-R16; Article X §1, §7): first merge `origin/main` (orchestrator) and re-read `version.h`: if W2 merged first, take the
-  next minor. `FIXPP_C_ABI_VERSION_MINOR` = 20 (or the next); a 1.20 entry, BREAKING, behaviour only, stating: a C session
+  next minor. `FIXPP_C_ABI_VERSION_MINOR` = 21 (S-R82; W2 took 1.20); a 1.21 entry, BREAKING, behaviour only, stating: a C session
   (no validator by default) stops delivering a frame with an empty value; an identity mismatch writes a Logout and waits,
   so `fixpp_session_is_established` reads true during the wait; an absent CompID draws Reject 1 and the session stays up;
   a validating C session's 373 values and its unsupported-MsgType answer move and its inbound Rejects are checked; the
   1409 option is C++ and TOML only (a C session runs with it off); no symbol, signature, type, constant or `fixpp_error_t`
-  is added. A 1.20 clause on each observer: `fixpp_session_is_established`, `fixpp_session_close`, `fixpp_session_send`,
+  is added. A 1.21 clause on each observer: `fixpp_session_is_established`, `fixpp_session_close`, `fixpp_session_send`,
   `fixpp_session_register_callback`, `fixpp_session_register_send_callback`. Regenerate the freeze manifest by its
   recipe. Never clang-format `include/fix/c_api/*.h`. Move any in-repository version pin the bump touches (bindings,
   packaging), found by `git grep -nE 'C_ABI_VERSION|1\.19' -- bindings packaging tests` (known positive: `version.h`'s own
@@ -1564,7 +1564,7 @@ phases read them.
   the evidence file. A row where fixpp differs gains a row of the spec's "New departures from QuickFIX" list before
   T146 writes the B&L table. S-R51: also C++'s answer to an establishment Logon with an empty or malformed value (an
   empty 1137, 1130, 372, 384, 385 or 1410; 384, 1406 or 1410 malformed), whose departure the spec's list records.
-- [ ] T146 `spec/behaviors-and-limitations.md` (the **live** file only) and `spec/behaviors-and-limitations-closed.md`
+- [X] T146 `spec/behaviors-and-limitations.md` (the **live** file only) and `spec/behaviors-and-limitations-closed.md`
   (plan "B&L and brain"; spec "B&L and catalogue delta"; FR-023). Re-grep each id in the live file before editing it.
   - **Close** (move to the closed file): `L-075-1`, `L-509-1`.
   - **Amend**: `B-075-4`, `B-041-1`, `B-103-5`, `B-028-1` (a), `L-028-2`, `B-105-1`, `B-105-2`, `B-107-1`, `B-104-1` (re-read
@@ -1573,7 +1573,7 @@ phases read them.
   - **New, a 108 section**: B-108-1 (the class and every C-9a pair whose answer moves, with its witness), B-108-2 (the
     inbound Reject's record, its parse on every path, the 15-byte Text with its length, the late parse failure's close
     only where `fromAdmin` was owed, the veto), B-108-3 (the 1409 option and its surfaces, and T135's fit
-    result if it can overflow), B-108-4 (C-ABI 1.20); the departures table the spec lists ("New departures from QuickFIX", the one source FR-023 names; the plan points to it); the disclosures (the
+    result if it can overflow), B-108-4 (C-ABI 1.21); the departures table the spec lists ("New departures from QuickFIX", the one source FR-023 names; the plan points to it); the disclosures (the
     Reject-of-Reject exchange non-amplifying and unbounded while both applications veto; two validating sessions whose
     dictionaries define no MsgType 3 answer each other's Rejects with Reject 11 without bound, as QuickFIX C++ does, while
     every stock dictionary defines MsgType 3 (S-R54 (2), witness `Refusal108.InboundReject_NoMsgType3InDictionary_Reject11`);
@@ -1595,19 +1595,19 @@ phases read them.
   and the owed FIX-SL (§9.6, §11.11, §11.12 and the 1409 note), FIX44-V1 (Tag=Value syntax) and FIX44-V2 (test cases 2i,
   2k, 7, 14d to 14f) and FIX-TC §4.1 (Applicability) entries the spec's Normative References list as owed. This lands before the catalogue rows of
   T229; record VI as MET in the evidence.
-- [ ] T148 `brain/components/session.md`, `brain/components/inbound-message-path.md`, `brain/components/wire.md`,
+- [X] T148 `brain/components/session.md`, `brain/components/inbound-message-path.md`, `brain/components/wire.md`,
   `brain/components/errors.md`, `brain/components/c-api.md`, `brain/components/config.md`,
   `brain/components/quickfix-compat.md` (only if the departures table needs a pointer) and `brain/log.md` per its convention
   (plan "B&L and brain"; research D19). Read each component file first: it lists every document claiming the component,
   wrong ones included. Content: session.md — a 108 section (the class, the shape rule, the identity endings, the rejected
   alternatives of D1, D6, D8); inbound-message-path.md — the guard order and the scan's empty-value record; wire.md — the
   validator's per-field order and the format slot; errors.md — the new slot under its rules 2 and 4; c-api.md — a C-ABI
-  1.20 section; config.md — the 1409 key, C++ and TOML only. These edits go in the PR before CI; a late brain edit goes
+  1.21 section; config.md — the 1409 key, C++ and TOML only. These edits go in the PR before CI; a late brain edit goes
   to `main` after merge.
 - [X] T149 Check every row of research "Supersession" against the code: each superseded comment names "108" and the
   decision id (`git grep -n '108' -- src include` read against the list; known positive: the Guard (3) comment
   T067 rewrote). Record each row with the symbol whose comment names it.
-- [ ] T150 Commit `H16` (records and C-ABI). `codegraph sync`.
+- [X] T150 Commit `H16` (records and C-ABI). `codegraph sync`.
 
 ---
 
@@ -1887,7 +1887,7 @@ One build or ctest at a time throughout.
 - [ ] T215 `linux-gcc-release` `-Werror` build of the library and the touched targets, `ninja -k 0`, no error and no warning;
   then the targeted set on it.
 - [ ] T216 The WHOLE pytest suite, `python3 -m pytest bindings/python/tests`, with the debug tree's module rebuilt
-  (§X.7: in-repository consumers re-run; the 1.20 version pins T144 moved). Record passed and skipped counts.
+  (§X.7: in-repository consumers re-run; the 1.21 version pins T144 moved). Record passed and skipped counts.
 - [ ] T217 Every buildless Tier 1 step, derived from `.github/workflows/tier1.yml` and run locally (`ci-script-pins` all
   its steps, `check-layers`, `co-spawn-closure-audit`, `ci/pump-census.sh` against `ci/expected-pump-sites.txt`). Also read
   the diff's added lines for `co_spawn`, `mutex` and `replay_gate` (plan Constraints: none added) and record each hit.
@@ -1914,7 +1914,7 @@ One build or ctest at a time throughout.
 - [ ] T224 **(orchestrator)** Before merge: every follow-up F-1 to F-10 that T143 filed exists, carries its
   labels, and is placed in PARENT `issue-batches.md` (FR-024); the S3 row of that file names the PR.
 - [ ] T225 **(orchestrator)** The PR body, written before the gate labels and before CI runs (an edited body re-queues the
-  matrix). It states: C-ABI 1.20 BREAKING (behaviour only) with its `version.h` entry; `build_logout`'s symbol and
+  matrix). It states: C-ABI 1.21 BREAKING (behaviour only) with its `version.h` entry; `build_logout`'s symbol and
   `sizeof(SessionConfig)` and `Session`'s layout change; the bench deltas (T205); the `local build` line (T214); the Gate A
   outcome and, after it, the Gate B outcome; the owner-review flags of every S-R in the rulings record (re-derived from the record when the body is written; D-8
   flagged specifically, S-R14);
@@ -1932,7 +1932,7 @@ One build or ctest at a time throughout.
   `108-inbound-refusal-reasons` (newest first: B65 + B106, the PR and squash SHA, the issues closed, the B-108 rows, the C-ABI
   line); `CLAUDE.md`'s "Last merged FEATURE" line names 108 and 107's moves to `CLAUDE-history.md` only; late brain edits to
   `main`; PARENT `issue-batches.md`'s S3 row marked done; then the post-merge reset of the main checkout and the purge of
-  the merged branch, locally and on the remote; W2 told to rebase (it takes 1.21).
+  the merged branch, locally and on the remote; W2 needs no rebase: it merges before 108 (S-R82).
 
 ### Mandatory close-out tasks (ALWAYS emit — Gate-B preconditions, Article XVII §8)
 
@@ -2154,4 +2154,4 @@ One build or ctest at a time throughout.
 Each phase and sub-phase ends with a commit `H<n>` (sub-phases: `H4a`, `H4b`, `H5a`, `H5b`, `H8a`, `H8b`, `H12a` to
 `H12d`), GREEN at its head except `H4a` and `H5a`, which are RED by S-R38 (cells-then-code; no labelled push before
 `H4b` and `H5b`), so each can be handed to one `phase-implementer` invocation.
-The lane merges as one PR (S3 = B65 + B106 + #745), before W2.
+The lane merges as one PR (S3 = B65 + B106 + #745), after W2 (S-R82).

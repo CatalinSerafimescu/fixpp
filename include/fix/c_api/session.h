@@ -540,6 +540,15 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_open(fixpp_engine_t* engine,
  * return code is 1.18's on every C session. That holds while no C entry point installs
  * a logon validator or a CompID binding; a C setter for either invalidates this clause.
  *
+ * BREAKING (C-ABI 1.21, [const §X.7]; 108): a close during the wait for the peer's
+ * Logout that follows the Logout sent for a frame of another identity
+ * (fixpp_session_is_established's 1.21 clause), or during that Logout's write, returns as
+ * the 1.18 clause says, where the session had already ended at the frame. While close's
+ * own Logout waits for the peer's answer, a frame that fails an identity check or the
+ * SendingTime(52) check writes nothing and ends nothing, where it ended the session, so
+ * close then returns at the peer's Logout or at its timeout. close's return code does not
+ * change.
+ *
  * Reentrancy: single-thread — non-callback / non-session-strand caller only; no
  * concurrent close on the same handle (the thunk posts onto the session domain
  * and BLOCKS, so a callback/strand caller deadlocks — FR-013a).
@@ -790,6 +799,27 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  * the session's own emit while it is still
  * inside its message-store call: the close does not fail it, and it returns when the
  * store returns.
+ *
+ * BREAKING (C-ABI 1.21, [const §X.7]; 108): how an established session answers a frame
+ * it refuses.
+ *   - A frame whose BeginString(8) is not the session's draws a Logout whose Text(58)
+ *     names the value received; one whose SenderCompID(49) or TargetCompID(56) is present
+ *     but wrong draws a Reject with SessionRejectReason(373)=9, then such a Logout. The
+ *     wait of the 1.18 clause follows: *out_established stays true until it ends, where
+ *     it turned false at the frame with nothing written. When the frame is itself a
+ *     Logout, the session's Logout is the reply and the connection closes with no wait.
+ *   - A frame without 49 or 56 draws a Reject with 373=1 and the session stays
+ *     established, where a session without validation ended. A peer's Logout without one
+ *     is such a frame: it is not processed, so it ends neither the session nor the 1.18
+ *     wait.
+ *   - An inbound Reject (35=3) passes the SendingTime(52) check: one that fails it draws
+ *     the Reject, the Logout and the wait any other frame draws, where it was accepted.
+ *   - A Logout carrying PossDupFlag(43)=Y and an OrigSendingTime(122) that parses, whose
+ *     52 is absent, empty or malformed, draws a Reject with 373=1, 4 or 6 and the session
+ *     stays established, where the Logout ended it.
+ *   - A SequenceReset with an empty field value is Rejected and not applied, where a
+ *     session without validation applied it. So the gap it would have closed stays open
+ *     until the peer sends it again or the deadline of the 1.12 clause ends the session.
  *
  * Reentrancy: thread-safe. O(1) lock-free (atomic reader snapshot).
  */
@@ -1074,6 +1104,13 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_garbled_frame_count(const fixpp_ses
  * value is the one a send in flight returns when another ending closes the connection
  * (1.18); what changes is that the call returns.
  *
+ * BREAKING (C-ABI 1.21, [const §X.7]; 108): the 1.18 clause's refusal also holds during
+ * the wait that follows the Logout sent for a frame of another identity
+ * (fixpp_session_is_established's 1.21 clause). The code is the one send returned once the
+ * session had ended at that frame. A send after a frame without SenderCompID(49) or
+ * TargetCompID(56) is admitted on a session without validation, where the session had
+ * ended.
+ *
  * Reentrancy: thread-safe — callable from any consumer thread (the any-thread
  * Engine::send contract) EXCEPT from inside the receive callback, where the
  * blocking wrapper deadlocks (FR-013a; recorded Gate-A deviation from
@@ -1293,6 +1330,17 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_send(fixpp_session_t* session,
  * Logout and the end of the connection on the wire, and fixpp_session_is_established
  * turning false.
  *
+ * BREAKING (C-ABI 1.21, [const §X.7]; 108): an inbound application message with an empty
+ * field value is Rejected with SessionRejectReason(373)=4 and `cb` is not invoked for it,
+ * where a session without validation delivered it. A validating session Rejects an empty
+ * value of any datatype with 4, and a value that breaks its datatype's syntax with 6, a
+ * Boolean other than Y or N included, so `cb` is not invoked for a message with an empty
+ * String value, which it was. A message of another identity is not delivered, as before;
+ * during the wait that follows it (fixpp_session_is_established's 1.21 clause) `cb` is
+ * invoked as the 1.18 clause says. After a frame without SenderCompID(49) or
+ * TargetCompID(56), which is not delivered, a session without validation goes on and
+ * `cb` goes on being invoked.
+ *
  * Reentrancy: single-thread. THUNK: construction-time.
  */
 FIXPP_API_EXPORT fixpp_error_t fixpp_session_register_callback(
@@ -1496,6 +1544,12 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_register_callback(
  * fixpp_session_send's 1.18 clause refuses during the wait for the peer's Logout. The
  * session's replies during the wait (a Heartbeat answering a TestRequest, a resend
  * answer) are not originate-path application messages and are not surfaced, as before.
+ *
+ * BREAKING (C-ABI 1.21, [const §X.7]; 108): `cb` is not invoked for a send that
+ * fixpp_session_send's 1.21 clause refuses during the wait for the peer's Logout, and is
+ * invoked for one that clause admits after a frame without SenderCompID(49) or
+ * TargetCompID(56). The Rejects and the Logouts the session writes are not originate-path
+ * application messages and are not surfaced, as before.
  *
  * Reentrancy: single-thread. THUNK: construction-time. The installed callback
  * runs on the session strand (see fixpp_send_cb typedef; [contracts/toapp-callback.md]).

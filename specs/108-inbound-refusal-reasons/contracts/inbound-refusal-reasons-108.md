@@ -229,14 +229,14 @@ C-8.1. `Session::open()` with no effective clock returns `clock_not_set` before 
 `open()` on the same handle, once configured, may succeed. After a refused `open()` (this one or any other) the session has no
 clock, and frames fed to it (fixpp#762) do not crash the process and bring no application message to `fromApp` (S-R71); the
 state they leave is fixpp#762's.
-C-8.2. C-ABI 1.20, BREAKING, behaviour only: the observers `fixpp_session_is_established`, `fixpp_session_close`,
-`fixpp_session_send`, `fixpp_session_register_callback` and `fixpp_session_register_send_callback` each gain a 1.20
+C-8.2. C-ABI 1.21 (S-R82), BREAKING, behaviour only: the observers `fixpp_session_is_established`, `fixpp_session_close`,
+`fixpp_session_send`, `fixpp_session_register_callback` and `fixpp_session_register_send_callback` each gain a 1.21
 clause; no symbol, signature, type, constant or `fixpp_error_t` is added. What each observes: `fixpp_session_is_established`
 reads true during the identity Logout's wait, where the session had ended; `fixpp_session_send` is refused with
 `session_invalid_state_for_send`'s code during that wait (B-105-2), where it met an ended session; `fixpp_session_close`
 meets a session in that wait, where it met an ended one; the receive callback no longer gets a frame with an empty
 value; the send callback sees the new Rejects and identity Logouts. The freeze manifest `tools/capi_freeze.sha256`
-hashes the C headers' bytes, so the 1.20 clauses in `version.h` and `session.h` change it.
+hashes the C headers' bytes, so the 1.21 clauses in `version.h` and `session.h` change it.
 C-8.3. #727 (S-R64): the acceptor's validate-first Reject is numbered from the store's next outbound number, if the RED
 cell reproduces (else no change). On a persistent store the number is read alone, before the Reject, and at each
 connection; NextNumIn and the next Logon's own hydration are unchanged. A failed read writes nothing and ends the arm

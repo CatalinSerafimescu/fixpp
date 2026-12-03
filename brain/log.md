@@ -6,6 +6,9 @@ status: stable
 
 # Log
 
+- **2026-12-03 — 108, the held half of T148 (S-R82), rides 108's PR.** `components/c-api.md` gains a C-ABI 1.21 section (why
+  BREAKING, what a C session cannot reach, the gate files); W2's 1.20 section is merged unchanged.
+
 - **2026-12-03 — 108-inbound-refusal-reasons, Phase 16 (tasks.md T148), rides 108's PR.** `components/session.md` gains a 108
   section (the class, the Reject's shape rule, the identity answers, the rejected alternatives of D1, D6 and D8, and the
   superseded documents flagged in place, the dated 563-564 and 536-537-538 notes among them);

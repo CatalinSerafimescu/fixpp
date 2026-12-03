@@ -382,9 +382,8 @@ recorded approval by someone other than the author.
 
 - The B&L delta (plan "B&L and brain") written in the live `spec/behaviors-and-limitations.md` only; every amended
   id grepped in the live file.
-- `include/fix/c_api/version.h`'s 1.20 entry, the observers' 1.20 clauses in `session.h`, `tools/capi_freeze.sha256`
-  regenerated, `FIXPP_C_ABI_VERSION_MINOR` = 20 (re-read `version.h` after merging `origin/main`: if W2 merged first,
-  take the next minor).
+- `include/fix/c_api/version.h`'s 1.21 entry, the observers' 1.21 clauses in `session.h`, `tools/capi_freeze.sha256`
+  regenerated, `FIXPP_C_ABI_VERSION_MINOR` = 21 (S-R82: W2 took 1.20).
 - FR-024: follow-ups F-1 to F-10 filed as labelled issues, folded into existing batches.
 - Catalogue: TC-005, TC-010, the 2(i)/2(k) rows; `spec/coverage-index.md`.
 - #727 closed by the PR (fix) or by its refuted cell; #612, #684, #694, #734, #738, #745 by the PR. Check

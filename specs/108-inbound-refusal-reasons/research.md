@@ -429,7 +429,7 @@ Logout, no `fromAdmin`, no reset. The comment "only 35=3/5 reach here since Guar
   only when `cfg_.begin_string == "FIXT.1.1"`.
 - **Surfaces**: C++ `SessionConfig` and the TOML session scalar of the same name (`src/config/scalar_mappers.cpp`, the
   known-key list in `src/config/toml_config_loader.cpp`). **No C setter and no Python**: the 1.19 precedent for
-  `write_timeout_ms` (C++ and TOML only; a C session runs with the option off). Disclosed in the C-ABI 1.20 entry and
+  `write_timeout_ms` (C++ and TOML only; a C session runs with the option off). Disclosed in the C-ABI 1.21 entry and
   in B&L. The QuickFIX parity table cell (`tests/config/test_quickfix_parity_table.cpp`) records "no QuickFIX key".
 - **Sites**: every too-low Logout fixpp writes — Arm B's (`on_inbound_active_out_of_sequence_` through
   `send_ending_logout_`), the gap-deadline and AwaitingResend routes that write it, 107's receipt sub-arm's reply
@@ -504,7 +504,7 @@ re-checks `logon_arm_superseded_`.
 
 ## D15 — C ABI and Python (107 R4's precedent; §X.7)
 
-**Decision: C-ABI 1.20, BREAKING, behaviour only.** No symbol, signature, type, constant or `fixpp_error_t` code
+**Decision: C-ABI 1.21, BREAKING, behaviour only.** No symbol, signature, type, constant or `fixpp_error_t` code
 changes (D5's slot maps to an existing code). §X.7 counts "a call it could already make … return a result other than
 the one documented", and the 1.10–1.12 and 1.17–1.19 entries count the session observers
 (`fixpp_session_is_established`, `fixpp_session_close`, `fixpp_session_send` and the two callback registrations).
@@ -516,10 +516,10 @@ This feature changes what they observe:
   during the wait where the session ended at once;
 - a validating C session's 373 values move (4, 6), its unsupported-MsgType answer moves (11 or BMR 380=3), and its
   inbound Rejects are SendingTime-checked and validated.
-107 R4's test ("bump only if a C function returns differently") is met by the first two. The 1.20 entry in
+107 R4's test ("bump only if a C function returns differently") is met by the first two. The 1.21 entry in
 `include/fix/c_api/version.h`, clauses on the observers in `include/fix/c_api/session.h`, the freeze manifest
-`tools/capi_freeze.sha256`, and `FIXPP_C_ABI_VERSION_MINOR`. **W2** plans one minor bump too (its note §11): 108
-merges first and takes 1.20; W2 re-reads `version.h` after merging `origin/main` and takes the next.
+`tools/capi_freeze.sha256`, and `FIXPP_C_ABI_VERSION_MINOR`. **W2** took 1.20, and 108, which
+merged it, takes 1.21 (S-R82; this decision first planned 108 at 1.20 and W2 next).
 **Python**: SWIG over the C ABI; no new symbol, so `fixpp.i` is unchanged; §X.7 requires in-repository consumers to be
 updated, which here means re-running the Python suite (behaviour only).
 
@@ -549,6 +549,8 @@ updated, which here means re-running the Python suite (behaviour only).
 | `include/fix/c_api/version.h`, `session.h` / `message.h` | 1.20 entry | D-667-1's minor | W2 takes 1.21 |
 | `src/wire/offset_table.cpp`, `include/fixpp/wire/parser.hpp`, `src/dictionary/*` | none | W2's | no overlap |
 | `src/session/scan_frame_header.hpp`, `src/session/session.cpp` | D6–D14 | none (W2 reads the session's entry cap only) | no overlap |
+
+[superseded by S-R82: 108 merged W2 and takes C-ABI 1.21; the conflicts met are in the evidence file, "W2 merge"]
 
 **Verdict: no textual conflict expected; W2 rebases over 108.** What W2 must rebase over: 108's `check_fields` /
 `check_field_type` / `validate_field` hunks beside its Step-3 edits; the reason map's new arms; the 1.20 version
@@ -653,7 +655,7 @@ checkouts the spec cites. Re-read the source before relying on a line here.
   frame) and unbounded while both applications veto every Reject, as between two QuickFIX engines (spec edge case);
   each exchange costs a sequence number and a store slot per side. Disclosed in B&L; `Refusal108.Tc7_InboundRejectVetoed_RejectOfReject` asserts exactly
   one Reject written for the one vetoed inbound Reject (contract C-3.6). A chain cap would be a new owner decision (plan "## Gate A", disagreements).
-- **R6 — W2 lands first after all**: then 108 rebases over W2 instead, and takes 1.21.
+- **R6 — W2 lands first after all**: then 108 rebases over W2 instead, and takes 1.21. [It happened: S-R82.]
 - **R7 — a GapFill with an empty field stalls recovery** (S-R27): it is Rejected and not consumed, so its gap stays
   open and the peer's resend reproduces it; while a resend is outstanding the resend gap deadline
   (`resend_gap_deadline_`, whose first test reads a 35=4 as not advancing) ends the session with its Logout. With none

@@ -51,8 +51,8 @@ refusal class answer with the reason FIX names, by construction, and delivers th
 11. **#727 (D14; S-R9).** The RED cell runs first; reproduced → before its validate-first Reject
     the acceptor reads the store's next outbound number alone and sets it in the manager (S-R64); refuted → closed with
     the cell.
-12. **Surfaces (D15).** C-ABI 1.20, BREAKING, behaviour only (no symbol, no `fixpp_error_t`); Python unchanged in
-    surface; W2 takes the next minor.
+12. **Surfaces (D15).** C-ABI 1.21, BREAKING, behaviour only (no symbol, no `fixpp_error_t`); Python unchanged in
+    surface; W2 took 1.20 (S-R82).
 
 ## Technical Context
 
@@ -146,7 +146,7 @@ ruled as S-R34; D-23 from round 5, ruled as S-R35) or a research decision here.
 | IX §1 | diff coverage 95/85, no uncovered error path | each new branch has a cell (C-9); the build-failure exits of the identity Logout and the shaped Text are cells or assessed in the verify record |
 | IX §2 | ASan, UBSan, TSan | targeted runs (quickstart §5) |
 | IX §4 | clang-tidy, format, cppcheck, IWYU | as for any PR |
-| X §1, §4, §7 | versioned C contract; append-only codes; BREAKING declared | no symbol, signature or code; C-ABI 1.20 BREAKING (behaviour only): `version.h` entry, observers' clauses, freeze manifest, every in-repository consumer re-run (D15) |
+| X §1, §4, §7 | versioned C contract; append-only codes; BREAKING declared | no symbol, signature or code; C-ABI 1.21 BREAKING (behaviour only): `version.h` entry, observers' clauses, freeze manifest, every in-repository consumer re-run (D15) |
 | XI §1–§5 | coroutines, cancellation, strand | the new sub-arm and dispatches are strand-confined inline awaits; no mutex; the identity wait is 105's |
 | XII | TLS | not touched |
 | XIII §2 | async logging | the inbound Reject's record is an `FIXPP_SLOG` through the async logger, format string registered, within `k_max_args`: Text's first 15 bytes and its length (spec D-9, D-20) |
@@ -200,8 +200,8 @@ dictionaries/FIXT11.xml                # 1409 values 9 and 10
 dictionaries/README.md                 # FIXT11's second vendoring exception and its Refresh-recipe step (research D12)
 tests/dictionary/xml_enum_codeset_test.cpp   # FIXT11's code total (found by research D12's recipe)
 (generated code and codegen goldens)   # regenerated, re-derived by git status after regeneration (research D12)
-include/fix/c_api/version.h            # the 1.20 entry; FIXPP_C_ABI_VERSION_MINOR
-include/fix/c_api/session.h            # the observers' 1.20 clauses
+include/fix/c_api/version.h            # the 1.21 entry; FIXPP_C_ABI_VERSION_MINOR
+include/fix/c_api/session.h            # the observers' 1.21 clauses
 tools/capi_freeze.sha256               # regenerated
 tests/session/test_108_inbound_refusal_reasons.cpp   # new: Refusal108 cells (contract C-9)
 tests/session/CMakeLists.txt           # session_108_tests (105 bucket shape, "session;108")
@@ -229,6 +229,9 @@ validator stays one walk with a different per-field order.
 
 ## Merge order and the W2 overlap (research D17)
 
+[superseded by S-R82: W2 took 1.20, and 108 merges W2 and takes C-ABI 1.21; the conflicts met are in the evidence file,
+"W2 merge"]
+
 108 merges first. **Verdict: no textual conflict expected.** The two lanes share `include/fixpp/wire/validator.hpp`
 (108: `check_fields`, `check_field_type`, `validate_field`; W2: `consume_group`, `validate_group_level`) and,
 conditionally on both sides, `include/fixpp/dict/table_view.hpp` (108: `enum_valid`; W2: group accessors). 108 does
@@ -241,17 +244,17 @@ rebases instead and takes 1.21.
 
 ## C ABI, Python and configuration (research D15, D12)
 
-- **C-ABI 1.20, BREAKING, behaviour only** (107 R4's precedent and §X.7): a C session (non-validating by default;
+- **C-ABI 1.21, BREAKING, behaviour only** (107 R4's precedent and §X.7): a C session (non-validating by default;
   `fixpp_session_config_set_validate_inbound_messages` turns validation on)
   stops delivering a frame with an empty value; an identity mismatch now writes a Logout and waits; a validating C
   session's reasons move. No symbol, signature, type, constant or `fixpp_error_t` changes: the new `core::error`
   slot maps to `FIXPP_ERR_WIRE_CONFORMANCE`, and the validator's format result reuses an existing slot that no C
-  function returns. Observers with a 1.20 clause: `fixpp_session_is_established`, `fixpp_session_close`,
+  function returns. Observers with a 1.21 clause: `fixpp_session_is_established`, `fixpp_session_close`,
   `fixpp_session_send`, `fixpp_session_register_callback`, `fixpp_session_register_send_callback`.
 - **The veto rows (S-R1)**: no C or Python route (`CapiApplication` has no `fromAdmin`).
 - **Python**: no surface change; the suite re-runs (§X.7's in-repository consumers).
 - **The 1409 option**: C++ `SessionConfig` and TOML; no C setter, no Python (1.19's `write_timeout_ms` precedent);
-  disclosed in the 1.20 entry and B&L.
+  disclosed in the 1.21 entry and B&L.
 - **#745**: no C reach (`fixpp_engine_start` already refuses a null clock, B-050-1).
 
 ## B&L and brain
@@ -283,7 +286,7 @@ was found in the live file at `43b56978`; tasks re-grep each before editing.
   deadline while a resend is outstanding); B-108-2 (the inbound Reject: `fromAdmin`, the record with its parse on every
   path and its 15-byte Text with the length, a late parse failure's close only where `fromAdmin` was owed, an absent field told apart from a received 0 (data-model
   E-7), the veto, and F-8's validation-off path with no record); B-108-3 (the 1409 option and its surfaces); B-108-4 (C-ABI
-  1.20); the departures table — exactly the rows of the spec's "New departures from QuickFIX" list (spec "B&L and catalogue
+  1.21); the departures table — exactly the rows of the spec's "New departures from QuickFIX" list (spec "B&L and catalogue
   delta"), the one source FR-023 names; the plan keeps no second copy. Disclosures: the Reject-of-Reject exchange is non-amplifying and unbounded
   while both applications veto (as QuickFIX); `build_logout`'s symbol, `sizeof(SessionConfig)` and `Session`'s layout (private
   members) change (pre-release C++ consumers rebuild).
@@ -293,7 +296,7 @@ was found in the live file at `43b56978`; tasks re-grep each before editing.
   `brain/components/session.md` (a 108 section: the class, the shape rule, the identity endings, the rejected
   alternatives of D1, D6, D8), `brain/components/inbound-message-path.md` (the guard order and the scan's empty-value
   record), `brain/components/wire.md` (the validator's per-field order and the format slot), `brain/components/errors.md`
-  (the new slot under its rules 2 and 4), `brain/components/c-api.md` (a C-ABI 1.20 section),
+  (the new slot under its rules 2 and 4), `brain/components/c-api.md` (a C-ABI 1.21 section),
   `brain/components/config.md` (the 1409 key, C++ and TOML only), `brain/components/quickfix-compat.md` only if the
   departures table needs a pointer, and `brain/log.md` per its convention. Late brain edits go to `main` after merge,
   not to the PR after CI.
