@@ -430,8 +430,9 @@
  *    - fixpp_entry_set_data on the Data field that is the delimiter at such an occurrence returns
  *      FIXPP_ERR_TYPE_MISMATCH, where it returned FIXPP_ERR_OK and the commit refused the group;
  *    - a validating session validates each group at its own definition: a frame it Rejected
- *      because an instance ended at a member the entry lacked is delivered, and one whose count
- *      was met only because the entry held another occurrence's member is Rejected.
+ *      because an instance ended at a member the entry lacked, or lacked a member only another
+ *      occurrence requires, is delivered, and one whose count was met only because the entry held
+ *      another occurrence's member is Rejected.
  *  Migration: no code change. A custom dictionary the loads now refuse is corrected: one
  *  definition per count tag per key, and a nested group's delimiter distinct from every
  *  enclosing group's. */

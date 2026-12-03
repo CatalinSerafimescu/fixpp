@@ -237,9 +237,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_default_appl_ver_id(
  *  a FIXT route admits through the session dictionary, keep their verdicts.
  *  Where the shared-tag condition (custom dictionaries only; message.h's CA-010 block,
  *  changes from 1.19; fixpp#665) holds, each group is validated at its own definition: a
- *  frame Rejected because an instance ended at a member the group's context entry lacked
- *  is delivered, and one whose count was met only because the entry held another
- *  occurrence's member is Rejected.
+ *  frame Rejected because an instance ended at a member the group's context entry lacked,
+ *  or lacked a member only another occurrence requires, is delivered, and one whose count
+ *  was met only because the entry held another occurrence's member is Rejected.
  *
  *  Reentrancy: single-thread.
  *  @return FIXPP_ERR_OK
