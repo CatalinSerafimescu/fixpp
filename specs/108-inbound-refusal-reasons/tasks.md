@@ -1854,8 +1854,9 @@ One build or ctest at a time throughout.
 - [ ] T208 **(orchestrator)** `/simplify` over the implementation diff. The orchestrator triages; the implementer
   sub-agent applies the accepted items (Article XVI §6, §7), behaviour-neutral, one commit per item or group; then `-L 108`
   and the touched labels re-run.
-- [ ] T209 clang-format on the touched files only (never `specs/`, never `include/fix/c_api/*.h`):
-  `git diff --name-only --diff-filter=d origin/main...HEAD -- src include tests | grep -E '\.(cpp|hpp|h)$' | grep -vE '^include/fix/c_api/' | xargs clang-format --dry-run --Werror`.
+- [X] T209 clang-format on the changed lines of the touched files only (S-R86 (2); never `specs/`, never `include/fix/c_api/*.h`):
+  `git diff --name-only --diff-filter=d origin/main...HEAD -- src include tests | grep -E '\.(cpp|hpp|h)$' | grep -vE '^include/fix/c_api/' | xargs git clang-format --diff origin/main --`
+  (rc 0 and no diff printed: clean).
 - [X] T210 clang-tidy, cppcheck (the local 2.22 first on PATH) and IWYU on the touched `src/` and `include/` files (Article
   IX §4). Each new finding against `$B` is fixed or dispositioned; a seeded control must be reported in every TU; a TU
   that cppcheck abandons is not clean.
@@ -1911,7 +1912,7 @@ One build or ctest at a time throughout.
   `.claude/scripts/check_bl_delta.py gate --feature 108-inbound-refusal-reasons`. Record the B&L delta for Gate B.
 - [ ] T223 **(orchestrator)** `/speckit-verify 108-inbound-refusal-reasons` (Article XVII §8): targeted only, plus the ONE full
   ctest of T214. It writes `.specify/decisions/108-inbound-refusal-reasons-verify.md`. As the last actions before
-  any labelled push, re-run T209, T218, T219, T217 and T222.
+  any labelled push, re-run T209 (its changed-lines form, S-R86 (2)), T218, T219, T217 and T222.
 - [ ] T224 **(orchestrator)** Before merge: every follow-up F-1 to F-10 that T143 filed exists, carries its
   labels, and is placed in PARENT `issue-batches.md` (FR-024); the S3 row of that file names the PR.
 - [ ] T225 **(orchestrator)** The PR body, written before the gate labels and before CI runs (an edited body re-queues the
