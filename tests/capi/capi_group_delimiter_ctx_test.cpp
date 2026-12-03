@@ -512,17 +512,22 @@ fixpp_error_t commit_with_first(fixpp_session_t* sess, GroupPlace const& place, 
 }
 
 // The code fixpp_entry_set_data(96) returns on an instance of `place`'s group, after `first`
-// (0: none) is set on that instance.
-fixpp_error_t set_data_code(fixpp_session_t* sess, GroupPlace const& place, uint16_t first) {
+// (0: none) is set on that instance, and the code of the commit that follows.
+struct SetThenCommit {
+    fixpp_error_t set_data;
+    fixpp_error_t commit;
+};
+SetThenCommit set_data_then_commit(fixpp_session_t* sess, GroupPlace const& place, uint16_t first) {
     fixpp_error_t rc = FIXPP_ERR_INVALID_HANDLE;
-    (void)commit_one_instance(sess, place, [first, &rc](fixpp_entry_t* e) {
-        if (first != 0) {
-            EXPECT_EQ(fixpp_entry_set_string(e, first, "A", 1), FIXPP_ERR_OK);
-        }
-        constexpr std::array<uint8_t, 3> kBlob{'a', 'b', 'c'};
-        rc = fixpp_entry_set_data(e, 96, kBlob.data(), kBlob.size());
-    });
-    return rc;
+    fixpp_error_t const committed =
+        commit_one_instance(sess, place, [first, &rc](fixpp_entry_t* e) {
+            if (first != 0) {
+                EXPECT_EQ(fixpp_entry_set_string(e, first, "A", 1), FIXPP_ERR_OK);
+            }
+            constexpr std::array<uint8_t, 3> kBlob{'a', 'b', 'c'};
+            rc = fixpp_entry_set_data(e, 96, kBlob.data(), kBlob.size());
+        });
+    return {.set_data = rc, .commit = committed};
 }
 
 struct SessionFixture {
@@ -796,15 +801,15 @@ TEST(CapiGroupDelimiterCtx, W2CommitAcceptsSiblingsWithDistinctMembers) {
 TEST(CapiGroupDelimiterCtx, W2EntrySetDataRefusesADataDelimiterTwoSiblingsShare) {
     auto f = open_session(make_cfg_with_dict(kSharedMemberXml, "SHRDG", "SHRDH"));
     for (uint16_t const tag : {uint16_t{560}, uint16_t{570}}) {
-        EXPECT_EQ(
-            set_data_code(
-                f.sess, {.msg_type = "F", .under_nop = true, .count_tag = tag, .delimiter = 96}, 0),
-            FIXPP_ERR_TYPE_MISMATCH)
-            << "RawData(96) is the delimiter of " << tag;
+        auto const r = set_data_then_commit(
+            f.sess, {.msg_type = "F", .under_nop = true, .count_tag = tag, .delimiter = 96}, 0);
+        EXPECT_EQ(r.set_data, FIXPP_ERR_TYPE_MISMATCH) << "RawData(96) is the delimiter of " << tag;
+        EXPECT_EQ(r.commit, FIXPP_ERR_TYPE_MISMATCH) << "no instance of " << tag << " can be built";
     }
     EXPECT_EQ(
-        set_data_code(
-            f.sess, {.msg_type = "G", .under_nop = true, .count_tag = 580, .delimiter = 581}, 581),
+        set_data_then_commit(
+            f.sess, {.msg_type = "G", .under_nop = true, .count_tag = 580, .delimiter = 581}, 581)
+            .set_data,
         FIXPP_ERR_OK)
         << "control: 96 is not NoC(580)'s delimiter";
     fixpp_engine_destroy(f.eng);

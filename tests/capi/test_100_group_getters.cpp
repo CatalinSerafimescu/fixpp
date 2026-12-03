@@ -1024,6 +1024,53 @@ TEST(GroupGetters100, W2Control_SiblingsWithDistinctMembers_FlatBothWhole) {
     expect_flat_two_whole("S", {.count_tag = 607, .first = 617, .last = 618});
 }
 
+// M declares NoN(600) under two parents: {X, Y} in NoP1(605), {X, Z} in NoP2(608). Each nested read
+// splits at its own parent's definition: an instance with the other parent's member ends at it.
+TEST(GroupGetters100, W2TwoOccurrences_NestedAtItsOwnDefinition) {
+    using namespace fixpp::test100::div;
+    auto const d = load_custom(xml_dict(
+        {{600, "NoN", "NUMINGROUP"},
+         {605, "NoP1", "NUMINGROUP"},
+         {608, "NoP2", "NUMINGROUP"},
+         {610, "X", "STRING"},
+         {611, "Y", "STRING"},
+         {612, "Z", "STRING"},
+         {615, "P1", "STRING"},
+         {618, "P2", "STRING"}},
+        "", "",
+        xmsg("M", xgroup("NoP1", xfield("P1") + xgroup("NoN", xfield("X") + xfield("Y"))) +
+                      xgroup("NoP2", xfield("P2") + xgroup("NoN", xfield("X") + xfield("Z"))))));
+    struct arm {
+        std::uint16_t parent;
+        std::uint16_t parent_member;
+        std::uint16_t own;
+        std::uint16_t other;
+    };
+    for (arm const& a : {arm{.parent = 605, .parent_member = 615, .own = 611, .other = 612},
+                         arm{.parent = 608, .parent_member = 618, .own = 612, .other = 611}}) {
+        for (bool const own : {true, false}) {
+            pair_group const g{.count_tag = 600, .first = 610, .last = own ? a.own : a.other};
+            std::string const what = "NoN under " + std::to_string(a.parent) +
+                                     (own ? ", its own member" : ", the other parent's member");
+            parsed44 const p{header44("M") + std::to_string(a.parent) + "=1\x01" +
+                                 std::to_string(a.parent_member) + "=p\x01" +
+                                 two_whole_instances(g),
+                             d.tv};
+            ASSERT_TRUE(p.mv.has_value()) << "setup: the frame did not parse";
+            inbound_handle const h{*p.mv};
+            auto const outer = get_group(h.ptr(), a.parent);
+            ASSERT_EQ(outer.rc, FIXPP_ERR_OK) << "setup: " << what;
+            ASSERT_EQ(outer.count, 1U) << "setup: " << what;
+            auto const r = get_nested(outer.g, 0, g.count_tag);
+            if (own) {
+                expect_two_whole(r, g, what);
+            } else {
+                expect_cursor(r, 1U, what);
+            }
+        }
+    }
+}
+
 // Two sibling groups of D whose one member Y(610) is the same, read where the dictionary does not
 // declare them as groups: in E, at D's own root, and inside G's NoQ(608), whose plain members they
 // are. NoA and NoB, siblings of D that share nothing, are the near miss. D alone declares the

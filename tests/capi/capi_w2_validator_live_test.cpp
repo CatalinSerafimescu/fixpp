@@ -9,7 +9,7 @@
 // NewOrderSingle declares only under NoPartyIDs(453), met at D's root is Rejected naming 802 and
 // is not delivered. The same count with its instance meets the count of 802's only definition, so
 // the frame names a count tag at a level that does not declare it, not a short group. The second
-// cell reads the paragraph's D-665-1 clause over FIX44.xml with two sibling groups added (R-W2-59).
+// cell reads the paragraph's D-665-1 clause over FIX44.xml with four groups added (R-W2-59).
 //
 // After fixpp_engine_start every check is non-fatal, so a failing check still reaches the close
 // and the destroys and the binary exits with a test failure.
@@ -211,9 +211,10 @@ struct ScratchFile {
     ScratchFile& operator=(ScratchFile const&) = delete;
 };
 
-// FIX44.xml with two groups more in NewOrderSingle, NoW2N(9600) {W2Y, W2Z} and NoW2M(9601)
-// {W2W, W2Z}, which share W2Z(9613).
-std::string fix44_with_sibling_groups() {
+// FIX44.xml with four root groups more in NewOrderSingle: NoW2N(9600) {W2Y, W2Z} and NoW2M(9601)
+// {W2W, W2Z}, which share W2Z(9613); NoW2P(9602) and NoW2Q(9603), which hold NoW2K(9604) at two
+// definitions, {W2X, W2KY} and {W2X, W2KZ}.
+std::string fix44_with_shared_tags() {
     std::ifstream in{std::filesystem::path{FIXPP_DICT_DATA_DIR} / "FIX44.xml", std::ios::binary};
     std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
     constexpr std::string_view kOrder = "<message name='NewOrderSingle' msgtype='D' msgcat='app'>";
@@ -230,22 +231,44 @@ std::string fix44_with_sibling_groups() {
                 "<field number='9601' name='NoW2M' type='NUMINGROUP'/>"
                 "<field number='9610' name='W2Y' type='STRING'/>"
                 "<field number='9611' name='W2W' type='STRING'/>"
-                "<field number='9613' name='W2Z' type='STRING'/>");
+                "<field number='9613' name='W2Z' type='STRING'/>"
+                "<field number='9602' name='NoW2P' type='NUMINGROUP'/>"
+                "<field number='9603' name='NoW2Q' type='NUMINGROUP'/>"
+                "<field number='9604' name='NoW2K' type='NUMINGROUP'/>"
+                "<field number='9620' name='W2PA' type='STRING'/>"
+                "<field number='9621' name='W2QA' type='STRING'/>"
+                "<field number='9622' name='W2X' type='STRING'/>"
+                "<field number='9623' name='W2KY' type='STRING'/>"
+                "<field number='9624' name='W2KZ' type='STRING'/>");
     text.insert(order_at + kOrder.size(),
                 "<group name='NoW2N' required='N'><field name='W2Y' required='N'/>"
                 "<field name='W2Z' required='N'/></group>"
                 "<group name='NoW2M' required='N'><field name='W2W' required='N'/>"
-                "<field name='W2Z' required='N'/></group>");
+                "<field name='W2Z' required='N'/></group>"
+                "<group name='NoW2P' required='N'><field name='W2PA' required='N'/>"
+                "<group name='NoW2K' required='N'><field name='W2X' required='N'/>"
+                "<field name='W2KY' required='N'/></group></group>"
+                "<group name='NoW2Q' required='N'><field name='W2QA' required='N'/>"
+                "<group name='NoW2K' required='N'><field name='W2X' required='N'/>"
+                "<field name='W2KZ' required='N'/></group></group>");
     return text;
 }
 
+// One NoW2P(9602) or NoW2Q(9603) instance whose NoW2K(9604) holds two instances, W2X(9622) then
+// `member`.
+std::string two_under(int parent, int parent_member, int member) {
+    std::string const pair = "9622=a\x01" + std::to_string(member) + "=b\x01";
+    return std::to_string(parent) + "=1\x01" + std::to_string(parent_member) + "=p\x01" +
+           "9604=2\x01" + pair + pair;
+}
+
 // session.h's 1.20 clause on a tag a custom dictionary declares at more than one place of one
-// message (ruling R-W2-59): each of the two groups that share W2Z is validated at its own
-// definition, so both frames are delivered. The frame between the controls names one instance more
-// than it holds, so the cell sees the validator refuse a group; the order is the peer's, so the
+// message (ruling R-W2-59): each group is validated at its own occurrence's definition. N and M
+// share W2Z; P and Q hold their own NoW2K member; XP and XQ hold the other occurrence's, so the
+// count is not met. SHORT names one instance more than it holds. The order is the peer's, so the
 // last control's delivery means every frame before it was decided.
-TEST(W2SessionCapi, ValidatingSessionDeliversGroupsThatShareAMember) {
-    ScratchFile const file{fix44_with_sibling_groups()};
+TEST(W2SessionCapi, ValidatingSessionReadsEachGroupAtItsOwnDefinition) {
+    ScratchFile const file{fix44_with_shared_tags()};
     with_validating_session(file.path.string(), [](FixtRawPeer& peer, Delivered& delivered) {
         EXPECT_TRUE(peer.write(order(2, "C2", "")));
         EXPECT_TRUE(peer.write(order(3, "N",
@@ -260,19 +283,24 @@ TEST(W2SessionCapi, ValidatingSessionDeliversGroupsThatShareAMember) {
                                      "9613=b\x01"
                                      "9611=c\x01"
                                      "9613=d\x01")));
-        EXPECT_TRUE(peer.write(order(5, "SHORT",
+        EXPECT_TRUE(peer.write(order(5, "P", two_under(9602, 9620, 9623))));
+        EXPECT_TRUE(peer.write(order(6, "Q", two_under(9603, 9621, 9624))));
+        EXPECT_TRUE(peer.write(order(7, "XP", two_under(9602, 9620, 9624))));
+        EXPECT_TRUE(peer.write(order(8, "XQ", two_under(9603, 9621, 9623))));
+        EXPECT_TRUE(peer.write(order(9, "SHORT",
                                      "9600=2\x01"
                                      "9610=a\x01"
                                      "9613=b\x01")));
-        EXPECT_TRUE(peer.write(order(6, "C6", "")));
+        EXPECT_TRUE(peer.write(order(10, "C10", "")));
         EXPECT_TRUE(fixpp::test_support::wait_until_observed(
             [&] {
                 auto const ids = delivered.snapshot();
-                return !ids.empty() && ids.back() == "C6";
+                return !ids.empty() && ids.back() == "C10";
             },
             kStep))
             << "the last control frame did not reach the callback";
-        EXPECT_EQ(delivered.snapshot(), (std::vector<std::string>{"C2", "N", "M", "C6"}));
+        EXPECT_EQ(delivered.snapshot(),
+                  (std::vector<std::string>{"C2", "N", "M", "P", "Q", "C10"}));
     });
 }
 
