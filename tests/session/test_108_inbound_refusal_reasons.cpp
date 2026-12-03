@@ -3882,26 +3882,34 @@ TEST(Refusal108, Identity_AdvanceWakesBound_Reject9ThenOneLogout) {
     EXPECT_EQ(r.reset_tos().size(), 1U) << "the claim's owed reset, once";
 }
 
-// [RED-first] tasks.md T081 (B-104-2; contract C-4.3): reset_on_logout on, an unvetoed mark pending, a
-// Heartbeat at N whose SenderCompID(49) is XX. The arm's second outbound store, its identity
-// Logout's (numbered by then; Reject 9's is the first), is held, and close(terminal) is begun
-// there. close() waits on the receipt the arm holds from its claim (send_ending_logout_ takes none
-// for a claim handed to it), so it may return only after the release and the claim's reset.
+// [RED-first] tasks.md T081 (B-104-2; contract C-4.3; teeth M-52's second arm): reset_on_logout on,
+// an unvetoed mark pending, a Heartbeat at N whose SenderCompID(49) is XX. The arm's second outbound
+// store, its identity Logout's (numbered by then; Reject 9's is the first), is held, and
+// close(terminal) is begun there. Then that store is released and the claim's reset_to held: close()
+// may return only after the reset_to returns. The first hold alone does not show the receipt:
+// close() also joins that Logout's bound.
 TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
     // Declared before the rig, so they outlive every store call its teardown resumes.
     bool count_stores = false;
     int stores = 0;
     bool held = false;
+    bool logout_released = false;
+    bool reset_held = false;
     t104::Rol104 r{fixpp::session::session_role::initiator};
     r.factory->hooks.on_outbound_store = [&] {
         if (!count_stores || ++stores != 2) return false;
         held = true;
         return true;
     };
+    r.factory->hooks.on_reset = [&] { reset_held = true; };
+    r.factory->hooks.release_when = [&, ctl = &r.ctl] {
+        return ctl->released || (!reset_held && logout_released);
+    };
     auto& s = r.s;
     ASSERT_TRUE(s.open_to_active()) << "setup: Active";
     seqnum_t const n = s.next_in();
     ASSERT_TRUE(mark_pending(r, n, 3)) << "setup: no pending mark";
+    ASSERT_FALSE(reset_held) << "setup: a reset before the frame";
     auto const mark = s.sent.size();
     count_stores = true;
     auto fut = s.feed_spawn(other_49_heartbeat(s, n));
@@ -3909,14 +3917,21 @@ TEST(Refusal108, Identity_ClaimHoldsReceipt_CloseWaitsForReset) {
     r.spawn_close(fixpp::session::close_mode::terminal);
     bool const close_before_release =
         s.pump_until([&] { return r.close_run.done; }, kIdentityHoldWindow);
+    logout_released = true;
+    bool const reset_reached = s.pump_until([&] { return reset_held; }, kIdentityHoldWindow);
+    bool const close_before_reset =
+        s.pump_until([&] { return r.close_run.done; }, kIdentityHoldWindow);
     r.ctl.released = true;
     bool const close_returned = r.close_returned_within(t104::kReleaseBudget);
     auto const at_return = r.store_numbers(t104::store_kind::hooked);
     (void)s.pump_until([&] { return rg::Scene::ready(fut); }, t104::kReleaseBudget);
     EXPECT_TRUE(held) << "the identity Logout's store call was not held";
     EXPECT_FALSE(close_before_release) << "close() returned while the identity Logout was held";
+    EXPECT_TRUE(reset_reached) << "the claim's reset_to was not issued after the release";
+    EXPECT_FALSE(close_before_reset) << "close() returned while the claim's reset_to was held";
     EXPECT_TRUE(close_returned) << "close() did not return after the release";
-    EXPECT_FALSE(r.log().hold_timed_out) << "the hold ended by its bound, not its release";
+    EXPECT_FALSE(r.log().hold_timed_out) << "a hold ended by its bound, not its release";
+    EXPECT_FALSE(r.close_reset_wait_expired()) << "close()'s wait ended by its bound";
     EXPECT_EQ(types_since(s, mark), "3;5;") << "the frame drew " << s.written(mark);
     EXPECT_EQ(r.reset_tos().size(), 1U) << "the claim's reset, once";
     EXPECT_EQ(at_return, (t104::Rol104::Numbers{.in = 1, .out = 1}))
