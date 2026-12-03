@@ -453,8 +453,8 @@ public:
     // same requirement.
     //
     // Consequence on a CONTEXT miss (a genuinely nested reused tag queried
-    // with the wrong/root path — e.g. validator.hpp's non-nesting-aware
-    // walk, L-063-3): this fallback returns the globally-first-seen variant
+    // with the wrong/root path, L-063-3): this fallback returns the
+    // globally-first-seen variant
     // — exactly `main`'s pre-063 resolution (which had only the single
     // global-first-seen path everywhere), NOT a new failure mode. Defect A
     // stays FIXED wherever a caller supplies the exact context (the parser
