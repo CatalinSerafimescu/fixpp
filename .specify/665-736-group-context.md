@@ -1,7 +1,7 @@
 # fixpp#665, #666, #667, #668, #685, #686, #736 — group context after 100: one definition per key, the validator's bare fallback, nested caps and cache keys, the first-seen survivor, the delimiter guard, and the shared empty view (lane W2 = B96)
 
 > **Status: Gate A converged (round 7, 2026-12-01: P1=0, P2=0, P3=1, applied); implemented (P0 to P7, P9 to P15);
-> PR #768, Gate B rounds 1 and 2 applied (R-W2-57, R-W2-59).** P8, the merge of `origin/main`, is done before the PR if `origin/main` has moved. Rounds 6 and 7 are the scoped Codex reviews of v0.7 and of v0.8; "## Gate A" records both. The paragraphs
+> PR #768, Gate B rounds 1 and 2 applied (R-W2-57, R-W2-59), round 3 converged (R-W2-61).** P8, the merge of `origin/main`, is done before the PR if `origin/main` has moved. Rounds 6 and 7 are the scoped Codex reviews of v0.7 and of v0.8; "## Gate A" records both. The paragraphs
 > below are each version's own status, kept as it was written.
 > **v0.8 — scoped review fixes (R-W2-22..24).** v0.8 (2026-12-01) applies the
 > scoped Codex review of the v0.7 delta (parent
@@ -266,7 +266,9 @@ Each command's every hit is dispositioned in the table above (in the class, or a
    Derive them from the deleted code, not from the issues' shapes: `git show 43b56978:src/dictionary/dictionary.cpp`,
    the "063 Defect-A" loop of `build_table_view`. It built a group's entry from the de-duplicated run's `FieldRef`s
    whose `group_no_tag` is the count tag, at the path the surviving count-tag `FieldRef`s spell, and built none when no
-   member was left. So an entry moved wherever an occurrence's capture differs from that, which takes a tag the message
+   member was left. Its required members were the count tag's pairs over the whole message
+   (`msg_group_required_pairs_impl`): compare the loaders' `capture_required_member` sites with the base's
+   `group_required_pairs_out` sites. So an entry moved wherever an occurrence's capture differs from that, which takes a tag the message
    declares at more than one place: `B-665-1`'s shared-tag condition. Known positives: the two sibling groups of
    `CapiGroupDelimiterCtx.W2CommitAcceptsAGroupWhoseOnlyMemberIsDeclaredElsewhereToo` (a member, each count tag declared
    once) and the two parents of `…W2CommitAcceptsAGroupUnderEachOfItsTwoParents` (a count tag).
@@ -1829,7 +1831,7 @@ scoped Codex re-review before implementation (round 7: converged).
   `required` span; `table_view` gains the record-key bitset and the root-scalar store (an `std::unordered_set` of depth-0
   `group_ctx_key`s, R-W2-15) and the public three-bit accessor; `table_view_builder` gains the root-scalar method.
   *(P11, R-W2-35 (3):)* two further public accessors the implementation needed: `table_view::group_store_bit` (the bare
-  store's bit, step 1b's condition, P10b) and `table_view_builder::count_tag_anywhere` (a read-back of the bits set so
+  and context stores' bit, step 1b's condition, P10b) and `table_view_builder::count_tag_anywhere` (a read-back of the bits set so
   far, which `build_table_view` filters the root-scalar run with, P10a).
   One layout change, recorded once in `B-665-3`.
 - **The ABI check, as a procedure (Codex C-7).** Build `linux-clang-debug` (DWARF) at the base and at the
@@ -2260,7 +2262,7 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 
 ## 13. Rulings
 
-### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..54, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a, P14b and P14b's report; R-W2-55 to R-W2-59, 2026-12-03, on P14c, the verify run, the completeness audit, P15 and Gate B rounds 1 and 2; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
+### 13.1 Applied (orchestrator, 2026-12-01: R-W2-1..6 on v0.1's Q-1..Q-6; R-W2-7..12 on v0.2's proposals; R-W2-13..15 on v0.3's; R-W2-16 on round 4's finding; R-W2-17..19 on v0.5's; R-W2-20..21 on the `/analyze` of v0.6; R-W2-22..24 on v0.7's open point and the scoped review of v0.7; R-W2-25..29 on implementation escalations from P0, P2 and P4; R-W2-30..54, 2026-12-02, on escalations from P5 to P12d, the benches, `/simplify`, the test scope, P14a, P14b and P14b's report; R-W2-55 to R-W2-61, 2026-12-03, on P14c, the verify run, the completeness audit, P15 and Gate B rounds 1 to 3; R-W2-45, R-W2-48 and R-W2-50 are the owner's)
 
 | Ruling | Raised in | Applied as |
 |---|---|---|
@@ -2323,6 +2325,8 @@ evidence run on the fixed tree); §5.5 item 7 (a run that enumerates changed ver
 | R-W2-57 — Gate B round 1 on PR #768: O-1 (the C writers move with D-665-1 and nothing declares it) is a P2 that may not be waived (`[const §X.7]`); O-2 takes shape A (a registered definition with no delimiter: the count field only, the base's verdict); Codex 1 and Codex 2's Orchestra half waived; the overlay half of Codex 2, O-3, O-4 and O-5 fixed; step 2b's reach recipe re-run for Orchestra FIX Latest; the validator's bench rows re-timed in a quiet window, the ratified rows not on this path | Gate B round 1 | §0 (the writer row, recipe 9); §5.3; §5.4's table; §5.5 item 6b; §8 `B-665-1`, `B-665-3`; §10; §11.2; `B-215-1`, `B-666-1`; `CA-004`, `CA-009`, `CA-010`, `D-007` |
 | R-W2-58 — Gate B round 1's fixes accepted at d625777a; the re-time of `validator_bench`, `validate_group_bench` and `on_inbound_frame_bench` did not start (no quiet window) and stays owed before the merge (merge condition MC-1); `version.h`'s writers bullet goes to the past tense | GB1 report | `version.h`; the PR body |
 | R-W2-59 — Gate B round 2: O-6 (the 1.20 text states the issue's shapes instead of the condition the store change moves) is a P2 that may not be waived, fixed by one mechanism sentence used everywhere and by cells with base REDs, with no `src/` change; Codex 1 rejected (a null pointer plus 0 is defined in C++); Codex 2 is MC-1; Codex 3, Codex 4 and O-7 ride with the round; O-8 is the PR body | Gate B round 2 | §0 recipes 9 and 10; §8; §10; §11.2; §14 item 4; `B-665-1`, `B-215-1`; `CA-009`, `CA-010`, `W-014`; `version.h`, `message.h`, `session.h`; `table_view.hpp`'s DUAL-STORE note |
+| R-W2-60 — Gate B round 2's fixes accepted at 7b363cde; "trailer" in the condition rests on a probe against the base, with a cell only if another fixer round runs; the required-member half's one witness (the live C session cell) is accepted; `B-665-3`'s `group_store_bit` sentence is false and is corrected | GB2 report | `B-665-3`; §10 |
+| R-W2-61 — Gate B round 3 converged (P1 = 0, no unwaived P2); O-9 (effect (5)'s examples deleted, the rule kept), O-10, O-11 and `B-665-3` with §10's twin go into one pre-push docs commit, read by the orchestrator, with no further review round; the paired re-time (MC-1) runs after it | Gate B round 3 | `version.h`, `session.h`; `B-665-1`, `B-665-3`; §0 recipe 10; §10 |
 
 ### 13.2 Options weighed for R-W2-13..16 (R-W2-13..15 proposed in v0.3, R-W2-16 in round 4's judge; recorded 2026-12-01 as recommended)
 
