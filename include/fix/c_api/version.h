@@ -436,8 +436,9 @@
  *  enclosing group's. */
 /*  1.21 (BREAKING, [const §X.7]; 108-inbound-refusal-reasons): behaviour only. No symbol,
  *  signature, type, constant or error code changes. The observers, each with a C-ABI 1.21 clause
- *  in session.h: fixpp_session_is_established, fixpp_session_close, fixpp_session_send,
- *  fixpp_session_register_callback and fixpp_session_register_send_callback.
+ *  in session.h: fixpp_session_config_set_validate_inbound_messages, fixpp_session_close,
+ *  fixpp_session_is_established, fixpp_session_send, fixpp_session_register_callback and
+ *  fixpp_session_register_send_callback.
  *  - A session without inbound validation (the default) no longer delivers a message with an empty
  *    field value: it Rejects it, SessionRejectReason(373)=4 with RefTagID(371) naming the first
  *    empty field. A message whose only empty field is MsgSeqNum(34) keeps its silent ending.
@@ -446,15 +447,17 @@
  *    1.18 wait for the peer's Logout, where the session ended at the frame with nothing written:
  *    fixpp_session_is_established reads true during that wait.
  *  - A frame without 49 or 56 draws a Reject with 373=1 and the session stays up, where a session
- *    without validation ended.
- *  - A validating session (fixpp_session_config_set_validate_inbound_messages) Rejects an empty
- *    value with 373=4 and one that breaks its datatype's syntax with 373=6, before the enumeration
- *    (5) and the tag's membership (2, or 0), and its inbound Rejects (35=3) are validated.
- *  - An inbound Reject passes the SendingTime(52) check on every session.
+ *    without validation ended; a peer's Logout without one is not processed, on every session.
+ *  - A validating session Rejects an empty value with 373=4 and one that breaks its datatype's
+ *    syntax with 373=6, before the enumeration (5) and the tag's membership (2, or 0). It validates
+ *    an inbound Reject (35=3), and a Logon with such a value no longer establishes it.
+ *  - On every session an inbound Reject passes the SendingTime(52) check, a frame with an empty 52
+ *    is Rejected with 4 and ends nothing, and a PossDup Logout whose 52 is unusable is Rejected and
+ *    not processed.
  *  - The SessionStatus(1409)=9 option of a too-low Logout is C++ and TOML only, unreachable from C:
- *    a C session runs with it off.
- *  Migration: no code change. A consumer that read fixpp_session_is_established false as "the peer's
- *  frame ended the session" reads it true until the wait ends, while sends are refused. */
+ *    a C session runs with it off. dictionaries/FIXT11.xml now declares 1409's 9 and 10.
+ *  Migration: no code change. A consumer that read fixpp_session_is_established false as "the
+ *  peer's frame ended the session" reads it true until the wait ends, while sends are refused. */
 #define FIXPP_C_ABI_VERSION_MAJOR 1
 #define FIXPP_C_ABI_VERSION_MINOR 21 /* 1.21: inbound refusal reasons; the identity Logout and its wait (108), BREAKING */
 #define FIXPP_C_ABI_VERSION_PATCH 0

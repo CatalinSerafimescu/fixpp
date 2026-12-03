@@ -510,6 +510,9 @@ the headers do not state.
   return a result other than the one documented". `fixpp_session_is_established` reads true during the wait after an
   identity Logout, where it read false at the frame, and the receive callback of a session without validation no longer
   gets a message with an empty value. 107's test (bump only if a C function returns differently) is met by those two.
+- **The clauses are derived from the arms that changed, not from the contract's list of observers** (S-R83 (5), the lesson
+  of W2's Gate B above). Reading each changed arm of `session.cpp` for what a C call returns found the validation setter,
+  the Logon that no longer establishes, and with it close's lifecycle code; the contract named none of them.
 - **What a C session cannot reach.** `CapiApplication` overrides no `fromAdmin` and no `toAdmin`, so no veto and no
   admin frame, a Reject or a Logout the session writes included, is seen by a C callback. Every C engine installs a
   `CapiApplication`, so the no-Application answers (373=11, BusinessMessageReject 380=3, 99 on a 35=A) are C++ only.

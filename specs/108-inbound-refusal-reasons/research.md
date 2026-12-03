@@ -514,8 +514,8 @@ This feature changes what they observe:
   callback, where it was delivered;
 - a BeginString or CompID mismatch arms the ending wait with a Logout, so `fixpp_session_is_established` reads true
   during the wait where the session ended at once;
-- a validating C session's 373 values move (4, 6), its unsupported-MsgType answer moves (11 or BMR 380=3), and its
-  inbound Rejects are SendingTime-checked and validated.
+- a validating C session's 373 values move (4, 6), and its inbound Rejects are SendingTime-checked and validated. (S-R83
+  (2): D10's unsupported-MsgType answer needs a session with no Application, which no C engine has.)
 107 R4's test ("bump only if a C function returns differently") is met by the first two. The 1.21 entry in
 `include/fix/c_api/version.h`, clauses on the observers in `include/fix/c_api/session.h`, the freeze manifest
 `tools/capi_freeze.sha256`, and `FIXPP_C_ABI_VERSION_MINOR`. **W2** took 1.20, and 108, which

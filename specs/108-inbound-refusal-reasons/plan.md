@@ -249,7 +249,8 @@ rebases instead and takes 1.21.
   stops delivering a frame with an empty value; an identity mismatch now writes a Logout and waits; a validating C
   session's reasons move. No symbol, signature, type, constant or `fixpp_error_t` changes: the new `core::error`
   slot maps to `FIXPP_ERR_WIRE_CONFORMANCE`, and the validator's format result reuses an existing slot that no C
-  function returns. Observers with a 1.21 clause: `fixpp_session_is_established`, `fixpp_session_close`,
+  function returns. Observers with a 1.21 clause:
+  `fixpp_session_config_set_validate_inbound_messages` (S-R83 (5)), `fixpp_session_is_established`, `fixpp_session_close`,
   `fixpp_session_send`, `fixpp_session_register_callback`, `fixpp_session_register_send_callback`.
 - **The veto rows (S-R1)**: no C or Python route (`CapiApplication` has no `fromAdmin`).
 - **Python**: no surface change; the suite re-runs (§X.7's in-repository consumers).

@@ -1538,14 +1538,15 @@ phases read them.
   `research/G19-fix-fpml-iso20022/phases/phase-4/issue-batches.md` (owner rule: no new batch ID), placed in that file's
   table and its batch section. F-4 is filed only if the plan's reading that the acceptor's Logon SendingTime Reject
   diverges from C++ is confirmed in source. Record each issue number in the evidence; T146 cites them.
-- [ ] T144 `include/fix/c_api/version.h`, `include/fix/c_api/session.h`, `tools/capi_freeze.sha256` (research D15;
+- [X] T144 `include/fix/c_api/version.h`, `include/fix/c_api/session.h`, `tools/capi_freeze.sha256` (research D15;
   S-R16; Article X §1, §7): first merge `origin/main` (orchestrator) and re-read `version.h`: if W2 merged first, take the
   next minor. `FIXPP_C_ABI_VERSION_MINOR` = 21 (S-R82; W2 took 1.20); a 1.21 entry, BREAKING, behaviour only, stating: a C session
   (no validator by default) stops delivering a frame with an empty value; an identity mismatch writes a Logout and waits,
   so `fixpp_session_is_established` reads true during the wait; an absent CompID draws Reject 1 and the session stays up;
-  a validating C session's 373 values and its unsupported-MsgType answer move and its inbound Rejects are checked; the
+  a validating C session's 373 values move and its inbound Rejects are checked (S-R83 (2): its unsupported-MsgType answer
+  does not, D10's arm needing a session with no Application); the
   1409 option is C++ and TOML only (a C session runs with it off); no symbol, signature, type, constant or `fixpp_error_t`
-  is added. A 1.21 clause on each observer: `fixpp_session_is_established`, `fixpp_session_close`, `fixpp_session_send`,
+  is added. A 1.21 clause on each observer: `fixpp_session_config_set_validate_inbound_messages` (S-R83 (5)), `fixpp_session_is_established`, `fixpp_session_close`, `fixpp_session_send`,
   `fixpp_session_register_callback`, `fixpp_session_register_send_callback`. Regenerate the freeze manifest by its
   recipe. Never clang-format `include/fix/c_api/*.h`. Move any in-repository version pin the bump touches (bindings,
   packaging), found by `git grep -nE 'C_ABI_VERSION|1\.19' -- bindings packaging tests` (known positive: `version.h`'s own
