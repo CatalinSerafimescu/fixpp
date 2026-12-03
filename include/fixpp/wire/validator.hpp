@@ -759,16 +759,20 @@ private:
         return {};
     }
 
-    // A field's value, by `table`: has-value, format (check_field_type), then enumeration. An empty
-    // value of any type is wire_field_value_empty (108 D5). 108 D5 (B106) supersedes 075's order
-    // (enumeration, then type, both answering wire_field_value_out_of_range): owner Q3 puts format
-    // before enumeration, so PossDupFlag(43)=X is a format fault.
-    // A String or Data value has no syntax to check, so only the other types pay
-    // the call to check_field_type, whose arms are out of line so that this function can inline
-    // into the field walk. To re-derive: look for a check_value symbol in `nm -C` of a Release
-    // validator_bench.
-    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-    [[nodiscard]] static core::expected_t<void> check_value(
+    // A field's value, by `table`: has-value, format, then enumeration. An empty value of any type
+    // is wire_field_value_empty (108 D5); a value that does not match its type's syntax is
+    // wire_invalid_field_format (108 D5 supersedes 075's wire_field_value_out_of_range here).
+    // 108 D5 (B106) supersedes 075's order (enumeration, then type, both answering
+    // wire_field_value_out_of_range): owner Q3 puts format before enumeration, so PossDupFlag(43)=X
+    // is a format fault.
+    // The format arms other than Float are here, so that a field of those types costs no call;
+    // Float's arm is check_float, out of line. String and Data have no syntax to check.
+    // The spelled `inline` is an inlining hint, not redundant: clang inlines a function the
+    // keyword marks up to a higher cost than one defined in the class without it, and this function
+    // must inline into the field walk. To re-derive: look for a check_value symbol in `nm -C` of a
+    // Release validator_bench, or compile with -Rpass-missed=inline.
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters,readability-redundant-inline-specifier)
+    [[nodiscard]] static inline core::expected_t<void> check_value(
         fixpp::dict::table_view const& table, std::uint16_t tag, std::span<const std::byte> value,
         std::pmr::memory_resource* mr) noexcept {
         using ft = fixpp::dict::field_type;
@@ -781,95 +785,40 @@ private:
         // attached in a v50/v50sp1/v50sp2 dict, so never set_field_type'd),
         // silently under-constraining a malformed Int-typed header field
         // (34=abc, 1156=abc). No-op for every other tag/version.
-        ft const type = table.field_type_of_with_framing(tag);
-        if (type != ft::String && type != ft::Data) {
-            auto const check = check_field_type(type, value, mr);
-            if (!check) {
-                return check;
-            }
-        }
-        if (!table.enum_valid(tag, value)) {
-            return core::expected_t<void>{std::unexpect,
-                                          core::error::wire_field_value_out_of_range};
-        }
-        return {};
-    }
-
-    // The structural type check for a single non-empty field value ([2b §6.5 rule 3]), by its type.
-    // A value that does not match its type's syntax is wire_invalid_field_format (108 D5 supersedes
-    // 075's wire_field_value_out_of_range here). mr is only used for the Float/decimal parse path.
-    // Returns success or a wire_* error; never throws. Out of line: see check_value.
-    [[nodiscard]]
-#if defined(_MSC_VER) && !defined(__clang__)
-    __declspec(noinline)
-#else
-    [[gnu::noinline]]
-#endif
-    static core::expected_t<void> check_field_type(fixpp::dict::field_type type,
-                                                   std::span<const std::byte> value,
-                                                   std::pmr::memory_resource* mr) noexcept {
-        using ft = fixpp::dict::field_type;
-        switch (type) {
+        std::span<const std::byte> digits = value;  // Int and Length: the digits to check
+        switch (table.field_type_of_with_framing(tag)) {
             case ft::Float: {
-                // (C1) trap_throw fences the potentially-throwing 2a decode
-                // boundary (FR-013, [arch §5.3]). Result is
-                // expected<expected<decimal_t, error>, error>; flatten both.
-                auto wrapped = core::detail::trap_throw(
-                    [value, mr]() { return fixpp::decimal_t::parse(value, mr); });
-                if (!wrapped) {
-                    // trap_throw outer branch: decimal_t::parse is noexcept, so a
-                    // throw → terminate and this branch is dead in practice. If a
-                    // future decimal trait ever throws, the raw error escapes here
-                    // (bypassing the T009a remap below). That is a pre-existing
-                    // constraint: the in-contract (non-throwing) path is the only
-                    // live path and guarantees only wire_* slots reach the caller.
-                    return core::expected_t<void>{std::unexpect, wrapped.error()};
+                auto const check = check_float(value, mr);
+                if (!check) {
+                    return check;
                 }
-                if (!(*wrapped)) {
-                    auto const inner_err = (*wrapped).error();
-                    // Re-map 2a/001's decimal_precision_loss → wire surface slot.
-                    if (inner_err == core::error::decimal_precision_loss) {
-                        return core::expected_t<void>{std::unexpect,
-                                                      core::error::wire_field_value_truncated};
-                    }
-                    // T009a (041-validation-gate-wiring FR-004 / data-model E-4): a decimal
-                    // parse error is not a wire_* slot and must not escape validate(), so every
-                    // one is remapped to a wire_* slot. 108 D5 (spec D-18) supersedes T009a's
-                    // single remap to wire_field_value_out_of_range: decimal_overflow, a valid
-                    // syntax outside the range decimal_t represents, is out of range;
-                    // decimal_invalid_input, and any other parse error, is a format fault.
-                    if (inner_err == core::error::decimal_overflow) {
-                        return core::expected_t<void>{std::unexpect,
-                                                      core::error::wire_field_value_out_of_range};
-                    }
-                    return core::expected_t<void>{std::unexpect,
-                                                  core::error::wire_invalid_field_format};
-                }
-                return {};
+                break;
             }
-            case ft::Int: {
-                // An Int field (non-empty, tested by check_value): optional leading '-'; then only
-                // ASCII digits [0-9].
-                std::size_t start = 0;
-                if (static_cast<unsigned char>(value[0]) == '-') {
-                    start = 1;
+            case ft::Int:
+                // An Int field (non-empty, tested above): optional leading '-'; then the Length
+                // arm's ASCII digits [0-9].
+                if (value[0] == std::byte{'-'}) {
+                    digits = value.subspan(1);
                 }
-                for (std::size_t idx = start; idx < value.size(); ++idx) {
-                    auto const ch = static_cast<unsigned char>(value[idx]);
-                    if (ch < '0' || ch > '9') {
+                [[fallthrough]];
+            case ft::Length:
+                // A LENGTH field is a non-negative integer (a byte count):
+                // ASCII digits only (non-empty, tested above), no leading '-'
+                // (stricter than Int — negative lengths are never valid).
+                for (auto const b : digits) {
+                    if (b < std::byte{'0'} || b > std::byte{'9'}) {
                         return core::expected_t<void>{std::unexpect,
                                                       core::error::wire_invalid_field_format};
                     }
                 }
-                return {};
-            }
+                break;
             case ft::Char: {
                 // A Char field must be exactly one byte.
                 if (value.size() != 1) {
                     return core::expected_t<void>{std::unexpect,
                                                   core::error::wire_invalid_field_format};
                 }
-                return {};
+                break;
             }
             case ft::Boolean: {
                 // 108 D5: a Boolean is exactly Y or N.
@@ -878,28 +827,65 @@ private:
                     return core::expected_t<void>{std::unexpect,
                                                   core::error::wire_invalid_field_format};
                 }
-                return {};
-            }
-            case ft::Length: {
-                // A LENGTH field is a non-negative integer (a byte count):
-                // ASCII digits only (non-empty, tested by check_value), no leading '-'
-                // (stricter than Int — negative lengths are never valid).
-                for (auto const ch_raw : value) {
-                    auto const ch = static_cast<unsigned char>(ch_raw);
-                    if (ch < '0' || ch > '9') {
-                        return core::expected_t<void>{std::unexpect,
-                                                      core::error::wire_invalid_field_format};
-                    }
-                }
-                return {};
+                break;
             }
             case ft::String:
             case ft::Data:
             default:
-                // No structural constraint beyond non-degenerate framing (check_value does not
-                // call for these).
-                return {};
+                // No structural constraint beyond non-degenerate framing.
+                break;
         }
+        if (!table.enum_valid(tag, value)) {
+            return core::expected_t<void>{std::unexpect,
+                                          core::error::wire_field_value_out_of_range};
+        }
+        return {};
+    }
+
+    // Float's format check ([2b §6.5 rule 3]) for a non-empty value: the decimal parse. mr is only
+    // used here. Returns success or a wire_* error; never throws. Out of line: see check_value.
+    [[nodiscard]]
+#if defined(_MSC_VER) && !defined(__clang__)
+    __declspec(noinline)
+#else
+    [[gnu::noinline]]
+#endif
+    static core::expected_t<void> check_float(std::span<const std::byte> value,
+                                              std::pmr::memory_resource* mr) noexcept {
+        // (C1) trap_throw fences the potentially-throwing 2a decode
+        // boundary (FR-013, [arch §5.3]). Result is
+        // expected<expected<decimal_t, error>, error>; flatten both.
+        auto wrapped =
+            core::detail::trap_throw([value, mr]() { return fixpp::decimal_t::parse(value, mr); });
+        if (!wrapped) {
+            // trap_throw outer branch: decimal_t::parse is noexcept, so a
+            // throw → terminate and this branch is dead in practice. If a
+            // future decimal trait ever throws, the raw error escapes here
+            // (bypassing the T009a remap below). That is a pre-existing
+            // constraint: the in-contract (non-throwing) path is the only
+            // live path and guarantees only wire_* slots reach the caller.
+            return core::expected_t<void>{std::unexpect, wrapped.error()};
+        }
+        if (!(*wrapped)) {
+            auto const inner_err = (*wrapped).error();
+            // Re-map 2a/001's decimal_precision_loss → wire surface slot.
+            if (inner_err == core::error::decimal_precision_loss) {
+                return core::expected_t<void>{std::unexpect,
+                                              core::error::wire_field_value_truncated};
+            }
+            // T009a (041-validation-gate-wiring FR-004 / data-model E-4): a decimal
+            // parse error is not a wire_* slot and must not escape validate(), so every
+            // one is remapped to a wire_* slot. 108 D5 (spec D-18) supersedes T009a's
+            // single remap to wire_field_value_out_of_range: decimal_overflow, a valid
+            // syntax outside the range decimal_t represents, is out of range;
+            // decimal_invalid_input, and any other parse error, is a format fault.
+            if (inner_err == core::error::decimal_overflow) {
+                return core::expected_t<void>{std::unexpect,
+                                              core::error::wire_field_value_out_of_range};
+            }
+            return core::expected_t<void>{std::unexpect, core::error::wire_invalid_field_format};
+        }
+        return {};
     }
 };
 
