@@ -6,6 +6,8 @@ status: stable
 
 # Log
 
+- **2026-12-04 — lane W2 (PR #768, squash `7c65aa29`): `failure-classes.md` class 4 gains a form (owner-approved close-out row 15).** A change to a store is declared for its readers, not for the keys whose content moved; the cure derives the condition from the deleted code, writes one mechanism sentence, and checks every entry point that reads the store. A form of class 4, beside its narrowing form, because the parent half names that class. The parent half is in `.claude/agents/phase-implementer.md` ("Declaring a moved contract"). This lands on `main` after the merge, docs only, outside Gate B's reviewed range.
+
 - **2026-12-03 — 108, the held half of T148 (S-R82), rides 108's PR.** `components/c-api.md` gains a C-ABI 1.21 section (why
   BREAKING, what a C session cannot reach, the gate files); W2's 1.20 section is merged unchanged.
 

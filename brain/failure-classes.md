@@ -429,6 +429,37 @@ the source is amended, and **nothing links the two**. A "verbatim because normat
   - **Sibling.** Class 20's guard-scope form: derive a set from the artifact that defines it, not
     from the cited case. Class 13 is the inverse key: a census keyed on a name misses a copy under a
     different name, where this sweep, keyed on wording, misses a citer that carries only the name.
+- ⚠️ **WHEN A CHANGE MOVES WHAT A STORE HOLDS, A DECLARATION WRITTEN FROM ITS READERS OR FROM THE
+  ISSUE'S EXAMPLES MISSES THE KEYS WHOSE CONTENT MOVED.** A change edits how a store, table or cache is
+  filled: which keys exist, or which definition a key resolves to. Its declared effects (B&L rows, C-ABI
+  clauses, the version entry) are written from the readers the change touched, or from the shapes the
+  issue reported. But every entry point that reads a moved key moves with it, a writer that reads the
+  store to check a write included, and which answers change is set by the condition under which the
+  content moved. That condition is in the code the change deletes or replaces. A list of readers or of
+  reported shapes is a sample of it, and the effects outside the sample stay undeclared.
+  - **Trigger:** a change edits how a store, table or cache is populated, and its records declare the
+    effects per reader or per reported case, with no condition stated.
+  - **Procedure:**
+    - Diff the store's population before and after (which keys, which values), read from the code the
+      change deletes or replaces.
+    - Write one mechanism sentence from that diff: the condition under which a key's content moved. Use
+      it at every surface that declares the effect.
+    - Check every public entry point that reads the store against that sentence, the writers included.
+      Give each changed answer a cell that is RED on the base. A predicted RED that does not appear
+      narrows the sentence to what was measured.
+  - **Scanning heuristic:** in a change's declared effects, look for a list of functions or of example
+    inputs with no condition; then look for an entry point that reads the same store and is not on the
+    list.
+  - **Instance (W2, PR #768, Gate B O-1 then O-6, rulings R-W2-57 and R-W2-59).** D-665-1 fills the
+    group context store from per-occurrence captures. Round 1 (O-1) found that the C writers
+    `fixpp_msg_commit` and `fixpp_entry_set_data` move with it and nothing declared it; the fix listed
+    readers and the issue's shapes. Round 2 (O-6) found that text still named shapes instead of the
+    condition: five effects stayed undeclared, two of them calls that had succeeded and now fail. Closed
+    by one mechanism sentence, the shared-tag condition of `B-665-1` and `version.h`'s 1.20 entry,
+    after cells for it were RED on the base. See [components/wire](./components/wire.md).
+  - **Sibling.** The narrowing form above derives the surface set from a rule's identifiers; this form
+    derives the condition itself, before any surface set exists. Class 10 (ask the question once per
+    effect) and class 20's guard-scope form (derive a set from the artifact that defines it).
 
 ### 5. A correction can carry the same bias as the claim it corrects
 
