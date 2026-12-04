@@ -34,6 +34,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <asio/co_spawn.hpp>
+#include <asio/use_future.hpp>
+#include <chrono>
 #include <cstddef>
 #include <fixpp/session/compid_authorization_policy.hpp>
 #include <fixpp/session/logon_credentials.hpp>
@@ -671,6 +674,27 @@ TEST(IdentityFirst106, ValidateFirst_Acceptor_RefusedLogonResets_OutOne_727) {
 }
 TEST(IdentityFirst106, ValidateFirst_Acceptor_RefusedLogonResets_727) {
     run_next_logon_after_reject_727(kOut727, /*refused_resets=*/true);
+}
+
+// [mutant: delete the NotConnected arm's exit after set_next_outbound fails] The
+// validate-first Reject's numbering from the store, with the session's sequence-number lock
+// drained before the Logon (SeqnumManager::drain, the lock its teardown drains):
+// set_next_outbound fails, nothing is written, the session leaves NotConnected for Disconnected,
+// and the failure is returned.
+TEST(IdentityFirst106, ValidateFirst_Acceptor_SeqnumLockDrained_727) {
+    Cell c{Spec{.input = "Logon undeclared 5999", .out = kOut727}};
+    ASSERT_TRUE(c.open()) << "setup";
+    auto& mgr = fixpp::session::session_test_access::seqnum_mgr(*c.rig->sess);
+    auto drained = asio::co_spawn(c.rig->ioc, mgr.drain(), asio::use_future);
+    ASSERT_TRUE(t99::pump_ready(c.rig->ioc, drained, std::chrono::seconds{30})) << "setup: drain";
+    ASSERT_TRUE(drained.get().has_value()) << "setup: drain";
+    auto const before = c.read();
+    c.feed();
+    EXPECT_TRUE(c.written_since(before.writes).empty())
+        << ::testing::PrintToString(c.written_since(before.writes));
+    EXPECT_EQ(c.rig->sess->state(), fsm_state::Disconnected)
+        << t99::state_name(c.rig->sess->state());
+    EXPECT_FALSE(c.err.empty()) << "no error returned";
 }
 
 // 108 (T127b; D14): refresh_on_logon. A refused Logon, then a second connection of the same

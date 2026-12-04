@@ -39,6 +39,7 @@
 #include <optional>
 #include <ostream>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -6932,5 +6933,249 @@ TEST(Refusal108, RefusedOpen_NoClock_Logouts_DoNotCrash) {
                         false, false, fixpp::core::error::clock_not_set,
                         [seq](rg::Scene& s) { (void)s.feed(s.logout(seq)); })),
                     ::testing::ExitedWithCode(0), "");
+    }
+}
+
+// ── The fault exits of the identity arm, of the identity wait's end and of the GapFill's
+// fromAdmin ──
+//
+// Each cell reaches its exit through an existing test means (Rol104's HookedStore holds and fails a
+// store operation; RefusingStore104 refuses an outbound store; the seqnum manager's counters set at
+// seqnum_max; the inbound entry cap lowered; an Application that throws). A cell marked
+// [mutant: ...] names the deletion its assertions are written to fail under; one marked
+// [coverage-only] asserts what holds with or without its exit.
+
+namespace {
+
+// fromAdmin throws for one MsgType and answers every other one with success.
+class ThrowingAdmin final : public rg::GapApp {
+public:
+    explicit ThrowingAdmin(std::string_view type) : type_{type} {}
+    int calls = 0;
+
+    fixpp::core::expected_t<void> fromAdmin(
+        const fixpp::wire::MessageView<fixpp::wire::access_mode::Index>& msg,
+        const fixpp::session::SessionId& /*id*/) override {
+        if (msg.msg_type() != type_) return {};
+        ++calls;
+        throw std::runtime_error("ThrowingAdmin: fromAdmin throws");
+    }
+
+private:
+    std::string type_;
+};
+
+struct FaultRun {
+    bool setup = false;
+    bool held = false;
+    bool done = false;
+    std::optional<fixpp::core::expected_t<void>> result;
+    std::size_t written = 0;
+    std::string frames;
+};
+
+// The identity arm's inbound persist (consume_rejected_seqnum_'s for a CompID, the arm's own
+// advance for the BeginString) is held, then returns store_io_failure (Opts104::fail_held).
+FaultRun identity_persist_fails(bool comp_id) {
+    FaultRun o;
+    t104::Rol104 r{t104::Opts104{.fail_held = true}};
+    auto& s = r.s;
+    if (!s.open_to_active()) return o;
+    o.setup = true;
+    seqnum_t const n = s.next_in();
+    auto const mark = s.sent.size();
+    r.ctl.hold_next_persist = true;
+    auto fut = s.feed_spawn(comp_id ? other_49_heartbeat(s, n) : fixt_heartbeat(s, n));
+    o.held = s.pump_until([&] { return !r.ctl.hold_next_persist; }, kIdentityHoldWindow);
+    r.ctl.released = true;
+    o.done = s.pump_until([&] { return rg::Scene::ready(fut); }, t104::kReleaseBudget);
+    if (o.done) o.result = fut.get();
+    o.written = s.sent.size() - mark;
+    o.frames = s.written(mark);
+    return o;
+}
+
+void expect_store_failure_returned(FaultRun const& o) {
+    EXPECT_TRUE(o.setup) << "setup: Active";
+    EXPECT_TRUE(o.held) << "setup: the inbound persist was not held";
+    EXPECT_TRUE(o.done) << "the frame's delivery did not return";
+    ASSERT_TRUE(o.result.has_value()) << "no result";
+    ASSERT_FALSE(o.result->has_value()) << "the arm returned success";
+    EXPECT_EQ(o.result->error(), fixpp::core::error::store_io_failure);
+    EXPECT_EQ(o.written, 0U) << "the frame drew " << o.frames;
+}
+
+// The identity arm on a session whose NextNumIn is seqnum_max: the frame at seqnum_max cannot
+// advance it.
+void identity_overflow(bool comp_id) {
+    rg::Scene s{rg::Options{}};
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    auto& mgr = session_test_access::seqnum_mgr(*s.session);
+    fixpp::session::seqnum_manager_test_access::set_counters(mgr, fixpp::session::seqnum_max,
+                                                             mgr.next_outbound_unsafe());
+    auto const mark = s.sent.size();
+    auto const r = s.feed(comp_id ? other_49_heartbeat(s, fixpp::session::seqnum_max)
+                                  : fixt_heartbeat(s, fixpp::session::seqnum_max));
+    EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
+    EXPECT_EQ(s.sent.size(), mark) << "the frame drew " << s.written(mark);
+    EXPECT_EQ(s.state(), fsm_state::Disconnected);
+}
+
+// The GapFill at NextNumIn, NewSeqNo five above it, with extra fields after 36.
+std::vector<std::byte> gap_fill_at(rg::Scene const& s, seqnum_t n, std::string const& extra) {
+    return pf(s, "4", n,
+              "123=Y\x01"
+              "36=" +
+                  std::to_string(n + 5) + "\x01" + extra);
+}
+
+}  // namespace
+
+// [mutant: delete on_inbound_active_identity_refused_'s `co_return c;` after
+// consume_rejected_seqnum_ fails] A CompID refusal whose number's persist fails: the store's error
+// returned, no Reject 9 and no Logout written.
+TEST(Refusal108, IdentityRefused_CompId_PersistFails_WritesNothing) {
+    expect_store_failure_returned(identity_persist_fails(/*comp_id=*/true));
+}
+
+// [mutant: delete the BeginString advance's `co_return p;` after persist_inbound_advance_ fails]
+// A BeginString refusal whose advance's persist fails: the store's error returned, no Logout.
+TEST(Refusal108, IdentityRefused_BeginString_PersistFails_WritesNothing) {
+    expect_store_failure_returned(identity_persist_fails(/*comp_id=*/false));
+}
+
+// [mutant: the CompID arm's overflow returns c, as any other consume failure] A CompID refusal at
+// seqnum_max: consume_rejected_seqnum_'s overflow has recorded Disconnected, and the arm returns
+// success with nothing written.
+TEST(Refusal108, IdentityRefused_CompId_Overflow_EndsSilently) { identity_overflow(true); }
+
+// [mutant: delete the BeginString arm's end_session_silently_() on overflow] A BeginString refusal
+// at seqnum_max: Guard (2)'s silent ending, success, nothing written.
+TEST(Refusal108, IdentityRefused_BeginString_Overflow_EndsSilently) { identity_overflow(false); }
+
+// [mutant: delete `co_return rj;` after Reject 9's emit fails] A CompID refusal whose Reject 9 the
+// store refuses (RefusingStore104, store_io_failure): the error returned, no Logout written.
+TEST(Refusal108, IdentityRefused_CompId_Reject9StoreRefused_NoLogout) {
+    t104::Rol104 r{t104::Opts104{.store = t104::store_kind::refusing}};
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    seqnum_t const n = s.next_in();
+    auto const mark = s.sent.size();
+    r.ctl.refuse_next_store = t104::refuse_mode::io_failure;
+    auto const res = s.feed(other_49_heartbeat(s, n));
+    EXPECT_FALSE(res.has_value()) << "the arm returned success";
+    EXPECT_EQ(s.count("5", mark), 0U) << "a Logout after the refused Reject: " << s.written(mark);
+    EXPECT_EQ(s.count("3", mark), 0U) << "the refused Reject was written: " << s.written(mark);
+}
+
+// [coverage-only unless its mutant reads RED: delete the second writes_withheld_() exit] A CompID
+// refusal whose Reject 9 store is held while a terminal close() records Disconnected: no Logout
+// is written after the release.
+TEST(Refusal108, IdentityRefused_CompId_TerminalCloseDuringReject9_NoLogout) {
+    t104::Rol104 r{fixpp::session::session_role::initiator};
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    seqnum_t const n = s.next_in();
+    auto const mark = s.sent.size();
+    r.ctl.hold_next_store = true;
+    auto fut = s.feed_spawn(other_49_heartbeat(s, n));
+    bool const held = s.pump_until([&] { return !r.ctl.hold_next_store; }, kIdentityHoldWindow);
+    r.spawn_close(fixpp::session::close_mode::terminal);
+    bool const disconnected =
+        s.pump_until([&] { return s.state() == fsm_state::Disconnected; }, kIdentityHoldWindow);
+    r.ctl.released = true;
+    bool const done = s.pump_until([&] { return rg::Scene::ready(fut); }, t104::kReleaseBudget);
+    bool const close_returned = r.close_returned_within(t104::kReleaseBudget);
+    EXPECT_TRUE(held) << "setup: Reject 9's store was not held";
+    EXPECT_TRUE(disconnected) << "setup: the terminal close did not record Disconnected";
+    EXPECT_TRUE(done) << "the frame's delivery did not return";
+    EXPECT_TRUE(close_returned) << "close() did not return";
+    EXPECT_EQ(s.count("5", mark), 0U) << "a Logout after the terminal close: " << s.written(mark);
+}
+
+// [mutant: delete on_inbound_identity_wait_end_'s parse_failed exit] The identity wait armed by a
+// wrong BeginString; the peer's correct-identity Logout fails the late parse (the inbound entry cap
+// lowered): no fromAdmin, the late-parse close.
+TEST(Refusal108, IdentityWaitEnd_LateParseFailure_Closes) {
+    auto app = std::make_shared<FromAdminCounter>();
+    rg::Scene s{rg::Options{.app = app}};
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    ASSERT_TRUE(arm_identity_wait(s, /*comp_id=*/false)) << "setup: " << s.written();
+    seqnum_t const n = s.next_in();
+    session_test_access::lower_inbound_entry_cap(*s.session,
+                                                 fixpp::wire::default_max_offset_entries);
+    (void)s.feed(s.frame("5", n, rj_filler(fixpp::wire::default_max_offset_entries + 100)));
+    EXPECT_EQ(app->from_admin_count("5"), 0) << "fromAdmin after a failed parse";
+    EXPECT_FALSE(s.session->is_open()) << "the late-parse close";
+}
+
+// [mutant: delete on_inbound_identity_wait_end_'s app_callback_threw exit] The identity wait armed
+// by a wrong BeginString; fromAdmin throws on the peer's correct-identity Logout:
+// app_callback_threw returned, Disconnected.
+TEST(Refusal108, IdentityWaitEnd_FromAdminThrows_Returned) {
+    auto app = std::make_shared<ThrowingAdmin>("5");
+    rg::Scene s{rg::Options{.app = app}};
+    ASSERT_TRUE(s.open_to_active()) << "setup: Active";
+    ASSERT_TRUE(arm_identity_wait(s, /*comp_id=*/false)) << "setup: " << s.written();
+    auto const r = s.feed(s.logout(s.next_in()));
+    EXPECT_EQ(app->calls, 1) << "fromAdmin for the peer's Logout";
+    ASSERT_FALSE(r.has_value()) << "the throw was not returned";
+    EXPECT_EQ(r.error(), fixpp::core::error::app_callback_threw);
+    EXPECT_EQ(s.state(), fsm_state::Disconnected);
+}
+
+// [mutant: delete on_inbound_active_gap_fill_'s parse_failed exit] A session without a validator
+// (its gate runs no parse), the inbound entry cap lowered: a GapFill at NextNumIn fails the late
+// parse: no fromAdmin, no Reject, the late-parse close.
+TEST(Refusal108, GapFill_LateParseFailure_Closes) {
+    PrecKindScope const kind{SessionKind108::non_validating};
+    auto app = std::make_shared<GapFillProbe>();
+    auto s = prec_active({.app = app});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    session_test_access::lower_inbound_entry_cap(*s->session,
+                                                 fixpp::wire::default_max_offset_entries);
+    auto const mark = s->sent.size();
+    (void)s->feed(gap_fill_at(*s, n, rj_filler(fixpp::wire::default_max_offset_entries + 100)));
+    EXPECT_EQ(app->gap_fills, 0) << "fromAdmin after a failed parse";
+    EXPECT_EQ(s->count("3", mark), 0U) << "a Reject: " << s->written(mark);
+    EXPECT_FALSE(s->session->is_open()) << "the late-parse close";
+}
+
+// [mutant: delete on_inbound_active_gap_fill_'s app_callback_threw exit] fromAdmin throws on an
+// in-sequence GapFill: app_callback_threw returned, no Reject, the terminal close.
+TEST(Refusal108, GapFill_FromAdminThrows_TerminalClose) {
+    auto app = std::make_shared<ThrowingAdmin>("4");
+    auto s = prec_active({.app = app});
+    ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
+    auto const mark = s->sent.size();
+    auto const r = s->feed(gap_fill_at(*s, n, ""));
+    EXPECT_EQ(app->calls, 1) << "fromAdmin for the GapFill";
+    ASSERT_FALSE(r.has_value()) << "the throw was not returned";
+    EXPECT_EQ(r.error(), fixpp::core::error::app_callback_threw);
+    EXPECT_EQ(s->count("3", mark), 0U) << "a Reject: " << s->written(mark);
+    EXPECT_FALSE(s->session->is_open()) << "the terminal close";
+}
+
+// [coverage-only: every append after 1409 needs room as well, so a buffer too small for 1409 is
+// refused with or without 1409's own exit] build_logout with SessionStatus(1409) into every buffer
+// shorter than its frame: each refused.
+TEST(Refusal108, BuildLogout_SessionStatus_EveryShorterBufferRefused) {
+    constexpr std::string_view kWhen = "20261204-00:00:00.000";
+    std::array<std::byte, 512> big{};
+    auto const full =
+        fixpp::session::build_logout(big, 7, "ISLD", "TW", "text", "FIXT.1.1", kWhen, 9);
+    ASSERT_TRUE(full.has_value()) << "the frame into 512 bytes";
+    std::string const f(reinterpret_cast<char const*>(full->data()), full->size());
+    ASSERT_NE(f.find("\x01"
+                     "1409=9\x01"),
+              std::string::npos)
+        << "no 1409 in " << f;
+    for (std::size_t size = 0; size < f.size(); ++size) {
+        std::vector<std::byte> small(size);
+        auto const r =
+            fixpp::session::build_logout(small, 7, "ISLD", "TW", "text", "FIXT.1.1", kWhen, 9);
+        EXPECT_FALSE(r.has_value()) << "built into " << size << " of " << f.size() << " bytes";
     }
 }
