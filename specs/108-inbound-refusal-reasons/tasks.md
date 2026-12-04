@@ -1894,23 +1894,26 @@ One build or ctest at a time throughout.
 - [ ] T217 Every buildless Tier 1 step, derived from `.github/workflows/tier1.yml` and run locally (`ci-script-pins` all
   its steps, `check-layers`, `co-spawn-closure-audit`, `ci/pump-census.sh` against `ci/expected-pump-sites.txt`). Also read
   the diff's added lines for `co_spawn`, `mutex` and `replay_gate` (plan Constraints: none added) and record each hit.
-- [ ] T218 Comment-claim lint: PARENT `.claude/scripts/check-comment-claims.py --root PARENT/research/G19-fix-fpml-iso20022/library --base origin/main`;
+- [X] T218 Comment-claim lint: PARENT `.claude/scripts/check-comment-claims.py --root PARENT/research/G19-fix-fpml-iso20022/library --base origin/main`;
   read the added runtime strings (the log format string, the Logout Texts) and inventories by hand.
-- [ ] T219 Line-citation gate: `python3 tools/check_line_citations.py --range origin/main..HEAD` and
+- [X] T219 Line-citation gate: `python3 tools/check_line_citations.py --range origin/main..HEAD` and
   `--shift-audit origin/main..HEAD`. The feature's own `specs/` bundle is charged.
-- [ ] T220 The censuses at the head: C-1 (SC-005: no call site passes 3), C-6 (every manifest entry has a row of
+- [X] T220 The censuses at the head: C-1 (SC-005: no call site passes 3), C-6 (every manifest entry has a row of
   `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts` and every row an entry), E-1's leaves and C-9a's grid regenerated
   (T011's recipe; a cell that moved since the bundle goes to the orchestrator), SC-009's recipe (every hit
-  re-pinned or a pin). Each first shows its known positive.
+  re-pinned or a pin). Each first shows its known positive. For C-9a's grid, T011's scope (rows checked against the
+  leaves) is accepted (S-R94 (4)).
 - [X] T221 T017's list re-read at the head (`$T`, `linux-clang-debug`), plus every pin task's cells: T021, T035, T036,
   T044 (its 14e sub-case), T052, T053, T054, T054a, T063, T071, T082, T090, T097 (its validating non-Logout instances),
   T106, T112 (`Refusal108.RejectNumberedBeforeLogout_CloseDuringStore`), T130, the absorption pins T084a keeps, and the
   helpers' leaf pins C-9a "Leaf pins" names (S-R45; T011 read them on the base and wrote the two new ones). Every
   pin passes with its assertions unmodified (FR-022; SC-009); `git diff origin/main...HEAD -- <each pin's file>` shows no
   edit to a pin's assertions.
-- [ ] T222 B&L checks in the parent, each with its self-test or a seeded miss first: PARENT
-  `.claude/scripts/check_bl_citations.py` (every cell a B&L row cites exists in the head binaries' `--gtest_list_tests`) and
-  `.claude/scripts/check_bl_delta.py gate --feature 108-inbound-refusal-reasons`. Record the B&L delta for Gate B.
+- [X] T222 B&L checks in the parent, each with its self-test or a seeded miss first: PARENT
+  `.claude/scripts/check_bl_citations.py` (every B&L id a row or a source comment cites has a definition) and
+  `.claude/scripts/check_bl_delta.py gate --feature 108-inbound-refusal-reasons`; the cell names B&L rows cite are checked
+  once by hand against the head binaries' `--gtest_list_tests`, the method recorded (S-R94 (5); no new script). Record the
+  B&L delta for Gate B.
 - [ ] T223 **(orchestrator)** `/speckit-verify 108-inbound-refusal-reasons` (Article XVII §8): targeted only, plus the ONE full
   ctest of T214. It writes `.specify/decisions/108-inbound-refusal-reasons-verify.md`. As the last actions before
   any labelled push, re-run T209 (its changed-lines form, S-R86 (2)), T218, T219, T217 and T222.
