@@ -193,7 +193,7 @@ public:
             // ── Slab path: ZERO allocations (FR-007 / I-10) ──────────────
             // Compute slot offset in the fixed slab and copy frame bytes.
             e.slab_offset = slab_offset_for(entries.size(), dir);
-            // An empty frame span has a null data(), which std::memcpy's source must
+            // An empty frame span can have a null data(), which std::memcpy's source must
             // not be even for 0 bytes.
             if (!frame.empty()) {
                 std::memcpy(slab_ + e.slab_offset, frame.data(), frame.size());
