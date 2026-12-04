@@ -163,7 +163,9 @@ public:
     // EngineConfig::executor) and feed it to make_session_executor (the
     // SINGLE error::executor_not_serialised point — FR-009/I-06); (2)
     // resolve effective_clock = clock_override ?: EngineConfig::clock ONCE,
-    // bound to session lifetime (FR-005/I-03); (3) populate the
+    // bound to session lifetime (FR-005/I-03), and refuse a null one →
+    // clock_not_set (108 FR-020, fixpp#745), as Engine::start() refuses a
+    // null EngineConfig::clock (validate_engine_config); (3) populate the
     // session_local<trace_context> slot from initial_trace_context (FR-014);
     // (4) reject null dictionary / null EngineConfig::executor / sentinel
     // security_profile / incompatible combo / a SenderCompID, TargetCompID,
@@ -1374,25 +1376,13 @@ private:
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>>
     close_on_late_parse_failure_() noexcept;
 
-    // emit_session_reject_ — dedup helper: build + emit a session Reject(35=3) with
-    // RefTagID=0, SessionRejectReason=3, and Disconnected-on-failure error handling
-    // for both assign_outbound and store_then_emit.  ref_seq is the MsgSeqNum of the
-    // offending inbound message; ref_msg_type is its MsgType tag.
-    // Returns expected_t<void>{} on success (or build failure); returns unexpected on
-    // assign_outbound / store_then_emit failure (caller should propagate).
-    // [019-app-callbacks T011/T016; FR-005; D4; INV-4]
-    [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> emit_session_reject_(
-        seqnum_t ref_seq, std::string_view ref_msg_type) noexcept;
-
-    // 041-validation-gate-wiring T010 — overload that carries a mapped
+    // 041-validation-gate-wiring T010 — carries a mapped
     // SessionRejectReason(373) and an optional RefTagID(371) through to the
-    // Reject builder. validate() returns a
+    // Reject builder. 108 (B65/B106) D3 supersedes 019's reasonless overload (RefTagID 0,
+    // SessionRejectReason 3): it is removed, so every caller names its 373. validate() returns a
     // wire_* error; the caller maps it via wire_error_to_session_reject_reason()
     // and passes the result here. ref_tag_id == 0 → 371 omitted.
-    // 092-garbled-frame-reject (research R-5): builds via build_reject_with_text and
-    // carries `text` as Text(58); an empty text (the default) omits 58, so the frame
-    // is byte-identical to build_reject's.
-    // [041 T010; data-model E-4; RC-C; 092 R-5]
+    // [041 T010; data-model E-4; RC-C]
     // arm: a Logon arm caller's expected state (093 plan OD-26), passed to
     // store_then_emit and to the Disconnected write after a failed emit.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> emit_session_reject_(
@@ -1427,8 +1417,9 @@ private:
     // SYNCHRONOUS — no co_await, no sub-coroutine frame allocated on the pass path.
     // PRECONDITION: cfg_.validate_inbound_messages && session_route_.validator must hold
     // (callers guard this — do NOT call without the guard).
-    // PRECONDITION: hdr.msg_type != "3" && hdr.msg_type != "5" (3/5 exemption
-    // must be checked by the caller before calling).
+    // PRECONDITION: hdr.msg_type != "5" (the Logout's exemption, checked by the caller).
+    // 108 (B65) FR-009 supersedes 041 FR-004 / I-5's 35=3 exemption at the Active arm; the
+    // establishment arms still skip 35=3 before calling.
     // [041 T014; data-model E-4; SC-005 zero-cost default-path; const §VIII.5;
     // 092 data-model E-3]
     struct RejectDecision {
@@ -1523,6 +1514,9 @@ private:
     // The Active arm's synchronous SendingTime(52) MaxLatency check.
     [[nodiscard]] bool inbound_sending_time_ok_(
         fixpp::session::detail::FrameHeader const& hdr) const noexcept;
+    // 108 (data-model E-6): which identity check an Active frame failed; a CompID kind is a present
+    // value that differs (49 when both differ).
+    enum class identity_refusal : std::uint8_t { begin_string, sender_comp_id, target_comp_id };
     // The sub-arm a rarely-taken Active branch selects, with the arm locals it takes by value.
     struct inbound_slow_t {
         enum class kind : std::uint8_t {
@@ -1540,9 +1534,12 @@ private:
             resend_request,
             unsupported,
             from_app_failed,
+            identity_refused,
+            identity_wait_end,
         };
         kind k = kind::none;
         InboundValidation v{};
+        identity_refusal identity{};
         seqnum_t next_expected = 0;
         seqnum_t seq = 0;
         fixpp::core::error chk_error{};
@@ -1619,17 +1616,36 @@ private:
     // request that is not in sequence (`in_sequence` false) persists nothing.
     [[nodiscard]] inbound_result_t answer_resend_request_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, bool in_sequence) noexcept;
+    // 108 (data-model E-9; research D10): judged by `route`'s table.
     [[nodiscard]] inbound_result_t on_inbound_active_unsupported_(
-        bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept;
+        bool tic, fixpp::session::detail::FrameHeader const& hdr,
+        inbound_route const& route) noexcept;
     [[nodiscard]] inbound_result_t on_inbound_active_from_app_failed_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr,
         fixpp::core::expected_t<dispatch_outcome> cb_r) noexcept;
+    // 108 (B106, #738) D8 (data-model E-6; contract C-4.1 to C-4.3): an Active frame whose identity
+    // check failed. It claims a pending too-high mark at its entry (step 0a), then for a wrong
+    // BeginString advances NextNumIn at the expected number whatever the frame's MsgSeqNum and
+    // MsgType say, and for a wrong CompID consumes the frame's number as a Reject does and writes
+    // Reject 9 (persisted either way); then it writes the identity Logout through
+    // send_ending_logout_, handing it the claim, with the identity flag: the R-2 wait, or for a
+    // 35=5 frame the reply with no wait. The frame is not processed.
+    [[nodiscard]] inbound_result_t on_inbound_active_identity_refused_(
+        bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept;
+    // 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end"; contract C-4.3): the
+    // peer's Logout while the identity Logout's wait is armed ends it. With the identity the
+    // session checks (BeginString; CompIDs with check_comp_id on) correct, it is processed as
+    // LogoutSent's confirming Logout (on_inbound_logout_sent_'s 35=5 branch); wrong, it ends the
+    // wait unprocessed.
+    [[nodiscard]] inbound_result_t on_inbound_identity_wait_end_(
+        bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+        inbound_route const& route) noexcept;
     // fixpp#537 (D-537-5; §4.7 of the same note): the deadline of an unfilled resend gap,
     // twice HeartBtInt after NextNumIn last advanced. Called at each exit a frame above
     // NextNumIn can take while a resend is outstanding without ending the session. nullopt:
     // not expired, the caller goes on. Otherwise the caller returns the value at once: the
     // session has sent a Logout with a Text(58), where it could be built, and is
-    // Disconnected. Off when HeartBtInt <= 0 or the session has no clock. 107 (B126,
+    // Disconnected. Off when HeartBtInt <= 0. 107 (B126,
     // fixpp#719; data-model E-4): a caller that passes receipt_route (and the frame) hands the
     // peer's Logout to on_inbound_active_too_low_logout_ past the deadline, with the deadline's
     // Text(58) as its Logout's and receipt_from_admin as its from_admin; with none the deadline's
@@ -1653,8 +1669,10 @@ private:
     [[nodiscard]] inbound_result_t inbound_reject_leaf_(
         bool tic, seqnum_t ref_seq, int ref_tag_id, std::string_view ref_msg_type, int reason,
         std::string_view sending_time, std::optional<fsm_state> arm = std::nullopt) noexcept;
+    // 108 D3: `reason` has no default; a veto's is wire_error_to_session_reject_reason of its
+    // error, carried by the mark and the owed record (D4).
     [[nodiscard]] inbound_result_t inbound_reject_best_effort_leaf_(
-        bool tic, seqnum_t ref_seq, std::string_view ref_msg_type,
+        bool tic, seqnum_t ref_seq, std::string_view ref_msg_type, int reason,
         std::string_view sending_time) noexcept;
     // 105 (data-model E-3): the ending a Logout's leaf writes for. R-1 is the liveness loop's
     // give-up, which claims the Logout owner and enters the ending state machine at its decision;
@@ -1679,8 +1697,10 @@ private:
         bool tic, seqnum_t begin_seqno, std::string_view sending_time) noexcept;
     [[nodiscard]] inbound_result_t inbound_heartbeat_reply_leaf_(
         bool tic, std::string_view test_req_id, std::string_view sending_time) noexcept;
+    // 108 D10: `business_reject_reason` is BusinessRejectReason(380): 0 for a fromApp veto, 3
+    // for an unsupported MsgType.
     [[nodiscard]] inbound_result_t inbound_business_reject_leaf_(
-        bool tic, seqnum_t ref_seq, std::string_view ref_msg_type,
+        bool tic, seqnum_t ref_seq, std::string_view ref_msg_type, int business_reject_reason,
         std::string_view sending_time) noexcept;
     [[nodiscard]] inbound_result_t inbound_acceptor_reply_logon_leaf_(
         bool tic, bool peer_sent_reset, int heartbt_sec, std::string_view reply_sending_time_view,
@@ -2027,7 +2047,8 @@ private:
         seqnum_t seq = 0;
         fixpp::core::steady_time_point at;
         phase_t phase = phase_t::none;
-        bool vetoed = false;
+        // 108 (data-model E-5; research D4): the veto, as its SessionRejectReason.
+        std::optional<std::uint8_t> veto = std::nullopt;
     };
     peer_logout_mark peer_logout_;
     // 107 (B126, fixpp#719), rulings R26 to R28 and R30 (1) (claim-ok: ruling ids; data-model
@@ -2045,6 +2066,8 @@ private:
         kind_t kind = kind_t::none;
         bool numbered = false;
         seqnum_t ref = 0;
+        // 108 (data-model E-5): a `reject` record's SessionRejectReason, the mark's veto.
+        std::uint8_t reason = 0;
     };
     owed_claim_record owed_claim_;
     // What a claim of the mark did: whether it moved a pending mark to `none`, and the mark's veto
@@ -2052,16 +2075,23 @@ private:
     // that moved no mark reports none).
     struct mark_claim {
         bool moved = false;
-        bool vetoed = false;
+        std::optional<std::uint8_t> veto = std::nullopt;  // 108: the veto's SessionRejectReason
     };
+    // 108 (data-model E-5): the claim of a mark that moved, read from the mark, so every claim site
+    // carries its veto. Re-derive the claim sites:
+    // `git grep -n 'moved_mark_claim_()\|record_owed_claim_(' -- src include`.
+    [[nodiscard]] mark_claim moved_mark_claim_() const noexcept {
+        return mark_claim{.moved = true, .veto = peer_logout_.veto};
+    }
     // Records the owed outcome of an acknowledging claim (data-model E-13's field row).
     void record_owed_claim_(mark_claim const c) noexcept {
         if (!c.moved) {
             return;
         }
-        if (c.vetoed) {
+        if (c.veto) {
             owed_claim_.kind = owed_claim_record::kind_t::reject;
             owed_claim_.ref = peer_logout_.seq;
+            owed_claim_.reason = *c.veto;
         } else if (cfg_.reset_on_logout) {
             owed_claim_.kind = owed_claim_record::kind_t::reset;
         }
@@ -2139,7 +2169,7 @@ private:
     // The Logout owner (research D4.6): at most one Logout of an established session is
     // in flight. Session strand only.
     bool logout_in_flight_ = false;
-    // A too-high Logout in Active (research D4.2): with T = 0 or no clock, or while the session
+    // A too-high Logout in Active (research D4.2): with T = 0, or while the session
     // is itself ending (a Logout of its own in flight, a close begun or the stop noted; spec
     // FR-021's crossing clause), the acknowledgement at once (D4.5), returned as the frame's
     // result; otherwise the mark and its bound when
@@ -2170,7 +2200,7 @@ private:
         mark_claim c;
         if (peer_logout_.phase == peer_logout_mark::phase_t::pending) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
-            c = mark_claim{.moved = true, .vetoed = peer_logout_.vetoed};
+            c = moved_mark_claim_();
         }
         wake_peer_logout_bound_();
         return c;
@@ -2321,6 +2351,10 @@ private:
         fsm_state entered_from = fsm_state::NotConnected;
         bool cut = false;                         // the bound closed the transport during the write
         fixpp::core::steady_time_point deadline;  // one budget for the write and the wait
+        // 108 (data-model E-6, E-14): the identity arm's Logout armed this wait. Set where that
+        // Logout arms it; every new write (enter_ending_write_) starts false, and it is read only
+        // while the phase is armed, so a wait that has left armed carries no identity.
+        bool identity = false;
         // Entered while the session was Active.
         [[nodiscard]] bool from_active() const noexcept {
             return entered_from == fsm_state::Active;
@@ -2343,7 +2377,7 @@ private:
         std::make_shared<std::atomic<int>>(0)};
     // One hold on ending_logout_bound_counter_ (counter_join): the bound's parameter.
     using ending_logout_bound_join = counter_join;
-    // What entering writing found: no limit (timeout 0 or no clock), the limit set up, or the
+    // What entering writing found: no limit (timeout 0), the limit set up, or the
     // bound's spawn refused (an allocation failure: the Logout is not written).
     enum class ending_entry : std::uint8_t { unlimited, limited, refused };
     // Enters writing for an ending Logout of the given kind, its deadline read now, and spawns
@@ -2405,10 +2439,14 @@ private:
     // ending is in progress. `hdr` is the inbound frame that drew the ending, which every caller
     // has in hand: when it is the peer's Logout, MsgType(35) 5, the Logout is the leaf's reply
     // kind, its write limited and no wait armed (T143c, contract C-2 "Which Logouts"). Its
-    // callers: `git grep -n 'send_ending_logout_(' -- src`.
+    // callers: `git grep -n 'send_ending_logout_(' -- src`. `identity` set: the Logout is the
+    // identity arm's (108 data-model E-6, E-14), and a wait it arms carries
+    // ending_wait_state::identity. It is that arm's claim of the mark (step 0a), whose owed outcome
+    // the arm recorded and whose pending receipt it holds: the helper claims nothing, and acts on
+    // that record after its Logout as on its own.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> send_ending_logout_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
-        std::string_view text) noexcept;
+        std::string_view text, std::optional<mark_claim> identity = std::nullopt) noexcept;
     // The peer-frame silent endings (research D2 item 4): Disconnected unless an ending is in
     // progress after Active.
     void end_session_silently_() noexcept {
@@ -2430,12 +2468,31 @@ private:
     // resolve_ending_wait_ ends a wait. Re-derive the owner's writers with
     // `git grep -n 'logout_in_flight_ = true' -- src/session`, the leaf's callers with
     // `git grep -n 'inbound_logout_leaf_(' -- src`, and the readers with
-    // `git grep -n 'own_logout_on_the_wire_(' -- src`.
+    // `git grep -n 'own_logout_on_the_wire_(\|writes_withheld_(' -- src`.
     [[nodiscard]] bool own_logout_on_the_wire_() const noexcept {
         return (ending_wait_.phase == ending_wait_state::phase_t::armed &&
                 ending_wait_.from_active()) ||
                fsm_state_ == fsm_state::LogoutSent || logout_in_flight_;
     }
+    // 108 (B106; data-model E-15, contract C-3.7): the session has recorded Disconnected. A
+    // terminal close() records it with no suspension after its commit of closing, so a 108 write
+    // site that resumes after a suspension of its own reads this alongside
+    // own_logout_on_the_wire_(), before its number is assigned: holding, it writes nothing further
+    // and owes nothing. The shared leaves do not read it: they also serve writers outside 108 and
+    // 107's owed-claim Rejects, written after Disconnected by design. Read through
+    // writes_withheld_().
+    [[nodiscard]] bool disconnected_recorded_() const noexcept {
+        return fsm_state_ == fsm_state::Disconnected;
+    }
+    // 108 (data-model E-15, contract C-3.7): what a 108 write site reads after a suspension of its
+    // own. A read ahead of the site's first suspension is own_logout_on_the_wire_() alone.
+    // Re-derive the readers with `git grep -n 'writes_withheld_()' -- src`.
+    [[nodiscard]] bool writes_withheld_() const noexcept {
+        return own_logout_on_the_wire_() || disconnected_recorded_();
+    }
+    // The frame's CompIDs are the session's, or check_comp_id is off. An absent one reads as empty.
+    [[nodiscard]] bool comp_ids_match_(
+        fixpp::session::detail::FrameHeader const& hdr) const noexcept;
     // The peer's Logout during a wait armed after Active (research D2 item 3): at NextNumIn the
     // in-sequence route (check_inbound, then on_inbound_active_logout_), off NextNumIn its own.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> on_inbound_ending_response_(
@@ -2941,13 +2998,34 @@ private:
     // wire_field_value_truncated, rebuilt with 372 in the slot `hold` takes; a Reject only,
     // when that also runs out of room and the MsgType is not empty, rebuilt once more without
     // 372. An error means nothing is sent. Non-coroutines: they neither suspend nor call back.
+    //
+    // 108 (B65/B106) D1 supersedes 101's B-101-4 (371, 372 and 373 on every BeginString): each
+    // build is encode_session_reject_'s.
     [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_inbound_reject_(
         std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
         int ref_tag_id, std::string_view ref_msg_type, int reason, std::string_view sending_time,
         std::string_view text) noexcept;
+    // 108 research D1 (data-model E-2, contract C-1): shapes one session Reject against
+    // reject_judging_table_() and encodes it into `out`. The one caller of the shaping step and of
+    // detail::build_shaped_reject in this class. A non-coroutine: it neither suspends nor calls
+    // back.
+    [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> encode_session_reject_(
+        std::span<std::byte> out, seqnum_t seq, seqnum_t ref_seq, int ref_tag_id,
+        std::string_view ref_msg_type, int reason, std::string_view sending_time,
+        std::string_view text) const noexcept;
+    // 108 research D1: the table a receiving session's validate gate uses for MsgType 3, as this
+    // session holds it: the transport route's on FIXT, else the session dictionary's. Null while
+    // none is bound, and a Reject built then keeps today's shape.
+    [[nodiscard]] fixpp::dict::table_view const* reject_judging_table_() const noexcept {
+        if (fixt_routing_) {
+            return transport_route_.owner != nullptr ? transport_route_.owner->get() : nullptr;
+        }
+        return inbound_tv_.get();
+    }
     [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_inbound_business_reject_(
         std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
-        std::string_view ref_msg_type, std::string_view sending_time) noexcept;
+        std::string_view ref_msg_type, int business_reject_reason,
+        std::string_view sending_time) noexcept;
 };
 
 }  // namespace fixpp::session

@@ -273,9 +273,12 @@ TEST(GroupCursorShellArenaExhaustionCapi, MsgGetGroupReportsArenaExhaustionAsAnE
     expect_exhaustion_is_an_error_code(ctx, "fixpp_msg_get_group");
 }
 
-// ── Claim: fixpp_msg_get_group, a frame of exactly L bytes padded at the densest
-// layout, three bytes a field: the parse's reserve and overlay then take all of B(L)
-// but the callback-read headroom (src/session/parse_capacity.hpp) ──
+// ── Claim: fixpp_msg_get_group, a frame of exactly L bytes padded at the densest layout a
+// session without a validator delivers in Active, four bytes a field ("2=x<SOH>"): the parse's
+// reserve, sized for the densest layout there is (src/session/parse_capacity.hpp), and its
+// overlay then leave what the getter's shells draw on. 108 (B106) FR-004 supersedes the empty
+// filler this cell had: the session answers a frame's first empty value with Reject 4 before any
+// parse, so that frame never reaches the receive callback ──
 TEST(GroupCursorShellArenaExhaustionCapi,
      MsgGetGroupOnAFrameAtTheInboundLimitReportsArenaExhaustionAsAnErrorCode) {
     if (!null_upstream()) GTEST_SKIP() << "arena_upstream() forwards to the heap on this lane";
@@ -284,7 +287,7 @@ TEST(GroupCursorShellArenaExhaustionCapi,
     ctx.cap = call_cap();
     std::string const head = order_with_group(ctx.id, flat_group(3));
     std::string const frame =
-        frame44_of_size(head, fixpp::session::kDefaultInboundLimit, "2", Pad::dense);
+        frame44_of_size(head, fixpp::session::kDefaultInboundLimit, "2", Pad::dense_nonempty);
     ASSERT_FALSE(frame.empty()) << "frame builder failed";
     ASSERT_TRUE(run(ctx, frame));
     ASSERT_TRUE(ctx.fired.load()) << "the frame reached the receive callback";

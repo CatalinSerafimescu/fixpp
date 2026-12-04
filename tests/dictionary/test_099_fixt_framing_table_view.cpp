@@ -291,7 +291,9 @@ struct VendoredHash {
 };
 
 // One row per file of dictionaries/, every file a loader reads. A literal is its file's
-// canonical dump's FNV-1a 64, recorded by tasks.md T006.
+// canonical dump's FNV-1a 64, recorded by tasks.md T006. FIXT11.xml's literal follows an edit of
+// that file (dictionaries/README.md's exceptions); re-derive what an edit moved by diffing the
+// dumps that FIXPP_099_PRINT_DUMP writes for the file before and after it.
 const VendoredHash kVendored[] = {
     {.file = "FIX40.xml", .literal = 0x8469e46ba1f7f2d1ULL, .literal_w2 = 0x7026ebdd169e1bdbULL},
     {.file = "FIX41.xml", .literal = 0xcb00e466de3877afULL, .literal_w2 = 0xe7cbe4d09be66d59ULL},
@@ -301,7 +303,7 @@ const VendoredHash kVendored[] = {
     {.file = "FIX50.xml", .literal = 0xdd2fbc226a2dada4ULL, .literal_w2 = 0x1b596d9ccbf6b2b1ULL},
     {.file = "FIX50SP1.xml", .literal = 0xa2de91ba671ed5e9ULL, .literal_w2 = 0x3ccc1d9a69560ec4ULL},
     {.file = "FIX50SP2.xml", .literal = 0xbc40d962f3b01251ULL, .literal_w2 = 0x1dd5fc702d457ca3ULL},
-    {.file = "FIXT11.xml", .literal = 0xf894e1d4f4f0598dULL, .literal_w2 = 0xc195f256ca878904ULL},
+    {.file = "FIXT11.xml", .literal = 0x762337cd74ba4e21ULL, .literal_w2 = 0xc195f256ca878904ULL},
     {.file = "orchestra/OrchestraFIXLatest.xml",
      .literal = 0x436cfc12ef6b42d8ULL,
      .literal_w2 = 0x996dc618c21f4e43ULL},

@@ -161,10 +161,10 @@ inline std::string test_request(std::uint32_t seq, std::string_view id) {
     return frame44("35=1\x01" + peer_header(seq) + fix_fields({{112, std::string{id}}}));
 }
 
-// How frame44_of_size fills a frame: `dense`, with fields `pad_tag=<SOH>` (the last
-// takes the remainder as value bytes), or `one_field`, with a single `pad_tag` field
-// whose value takes the whole remainder.
-enum class Pad { dense, one_field };
+// How frame44_of_size fills a frame: `dense_nonempty`, with fields `pad_tag=x<SOH>` (the last
+// takes the remainder as value bytes), or `one_field`, with a single `pad_tag` field whose value
+// takes the whole remainder. An empty filler is refused in Active before any parse (108 FR-004).
+enum class Pad { dense_nonempty, one_field };
 
 // A FIX 4.4 frame of exactly `size` bytes: `head` (from MsgType(35) on), then fields
 // with tag `pad_tag` to fill the rest, shaped by `pad`. Empty if `size` cannot be met.
@@ -176,19 +176,23 @@ inline std::string frame44_of_size(std::string const& head, std::size_t size,
         if (size < fixed + digits) return {};
         std::size_t const body_len = size - fixed - digits;
         if (std::to_string(body_len).size() != digits) continue;
-        std::size_t const empty_field = pad_tag.size() + 2U;  // "<tag>=<SOH>"
-        if (body_len < head.size() + empty_field) return {};
+        std::string_view const value = pad == Pad::dense_nonempty ? "x" : "";
+        std::size_t const unit = pad_tag.size() + 2U + value.size();  // "<tag>=<value><SOH>"
+        if (body_len < head.size() + unit) return {};
         std::size_t const fill = body_len - head.size();
-        std::size_t const n = pad == Pad::dense ? fill / empty_field : 1U;
-        std::size_t const rem = fill - (n * empty_field);
+        std::size_t const n = pad == Pad::one_field ? 1U : fill / unit;
+        std::size_t const rem = fill - (n * unit);
         std::string body = head;
         body.reserve(body_len);
         for (std::size_t i = 0; i + 1 < n; ++i) {
             body.append(pad_tag);
-            body += "=\x01";
+            body += "=";
+            body.append(value);
+            body += "\x01";
         }
         body.append(pad_tag);
         body += "=";
+        body.append(value);
         body.append(rem, 'x');
         body += "\x01";
         std::string f = frame44(body);

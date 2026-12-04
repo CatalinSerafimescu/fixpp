@@ -63,6 +63,10 @@ refs:
   - specs/107-too-low-peer-logout/research.md
   - specs/107-too-low-peer-logout/data-model.md
   - specs/107-too-low-peer-logout/contracts/too-low-peer-logout-107.md
+  - specs/108-inbound-refusal-reasons/spec.md
+  - specs/108-inbound-refusal-reasons/research.md
+  - specs/108-inbound-refusal-reasons/data-model.md
+  - specs/108-inbound-refusal-reasons/contracts/inbound-refusal-reasons-108.md
   - spec/behaviors-and-limitations.md
 refs_external:
   - research/G19-fix-fpml-iso20022/decisions/2d-threading.md
@@ -1102,6 +1106,70 @@ contract C-1 to C-9); the code is `Session::on_inbound_active_too_low_logout_` (
   021 T005 Stage 2's "always silently ignore" for a PossDup Logout above NextNumIn with validation off (ruling R10).
   The 103, 104 and 105 bundles listed in this page's refs are frozen and carry these decisions unannotated, except
   104's DQ-12, DQ-12a and DQ-14 rows and 105's Departures table, which 107 amends in place: read them with this list.
+
+## Inbound refusal reasons: every Active refusal names FIX's reason, and the peer's Reject reaches the application (108)
+
+Source: `specs/108-inbound-refusal-reasons/` (spec's class table, research D1 to D19, data-model E-1 to E-16, contract C-1
+to C-9a); the code is `on_inbound_active_` (the order), `encode_session_reject_` and `reject_judging_table_`,
+`on_inbound_active_validate_failed_`, `on_inbound_active_identity_refused_`, `on_inbound_identity_wait_end_`,
+`on_inbound_active_poss_dup_`, `on_inbound_active_unsupported_`, `on_inbound_active_gap_fill_` and `note_inbound_reject`
+in `src/session/session.cpp`. Behaviour and the QuickFIX departures table: B&L `B-108-1` to `B-108-3`. Leads to verify
+against that source.
+
+- **The class is enumerated, not fixed arm by arm** (S-R7). The spec's table holds every refusal arm of the Active arm,
+  each with a disposition (in scope, conforms, or a named follow-up), and contract C-9a crosses each check the feature
+  adds or moves with every later step, so a frame whose answer moves only because an earlier check now takes it has a
+  row. Re-derive both with their recipes before changing the order.
+- **The Reject's shape comes from the dictionary's own MsgType 3** (D1). 371, 372 and 373 are written only where the
+  judging table declares them, and a 373 only where the table's enumeration holds the reason; the encoder is internal
+  (`src/session/shaped_reject.hpp`) and the public builders are untouched. Why: once an inbound Reject is validated, a
+  Reject the peer's dictionary does not allow starts an exchange of Rejects. Not taken (D1, "Alternatives"): a static
+  table keyed on BeginString, QuickFIX C++'s rule as written (it reproduces the FIX.4.3 reason 99 that a validating
+  peer Rejects, and ignores a custom dictionary); mapping 99 to a defined neighbour (a reason the application did not
+  give); changing `build_reject_with_text` (a public builder's contract).
+- **No builder supplies a reason** (D2 to D4). Every caller names its 373; the map's default is 99, and nothing writes 3
+  (UndefinedTag). A veto's reason travels with 107's pending mark and owed claim, whose routing is unchanged.
+- **The empty value without a validator is read by the header scan** (D6). `scan_frame_header` keeps the first empty
+  field's tag, and only a session without a validator consults it. Not taken (D6, "Alternatives"): a second walk in the
+  Active arm (a whole walk on the default path, against one comparison in a walk that already runs); detection in the
+  offset table or in `parse_and_dispatch_` (after the sequence checks, and only on frames that reach a callback); the
+  framer (session-agnostic, shared with every consumer).
+- **The identity answers** (D8). A wrong BeginString draws a Logout and an unconditional advance; a present wrong CompID
+  draws Reject 9 and a Logout; an absent CompID draws Reject 1 and no ending (S-R33, S-R34, with the accepted cost that
+  such a peer Logout no longer ends a wait). The arm claims a pending too-high mark before its first suspension
+  (S-R20), because its own advance would wake 103's bound. The wait it arms ends at any peer Logout, processed or not
+  by its identity (S-R26, S-R31), and is told apart by a flag on `ending_wait_`, so 107's other waits keep their rules
+  (S-R32). Not taken: letting 103's bound go first (Reject 9 is lost whenever the bound wins, spec D-14); processing a
+  wrong-BeginString Logout as QuickFIX C++ and J do (`B-106-1`'s rule); reading no peer Logout as processed during that
+  wait (it reopens 107 R7, S-R31); answering in LogonReceived (`inbound_logout_leaf_` writes only in Active; fixpp#760).
+- **Nothing is written once fixpp's own Logout is on the wire** (S-R18, S-R21, S-R28, S-R35). The predicate
+  `own_logout_on_the_wire_` is read at each in-scope site's entry, after each of its suspensions and as the last
+  statement before its Reject leaf, never after `assign_outbound` (it would leave a hole in the outbound numbers). Not
+  taken: putting the read in the shared leaves (107's owed Rejects and the older writers use them; fixpp#758). Beside it each such site
+  reads whether the session has recorded Disconnected (S-R56).
+- **The validate-first Reject reads the store's outbound number alone** (D14, S-R64, S-R66; fixpp#727). Not taken:
+  `ensure_hydrated_`, which latches and so decides NextNumIn for the next Logon (029 C2.4).
+- **`Session::open()` refuses a null clock** (D13; fixpp#745). The null tests in `session.cpp` stay: a Session whose
+  `open()` was refused still takes frames (fixpp#762), so they are reachable there and nowhere else.
+
+⚠️ **Superseded by 108, each named in the code comment that changes it** (research "Supersession"). Read these documents
+with this list; the bundles are frozen and carry the old text:
+- 005 data-model's I-5 ("no Reject or Logout is itself rejected"; an inbound Reject "logged and accepted"), and 041 FR-004's 35=3 exemption: a Logout alone is exempt now
+  (data-model E-12 of 108 is the amendment).
+- 028 S1 / C1's silent Disconnected on a BeginString or CompID mismatch, in Active.
+- 101 D2's membership-first walk, and 101's `B-101-4` (371, 372 and 373 on every BeginString).
+- 075's enumeration-then-type order, both answering 5 (DV-2, DV-5; `L-075-1`, closed).
+- 021 RC#1 and research D4 (a present but unparseable 122 answered as an absent one), and research D5's fall-through of
+  an unusable 52 (`L-509-1`, closed).
+- 019's "reason=3 unsupported message type", and its reasonless Reject overload.
+- 103's "a present 7 that is empty … is answered as 7=1" (a non-numeric 7 still is, without a validator).
+- The code comment "T056 (US5) guard-precedence ordering" (the CompID and BeginString gate ahead of SendingTime; D7).
+- 107 plan row D14 (iii), for `LogoutWait105.Absorbed_SecondSendingTimeReject_ThenAppMessageAndPeerLogout` alone.
+- `.specify/563-564-callback-send.md` (dated, not edited, S-R58): where it reaches a silent ending through a frame with
+  another BeginString, the cells now use MsgSeqNum(34) 0, because the BeginString frame is answered.
+- `.specify/536-537-538-recovery-liveness.md` (dated, not edited): the rows of its §5 that name a SendingTime(52)
+  outside the threshold as their stimulus are witnessed with a 122 later than the 52, because the SendingTime refusal
+  writes nothing once Disconnected is recorded.
 
 ## Runtime flows
 

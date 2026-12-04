@@ -16,7 +16,7 @@
 //                       then the Logout;
 //   arm_d               a PossDup frame whose OrigSendingTime(122) is after its
 //                       SendingTime(52): a Reject, then the Logout;
-//   too_high_no_clock   a too-high Logout on a session with no clock, acknowledged at once;
+//   too_high_bound_zero a too-high Logout with T = 0, acknowledged at once;
 //   too_high_bound      a too-high Logout acknowledged by its bound at T;
 //   close_phase1        close(graceful)'s phase-1 Logout, the other leaf (R588f_GracefulClose
 //                       covers a send contended at the replay gate during that close);
@@ -64,7 +64,7 @@ enum class Emitter : std::uint8_t {
     gap_deadline,
     sending_time_fatal,
     arm_d,
-    too_high_no_clock,
+    too_high_bound_zero,
     too_high_bound,
     close_phase1,
     too_low
@@ -105,8 +105,7 @@ class SendDuringLogout103 : public ::testing::TestWithParam<std::tuple<session_r
 TEST_P(SendDuringLogout103, SendWhileTheEmittersLogoutIsStored_RefusedNoAppFrameAfter) {
     auto const [role, e] = GetParam();
     rg::Scene s{rg::Options{.role = role,
-                            .with_clock = e != Emitter::too_high_no_clock,
-                            .logout_timeout_ms = kT,
+                            .logout_timeout_ms = e == Emitter::too_high_bound_zero ? 0U : kT,
                             .recording_store = true}};
     ASSERT_TRUE(s.open_to_active()) << "setup";
     s.log->arm();
@@ -150,7 +149,7 @@ TEST_P(SendDuringLogout103, SendWhileTheEmittersLogoutIsStored_RefusedNoAppFrame
         case Emitter::arm_d:
             feed_fut = s.feed_spawn(poss_dup_order_with_later_orig(s, n));
             break;
-        case Emitter::too_high_no_clock:
+        case Emitter::too_high_bound_zero:
             feed_fut = s.feed_spawn(s.logout(n + 3));
             break;
         case Emitter::too_high_bound:
@@ -218,8 +217,8 @@ std::string emitter_name(::testing::TestParamInfo<std::tuple<session_role, Emitt
         case Emitter::arm_d:
             e = "ArmD";
             break;
-        case Emitter::too_high_no_clock:
-            e = "TooHighNoClock";
+        case Emitter::too_high_bound_zero:
+            e = "TooHighBoundZero";
             break;
         case Emitter::too_high_bound:
             e = "TooHighBound";
@@ -239,6 +238,6 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Combine(::testing::Values(session_role::initiator, session_role::acceptor),
                        ::testing::Values(Emitter::in_sequence_logout, Emitter::gap_deadline,
                                          Emitter::sending_time_fatal, Emitter::arm_d,
-                                         Emitter::too_high_no_clock, Emitter::too_high_bound,
+                                         Emitter::too_high_bound_zero, Emitter::too_high_bound,
                                          Emitter::close_phase1, Emitter::too_low)),
     emitter_name);

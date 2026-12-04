@@ -10,6 +10,7 @@ refs:
   - src/config/selector_resolver.cpp
   - src/config/logger_resolver.cpp
   - specs/099-fixt-appl-version-validation/contracts/surface.md
+  - specs/108-inbound-refusal-reasons/research.md
 refs_external:
   - research/G19-fix-fpml-iso20022/decisions/speckit/099-fixt-appl-version-validation-gatea.md
 codegraph_entry: [toml_config_loader, config_bundle, load_diagnostic]
@@ -74,6 +75,14 @@ What it does is `specs/099-fixt-appl-version-validation/contracts/surface.md`'s 
 - **No overlay applies to an extra** (FR-018): `dialect_overlay` still merges onto a session's base.
 - **The config loader runs no FIXT transport check.** `load_toml_config` builds no engine, so the refusal is the host's `Engine::register_session` (research R-11).
 - ⚠️ **A lead, not in scope:** `recognize_keys` walks top-level keys only, so a misspelt `[dictionary]` sub-key is silently ignored, a misspelt `extra_paths` included (fixpp#659). Read from source when 099 filed it; check the issue before relying on this.
+
+## `session_status_on_too_low_logout` (108)
+
+A session scalar, boolean, off by default: `SessionConfig::session_status_on_too_low_logout`, behaviour `B-108-3`. The half the code cannot tell you:
+
+- **C++ and TOML only** (research D12; S-R5, S-R16): there is no C setter and no Python one, so a C session runs with it off. The precedent is `write_timeout_ms`.
+- **Opt-in because the documents and the engines disagree.** FIX-SL §4.8.1 says the too-low Logout "should" carry 1409=9; p. 17 makes 1409 a counterparty agreement; QuickFIX C++'s and J's dictionaries stop at 8 and Reject the Logout.
+- It has no QuickFIX key, so `tests/config/test_quickfix_parity_table.cpp` lists it among the keys the loader accepts with none.
 
 ## Re-derive
 

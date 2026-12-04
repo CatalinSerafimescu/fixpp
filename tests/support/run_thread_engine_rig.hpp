@@ -138,6 +138,9 @@ public:
     // What the last fromApp's view answered (099, W-16's second region).
     std::atomic<fixpp::dict::application_version> last_resolved{
         fixpp::dict::application_version::Unknown};
+    // 108-inbound-refusal-reasons (tasks.md T206): the MsgType fromAdmin counts and signals on.
+    // Set before start_and_logon().
+    std::string_view admin_type = "0";
     // The timer a woken loop waits on; set before its first wake.
     std::atomic<asio::steady_timer*> wake{nullptr};
     // Sends `toApp` vetoes from now on; written only through a post to the strand.
@@ -153,7 +156,7 @@ public:
     fixpp::core::expected_t<void> fromAdmin(
         fixpp::wire::MessageView<fixpp::wire::access_mode::Index> const& msg,
         fixpp::session::SessionId const& /*id*/) override {
-        if (msg.msg_type() != "0") return {};
+        if (msg.msg_type() != admin_type) return {};
         heartbeats.fetch_add(1, std::memory_order_relaxed);
         if (mode_ == hook::signal_from_admin) {
             completions.fetch_add(1, std::memory_order_release);
@@ -340,6 +343,9 @@ struct options {
     std::function<void(fixpp::session::SessionConfig&)> shape_session{};
     std::function<void(fixpp::core::EngineConfig&)> shape_engine{};
     std::string logon_extra{};
+    // 108-inbound-refusal-reasons (tasks.md T206): false runs the Engine with no Application. The
+    // logon is then read from the peer's first received bytes, the session's Logon.
+    bool with_application = true;
 };
 
 // A snapshot of session state, read on the session strand.
@@ -480,13 +486,14 @@ public:
     }
 
     // Registers the session, starts the engine and the run thread, connects the peer and
-    // logs on. True once the session has reported onLogon.
+    // logs on. True once the session has reported onLogon, or, with no Application, once its
+    // Logon has reached the peer.
     [[nodiscard]] bool start_and_logon() {
         std::string const logon_frame = logon();
         fixpp::core::EngineConfig ec;
         ec.executor = engine_exec;
         ec.clock = clock;
-        ec.application = app;
+        if (opt.with_application) ec.application = app;
         if (opt.shape_engine) opt.shape_engine(ec);
         engine = std::make_unique<fixpp::session::Engine>(engine_exec, std::move(ec));
         auto c = cfg();
@@ -522,7 +529,10 @@ public:
         }
         if (connect_ec_) return false;
         if (!raw_send_all(peer_handle, logon_frame)) return false;
-        return wait_until([this] { return app->logons.load(std::memory_order_acquire) != 0U; });
+        return wait_until([this] {
+            return opt.with_application ? app->logons.load(std::memory_order_acquire) != 0U
+                                        : reader.bytes.load(std::memory_order_acquire) != 0U;
+        });
     }
 
     [[nodiscard]] std::shared_ptr<fixpp::session::Session> session() const {

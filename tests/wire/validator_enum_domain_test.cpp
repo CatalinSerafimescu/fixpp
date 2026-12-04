@@ -227,11 +227,12 @@ TEST(ValidatorEnumDomain, Fixt11MsgTypeAllEightAcceptViaEmptySetFloor) {
     }
 }
 
-// ── T022 (FR-015): header field PossDupFlag(43)=X -> reject/5, RefTagID=43 ─
-// PossDupFlag is BOOLEAN, whose type arm imposes NO constraint
-// (validate_field's `case ft::Boolean` arm) -- so ONLY the enum arm can catch "X". A
-// body-only Step-1 walk would silently accept this (mutation c below).
-TEST(ValidatorEnumDomain, PossDupFlag43HeaderFieldOutOfDomainRejectsReason5) {
+// ── T022 (FR-015): header field PossDupFlag(43)=X -> reject, RefTagID=43 ─
+// 108 D5 (B106; owner Q3) supersedes this cell's reason 5: PossDupFlag is
+// BOOLEAN, whose type arm now checks Y or N before the enumeration, so "X" is a
+// format fault (6). A body-only Step-1 walk would silently accept this (mutation
+// c below).
+TEST(ValidatorEnumDomain, PossDupFlag43HeaderFieldBadFormatRejectsReason6) {
     auto tv = load_shipped_table_view("FIX44.xml");
     dictionary_driven_validator v{std::move(tv)};
 
@@ -260,25 +261,23 @@ TEST(ValidatorEnumDomain, PossDupFlag43HeaderFieldOutOfDomainRejectsReason5) {
     ASSERT_FALSE(result.has_value())
         << "PossDupFlag(43)=X is not Y/N -- a body-only walk would silently accept this "
            "(FR-015/SC-009), and validate() must reject it";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range)
+    EXPECT_EQ(result.error(), error::wire_invalid_field_format)
         << "got slot " << static_cast<int>(result.error());
-    EXPECT_EQ(wire_error_to_session_reject_reason(result.error()), 5);
+    EXPECT_EQ(wire_error_to_session_reject_reason(result.error()), 6);
     EXPECT_EQ(ref_tag, 43)
         << "FR-006: RefTagID must name the offending header tag (PossDupFlag/43)";
 }
 
 // ═══ T022a: the empty-value witness (FR-008, DV-1/DV-2) ════════════════════
-// Nothing in the tree pins the empty x String accept case today; a missing
-// Floor-2 bypass would leave the pre-existing empty x Char pin
-// (validator_type_check_test.cpp's own witness) green while silently regressing
-// ExecInst(18)=.
+// 108 D5 (B106; spec D-8) supersedes DV-1 and DV-2's readings: the walk tests
+// has-value first, for every type, so an empty value is
+// wire_field_value_empty (SessionRejectReason 4) naming its tag, as QuickFIX
+// C++'s checkHasValue answers. The enumeration's empty floor (Floor 2) is no
+// longer reached from the walk; it is pinned on table_view
+// (TableViewEnumDomainTest.EmptyValueBypassesEnumCheckAndAccepts).
 
-// DV-1: Side(54)="" (empty x Char) -> reject, but via the TYPE arm
-// (value.size() != 1), not the enum arm. Parity with QuickFIX by coincidence.
-// RefTagID assertion is a 075 T020a side benefit: the TYPE arm now carries
-// RefTagID too (pre-existing 041-era type-arm rejects previously shipped
-// without 371 at all).
-TEST(ValidatorEnumDomain, EmptyValueCharRejectsViaTypeArmNotEnumArm) {
+// DV-1: Side(54)="" (empty x Char) -> wire_field_value_empty, RefTagID 54.
+TEST(ValidatorEnumDomain, EmptyValueCharRejectedAsEmpty_Reason4) {
     auto tv = load_shipped_table_view("FIX44.xml");
     dictionary_driven_validator v{std::move(tv)};
 
@@ -294,17 +293,16 @@ TEST(ValidatorEnumDomain, EmptyValueCharRejectsViaTypeArmNotEnumArm) {
     std::uint16_t ref_tag = 0;
     auto result = v.validate(mv, &scratch_mr, &ref_tag);
     ASSERT_FALSE(result.has_value()) << "Side(54)= (empty x Char) must reject (DV-1)";
-    EXPECT_EQ(result.error(), error::wire_field_value_out_of_range)
+    EXPECT_EQ(result.error(), error::wire_field_value_empty)
         << "got slot " << static_cast<int>(result.error());
-    EXPECT_EQ(ref_tag, 54)
-        << "FR-006 side benefit: the TYPE arm must also carry RefTagID (Side/54)";
+    EXPECT_EQ(wire_error_to_session_reject_reason(result.error()), 4);
+    EXPECT_EQ(ref_tag, 54) << "RefTagID must name the empty field (Side/54)";
 }
 
-// DV-2: ExecInst(18)="" (empty x String) -> ACCEPT. This is the assertion
-// that does the work -- a missing Floor-2 empty-value bypass flips this to
-// reject (mutation below), while EmptyValueCharRejectsViaTypeArmNotEnumArm
-// stays green either way (its reject comes from the type arm regardless).
-TEST(ValidatorEnumDomain, EmptyValueStringAcceptsViaBypassedEnumCheck) {
+// DV-2: ExecInst(18)="" (empty x String) -> wire_field_value_empty, RefTagID
+// 18: the String type, which has no syntax check, does not exempt an empty
+// value.
+TEST(ValidatorEnumDomain, EmptyValueStringRejectedAsEmpty_Reason4) {
     auto tv = load_shipped_table_view("FIX44.xml");
     dictionary_driven_validator v{std::move(tv)};
 
@@ -317,11 +315,13 @@ TEST(ValidatorEnumDomain, EmptyValueStringAcceptsViaBypassedEnumCheck) {
     std::array<std::byte, 2048> scratch_buf{};
     std::pmr::monotonic_buffer_resource scratch_mr{scratch_buf.data(), scratch_buf.size(),
                                                    std::pmr::null_memory_resource()};
-    auto result = v.validate(mv, &scratch_mr, nullptr);
-    EXPECT_TRUE(result.has_value())
-        << "ExecInst(18)= (empty x String) must ACCEPT (DV-2): the enum check is bypassed "
-           "on empty values (FR-008) and the String type arm imposes no constraint; slot "
-        << (result.has_value() ? -1 : static_cast<int>(result.error()));
+    std::uint16_t ref_tag = 0;
+    auto result = v.validate(mv, &scratch_mr, &ref_tag);
+    ASSERT_FALSE(result.has_value()) << "ExecInst(18)= (empty x String) must reject (DV-2)";
+    EXPECT_EQ(result.error(), error::wire_field_value_empty)
+        << "got slot " << static_cast<int>(result.error());
+    EXPECT_EQ(wire_error_to_session_reject_reason(result.error()), 4);
+    EXPECT_EQ(ref_tag, 18) << "RefTagID must name the empty field (ExecInst/18)";
 }
 
 // ═══ T023: the DV-3 pin -- group-member and nested-group-member enums ══════

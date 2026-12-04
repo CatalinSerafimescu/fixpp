@@ -8,7 +8,7 @@
 // restart-and-resume cell in both roles).
 //
 // AS1 to AS4 and the controls run on mock_reconnect_factory.hpp's reconnect rig (a directly
-// driven Session over a persistent FaultStore seeded at {in=37, out=42}, no clock). AS2 reads
+// driven Session over a persistent FaultStore seeded at {in=37, out=42}). AS2 reads
 // the store's calls through tests/support/recording_store.hpp's wrapper. The restart cell runs
 // two Session lifetimes over one FileStore directory; the test is the peer: it answers a
 // Logon as a QuickFIX acceptor does (ResetSeqNumFlag(141)=Y mirrored, otherwise its own next
@@ -142,7 +142,7 @@ fixpp::core::expected_t<void> feed(rr::Fixture& f, std::vector<std::byte> const&
                               f.session->on_inbound_frame(frame), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(f.ioc, fut, std::chrono::milliseconds{500},
                                                     "t103_682/feed")) {
-        fixpp::test_support::drain_or_report(f.ioc, "t103_682/feed");
+        fixpp::test_support::cancel_and_drain_or_report(f.ioc, *f.clock, "t103_682/feed");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "t103_682/feed";
         return std::unexpected(fixpp::test_support::kWindowMissSentinel);
     }
@@ -158,7 +158,7 @@ fixpp::core::expected_t<void> send_order(rr::Fixture& f, std::string const& payl
                        asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(f.ioc, fut, std::chrono::milliseconds{500},
                                                     "t103_682/send")) {
-        fixpp::test_support::drain_or_report(f.ioc, "t103_682/send");
+        fixpp::test_support::cancel_and_drain_or_report(f.ioc, *f.clock, "t103_682/send");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "t103_682/send";
         return std::unexpected(fixpp::test_support::kWindowMissSentinel);
     }
@@ -474,8 +474,11 @@ void run_as3_close_during_the_refusals_store(bool const completed) {
     auto const rec =
         std::make_shared<RecordingStoreFactory>(std::make_shared<rr::FaultStoreFactory>(37, 42));
     auto const log = rec->log;
-    auto r = rr::make_acceptor_notconnected(rec, /*refresh_on_logon=*/false,
-                                            reset_seqnum_policy::bilateral_strict);
+    // (completed) needs logout_disconnect_timeout_ms 0: close() joins the refusal Logout's bound,
+    // and with a limit that bound runs to its deadline while the store is held.
+    auto r = rr::make_acceptor_notconnected(
+        rec, /*refresh_on_logon=*/false, reset_seqnum_policy::bilateral_strict,
+        completed ? std::optional<std::uint32_t>{0} : std::nullopt);
     ASSERT_NE(r.fix, nullptr);
     auto& f = *r.fix;
     log->arm();
@@ -612,7 +615,8 @@ public:
                                   f->session->open(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(f->ioc, fut, std::chrono::seconds{2},
                                                         "t103_682/restart/open")) {
-            fixpp::test_support::drain_or_report(f->ioc, "t103_682/restart/open");
+            fixpp::test_support::cancel_and_drain_or_report(f->ioc, *f->clock,
+                                                            "t103_682/restart/open");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "t103_682/restart/open";
             return f;
         }
@@ -630,7 +634,8 @@ public:
                                                        "t103_682/restart/close")) {
             (void)fut.get();
         } else {
-            fixpp::test_support::drain_or_report(f->ioc, "t103_682/restart/close");
+            fixpp::test_support::cancel_and_drain_or_report(f->ioc, *f->clock,
+                                                            "t103_682/restart/close");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "t103_682/restart/close";
         }
         f->session.reset();

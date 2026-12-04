@@ -25,10 +25,12 @@
 // cell: it must fail the upper bound (tasks.md T090).
 //
 // Q-33's C arms. The frames are FIX 4.4 NewOrderSingles of exactly L = 65536 bytes:
-// a NoPartyIDs(453) group, then "2=<SOH>" fields (tag 2 is not a NewOrderSingle field,
+// a NoPartyIDs(453) group, then "2=x<SOH>" fields (tag 2 is not a NewOrderSingle field,
 // so each is an unknown field) to fill the frame, so the parse leaves only the
-// callback headroom. The assertions branch at runtime on the library's own condition,
-// the parse arena's upstream (fixpp::detail::arena_upstream()), and no arm is skipped:
+// callback headroom. The filler is not empty: 108 (B106) FR-004 supersedes 093's empty filler here:
+// in Active a session without a validator answers a frame's first empty value with Reject 4 before
+// any parse. The assertions branch at runtime on the library's own condition, the parse arena's
+// upstream (fixpp::detail::arena_upstream()), and no arm is skipped:
 //   - null upstream: each getter's exhaustion arm;
 //   - forwarding upstream (MSVC debug): each read succeeds and the spill witness
 //     records the spill.
@@ -449,9 +451,9 @@ GroupRun run_group_read(GroupReads& reads, std::string const& frame) {
 TEST(CapiInboundFrameDispositionsQ33, MsgGetGroupAtHeadroomExhaustion) {
     GroupReads reads;
     reads.read = Read::flat;
-    auto const r = run_group_read(
-        reads,
-        frame44_of_size(order_head(2, "Q33") + flat_parties(kInstances), kL, "2", Pad::dense));
+    auto const r =
+        run_group_read(reads, frame44_of_size(order_head(2, "Q33") + flat_parties(kInstances), kL,
+                                              "2", Pad::dense_nonempty));
     ASSERT_TRUE(r.up) << "setup";
     EXPECT_EQ(reads.calls.load(), 1) << "the frame reaches the receive callback";
     EXPECT_TRUE(r.next) << "the session processes the next frame";
@@ -483,9 +485,9 @@ TEST(CapiInboundFrameDispositionsQ33, MsgGetGroupControlWithTheHeadroomIntact) {
 TEST(CapiInboundFrameDispositionsQ33, NestedGroupAtHeadroomExhaustion) {
     GroupReads reads;
     reads.read = Read::nested;
-    auto const r = run_group_read(
-        reads,
-        frame44_of_size(order_head(2, "Q33") + nested_parties(kInstances), kL, "2", Pad::dense));
+    auto const r =
+        run_group_read(reads, frame44_of_size(order_head(2, "Q33") + nested_parties(kInstances), kL,
+                                              "2", Pad::dense_nonempty));
     ASSERT_TRUE(r.up) << "setup";
     EXPECT_EQ(reads.calls.load(), 1) << "the frame reaches the receive callback";
     EXPECT_TRUE(r.next) << "the session processes the next frame";

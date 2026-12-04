@@ -93,6 +93,19 @@ struct FrameHeader {
     // The third field's value when msg_type_is_third, else empty. Read by the
     // disposition only when `fault` is set; also written on a fault-free frame.
     std::string_view fault_ref_msg_type;
+
+    // 108 (B106; data-model E-3): the tag of the first field read without a fault whose value is
+    // empty, BeginString(8), BodyLength(9), CheckSum(10) and MsgSeqNum(34) excepted (an empty
+    // MsgType(35) counts); 0 when there is none. A later fault leaves it as set. Read only
+    // by the inbound arm's empty-value test on a session without a validator (E-1 step 5b).
+    std::uint16_t first_empty_tag = 0;
+    // 108 (data-model E-3): set when the scan reads a 52, a 122, a 49 or a 56, whatever its value,
+    // in the branch that stores its view, so an absent field is told apart from an empty one (as
+    // begin_seqno_present). Read by PossDup stage 1 (52, 122) and the absent-CompID test (49, 56).
+    bool sending_time_present = false;
+    bool orig_sending_time_present = false;
+    bool sender_comp_id_present = false;
+    bool target_comp_id_present = false;
 };
 
 // 101-inbound-reject-fidelity D7 (FR-007) retires 092 research R-5's RefMsgType(372) bound:
@@ -171,6 +184,11 @@ inline constexpr std::string_view kRejectTextLengthDataMismatch =
             ++i;
         }  // skip SOH
         prev_tag = static_cast<std::uint16_t>(tag);
+        // 108 (data-model E-3): the first empty value; the framing tags and 34 are not recorded.
+        if (val.empty() && h.first_empty_tag == 0 && tag != 8 && tag != 9 && tag != 10 &&
+            tag != 34) {
+            h.first_empty_tag = static_cast<std::uint16_t>(tag);
+        }
 
         switch (tag) {
             case 7:
@@ -210,19 +228,23 @@ inline constexpr std::string_view kRejectTextLengthDataMismatch =
                 break;  // T026 PossDupFlag
             case 49:
                 h.sender_comp_id = val;
+                h.sender_comp_id_present = true;  // 108 E-3
                 break;
             case 52:
                 h.sending_time = val;
-                break;  // T055 US5 SendingTime
+                h.sending_time_present = true;  // 108 E-3
+                break;                          // T055 US5 SendingTime
             case 56:
                 h.target_comp_id = val;
+                h.target_comp_id_present = true;  // 108 E-3
                 break;
             case 112:
                 h.test_req_id = val;
                 break;  // T041 US3
             case 122:
                 h.orig_sending_time = val;
-                break;  // 021 PossDup OrigSendingTime
+                h.orig_sending_time_present = true;  // 108 E-3
+                break;                               // 021 PossDup OrigSendingTime
             case 123:
                 h.gap_fill_flag = val;
                 break;  // T026 SequenceReset GapFillFlag

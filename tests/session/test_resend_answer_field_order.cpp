@@ -1075,10 +1075,7 @@ TEST_F(ResendAnswerReplayTest, Replay_LongStoredSendingTime_ReplaysIntact_InNoBo
 //
 // Two triggers are witnessed. A stored frame with many SendingTime(52) fields
 // outgrows the replay buffer (wire_field_value_truncated), as a corrupted store
-// can produce. A Session with no clock replaying a frame with no 52 has no value
-// for 52 or 122 (wire_required_field_missing). The second is a direct-Session
-// posture only -- Engine::open rejects a null clock -- and the GapFill it emits
-// carries an empty 52/122, as every admin frame of a clock-less Session does.
+// can produce. A stored tag above 65535 cannot be rebuilt (wire_tag_out_of_range).
 namespace {
 
 void expect_slot_gap_filled(const std::vector<std::vector<std::byte>>& captured_frames,
@@ -1114,27 +1111,6 @@ void expect_slot_gap_filled(const std::vector<std::vector<std::byte>>& captured_
 
 }  // namespace
 
-TEST_F(ResendAnswerReplayTest, Replay_NoClockAndNoStoredSendingTime_SlotIsGapFilled) {
-    engine.clock = nullptr;  // the fixture's `clock` stays alive for the pump helpers
-    auto factory = std::make_shared<CapturingStoreFactory>();
-    auto cfg = make_cfg(factory);
-    Session sess(engine, cfg);
-    drive_to_active(sess);
-
-    const seqnum_t app_seq =
-        send_and_capture_seq(sess, "Replay_NoClockAndNoStoredSendingTime_SlotIsGapFilled/send");
-
-    ASSERT_NE(factory->last_store, nullptr);
-    ASSERT_FALSE(factory->last_store->outbound_records.empty());
-    factory->last_store->outbound_records.back().frame =
-        to_payload(stored_frame_without_52(app_seq));
-
-    feed(sess, make_resend_request(app_seq, app_seq, /*inbound_seq=*/2, "TW", "ISLD"));
-
-    expect_slot_gap_filled(captured_frames, sess, app_seq,
-                           fixpp::core::error::wire_required_field_missing);
-}
-
 // The ruling is "folded into the surrounding GapFill run", not "answered with
 // its own GapFill". Range [1, app_seq]: seq 1 is the stored Logon reply (admin,
 // so the gap run opens at 1) and app_seq is unbuildable. If the open run were
@@ -1142,7 +1118,6 @@ TEST_F(ResendAnswerReplayTest, Replay_NoClockAndNoStoredSendingTime_SlotIsGapFil
 // fold would split it into two GapFills (1→app_seq and app_seq→app_seq+1).
 // Exactly one is required: 34=1, 36=app_seq+1.
 TEST_F(ResendAnswerReplayTest, Replay_UnbuildableSlot_JoinsTheSurroundingGapFillRun) {
-    engine.clock = nullptr;
     auto factory = std::make_shared<CapturingStoreFactory>();
     auto cfg = make_cfg(factory);
     Session sess(engine, cfg);
@@ -1155,12 +1130,14 @@ TEST_F(ResendAnswerReplayTest, Replay_UnbuildableSlot_JoinsTheSurroundingGapFill
     ASSERT_NE(factory->last_store, nullptr);
     ASSERT_FALSE(factory->last_store->outbound_records.empty());
     factory->last_store->outbound_records.back().frame =
-        to_payload(stored_frame_without_52(app_seq));
+        to_payload(stored_frame(app_seq, "52=20260614-12:00:00.000\x01",
+                                "11=ORD\x01"
+                                "65588=Z\x01"));
 
     feed(sess, make_resend_request(1, app_seq, /*inbound_seq=*/2, "TW", "ISLD"));
 
     expect_slot_gap_filled(captured_frames, sess, app_seq,
-                           fixpp::core::error::wire_required_field_missing);
+                           fixpp::core::error::wire_tag_out_of_range);
     std::vector<std::pair<std::string, std::string>> gapfills;  // (34, 36)
     for (const auto& f : captured_frames) {
         const std::span<const std::byte> fs(f);
@@ -1721,16 +1698,6 @@ TEST_F(AliasingStoredTagTest, Replay_StoredTagWrappingUint32_SlotIsGapFilled) {
                       "11=ORD\x01"
                       "4294967348=Z\x01",
                       "Replay_StoredTagWrappingUint32/send");
-}
-
-// A clock-less Session with no stored 52 cannot build the replay either; the
-// bad tag, not the missing 52, is what the event must report.
-TEST_F(AliasingStoredTagTest, Replay_StoredTagAbove65535_NoClockAndNo52_ReportsTheTag) {
-    engine.clock = nullptr;  // the fixture's `clock` stays alive for the pump helpers
-    expect_gap_filled("",
-                      "11=ORD\x01"
-                      "65588=Z\x01",
-                      "Replay_StoredTagAbove65535_NoClockAndNo52/send");
 }
 
 // A malformed stored field, unlike a bad tag, is dropped and the message is

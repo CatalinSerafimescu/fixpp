@@ -11,6 +11,9 @@
 // the frame names a count tag at a level that does not declare it, not a short group. The second
 // cell reads the paragraph's D-665-1 clause over FIX44.xml with groups added (R-W2-59).
 //
+// 108-inbound-refusal-reasons (contract C-8.2; B-108-4): the Capi108Live cells read the C-ABI 1.21
+// clauses of session.h on the same rig, on a validating session or on one that is not.
+//
 // After fixpp_engine_start every check is non-fatal, so a failing check still reaches the close
 // and the destroys and the binary exits with a test failure.
 
@@ -27,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -77,6 +81,14 @@ std::string header(unsigned seq) {
            "56=ISLD\x01";
 }
 
+constexpr std::string_view kOrderFields =
+    "21=1\x01"
+    "55=X\x01"
+    "54=1\x01"
+    "60=20240101-00:00:00\x01"
+    "40=1\x01"
+    "38=1\x01";
+
 // A NewOrderSingle with ClOrdID cl_ord_id, then tail.
 std::string order(unsigned seq, std::string_view cl_ord_id, std::string_view tail) {
     return fix_frame("FIX.4.4", "35=D\x01" + header(seq) + "11=" + std::string{cl_ord_id} +
@@ -90,7 +102,7 @@ std::string order(unsigned seq, std::string_view cl_ord_id, std::string_view tai
                                     std::string{tail});
 }
 
-fixpp_session_config_t* fix44_config(fixpp_dict_t* dict, std::uint16_t port) {
+fixpp_session_config_t* fix44_config(fixpp_dict_t* dict, std::uint16_t port, bool validate) {
     fixpp_session_config_t* sc = nullptr;
     EXPECT_EQ(fixpp_session_config_create(&sc), FIXPP_ERR_OK);
     EXPECT_EQ(fixpp_session_config_set_comp_ids(sc, "ISLD", "TW"), FIXPP_ERR_OK);
@@ -102,14 +114,21 @@ fixpp_session_config_t* fix44_config(fixpp_dict_t* dict, std::uint16_t port) {
         FIXPP_ERR_OK);
     EXPECT_EQ(fixpp_session_config_set_tcp_endpoint(sc, "127.0.0.1", port), FIXPP_ERR_OK);
     EXPECT_EQ(fixpp_session_config_set_dictionary(sc, dict), FIXPP_ERR_OK);
-    EXPECT_EQ(fixpp_session_config_set_validate_inbound_messages(sc, true), FIXPP_ERR_OK);
+    EXPECT_EQ(fixpp_session_config_set_validate_inbound_messages(sc, validate), FIXPP_ERR_OK);
     return sc;
 }
 
-// A validating C session over the dictionary file at path, its Logon exchange done, then
-// `drive(peer, delivered)`. Every check after fixpp_engine_start is non-fatal.
+struct RigOptions {
+    bool validate = true;
+    std::string ack_tail{};   // fields after the acknowledgement's own
+    bool establishes = true;  // false: the acknowledgement is one the session refuses
+    bool closes = true;       // false: drive closes the session itself
+};
+
+// A C session over the dictionary file at path, its Logon exchange done, then
+// `drive(peer, delivered, handle)`. Every check after fixpp_engine_start is non-fatal.
 template <class Drive>
-void with_validating_session(std::string const& path, Drive drive) {
+void with_session(std::string const& path, RigOptions const& opt, Drive drive) {
     fixpp_dict_t* dict = nullptr;
     ASSERT_EQ(fixpp_dict_load_from_xml(path.c_str(), &dict), FIXPP_ERR_OK) << path;
     fixpp_engine_config_t* ec = nullptr;
@@ -121,7 +140,7 @@ void with_validating_session(std::string const& path, Drive drive) {
         FIXPP_ERR_OK);
 
     FixtRawPeer peer;
-    fixpp_session_config_t* sc = fix44_config(dict, peer.port());
+    fixpp_session_config_t* sc = fix44_config(dict, peer.port(), opt.validate);
     fixpp_session_t* h = nullptr;
     fixpp_error_t const opened = fixpp_session_open(engine, sc, &h);
     EXPECT_EQ(opened, FIXPP_ERR_OK) << "fixpp_session_open refused the config";
@@ -140,25 +159,37 @@ void with_validating_session(std::string const& path, Drive drive) {
         EXPECT_TRUE(logon.has_value()) << "no Logon from the initiator";
         // Answers 141 as the session's Logon asked (a mirroring peer), whatever the policy.
         std::string const reset = frame_field(logon.value_or(""), 141) == "Y" ? "141=Y\x01" : "";
-        EXPECT_TRUE(peer.write(
-            fix_frame("FIX.4.4", "35=A\x01" + header(1) + "98=0\x01" + "108=30\x01" + reset)));
-        bool established = false;
-        EXPECT_TRUE(fixpp::test_support::wait_until_observed(
-            [&] {
-                return fixpp_session_is_established(h, &established) == FIXPP_ERR_OK && established;
-            },
-            kStep))
-            << "the session did not reach Active";
+        EXPECT_TRUE(peer.write(fix_frame(
+            "FIX.4.4", "35=A\x01" + header(1) + "98=0\x01" + "108=30\x01" + reset + opt.ack_tail)));
+        if (opt.establishes) {
+            bool established = false;
+            EXPECT_TRUE(fixpp::test_support::wait_until_observed(
+                [&] {
+                    return fixpp_session_is_established(h, &established) == FIXPP_ERR_OK &&
+                           established;
+                },
+                kStep))
+                << "the session did not reach Active";
+        }
 
-        drive(peer, delivered);
+        drive(peer, delivered, h);
     } else {
         ADD_FAILURE() << "the session did not connect";
     }
 
-    EXPECT_EQ(fixpp_session_close(h), FIXPP_ERR_OK);
+    if (opt.closes) {
+        EXPECT_EQ(fixpp_session_close(h), FIXPP_ERR_OK);
+    }
     fixpp_engine_destroy(engine);
     fixpp_dict_destroy(dict);
     peer.close();
+}
+
+template <class Drive>
+void with_validating_session(std::string const& path, Drive drive) {
+    with_session(path, {}, [&drive](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t*) {
+        drive(peer, delivered);
+    });
 }
 
 TEST(W2SessionCapi, ValidatingSessionRejects802AtTheRoot) {
@@ -330,6 +361,291 @@ TEST(W2SessionCapi, ValidatingSessionReadsEachGroupAtItsOwnDefinition) {
         EXPECT_EQ(delivered.snapshot(),
                   (std::vector<std::string>{"C2", "N", "M", "P", "Q", "LU", "LV", "C14"}));
     });
+}
+
+// ── 108: session.h's C-ABI 1.21 clauses ───────────────────────────────────────────────────────
+// Each cell ends with a control the session must still answer, or with the ending it reads, so a
+// session that died earlier cannot pass on "nothing was delivered".
+
+std::string fix44_path() {
+    return (std::filesystem::path{FIXPP_DICT_DATA_DIR} / "FIX44.xml").string();
+}
+
+// A NewOrderSingle whose header is `hdr` (34 to 56, spelled by the cell).
+std::string order_with_header(std::string const& hdr, std::string_view cl_ord_id) {
+    return fix_frame("FIX.4.4", "35=D\x01" + hdr + "11=" + std::string{cl_ord_id} + "\x01" +
+                                    std::string{kOrderFields});
+}
+
+std::string header_of(unsigned seq, std::string_view sender, std::string_view sending_time,
+                      std::string_view target) {
+    auto const field = [](std::string_view tag, std::string_view value) {
+        return value == "absent" ? std::string{}
+                                 : std::string{tag} + "=" + std::string{value} + "\x01";
+    };
+    return "34=" + std::to_string(seq) + "\x01" + field("49", sender) + field("52", sending_time) +
+           field("56", target);
+}
+
+bool is_established(fixpp_session_t* h) {
+    bool established = false;
+    EXPECT_EQ(fixpp_session_is_established(h, &established), FIXPP_ERR_OK);
+    return established;
+}
+
+void expect_ends(fixpp_session_t* h) {
+    EXPECT_TRUE(fixpp::test_support::wait_until_observed([h] { return !is_established(h); }, kStep))
+        << "the session did not end at the peer's Logout";
+}
+
+void expect_delivered(Delivered& delivered, std::vector<std::string> const& ids) {
+    EXPECT_TRUE(fixpp::test_support::wait_until_observed(
+        [&] {
+            auto const seen = delivered.snapshot();
+            return !seen.empty() && seen.back() == ids.back();
+        },
+        kStep))
+        << "the last control did not reach the callback";
+    EXPECT_EQ(delivered.snapshot(), ids);
+}
+
+void expect_reject(FixtRawPeer& peer, std::string const& ref_seq, std::string const& ref_tag,
+                   std::string const& ref_msg_type, std::string const& reason) {
+    SCOPED_TRACE("the Reject of MsgSeqNum " + ref_seq);
+    auto const reject = peer.read_msg_type("3", kStep);
+    EXPECT_TRUE(reject.has_value()) << "no Reject";
+    EXPECT_EQ(frame_field(reject.value_or(""), 45), ref_seq);
+    EXPECT_EQ(frame_field(reject.value_or(""), 371), ref_tag);
+    EXPECT_EQ(frame_field(reject.value_or(""), 372), ref_msg_type);
+    EXPECT_EQ(frame_field(reject.value_or(""), 373), reason);
+}
+
+fixpp_error_t send_order(fixpp_session_t* h, std::string_view cl_ord_id) {
+    std::string const payload =
+        "35=D\x01"
+        "11=" +
+        std::string{cl_ord_id} + "\x01" + std::string{kOrderFields};
+    return fixpp_session_send(h, reinterpret_cast<std::uint8_t const*>(payload.data()),
+                              payload.size());
+}
+
+// The receive callback's clause, and the version entry's first item: a session without validation
+// Rejects an empty value and does not deliver the message.
+TEST(Capi108Live, NonValidating_EmptyValue_Reject4_NotDelivered) {
+    with_session(fix44_path(), {.validate = false},
+                 [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                     EXPECT_TRUE(peer.write(order(2, "C2", "")));
+                     EXPECT_TRUE(peer.write(order(3, "E3", "58=\x01")));
+                     EXPECT_TRUE(peer.write(order(4, "C4", "")));
+                     expect_reject(peer, "3", "58", "D", "4");
+                     expect_delivered(delivered, {"C2", "C4"});
+                     EXPECT_TRUE(is_established(h));
+                 });
+}
+
+// The validation setter's clause: 4 for an empty value, 6 for one that breaks its datatype's syntax
+// (114 is a Boolean, 99 a Price).
+TEST(Capi108Live, Validating_EmptyValueIs4_BadFormatIs6_NotDelivered) {
+    with_session(fix44_path(), {}, [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+        EXPECT_TRUE(peer.write(order(2, "E2", "58=\x01")));
+        EXPECT_TRUE(peer.write(order(3, "F3", "114=X\x01")));
+        EXPECT_TRUE(peer.write(order(4, "F4", "99=abc\x01")));
+        EXPECT_TRUE(peer.write(order(5, "C5", "58=t\x01")));
+        expect_reject(peer, "2", "58", "D", "4");
+        expect_reject(peer, "3", "114", "D", "6");
+        expect_reject(peer, "4", "99", "D", "6");
+        expect_delivered(delivered, {"C5"});
+        EXPECT_TRUE(is_established(h));
+    });
+}
+
+// The validation setter's Logon half: an acknowledgement with an empty value is Rejected and does
+// not establish the session, which goes on waiting; one without it then does.
+TEST(Capi108Live, ValidatingLogon_EmptyValue_Reject4_NotEstablished) {
+    with_session(fix44_path(), {.ack_tail = "553=\x01", .establishes = false},
+                 [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                     expect_reject(peer, "1", "553", "A", "4");
+                     EXPECT_FALSE(is_established(h));
+                     EXPECT_TRUE(peer.write(
+                         fix_frame("FIX.4.4", "35=A\x01" + header(1) + "98=0\x01" + "108=30\x01")));
+                     EXPECT_TRUE(peer.write(order(2, "C2", "")));
+                     expect_delivered(delivered, {"C2"});
+                     EXPECT_TRUE(is_established(h));
+                 });
+}
+
+// is_established's second item: a frame without 49 or 56 draws Reject 1 and the session goes on.
+TEST(Capi108Live, NonValidating_AbsentCompId_Reject1_StaysEstablished) {
+    with_session(fix44_path(), {.validate = false},
+                 [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                     EXPECT_TRUE(peer.write(
+                         order_with_header(header_of(2, "absent", fix_utc_now(), "ISLD"), "N49")));
+                     EXPECT_TRUE(peer.write(
+                         order_with_header(header_of(3, "TW", fix_utc_now(), "absent"), "N56")));
+                     EXPECT_TRUE(peer.write(order(4, "C4", "")));
+                     expect_reject(peer, "2", "49", "D", "1");
+                     expect_reject(peer, "3", "56", "D", "1");
+                     expect_delivered(delivered, {"C4"});
+                     EXPECT_TRUE(is_established(h));
+                     EXPECT_EQ(send_order(h, "OUT"), FIXPP_ERR_OK);
+                 });
+}
+
+// The same item for the peer's Logout, on either kind of session.
+TEST(Capi108Live, LogoutWithoutCompId_Reject1_NotProcessed) {
+    for (bool const validate : {false, true}) {
+        SCOPED_TRACE(validate ? "validating" : "not validating");
+        with_session(
+            fix44_path(), {.validate = validate},
+            [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                EXPECT_TRUE(peer.write(fix_frame(
+                    "FIX.4.4", "35=5\x01" + header_of(2, "absent", fix_utc_now(), "ISLD"))));
+                EXPECT_TRUE(peer.write(order(3, "C3", "")));
+                expect_reject(peer, "2", "49", "5", "1");
+                expect_delivered(delivered, {"C3"});
+                EXPECT_TRUE(is_established(h));
+            });
+    }
+}
+
+// is_established's first item, its CompID half, and send's clause: Reject 9, a Logout naming the
+// value, established during the wait, sends refused, the end at the peer's Logout.
+TEST(Capi108Live, WrongCompId_Reject9_Logout_SendRefusedDuringTheWait) {
+    with_session(fix44_path(), {.validate = false},
+                 [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                     EXPECT_TRUE(peer.write(
+                         order_with_header(header_of(2, "INTRUDER", fix_utc_now(), "ISLD"), "W2")));
+                     expect_reject(peer, "2", "49", "D", "9");
+                     auto const logout = peer.read_msg_type("5", kStep);
+                     EXPECT_TRUE(logout.has_value()) << "no Logout";
+                     EXPECT_TRUE(frame_field(logout.value_or(""), 58).contains("INTRUDER"));
+                     EXPECT_TRUE(is_established(h)) << "during the wait";
+                     EXPECT_EQ(send_order(h, "OUT"), FIXPP_ERR_SESSION_INVALID_STATE);
+                     EXPECT_TRUE(is_established(h)) << "the send was not refused during the wait";
+                     EXPECT_TRUE(peer.write(fix_frame("FIX.4.4", "35=5\x01" + header(3))));
+                     expect_ends(h);
+                     EXPECT_TRUE(delivered.snapshot().empty());
+                 });
+}
+
+// close's clause: a close during the identity Logout's wait writes no Logout of its own.
+TEST(Capi108Live, WrongBeginString_CloseDuringTheWait_OneLogout) {
+    with_session(
+        fix44_path(), {.validate = false, .closes = false},
+        [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+            EXPECT_TRUE(peer.write(fix_frame(
+                "FIX.4.2", "35=D\x01" + header(2) + "11=B2\x01" + std::string{kOrderFields})));
+            auto const logout = peer.read_msg_type("5", kStep);
+            EXPECT_TRUE(logout.has_value()) << "no Logout";
+            EXPECT_TRUE(frame_field(logout.value_or(""), 58).contains("FIX.4.2"));
+            EXPECT_TRUE(is_established(h)) << "during the wait";
+            fixpp_error_t rc = FIXPP_ERR_UNKNOWN;
+            std::thread closer{[&rc, h] { rc = fixpp_session_close(h); }};
+            // Reads to the end of the connection, which close waits for.
+            EXPECT_FALSE(peer.read_msg_type("5", kStep).has_value())
+                << "a second Logout during the wait";
+            closer.join();
+            EXPECT_EQ(rc, FIXPP_ERR_OK);
+            EXPECT_TRUE(delivered.snapshot().empty());
+        });
+}
+
+// is_established's third item: an inbound Reject passes the SendingTime(52) check.
+TEST(Capi108Live, InboundReject_StaleSendingTime_Reject10_LogoutAndTheWait) {
+    with_session(fix44_path(), {.validate = false},
+                 [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                     EXPECT_TRUE(peer.write(fix_frame(
+                         "FIX.4.4", "35=3\x01" + header_of(2, "TW", "20240101-00:00:00", "ISLD") +
+                                        "45=1\x01")));
+                     expect_reject(peer, "2", "52", "3", "10");
+                     EXPECT_TRUE(peer.read_msg_type("5", kStep).has_value()) << "no Logout";
+                     EXPECT_TRUE(is_established(h)) << "during the wait";
+                     EXPECT_TRUE(peer.write(fix_frame("FIX.4.4", "35=5\x01" + header(3))));
+                     expect_ends(h);
+                     EXPECT_TRUE(delivered.snapshot().empty());
+                 });
+}
+
+// An inbound Reject's values are checked too: on a session without validation its first empty one,
+// on a validating one the dictionary (44 is not a field of MsgType 3).
+TEST(Capi108Live, InboundReject_ValuesChecked_StaysEstablished) {
+    with_session(fix44_path(), {.validate = false},
+                 [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                     EXPECT_TRUE(peer.write(
+                         fix_frame("FIX.4.4", "35=3\x01" + header(2) + "45=1\x01" + "58=\x01")));
+                     EXPECT_TRUE(peer.write(order(3, "C3", "")));
+                     expect_reject(peer, "2", "58", "3", "4");
+                     expect_delivered(delivered, {"C3"});
+                     EXPECT_TRUE(is_established(h));
+                 });
+    with_session(fix44_path(), {}, [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+        EXPECT_TRUE(
+            peer.write(fix_frame("FIX.4.4", "35=3\x01" + header(2) + "45=1\x01" + "44=1\x01")));
+        EXPECT_TRUE(peer.write(order(3, "C3", "")));
+        expect_reject(peer, "2", "44", "3", "2");
+        expect_delivered(delivered, {"C3"});
+        EXPECT_TRUE(is_established(h));
+    });
+}
+
+// is_established's empty 52 item: Reject 4, where Reject 10 and a Logout ended the session.
+TEST(Capi108Live, EmptySendingTime_Reject4_StaysEstablished) {
+    for (bool const validate : {false, true}) {
+        SCOPED_TRACE(validate ? "validating" : "not validating");
+        with_session(
+            fix44_path(), {.validate = validate},
+            [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                EXPECT_TRUE(peer.write(order_with_header(header_of(2, "TW", "", "ISLD"), "T2")));
+                EXPECT_TRUE(peer.write(order(3, "C3", "")));
+                expect_reject(peer, "2", "52", "D", "4");
+                expect_delivered(delivered, {"C3"});
+                // No Logout was written: the next of the two frames is the Heartbeat.
+                EXPECT_TRUE(
+                    peer.write(fix_frame("FIX.4.4", "35=1\x01" + header(4) + "112=T4\x01")));
+                auto const answer = peer.read_until(
+                    [](std::string const& f) {
+                        return frame_field(f, 35) == "5" || frame_field(f, 112) == "T4";
+                    },
+                    kStep);
+                EXPECT_EQ(frame_field(answer.value_or(""), 35), "0");
+                EXPECT_TRUE(is_established(h));
+            });
+    }
+}
+
+// is_established's PossDup Logout item, its empty 52.
+TEST(Capi108Live, PossDupLogout_EmptySendingTime_Reject4_StaysEstablished) {
+    with_session(fix44_path(), {.validate = false},
+                 [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+                     EXPECT_TRUE(peer.write(fix_frame("FIX.4.4",
+                                                      "35=5\x01"
+                                                      "34=2\x01"
+                                                      "43=Y\x01"
+                                                      "49=TW\x01"
+                                                      "52=\x01"
+                                                      "56=ISLD\x01"
+                                                      "122=" +
+                                                          fix_utc_now() + "\x01")));
+                     EXPECT_TRUE(peer.write(order(3, "C3", "")));
+                     expect_reject(peer, "2", "52", "5", "4");
+                     expect_delivered(delivered, {"C3"});
+                     EXPECT_TRUE(is_established(h));
+                 });
+}
+
+// is_established's SequenceReset item: Rejected, not applied and not consumed, so MsgSeqNum 2 is
+// still expected.
+TEST(Capi108Live, NonValidating_GapFillWithEmptyValue_Reject4_NotApplied) {
+    with_session(
+        fix44_path(), {.validate = false},
+        [](FixtRawPeer& peer, Delivered& delivered, fixpp_session_t* h) {
+            EXPECT_TRUE(peer.write(fix_frame(
+                "FIX.4.4", "35=4\x01" + header(2) + "123=Y\x01" + "36=10\x01" + "58=\x01")));
+            EXPECT_TRUE(peer.write(order(2, "C2", "")));
+            expect_reject(peer, "2", "58", "4", "4");
+            expect_delivered(delivered, {"C2"});
+            EXPECT_TRUE(is_established(h));
+        });
 }
 
 }  // namespace

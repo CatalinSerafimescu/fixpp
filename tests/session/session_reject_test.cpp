@@ -571,41 +571,31 @@ TEST(SessionReject, MalformedInboundRejectIsRejected) {
     EXPECT_EQ(sess.state(), fsm_state::Active) << "the malformed Reject must not disconnect";
 }
 
-// ── Test 3: No-reject-loop on inbound malformed Logout ───────────────────────
+// ── Test 3: an inbound Logout with a wrong CompID ─────────────────────────────
 //
-// A Logout(35=5) that is well-formed on the wire but carries a wrong CompID,
-// arriving in Active state, triggers a Disconnected state transition per the
-// matrix (refused), but must NEVER generate a Reject frame (I-5). "Malformed" in
-// this test's name means that CompID mismatch, not a header-scan fault.
-TEST(SessionReject, NoRejectOnMalformedLogout) {
+// A Logout(35=5) that is well-formed on the wire but carries a wrong SenderCompID(49), arriving in
+// Active. 108 (B106, #738) FR-011 supersedes this cell's no-Reject reading (I-5 for a Logout): a
+// present wrong CompID is answered with Reject 9 naming 49 (TC 2(k) exempts no MsgType), then
+// fixpp's Logout as the reply to the peer's, with no wait; the session ends Disconnected.
+TEST(SessionReject, WrongCompIdLogout_Reject9ThenReplyLogout) {
     RejectFixture f;
     auto cfg = f.make_cfg("FIX.4.2");
     Session sess(f.engine, cfg);
     f.open_to_active(sess);
 
-    // Count frames before feeding a malformed Logout (wrong SenderCompID).
-    // In Active, an inbound Logout (regardless of CompID mismatch at a higher
-    // level) goes through the basic flow: CompID check → Disconnected.
-    // The guard (CompID mismatch) fires before the Reject path — so the
-    // malformed-Logout-triggers-Disconnect test is the right one here.
-    // The no-reject-loop invariant says: a well-formed session-level Reject is
-    // never itself rejected. Here we verify the transport never emits a Reject
-    // frame (35=3) in response to an inbound Logout (35=5).
-
     const std::size_t before = f.transport.sent_count();
-
-    // Feed a Logout from a wrong sender (CompID mismatch) — session goes to
-    // Disconnected without emitting a Reject(35=3).
     auto bad_logout = make_raw_frame("FIX.4.2", "5", 2, "WRONG", "ISLD");
     f.feed(sess, bad_logout);
 
-    // The session may or may not emit a confirming Logout (the matrix says
-    // "Active + inbound Logout → emit Logout + Disconnected"), but in either
-    // case it must NOT emit a Reject(35=3) for the Logout.
-    for (std::size_t i = before; i < f.transport.sent_count(); ++i) {
-        EXPECT_NE(extract_field(f.transport.sent(i), 35), "3")
-            << "Must not emit Reject(35=3) in response to an inbound Logout";
-    }
+    ASSERT_EQ(f.transport.sent_count(), before + 2U) << "want Reject 9, then a Logout";
+    auto const rj = f.transport.sent(before);
+    EXPECT_EQ(extract_field(rj, 35), "3");
+    EXPECT_EQ(extract_field(rj, 45), "2") << "Reject RefSeqNum(45)";
+    EXPECT_EQ(extract_field(rj, 371), "49") << "Reject RefTagID(371)";
+    EXPECT_EQ(extract_field(rj, 372), "5") << "Reject RefMsgType(372)";
+    EXPECT_EQ(extract_field(rj, 373), "9") << "Reject SessionRejectReason(373)";
+    EXPECT_EQ(extract_field(f.transport.sent(before + 1U), 35), "5") << "the reply Logout";
+    EXPECT_EQ(sess.state(), fsm_state::Disconnected) << "the reply Logout arms no wait";
 }
 
 // ── Test 4: message-type-for-state in Active → Reject(35=3) emitted ──────────

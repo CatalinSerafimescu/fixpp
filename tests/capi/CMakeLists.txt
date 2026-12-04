@@ -872,3 +872,5 @@ set_property(TEST capi_inbound_frame_dispositions APPEND PROPERTY LABELS 103)
 # entries.
 set_property(TEST capi_pure_tests APPEND PROPERTY LABELS w2)
 set_property(TEST capi_w2_validator_live_test APPEND PROPERTY LABELS w2)
+# 108-inbound-refusal-reasons (contract C-8.2): label 108 for the file's Capi108Live cells.
+set_property(TEST capi_w2_validator_live_test APPEND PROPERTY LABELS 108)

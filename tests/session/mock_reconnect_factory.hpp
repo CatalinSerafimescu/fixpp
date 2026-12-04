@@ -27,8 +27,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/error.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/direction.hpp>
 #include <fixpp/session/message_store.hpp>
 #include <fixpp/session/message_store_factory.hpp>
@@ -48,6 +50,7 @@
 #include <utility>
 #include <vector>
 
+#include "support/close_before_destroy.hpp"
 #include "support/minimal_dictionary.hpp"
 #include "support/minimal_security_profile.hpp"
 #include "support/pump_until_ready.hpp"
@@ -225,17 +228,28 @@ private:
 
 struct Fixture {
     asio::io_context ioc;
+    // At the frames' SendingTime(52), so Guard (3) judges it (108 D13, fixpp#745).
+    std::shared_ptr<fixpp::core::mock_clock> clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
     OutboundCapture capture;
     fixpp::core::EngineConfig eng;
     fixpp::session::SessionConfig cfg;
     std::unique_ptr<fixpp::session::Session> session;
+
+    Fixture() { eng.clock = clock; }
+    ~Fixture() {
+        if (session) fixpp::test_support::close_before_destroy const closer{*session, ioc};
+        fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "reconnect_rig::Fixture");
+    }
 
     void feed(const std::vector<std::byte>& frame) {
         auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(*session, ioc),
                                   session->on_inbound_frame(frame), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, fut, std::chrono::milliseconds{500},
                                                         "RefreshOnLogon::Fixture::feed")) {
-            fixpp::test_support::drain_or_report(ioc, "RefreshOnLogon::Fixture::feed");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "RefreshOnLogon::Fixture::feed");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "RefreshOnLogon::Fixture::feed";
             return;
         }
@@ -311,10 +325,8 @@ inline ReconnectInitiatorFixture make_reconnect_initiator(
     auto open_fut = asio::co_spawn(fix.ioc, fix.session->open(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, open_fut, std::chrono::seconds{2},
                                                     "make_reconnect_initiator/open")) {
-        // Clock-free drain: `Fixture` has no clock member, same as the sibling
-        // `Fixture::feed`.
-        // Whether that suffices is measured by the seam arm. claim-ok: names the arm
-        fixpp::test_support::drain_or_report(fix.ioc, "make_reconnect_initiator/open");
+        fixpp::test_support::cancel_and_drain_or_report(fix.ioc, *fix.clock,
+                                                        "make_reconnect_initiator/open");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "make_reconnect_initiator/open";
         // Return the fixture VALID, not null. The condition, which is what matters and
         // does not rot: every caller dereferences `result.fix` WITHOUT checking it, so
@@ -352,6 +364,7 @@ inline ReconnectInitiatorFixture make_reconnect_initiator(
 // refresh_on_logon: true for W6 (knob-on path at call-site 2).
 // store_factory: pre-seeded FaultStoreFactory.
 // policy: as make_reconnect_initiator's.
+// logout_timeout_ms: when set, SessionConfig::logout_disconnect_timeout_ms.
 
 struct AcceptorFixture {
     std::unique_ptr<Fixture> fix;
@@ -361,7 +374,8 @@ struct AcceptorFixture {
 inline AcceptorFixture make_acceptor_notconnected(
     std::shared_ptr<MessageStoreFactory> store_factory, bool refresh_on_logon,
     std::optional<fixpp::session::reset_seqnum_policy> policy =
-        fixpp::session::reset_seqnum_policy::bilateral_lenient) {
+        fixpp::session::reset_seqnum_policy::bilateral_lenient,
+    std::optional<std::uint32_t> logout_timeout_ms = std::nullopt) {
     AcceptorFixture result;
     result.fix = std::make_unique<Fixture>();
     auto& fix = *result.fix;
@@ -380,6 +394,7 @@ inline AcceptorFixture make_acceptor_notconnected(
     if (policy) fix.cfg.reset_seqnum_policy_field = *policy;
     fix.cfg.refresh_on_logon = refresh_on_logon;
     fix.cfg.reset_on_logon = false;
+    if (logout_timeout_ms) fix.cfg.logout_disconnect_timeout_ms = *logout_timeout_ms;
     fix.cfg.transport_send = [&fix](std::span<const std::byte> data) { fix.capture(data); };
 
     fix.session = std::make_unique<fixpp::session::Session>(fix.eng, fix.cfg);
@@ -387,8 +402,9 @@ inline AcceptorFixture make_acceptor_notconnected(
     auto open_fut = asio::co_spawn(fix.ioc, fix.session->open(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix.ioc, open_fut, std::chrono::seconds{1},
                                                     "make_acceptor_notconnected/open")) {
-        // Clock-free drain and valid-fixture return, both as at `make_reconnect_initiator/open`.
-        fixpp::test_support::drain_or_report(fix.ioc, "make_acceptor_notconnected/open");
+        // Valid-fixture return, as at `make_reconnect_initiator/open`.
+        fixpp::test_support::cancel_and_drain_or_report(fix.ioc, *fix.clock,
+                                                        "make_acceptor_notconnected/open");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "make_acceptor_notconnected/open";
         return result;
     }

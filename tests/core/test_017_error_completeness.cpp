@@ -78,17 +78,17 @@ TEST(Error017Completeness, ExactSetEquality) {
     // newest block's last enumerator signals an out-of-block addition.
     // NOTE: later features append their own blocks after 017's, each pinned
     // exactly by its own tests/core/test_0NN_error_completeness.cpp; this
-    // boundary follows the newest block's last enumerator (106's
-    // session_write_timeout). [const §X.4] append-only review + abidiff gate
+    // boundary follows the newest block's last enumerator (108's
+    // wire_field_value_empty). [const §X.4] append-only review + abidiff gate
     // govern.
     // The cast names the slot one past the last enumerator on purpose: the
     // assertion is that the slot has no message.
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-    EXPECT_EQ(fixpp::core::error_message(
-                  static_cast<error>(static_cast<std::uint8_t>(error::session_write_timeout) + 1U)),
+    EXPECT_EQ(fixpp::core::error_message(static_cast<error>(
+                  static_cast<std::uint8_t>(error::wire_field_value_empty) + 1U)),
               std::string_view{"unknown error"})
-        << "the slot after session_write_timeout carries a message — a "
-           "message-bearing enumerator was added beyond the 106 block (see "
+        << "the slot after wire_field_value_empty carries a message — a "
+           "message-bearing enumerator was added beyond the 108 block (see "
            "[const §X.4] append-only review)";
 }
 

@@ -590,6 +590,8 @@ TEST_P(LogoutWait105, Absorbed_TooLow_ThenAppMessageAndPeerLogout) {
                  "TooLow");
 }
 
+// 108 (B65) FR-025 supersedes 107's plan row D14 (iii) for this cell: fixpp's own Logout is on the
+// wire, so the second SendingTime refusal writes no Reject; the frame's number is consumed.
 TEST_P(LogoutWait105, Absorbed_SecondSendingTimeReject_ThenAppMessageAndPeerLogout) {
     run_absorbed(GetParam(),
                  {.r = route::sending_time_reject,
@@ -597,7 +599,7 @@ TEST_P(LogoutWait105, Absorbed_SecondSendingTimeReject_ThenAppMessageAndPeerLogo
                   .before = {},
                   .frame = [](WaitCell& c) { return stale_heartbeat(c, 3); },
                   .next_in_after = 4,
-                  .rejects = 1},
+                  .rejects = 0},
                  "SecondSendingTimeReject");
 }
 
@@ -1104,15 +1106,16 @@ TEST(LogoutWait105Direct, DirectSession_StoreFailureDuringWait_ClosesAtNextSend)
     (void)d.run(d.s.session->close(fixpp::session::close_mode::terminal), "close");
 }
 
-// T048: no clock, so no wait is armed and the write is not limited; the too-low Logout is
-// written, and the next call closes the connection.
-TEST(LogoutWait105Direct, NoClock_NoWait_ClosesAtNextCall) {
-    t105::DirectRig d{session_role::acceptor, {}, /*with_clock=*/false};
+// T048: logout_disconnect_timeout_ms 0, so no wait is armed and the write is not limited; the
+// too-low Logout is written, and the next call closes the connection.
+TEST(LogoutWait105Direct, TimeoutZero_NoWait_ClosesAtNextCall) {
+    t105::DirectRig d{session_role::acceptor,
+                      [](SessionConfig& c) { c.logout_disconnect_timeout_ms = 0; }};
     ASSERT_TRUE(d.to_active()) << "setup";
     (void)d.s.feed(d.s.heartbeat(2));
     (void)d.s.feed(d.s.heartbeat(2));
     EXPECT_EQ(d.completed("5"), 1U) << "setup: no too-low Logout";
-    EXPECT_EQ(d.s.state(), fsm_state::Disconnected) << "a wait was armed with no clock";
+    EXPECT_EQ(d.s.state(), fsm_state::Disconnected) << "a wait was armed with timeout 0";
     static constexpr std::string_view kPayload = "35=D\x01";
     (void)d.run(d.s.session->send(std::as_bytes(std::span{kPayload.data(), kPayload.size()})),
                 "send");

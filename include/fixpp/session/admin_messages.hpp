@@ -126,10 +126,12 @@ struct logon_interpret_result {
 // Build an outbound Logout frame (optional text field).
 // begin_string: negotiated FIX version string for tag 8 (FR-002/RC#4).
 // sending_time: pre-formatted UTCTimestamp from effective_clock.now() (FR-003/RC#4).
+// session_status: SessionStatus(1409), written before Text(58); 0 (the default) omits it
+//   (108 D12, contract C-7). The builder does not test begin_string: the caller does.
 [[nodiscard]] fixpp::core::expected_t<std::span<std::byte>> build_logout(
     std::span<std::byte> out, seqnum_t seq, std::string_view sender_comp_id,
     std::string_view target_comp_id, std::string_view text, std::string_view begin_string,
-    std::string_view sending_time) noexcept;
+    std::string_view sending_time, std::uint8_t session_status = 0) noexcept;
 
 // ── Heartbeat (35=0) ─────────────────────────────────────────────────────────
 // FR-006, [FIX-SL §4.5.1]. S-003.
@@ -156,9 +158,11 @@ struct logon_interpret_result {
 // ── Reject (35=3) ────────────────────────────────────────────────────────────
 // FR-007, [FIX-SL §4.5.4]. S-007.
 // RefSeqNum(45)/RefTagID(371)/RefMsgType(372)/SessionRejectReason(373).
-// No reject-loop (I-5): a well-formed Reject/Logout that fails validation or
-// SendingTime is never itself rejected. A Reject/Logout whose header scan found a
-// fault is Rejected like any other faulty frame (092 contract C-2).
+// No reject-loop (I-5): a well-formed Logout that fails validation or SendingTime is never
+// itself rejected. 108 (B65) FR-009 supersedes this for an inbound Reject in Active: it is
+// validated and SendingTime-checked like any frame, and fixpp never answers its own write. A
+// Reject/Logout whose header scan found a fault is Rejected like any other faulty frame (092
+// contract C-2).
 
 // Build an outbound session-level Reject.
 // begin_string: negotiated FIX version string for tag 8 (FR-002/RC#4).

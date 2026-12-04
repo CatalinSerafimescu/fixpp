@@ -160,10 +160,12 @@ jobs:
       contents: read
       packages: write  # save the rebuilt Conan cache + the sccache cache to GHCR
     # Hung-job backstop, set per leg. windows-msvc-asan is the slowest leg and
-    # gets its own value; windows-msvc-debug and windows-msvc-release keep the
-    # original backstop, so a hung debug or release leg is still stopped at it
-    # rather than at the asan value. The owner set both values as permanent, so
-    # a cache fix is not a reason to lower either.
+    # gets its own value; windows-msvc-release keeps the original backstop, so a
+    # hung release leg is still stopped at it rather than at the asan value. The
+    # owner set both values as permanent, so a cache fix is not a reason to lower
+    # either. windows-msvc-debug has its own value since the owner ruling of
+    # 2026-12-04 (108, S-R104), which raised it so that the debug leg's push:main  claim-ok: the date names the ruling, a pointer
+    # sccache save fits beside its tests (the save step's timeout below).
     #
     # It must cover a COLD Build: when the sccache cache has been evicted at its
     # size cap, the asan leg recompiles every TU and then runs its full ctest.
@@ -175,7 +177,7 @@ jobs:
     # Keep the value itself below GitHub-hosted runners' per-job execution
     # limit, which ends the job whatever this key says. Re-derive the debug and
     # release value the same way, from their own legs.
-    timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 300 || 210 }}
+    timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 300 || matrix.preset == 'windows-msvc-debug' && 240 || 210 }}
     needs: filter
     if: needs.filter.outputs.should_run == 'true'
 
@@ -419,6 +421,59 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
           ci/seed-conan-cache.sh ${{ matrix.preset }} -o 'fixpp/*:with_otel=True' -s:b compiler.cppstd=20
 
+      # 108 (S-R100) — a best-effort Windows Defender exclusion for the sccache
+      # directories, before the restore writes them. Real-time scanning inspects
+      # each file the restore's tar extraction writes and the save's tar reads; an
+      # exclusion takes that off the cache's paths. Three directories, named before
+      # any exists, so each has a fixed name: SCCACHE_DIR; the restore's staging
+      # directory beside it (ci/sccache-cache-key.sh, sccache_stage_dir); and the
+      # parent of the archive work directory under RUNNER_TEMP (same file,
+      # sccache_archive_workdir). ci/test-sccache-archive.sh's `paths` cell checks
+      # both halves, so a rename on one side is a red pin, not a silent miss.
+      #
+      # Nothing here assumes the runner. The step checks at run time that the
+      # Defender cmdlet exists and that it runs as an administrator, and says which
+      # was missing when it skips; then it prints Defender's real-time state and the
+      # exclusion list, so the restore's and the save's timing lines can be read
+      # against whether scanning was on at all. continue-on-error, and every call is
+      # caught: an exclusion is a speed-up, never a reason to fail the lane.
+      - name: Windows Defender exclusion for the sccache directories (best-effort)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          function Say([string]$m) {
+            Write-Output $m
+            if ($env:GITHUB_STEP_SUMMARY) { Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $m }
+          }
+          if (-not $env:SCCACHE_DIR -or -not $env:RUNNER_TEMP) {
+            Say "defender: SCCACHE_DIR or RUNNER_TEMP is not set; no exclusion added"
+          } elseif (-not (Get-Command Add-MpPreference -ErrorAction SilentlyContinue)) {
+            Say "defender: Add-MpPreference is not available on this runner; no exclusion added"
+          } elseif (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            Say "defender: this step does not run as an administrator; no exclusion added"
+          } else {
+            $dirs = @($env:SCCACHE_DIR, "$($env:SCCACHE_DIR).restore", (Join-Path $env:RUNNER_TEMP 'sccache-archive'))
+            try {
+              Add-MpPreference -ExclusionPath $dirs -ErrorAction Stop
+              Say "defender: exclusion requested for $($dirs -join ', ')"
+            } catch {
+              Say "defender: Add-MpPreference failed: $($_.Exception.Message)"
+            }
+          }
+          try {
+            $s = Get-MpComputerStatus -ErrorAction Stop
+            Say "defender: RealTimeProtectionEnabled=$($s.RealTimeProtectionEnabled) AMRunningMode=$($s.AMRunningMode)"
+          } catch {
+            Say "defender: Get-MpComputerStatus failed: $($_.Exception.Message)"
+          }
+          try {
+            $ex = (Get-MpPreference -ErrorAction Stop).ExclusionPath
+            if ($ex) { Say "defender: ExclusionPath now: $($ex -join ', ')" } else { Say "defender: ExclusionPath now: (none)" }
+          } catch {
+            Say "defender: Get-MpPreference failed: $($_.Exception.Message)"
+          }
+          exit 0
+
       # ── sccache restore (#231) ──────────────────────────────────────────────
       # MUST run before Configure: the first `sccache cl.exe` invocation starts
       # the background server, and swapping SCCACHE_DIR under a live server is
@@ -656,9 +711,32 @@ jobs:
       # cache being replaced by a feature branch's, making the next push:main
       # legs rebuild cold (#231 measured 75-94 min cold against a 100% warm hit
       # rate). Same fix and shape as the four Conan save gates in #245.
+      #
+      # 108 (S-R100), #773: timeout-minutes bounds the save, so that a slow upload
+      # cannot spend the time the ctest steps after it need: the save runs before
+      # them, and the job's timeout-minutes ends the whole job, tests included. A
+      # save cut here publishes nothing new (oras writes the tag last, with the
+      # manifest, after every part). Whether the steps after a cut save still run
+      # rests on how Actions applies continue-on-error to a step timeout: read it
+      # from the first run with a cut save (that step's conclusion and the status
+      # of the test steps after it) before relying on it.
+      # Re-derive per leg from the push:main runs #773 lists and the later ones,
+      # each step's completed_at minus started_at from
+      # `gh api repos/CatalinSerafimescu/fixpp/actions/runs/<id>/jobs`:
+      #   upper bound — the job's timeout-minutes, less the sum of that leg's
+      #     OTHER steps on its longest recent run, less a margin for test time;
+      #   lower bound — the longest save that completed on that leg.
+      # Take a value between them. When the bounds cross (a leg whose save no
+      # longer fits beside its tests) the upper one wins and the crossing is
+      # reported: a cut save costs a staler cache, an overrun job costs the lane.
+      # The owner may move the job's cap instead, as the owner ruling of
+      # 2026-12-04 (108, S-R104) did for windows-msvc-debug.  claim-ok: the date names the ruling, a pointer
+      # Each stage of the save prints its wall time (ci/seed-sccache.sh), which is
+      # where to look before moving this value.
       - name: Save sccache to GHCR (push:main / dispatch on main)
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         continue-on-error: true
+        timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 110 || matrix.preset == 'windows-msvc-debug' && 90 || 70 }}
         shell: bash
         env:
           # Prune needs `delete:packages`, which GITHUB_TOKEN does NOT carry — verified

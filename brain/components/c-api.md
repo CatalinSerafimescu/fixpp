@@ -37,6 +37,8 @@ refs:
   - specs/100-wire-group-read-integrity/research.md
   - specs/106-logon-guards-write-bounds/research.md
   - specs/106-logon-guards-write-bounds/contracts/logon-guards-write-bounds-106.md
+  - specs/108-inbound-refusal-reasons/research.md
+  - specs/108-inbound-refusal-reasons/contracts/inbound-refusal-reasons-108.md
   - spec/behaviors-and-limitations.md
   - tests/capi/recovery_liveness_capi_witness_test.cpp
   - tools/check_layers.py
@@ -496,6 +498,33 @@ first at 1.20 and W2 at 1.21, and whichever merges second takes the next number 
   `tier1.yml`'s `python-wheel-build` job, not in `check-layers`, so run it by hand on every C header edit.
 
 Re-derive: `grep -n '1\.20' include/fix/c_api/*.h`.
+
+## C-ABI 1.21: behaviour only (108, fixpp#612, #684, #694, #738)
+
+One MINOR bump, declared BREAKING (`[const §X.7]`), with no symbol, constant, type or error code added. The
+user-facing row is B&L `B-108-4`; `specs/108-inbound-refusal-reasons/` research D15 and contract C-8.2 hold the
+decision. W2 took 1.20 and 108 merged it, so 108's number moved from the planned 1.20 (S-R82). What follows is the half
+the headers do not state.
+
+- **Why BREAKING with no surface change.** `[const §X.7]`'s definition is "sees a call it could already make fail or
+  return a result other than the one documented". `fixpp_session_is_established` reads true during the wait after an
+  identity Logout, where it read false at the frame, and the receive callback of a session without validation no longer
+  gets a message with an empty value. 107's test (bump only if a C function returns differently) is met by those two.
+- **The clauses are derived from the arms that changed, not from the contract's list of observers** (S-R83 (5), the lesson
+  of W2's Gate B above). Reading each changed arm of `session.cpp` for what a C call returns found the validation setter,
+  the Logon that no longer establishes, and with it close's lifecycle code; the contract named none of them.
+- **What a C session cannot reach.** `CapiApplication` overrides no `fromAdmin` and no `toAdmin`, so no veto and no
+  admin frame, a Reject or a Logout the session writes included, is seen by a C callback. Every C engine installs a
+  `CapiApplication`, so the no-Application answers (373=11, BusinessMessageReject 380=3, 99 on a 35=A) are C++ only.
+  Re-derive: `git grep -nE 'fromAdmin|toAdmin' -- src/capi` (known positive: the same grep for `fromApp`).
+- **The new `core::error` slot** `wire_field_value_empty` maps to `FIXPP_ERR_WIRE_CONFORMANCE` through `translate` in
+  `src/capi/error.cpp`, though no C function returns it: the validator does, and a session answers it on the wire.
+- **No C setter** for `session_status_on_too_low_logout` (C++ and TOML only, the `write_timeout_ms` precedent), so a C
+  session runs with it off (research D12).
+- **Gate files:** `tools/capi_freeze.sha256` is refreshed for `session.h` and `version.h`; the occupancy and error-code
+  history files are unchanged because no code is minted.
+
+Re-derive: `grep -n '1\.21' include/fix/c_api/*.h`.
 
 ## ⚠️ What the ABI gate actually checks — and what it does not
 

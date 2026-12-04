@@ -176,10 +176,11 @@ INSTANTIATE_TEST_SUITE_P(W10, W10CloneOfShape, testing::Values(Shape::T, Shape::
 
 // ── The dict-free branch: a view parsed dict-free, its byte written by the test ─────────
 
+// `before_34` is the header's 1128 (1128=9 unless the cell names another).
 template <class Use>
-void with_dict_free_view(const Use& use) {
+void with_dict_free_view(const Use& use, const char* before_34 = "1128=9\x01") {
     const std::string frame =
-        frame_35("D", Ctx{.snd = "TW", .tgt = "ISLD", .seq = 2}, kNos(), "1128=9\x01");
+        frame_35("D", Ctx{.snd = "TW", .tgt = "ISLD", .seq = 2}, kNos(), before_34);
     std::pmr::monotonic_buffer_resource carry_arena;
     std::pmr::monotonic_buffer_resource parse_arena;
     fixpp::wire::pmr_carry_buffer carry{0, &carry_arena};
@@ -450,7 +451,11 @@ TEST_P(W10COfShape, Unresolved_UnknownValue_ValidationOff) {
     expect_answers(a, Row{.kind = kApp, .session = kVt11, .application = kNone});
 }
 
-TEST_P(W10COfShape, Unresolved_EmptyValue_ValidationOff) {
+// 108 (B106) FR-004 supersedes this cell's delivery: a session without a validator answers an empty
+// value with Reject 4 naming it, so no receive callback reads the getter on an empty 1128. The
+// getter's row for it is read on a view parsed directly:
+// W10CDictFree.EmptyValue_ApplicationUnresolved.
+TEST_P(W10COfShape, Unresolved_EmptyValue_ValidationOff_Reject4_NotDelivered) {
     RigOptions o;
     o.validate = false;
     CellRun run = enter_arm(shape_fixture(GetParam()), Arm::Active, std::move(o));
@@ -458,8 +463,8 @@ TEST_P(W10COfShape, Unresolved_EmptyValue_ValidationOff) {
     GetterAnswers a;
     watch_getter(*run.rig, a, kVt11Profile);
     run.ending = run.rig->deliver(frame_35("D", run.rig->peer_ctx(2), kNos(), "1128=\x01"));
-    expect_ending(run, "- | stays | c | app=1 adm=0");
-    expect_answers(a, Row{.kind = kApp, .session = kVt11, .application = kNone});
+    expect_ending(run, "R 4/1128 D 45=2 | stays | c | app=0 adm=0");
+    EXPECT_EQ(a.calls, 0);
 }
 
 // A non-validating initiator's reply with no 1137 leaves nothing resolved for a frame with no 1128.
@@ -524,6 +529,17 @@ TEST(W10CDictFree, ByteUnknown_AnswersUnknown_Whatever1128Says) {
                    Row{.kind = kApp, .session = kVt11, .application = kNone},
                    "dict-free, byte unset");
     });
+}
+
+// E-8's unresolved FIXT application row for an empty 1128, on a view no session dispatched: the
+// handle and its copies answer the byte, `Unknown`, not a version read from the empty value.
+TEST(W10CDictFree, EmptyValue_ApplicationUnresolved) {
+    with_dict_free_view(
+        [](IndexView& view) {
+            expect_answers(read_all(view, kVt11Profile),
+                           Row{.kind = kApp, .session = kVt11, .application = kNone});
+        },
+        "1128=\x01");
 }
 
 // ── The non-FIXT rows, on a FIX.4.4 session ─────────────────────────────────────────────

@@ -115,11 +115,16 @@ struct ArgValue {
     // Inline string: copies up to 15 bytes; safe for any runtime string_view.
     // Strings longer than 15 bytes are silently truncated to 15 bytes.
     // The stored bytes are NOT null-terminated; the drain thread uses len.
+    // The copy runs only for a non-zero size. A default string_view (an absent
+    // field's value_or({})) has a null data(), and std::memcpy's source must be non-null even
+    // for 0 bytes.
     static ArgValue from_inline(std::string_view sv) noexcept {
         ArgValue a;
         a.kind = Kind::inline_str;
         auto n = std::min(sv.size(), std::size_t{15});
-        std::memcpy(a.inl.data, sv.data(), n);
+        if (n != 0) {
+            std::memcpy(a.inl.data, sv.data(), n);
+        }
         a.inl.len = static_cast<uint8_t>(n);
         return a;
     }

@@ -112,6 +112,12 @@ static const std::unordered_map<std::uint32_t, std::string_view>& get_registry()
             {.id = static_cast<std::uint32_t>(
                  crc32_str("received Logout's sequence reset threw, not retried: part={}")),
              .fmt = "received Logout's sequence reset threw, not retried: part={}"},
+            // 108-inbound-refusal-reasons (FR-008, contract C-8.4): Session::note_inbound_reject_.
+            {.id = static_cast<std::uint32_t>(
+                 crc32_str("inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={} "
+                           "SessionRejectReason={} Text={} TextLength={}")),
+             .fmt = "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={} SessionRejectReason={} "
+                    "Text={} TextLength={}"},
             // 099 (research R-2, FR-004): the role loops' failed open(), in engine.cpp.
             {.id = static_cast<std::uint32_t>(
                  crc32_str("session role loop ended: Session::open() failed: begin_string={} "

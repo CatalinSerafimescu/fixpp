@@ -747,6 +747,9 @@ struct LogonCloseCase {
     bool reset_on_disconnect = false;
     sess::seqnum_t store_outbound_next = 0;  // 0 = no store_factory
     bool close_from_hydrate = false;
+    // Posted from the store's first read of its next outbound number, which is then held
+    // (with hold_until_close_began or hold_until_close_returned).
+    bool close_from_outbound_read = false;
     bool close_from_reset = false;
     bool close_from_inbound_persist = false;
     bool close_from_outbound_persist = false;
@@ -942,6 +945,14 @@ struct CaseRig {
             if (c.reuse_store) factory->log = c.reuse_store;
             factory->log->close_began = [a = app] { return a->seen.close_started; };
             if (c.close_from_hydrate) factory->hooks.on_hydrate = [a = app] { a->post_close(); };
+            if (c.close_from_outbound_read) {
+                factory->hooks.on_outbound_read = [a = app, posted = false]() mutable {
+                    if (posted) return false;
+                    posted = true;
+                    a->post_close();
+                    return true;
+                };
+            }
             if (c.close_from_reset) factory->hooks.on_reset = [a = app] { a->post_close(); };
             if (c.close_from_inbound_persist) {
                 factory->hooks.on_inbound_persist = [a = app] { a->post_close(); };
@@ -1352,6 +1363,26 @@ TEST(LogonCloseDuringSuspension, AcceptorCloseDuringHydrateBuildsNoRefusal) {
                                 .posture = sess::session_posture::production,
                                 .store_outbound_next = 1,
                                 .close_from_hydrate = true});
+    ASSERT_TRUE(o.bound);
+    ASSERT_TRUE(o.settled) << "ring=" << joined(o.ring);
+    expect_close_owns_teardown(o);
+    expect_no_admin_after_close(o);
+}
+
+// 108 (fixpp#727; D14): the peer's Logon carries a tag the dictionary does not declare, so the arm
+// would answer it with the validate-first Reject, whose number is the store's next outbound one.
+// close(graceful) is posted from the store's read of that number, which is held until close() has
+// begun; the store's flush keeps close() under way while the arm resumes. Asserts no Reject reaches
+// toAdmin. With no such read before the Reject, close() is never posted and the case does not
+// settle.
+TEST(LogonCloseDuringSuspension, AcceptorCloseDuringHydrateBuildsNoValidateFirstReject) {
+    auto o = run_acceptor_case({.mode = sess::close_mode::graceful,
+                                .arm_on = "",
+                                .peer_logon_extra = "5999=1\x01",
+                                .store_outbound_next = 1,
+                                .close_from_outbound_read = true,
+                                .validate = true,
+                                .hold_until_close_began = true});
     ASSERT_TRUE(o.bound);
     ASSERT_TRUE(o.settled) << "ring=" << joined(o.ring);
     expect_close_owns_teardown(o);

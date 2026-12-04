@@ -24,6 +24,8 @@ refs:
   - specs/101-inbound-reject-fidelity/spec.md
   - specs/101-inbound-reject-fidelity/research.md
   - specs/101-inbound-reject-fidelity/data-model.md
+  - specs/108-inbound-refusal-reasons/research.md
+  - specs/108-inbound-refusal-reasons/data-model.md
   - specs/100-wire-group-read-integrity/research.md
   - specs/100-wire-group-read-integrity/contracts/capi-group-getters.md
   - specs/004-wire-codec/contracts/group_view.hpp
@@ -564,6 +566,17 @@ Design: `specs/101-inbound-reject-fidelity/research.md` D2 (with D1's store on [
 - **No group-specific code.** Step 1 walks the frame flat, against a set that includes group members, so an undefined tag in a group instance at any depth gets the same answer; QuickFIX C++'s layout-dependent answers are disclosed, not copied (`B-101-6`).
 - **Two new `core::error` slots, mapped to the existing C conformance code**, so the C code set does not move. Their 373 values are in the seam below, which does not reproduce them.
 - **Rejected:** reusing `wire_invalid_tag_number` for an undefined tag (owner ruling: it keeps its contract, a malformed tag with no 371); querying the `Dictionary` at validate time (the validator holds a `table_view`).
+
+## A field's value is judged before its membership (108, fixpp#694)
+
+Design: `specs/108-inbound-refusal-reasons/research.md` D5, data-model E-4; behaviour: B&L `B-108-1`. Read `check_fields`, `check_value` and `check_float` in `include/fixpp/wire/validator.hpp` for the order.
+
+- **Per field: has-value, format, enumeration, then membership** (D5, spec D-8), as QuickFIX C++'s `DataDictionary::iterate`. The walk is still wire order and flat, and the first field with any fault decides. ⚠️ This supersedes 101 D2's membership-first walk and 075's enumeration-then-type order (both answering 5). The required-field scan still runs after the walk, where QuickFIX C++ runs it first: a recorded departure (spec D-17).
+- **The format slot is the existing `wire_invalid_field_format`; the empty value has its own, `wire_field_value_empty`.** A decimal that overflows stays `wire_field_value_out_of_range`: its syntax is valid (spec D-18).
+- **`table_view::enum_valid` still accepts an empty value** (its Floor 2). The validator tests has-value before it calls it, so the floor never decides an empty value there.
+- **The value check's shape (S-R78 (2), S-R90, S-R93).** `check_value` holds has-value, the type lookup, the format arms of Int, Length, Char and Boolean, the String and Data skip and the enumeration, and must inline into `check_fields`; Float's decimal parse is `check_float`, with the `noinline`. `check_value` is spelled `inline`, which clang reads as a hint that raises its inlining cost limit; the hint is what lets the function inline with its arms. `enum_valid`'s answer is computed before the type dispatch and returned only after the format arms, so the verdict order is unchanged and the dispatch's jump table is not reached straight from the type lookup. Conditions: no `check_value` symbol in `nm -C` of a Release `validator_bench`; in its `check_fields<false>` the `jmp *` follows the call to `enum_valid`; `perf stat -e ex_ret_brn_ind_misp` (the generic `/usr/lib/linux-tools/*-generic/perf` reads the counters under WSL2) shows none per iteration on `BM_Validator_Validate_NewOrderSingle`. Before changing either function, measure instructions and these counters and time the rows at more than one code placement (recipes and readings: the 108 evidence, sections "S-R78 (2)" to "S-R93"). **Rejected:** every format arm out of line in a `noinline` `check_field_type` (a call per non-String field); the switch dispatched straight after the type lookup (its jump table mispredicted on mixed-type messages); the switch as an if-chain (clang rebuilds the jump table from a plain chain, and the bit-mask form that avoids it measured over the band at both placements); the enumeration tested before the format (changes which fault decides); forced inlining (no always-inline form in the repo). The benchmark rows move with code placement by about the size of the band; ruled on in S-R93.
+- **Not covered:** the datatypes folded into `field_type::String` have no syntax check (fixpp#756). The table carries the folded category, so the checker cannot tell them apart.
+- **Rejected:** a second new slot for format (the existing slot means it); keeping membership first (101's order, against C++'s).
 
 ## The seam into the session layer
 

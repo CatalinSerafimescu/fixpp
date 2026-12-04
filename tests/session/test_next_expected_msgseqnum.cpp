@@ -56,6 +56,7 @@
 #include <string_view>
 #include <vector>
 
+#include "support/close_before_destroy.hpp"
 #include "support/minimal_dictionary.hpp"
 #include "support/minimal_security_profile.hpp"
 #include "support/pump_until_ready.hpp"
@@ -353,10 +354,16 @@ struct Fixture {
     // with `ioc` moved last this binary aborts under ASan inside the FIRST
     // test, 0 tests completed, at asio/detail/impl/strand_executor_service.ipp:88.
     asio::io_context ioc;
+    // At the frames' SendingTime(52), so Guard (3) judges it (108 D13, fixpp#745).
+    std::shared_ptr<fixpp::core::mock_clock> clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
     OutboundCapture capture;
     fixpp::core::EngineConfig eng;
     fixpp::session::SessionConfig cfg;
     std::unique_ptr<fixpp::session::Session> session;
+
+    Fixture() { eng.clock = clock; }
 
     // A destructor BODY runs before ANY member is destroyed, i.e. at the one
     // moment when ioc/session/cfg/capture are all still alive. That covers every
@@ -367,7 +374,10 @@ struct Fixture {
     // temporary passed to feed(), or a block-local declared after the fixture —
     // dies BEFORE this runs and must be drained in its own scope instead. See
     // feed() below and the two `logon_frame` sites.
-    ~Fixture() { fixpp::test_support::drain_or_report(ioc, "Fixture::~Fixture"); }
+    ~Fixture() {
+        if (session) fixpp::test_support::close_before_destroy const closer{*session, ioc};
+        fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "Fixture::~Fixture");
+    }
 
     // Both durations are defaulted, and every production caller takes the
     // defaults. The only caller that passes them is the #289 miss-path witness
@@ -386,7 +396,7 @@ struct Fixture {
             // call sites, destroyed at the end of the caller's full-expression —
             // long before the fixture. The suspended coroutine holds a span into
             // it, so ~Fixture's drain would resume it over dead storage.
-            fixpp::test_support::drain_or_report(ioc, "Fixture::feed");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "Fixture::feed");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "Fixture::feed";
             return;
         }
@@ -406,7 +416,7 @@ std::unique_ptr<Fixture> make_acceptor(std::shared_ptr<MessageStoreFactory> stor
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::move(store_factory);
     // bilateral_lenient: accept peer Logon without requiring matching 141=Y.
@@ -431,7 +441,7 @@ std::unique_ptr<Fixture> make_acceptor(std::shared_ptr<MessageStoreFactory> stor
         // then fails loudly on its own state assertion instead.
         return fix;
     }
-    (void)open_fut.get();
+    EXPECT_TRUE(open_fut.get().has_value()) << "make_acceptor: open() failed";
 
     // Feed peer Logon to reach Active.
     fix->feed(make_logon("FIX.4.4", peer_logon_seq, "CLI", "SRV"));
@@ -708,7 +718,7 @@ TEST(Honor, Acceptor_XltN_ResendsExactRange_AfterReply_NoResendRequest) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(5);
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -914,7 +924,7 @@ TEST(Honor, Acceptor_XeqNpre_NoResend_Establishes) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(5);
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -976,7 +986,7 @@ TEST(Honor, Acceptor_XeqNprePlus1_TooHigh_Logout) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(5);
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1029,7 +1039,7 @@ TEST(WalkExtraction, TwoValueEnd_ExplicitEndBeyondStore_789Caller) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(2);  // store through 2
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1083,7 +1093,7 @@ TEST(WalkExtraction, TwoValueEnd_EndSeqNo0_EmptyStore_789Caller) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<EmptyStoreFactory>();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1143,7 +1153,7 @@ TEST(BehindSide, KnobOn_AdmitsPeerResend_NoFatalDisconnect_Acceptor) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<EmptyStoreFactory>();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1157,7 +1167,9 @@ TEST(BehindSide, KnobOn_AdmitsPeerResend_NoFatalDisconnect_Acceptor) {
     ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
         << fixpp::test_support::kWindowMiss
         << "BehindSide.KnobOn_AdmitsPeerResend_NoFatalDisconnect_Acceptor";
-    (void)open_fut.get();
+    auto const open_fut_r = open_fut.get();
+    ASSERT_TRUE(open_fut_r.has_value())
+        << "open() failed: " << static_cast<int>(open_fut_r.error());
 
     // Seed inbound counter to X=2 (simulates: we have seen seq 1, expect 2 next).
     // next_outbound=1 (reply Logon will go at seq=1).
@@ -1300,7 +1312,7 @@ TEST(BehindSide, Bidirectional_BothGaps_RecoverNoDoubleRecovery) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     // Store has [1..4] — so we can resend [3,4] when peer's 789=3.
     fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(4);
@@ -1389,7 +1401,7 @@ TEST(BehindSide, LostResend_SelfHealsViaActiveArm) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<EmptyStoreFactory>();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1456,7 +1468,7 @@ TEST(Suppression, KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh) {
         fix->cfg.begin_string = "FIX.4.4";
         fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix->cfg.executor_override = fix->ioc.get_executor();
         fix->cfg.store_factory = std::make_shared<EmptyStoreFactory>();
         fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1471,7 +1483,9 @@ TEST(Suppression, KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh) {
         ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
             << fixpp::test_support::kWindowMiss
             << "Suppression.KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh";
-        (void)open_fut.get();
+        auto const open_fut_r = open_fut.get();
+        ASSERT_TRUE(open_fut_r.has_value())
+            << "open() failed: " << static_cast<int>(open_fut_r.error());
 
         // next_inbound_=2; peer Logon arrives at seq=4 (too-high).
         fixpp::session::seqnum_manager_test_access::set_counters(
@@ -1500,7 +1514,7 @@ TEST(Suppression, KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh) {
         fix2->cfg.begin_string = "FIX.4.4";
         fix2->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix2->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix2->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix2->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix2->cfg.executor_override = fix2->ioc.get_executor();
         fix2->cfg.store_factory = std::make_shared<EmptyStoreFactory>();
         fix2->cfg.reset_seqnum_policy_field =
@@ -1516,7 +1530,9 @@ TEST(Suppression, KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh) {
         ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix2->ioc, open_fut2, 1s))
             << fixpp::test_support::kWindowMiss
             << "Suppression.KnobOn_NoAtLogonResendRequest_KnobOff_FatalOnTooHigh";
-        (void)open_fut2.get();
+        auto const open_fut2_r = open_fut2.get();
+        ASSERT_TRUE(open_fut2_r.has_value())
+            << "open() failed: " << static_cast<int>(open_fut2_r.error());
 
         // next_inbound_=2; peer Logon at seq=4 (too-high).
         fixpp::session::seqnum_manager_test_access::set_counters(
@@ -1595,7 +1611,7 @@ TEST(Reset, AcceptorReplyResetOnLogon_Advertises2) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<EmptyStoreFactory>();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1644,7 +1660,7 @@ TEST(Reset, AcceptorReplyReceived141_Advertises2) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<EmptyStoreFactory>();
     // bilateral_lenient: accepts peer's 141=Y without requiring we also send it.
@@ -1800,7 +1816,7 @@ TEST(DefaultOff, ByteIdenticalLogon_InboundIgnored) {
         fix->cfg.begin_string = "FIX.4.4";
         fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix->cfg.executor_override = fix->ioc.get_executor();
         fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(4);
         fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1888,7 +1904,7 @@ TEST(Honor, XgtN_LogoutTextThenDisconnect) {
         fix->cfg.begin_string = "FIX.4.4";
         fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix->cfg.executor_override = fix->ioc.get_executor();
         fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(3);
         fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -2028,7 +2044,7 @@ TEST(Honor, Invalid789_LogoutThenDisconnect) {
             fix->cfg.begin_string = "FIX.4.4";
             fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
             fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-            fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+            fix->cfg.heartbeat_interval = std::chrono::seconds{0};
             fix->cfg.executor_override = fix->ioc.get_executor();
             fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(5);
             fix->cfg.reset_seqnum_policy_field =
@@ -2179,7 +2195,7 @@ TEST(Honor, Integrity_FiresToAdmin_XgtN) {
         fix->cfg.begin_string = "FIX.4.4";
         fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix->cfg.executor_override = fix->ioc.get_executor();
         fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(3);
         fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -2267,7 +2283,7 @@ TEST(Honor, Integrity_FiresToAdmin_Invalid789) {
         fix->cfg.begin_string = "FIX.4.4";
         fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix->cfg.executor_override = fix->ioc.get_executor();
         fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(3);
         fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -2359,7 +2375,7 @@ TEST(Honor, Integrity_ToAdminThrow_SurfacesAppCallbackThrew) {
         fix->cfg.begin_string = "FIX.4.4";
         fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix->cfg.executor_override = fix->ioc.get_executor();
         fix->cfg.store_factory = std::make_shared<ShortStoreFactory>(3);
         fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;

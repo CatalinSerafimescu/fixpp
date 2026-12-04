@@ -64,6 +64,16 @@ TEST(LogSlice3a, ArgValueFromInlineTruncates) {
     EXPECT_EQ(av.inl.len, 15U);
 }
 
+// A default std::string_view has a null data() and size 0, the form an absent
+// optional field's value_or({}) yields. A null source pointer to std::memcpy is undefined even
+// for 0 bytes, so linux-clang-ubsan (halt_on_error=1) is the lane that reads this cell.
+TEST(LogSlice3a, ArgValueFromInlineDefaultViewIsEmpty) {
+    std::string_view const absent{};
+    auto av = fixpp::log::ArgValue::from_inline(absent);
+    EXPECT_EQ(av.kind, fixpp::log::ArgValue::Kind::inline_str);
+    EXPECT_EQ(av.inl.len, 0U);
+}
+
 TEST(LogSlice3a, ArgValueFromStatic) {
     static constexpr char literal[] = "fixpp";
     auto av = fixpp::log::ArgValue::from_static(literal);

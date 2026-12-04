@@ -20,6 +20,7 @@
 #include <asio/thread_pool.hpp>
 #include <asio/use_future.hpp>
 #include <fixpp/core/engine_config.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
 #include <future>
@@ -67,6 +68,8 @@ std::vector<ts::fsm_label> drive_script(Session& s, const ts::fsm_script& script
 void run_combo(asio::any_io_executor ex, threading_mode mode, bool attested,
                asio::thread_pool* pool_to_join) {
     EngineConfig engine;
+    engine.clock = std::make_shared<fixpp::core::mock_clock>(fixpp::core::utc_time_point{},
+                                                             fixpp::core::steady_time_point{}, ex);
     engine.executor = std::move(ex);
     SessionConfig cfg;
     cfg.mode = mode;

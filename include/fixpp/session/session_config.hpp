@@ -384,6 +384,15 @@ struct SessionConfig {
     /// a C session always runs with the limit off. TOML: the session scalar `write_timeout_ms`.
     std::uint32_t write_timeout_ms{0};
 
+    /// 108-inbound-refusal-reasons (contract C-7; fixpp#734): opt-in by counterparty agreement.
+    /// When true, every too-low Logout ("MsgSeqNum too low, expecting X but received Y") a
+    /// FIXT.1.1 session writes carries SessionStatus(1409)=9 next to its Text. Any other Logout
+    /// and any other BeginString carry none. Off by default, because a counterparty whose FIXT11
+    /// dictionary enumerates 1409 as 0 to 8, as QuickFIX C++'s and QuickFIX/J's do, Rejects such a
+    /// Logout. There is no C setter: a C session always runs with the option off. TOML: the
+    /// session scalar `session_status_on_too_low_logout`.
+    bool session_status_on_too_low_logout{false};
+
     // FR-023 / Clarifications Q3=A — operator-supplied allow-list of
     // {principal → {compid_set}} bindings. Default-constructed = empty
     // allow-list = default-deny (rejects ALL Logons). Operator MUST enumerate

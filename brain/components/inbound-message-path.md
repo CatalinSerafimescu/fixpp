@@ -32,6 +32,10 @@ refs:
   - specs/101-inbound-reject-fidelity/research.md
   - specs/101-inbound-reject-fidelity/data-model.md
   - specs/101-inbound-reject-fidelity/contracts/reject-frames.md
+  - specs/108-inbound-refusal-reasons/spec.md
+  - specs/108-inbound-refusal-reasons/research.md
+  - specs/108-inbound-refusal-reasons/data-model.md
+  - specs/108-inbound-refusal-reasons/contracts/inbound-refusal-reasons-108.md
   - spec/behaviors-and-limitations.md
   - tests/session/read_first_frame_bounded_test.cpp
   - tests/alloc_guard/test_544_run_thread_windows.cpp
@@ -293,6 +297,24 @@ The validator half is on [`wire`](./wire.md); this section keeps what the inboun
 - **Zero allocation holds on the new probes** `[const §VIII.5]`: the root-scalar store is probed with the transparent `make_ctx_query` key `group_ctx_` already uses, so a message type longer than the small-string buffer builds no owned key. Witnessed by `GroupContextLookupAllocGate.RootScalarProbeZeroAlloc`, `CountTagAnywhereZeroAlloc`, `WireGroupResolveZeroAlloc` and `ValidateGateAllocGuard.W2WrongLevelEndingNoGlobalHeapAlloc`.
 - **Rejected** (R-W2-1): walking a count tag the context misses with the bare definition, the base's behaviour and the defect fixpp#666 names; and a non-transparent `(msg_type, tag)` key, which would allocate per probe inside `validate()` (R-W2-15).
 
+## The guard order, and the scan's empty-value record (108)
+
+The session half, with what was rejected, is on [`session`](./session.md); this section keeps what the inbound chain
+carries. Design: `specs/108-inbound-refusal-reasons/` research D6 and D7, data-model E-1 and E-3; behaviour: B&L `B-108-1`.
+
+- **One order in LogonReceived and Active** (D7, data-model E-1, the one statement of it): the garble and fault tests, the end of the
+  identity Logout's wait, BeginString(8), the validate gate or (without a validator) the first empty value, an absent
+  49 or 56, SendingTime(52), a wrong CompID, the ending response, then the sequence checks. BeginString and SendingTime
+  come ahead of the CompIDs because QuickFIX C++ checks them so. Read `on_inbound_active_` for it: moving one check changes the answer
+  of every frame with two faults, and contract C-9a's grid is where those frames are listed.
+- **The scan records, the Active arm decides** (D6, D11). `scan_frame_header` keeps the tag of the first field with an
+  empty value (8, 9, 10 and 34 excepted) and whether it read a 49, 52, 56 or 122 at all, so an absent field is told
+  apart from an empty one. Every caller of the scan pays for it; the members are read only by the empty-value and
+  absent-CompID tests and by PossDup stage 1.
+- **The refusals share one slow path.** The empty value and the absent CompID build the validate gate's own result and
+  take `on_inbound_active_validate_failed_`, so the resend gap deadline, the consumed number and the Reject's echo
+  policy (`B-101-9`) are the gate's.
+
 ## A timestamp the time type cannot hold (fixpp#509)
 
 A peer's `SendingTime(52)`, and its `OrigSendingTime(122)` on a PossDup message, are parsed by
@@ -318,8 +340,9 @@ its own fix after the parse fix: a representable time far from the clock can ove
   run, and it added compiler-specific attributes. The owner kept the simpler shape and waived
   `[const §VIII.2]` for the cost of about 1 ns per parse (fixpp#509 owner rulings, 2026-09-29).
 - **Adding a Reject for an out-of-range `52` on a PossDup Reject(35=3) or Logout(35=5).** That site
-  already falls through for an unparseable `52`, so fixing it is a change to that rule, not part of
-  #509. It is disclosed as `L-509-1`.
+  already fell through for an unparseable `52`, so fixing it was a change to that rule, not part of
+  #509. It was disclosed as `L-509-1`. ⚠️ **Superseded by 108** (D11; `B-108-1`): the Logout draws Reject 1, 4 or 6
+  naming 52, a Reject(35=3) is SendingTime-checked like any frame, and `L-509-1` is closed.
 
 ## Deadline arithmetic under an arbitrary `Clock` (093 Gate B)
 

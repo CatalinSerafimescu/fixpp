@@ -234,6 +234,17 @@ constexpr auto kHoldWindow =
     return std::string{reinterpret_cast<const char*>(b.data()), b.size()};
 }
 
+// 108 (contract C-3.1; data-model E-5): SessionRejectReason(373) of each Reject in `frames`, each
+// followed by ';'. Every rejecting fromAdmin in this file returns app_do_not_send, which the
+// reason map does not name, so a vetoed mark's owed Reject reads "99;".
+[[nodiscard]] std::string reject_reasons(std::vector<std::string> const& frames) {
+    std::string out;
+    for (auto const& f : frames) {
+        if (t107::field(f, 35) == "3") out += t107::field(f, 373) + ";";
+    }
+    return out;
+}
+
 // The O5 readings W and Rj from the frames the session wrote after a mark.
 void read_w_rj(std::vector<std::string> const& frames, t107::O5& got) {
     auto const p = t107::read_peer(frames, false);
@@ -2438,16 +2449,19 @@ TEST(LogonSent107, KnobOff_PossDupAtOrAboveNextNumIn_BadOrigSendingTime_FromAdmi
            std::string{t105::kEarlyOrigSendingTime} + "\x01";
 }
 
-// 122 on a 43=Y Logout that stage 1 refuses with 373=1 (Arm C and RC#1): missing, unparseable.
+// 122 on a 43=Y Logout that stage 1 refuses: missing (373=1, Arm C), unparseable (373=6: 108 FR-017
+// supersedes 021 RC#1's 1; 108 data-model E-8).
 struct Refused122 {
     std::string_view name;
     std::string_view extra;
+    std::string_view reason;
 };
 constexpr std::array<Refused122, 2> kRefused122s{{
-    {"122 missing", "43=Y\x01"},
+    {"122 missing", "43=Y\x01", "1"},
     {"122 unparseable",
      "43=Y\x01"
-     "122=NOT-A-TIME\x01"},
+     "122=NOT-A-TIME\x01",
+     "6"},
 }};
 
 // The MsgType(35) of each frame in wire, in order, each followed by ';'; and the first Reject.
@@ -2658,9 +2672,9 @@ struct StaysRun {
     return pr::frames_of_type(c.wire_since(mark), "3").size() == 1U;
 }
 
-// The stage-1 Reject for a refused 122 (371=122, 373=1) naming seq, the session Active.
-void expect_refused_122(StaysRun const& o, seqnum_t seq, t107::StoreReading R, seqnum_t next_in,
-                        std::string_view site) {
+// The stage-1 Reject for a refused 122 (371=122, 373=reason) naming seq, the session Active.
+void expect_refused_122(StaysRun const& o, std::string_view reason, seqnum_t seq,
+                        t107::StoreReading R, seqnum_t next_in, std::string_view site) {
     EXPECT_TRUE(o.setup) << site << ": " << o.why;
     t107::expect_o5(o.got,
                     t107::O5{.R = R,
@@ -2674,7 +2688,8 @@ void expect_refused_122(StaysRun const& o, seqnum_t seq, t107::StoreReading R, s
                              .ev = 0},
                     site);
     EXPECT_EQ(t107::field(o.reject, 371), "122") << site << ": the Reject's RefTagID(371)";
-    EXPECT_EQ(t107::field(o.reject, 373), "1") << site << ": the Reject's SessionRejectReason(373)";
+    EXPECT_EQ(t107::field(o.reject, 373), reason)
+        << site << ": the Reject's SessionRejectReason(373)";
     EXPECT_EQ(o.next_in, next_in) << site << ": NextNumIn";
 }
 
@@ -2748,7 +2763,7 @@ TEST(Outside107, PossDupLogoutAtNextNumIn_NoOrigSendingTime_RejectConsumedStaysA
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active with NextNumIn 5";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 5, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 5U, t107::StoreReading{{3U, 6U}}, 6U, "Outside107 D2");
+            expect_refused_122(o, v.reason, 5U, t107::StoreReading{{3U, 6U}}, 6U, "Outside107 D2");
         }
     }
 }
@@ -2792,7 +2807,8 @@ TEST(Outside107, PossDupLogoutBelow_NoOrigSendingTime_RejectStaysActive) {
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active with NextNumIn 5";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 3, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 3U, t107::StoreReading{{3U, 5U}}, 5U, "Outside107 D7 below");
+            expect_refused_122(o, v.reason, 3U, t107::StoreReading{{3U, 5U}}, 5U,
+                               "Outside107 D7 below");
         }
     }
 }
@@ -2810,7 +2826,8 @@ TEST(Outside107, PossDupLogoutAbove_ResendOutstanding_NoOrigSendingTime_RejectSt
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active, then the gap with a resend outstanding";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 6, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 6U, t107::StoreReading{{4U, 2U}}, 2U, "Outside107 D7 above");
+            expect_refused_122(o, v.reason, 6U, t107::StoreReading{{4U, 2U}}, 2U,
+                               "Outside107 D7 above");
         }
     }
 }
@@ -2838,9 +2855,8 @@ struct High107 {
     int lo_before = 0;
     t107::ResetEventMark ev;
 
-    High107(session_role role, std::uint32_t t_ms, bool knob = true, bool with_clock = true)
-        : s{rgs::Options{
-              .role = role, .with_clock = with_clock, .app = app, .logout_timeout_ms = t_ms}} {
+    High107(session_role role, std::uint32_t t_ms, bool knob = true)
+        : s{rgs::Options{.role = role, .app = app, .logout_timeout_ms = t_ms}} {
         s.cfg.reset_on_logout = knob;
         s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
         s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
@@ -3150,6 +3166,8 @@ TEST(TooHighLogout107, Mark_FromAdminRejects_RejectAfterAck_NoReset) {
                                  .on_logout = 1,
                                  .ev = 1},
                         "Mark FromAdminRejects");
+        EXPECT_EQ(reject_reasons(h.s.of_type("3", h.mark)), "99;")
+            << "the bound's Reject's SessionRejectReason(373)";
         EXPECT_EQ(h.types_since_mark(), "2;5;3;")
             << "the ResendRequest, the bound's Logout, then the Reject";
     }
@@ -3395,6 +3413,8 @@ void claimed_by_later_ending(session_role role, bool vetoed,
                                  .on_logout = 1,
                                  .ev = 0},
                         "ClaimedByLaterEnding Vetoed");
+        EXPECT_EQ(reject_reasons(h.s.of_type("3", h.mark)), "99;")
+            << "the owed Reject's SessionRejectReason(373)";
         EXPECT_EQ(h.types_since_mark(), "2;5;3;")
             << "the ResendRequest, the Logout, then the Reject";
         EXPECT_EQ(h.app->logout_rejections_returned, 1) << "the mark's fromAdmin did not reject";
@@ -3474,8 +3494,7 @@ static_assert(std::chrono::milliseconds{kWitnessGraceMs} + std::chrono::millisec
 void claimed_by_graceful_close(session_role role, bool vetoed,
                                std::optional<t107::O5>* out = nullptr) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
-    t104::Rol104 r{
-        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs}};
     if (vetoed) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
     auto& s = r.s;
     ASSERT_TRUE(s.open_to_active()) << "setup: Active";
@@ -3516,6 +3535,9 @@ void claimed_by_graceful_close(session_role role, bool vetoed,
                              .on_logout = 1,
                              .ev = 0},
                     vetoed ? "ClaimedByGracefulClose Vetoed" : "ClaimedByGracefulClose");
+    EXPECT_EQ(reject_reasons({s.sent.begin() + static_cast<std::ptrdiff_t>(mark), s.sent.end()}),
+              vetoed ? "99;" : "")
+        << "the owed Reject's SessionRejectReason(373)";
 }
 
 TEST(TooHighLogout107, ClaimedByGracefulClose_Resets) {
@@ -3548,7 +3570,6 @@ TEST(TooHighLogout107, ClaimedByGracefulClose_ThrowingResetTo_Logged_CloseComple
         t104::Rol104 r{t104::Opts104{.role = role,
                                      .store = t104::store_kind::throwing_reset_to,
                                      .logout_timeout_ms = kWitnessGraceMs,
-                                     .with_clock = true,
                                      .logger = log.logger}};
         auto& s = r.s;
         ASSERT_TRUE(s.open_to_active()) << "setup: Active";
@@ -3659,6 +3680,8 @@ void claimed_by_give_up(session_role role, bool vetoed, std::optional<t107::O5>*
                              .on_logout = 1,
                              .ev = 0},
                     vetoed ? "ClaimedByGiveUp Vetoed" : "ClaimedByGiveUp");
+    EXPECT_EQ(reject_reasons(frames), vetoed ? "99;" : "")
+        << "the owed Reject's SessionRejectReason(373)";
     if (vetoed) {
         std::vector<std::string> types;
         for (auto const& f : frames) types.push_back(t107::field(f, 35));
@@ -3768,6 +3791,8 @@ void bound_claim_refused(session_role role, bool vetoed, std::optional<t107::O5>
                  .on_logout = 1,
                  .ev = 0},
         vetoed ? "BoundClaimRefused Vetoed" : "BoundClaimRefused");
+    EXPECT_EQ(reject_reasons(frames), vetoed ? "99;" : "")
+        << "the owed Reject's SessionRejectReason(373)";
 }
 
 TEST(TooHighLogout107, BoundClaimRefused_LogoutInFlight_Resets) {
@@ -3809,6 +3834,8 @@ void claimed_by_in_sequence_vetoed(session_role role, bool second_rejects) {
                  .on_logout = 1,
                  .ev = 1},
         second_rejects ? "ClaimedByInSequenceLogout BothReject" : "ClaimedByInSequenceLogout");
+    EXPECT_EQ(reject_reasons(h.s.of_type("3", h.mark)), "99;")
+        << "the claimed mark's Reject's SessionRejectReason(373)";
     EXPECT_EQ(h.types_since_mark(), "2;5;3;") << "the ResendRequest, the Logout, then one Reject";
     EXPECT_EQ(h.s.next_in(), 6U) << "NextNumIn was not advanced by one";
 }
@@ -3855,6 +3882,9 @@ void claimed_by_too_low(session_role role, sub_arm_veto v) {
                  .on_logout = 1,
                  .ev = 1},
         "ClaimedByTooLowLogout");
+    EXPECT_EQ(reject_reasons(h.s.of_type("3", h.mark)),
+              v == sub_arm_veto::none ? "" : (v == sub_arm_veto::mark_only ? "99;" : "99;99;"))
+        << "the Rejects' SessionRejectReason(373)";
     if (v == sub_arm_veto::both) {
         EXPECT_EQ(reject_refs_since(h.s, h.mark), "5;1;") << "the Rejects' RefSeqNum(45), in order";
     }
@@ -3979,35 +4009,6 @@ TEST(TooHighLogout107, ClaimedByInSequenceLogout_Vetoed_RejectToAdminThrows_AppC
     }
 }
 
-// ── T167 / ruling R46 (1): row D9 with no clock (claim-ok: a ruling id) ─────────────────────
-// The Session is given no clock (rgs::Options::with_clock false), so no mark is set (data-model
-// E-10) and the too-high Logout is acknowledged at once (row D9); fromAdmin rejects. The cell pins
-// what 107 adds on this route: the Reject after the reply, its RefSeqNum(45) and
-// SessionRejectReason(373), and no reset. SendingTime(52) is not read: a Session with no clock
-// writes it with an empty value on every frame, a condition the base has, which fixpp#745 owns.
-TEST(TooHighLogout107, ImmediateAck_NoClock_FromAdminRejects_RejectAfterReply_NoReset) {
-    for (auto const role : kRoles) {
-        SCOPED_TRACE(role_name(role));
-        High107 h{role, kMarkT, true, /*with_clock=*/false};
-        h.app->on_logout = t107::logout_answer::reject;
-        ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
-        auto const r = h.s.feed(h.s.logout(5));
-        EXPECT_TRUE(r.has_value()) << "the frame's handling returned an error";
-        EXPECT_EQ(h.phase(), 0) << "a mark was set without a clock";
-        EXPECT_EQ(h.app->logout_rejections_returned, 1) << "fromAdmin did not return its rejection";
-        EXPECT_EQ(h.types_since_mark(), "5;3;") << "the reply, then the Reject";
-        auto const rejects = h.s.of_type("3", h.mark);
-        EXPECT_EQ(rejects.size(), 1U) << "not one Reject written after the mark";
-        if (!rejects.empty()) {
-            EXPECT_EQ(t107::field(rejects.front(), 45), "5") << "the Reject's RefSeqNum(45)";
-            EXPECT_EQ(t107::field(rejects.front(), 373), "3")
-                << "the Reject's SessionRejectReason(373)";
-        }
-        EXPECT_NE(gate_out_in(*h.st), (t107::StoreReading{{1U, 1U}})) << "a reset";
-        EXPECT_EQ(h.s.state(), fsm_state::Disconnected);
-    }
-}
-
 // Rows D8b and D8a with a mark: the mark set on route (a), its bound T past the gap's deadline
 // (rgs::kGapBound after fixpp's ResendRequest), then the peer's second Logout at the deadline.
 constexpr std::uint32_t kPastTheDeadlineT = 90000;
@@ -4075,15 +4076,18 @@ TEST(TooHighLogout107,
     return h.s.state() == fsm_state::Active;
 }
 
-// [guard] U-13: a CompID-mismatch frame while the mark is pending ends the session silently; the
-// numbers are kept, and nothing is owed to connection 2 (a new Session over the same store).
+// [guard] U-13: a frame with MsgSeqNum(34) 0 while the mark is pending ends the session silently;
+// the numbers are kept, and nothing is owed to connection 2 (a new Session over the same store).
+// 108 (B106, #738) FR-011 answers the CompID mismatch this cell used with Reject 9 and a Logout, so
+// the stimulus is a silent ending 108 keeps (data-model E-1 step 10a), through the same
+// end_session_silently_.
 TEST(TooHighLogout107, SilentEndingWhilePending_NoOwedResetLater) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));
         High107 h{role, kMarkT};
         ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
         ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
-        (void)h.s.feed(h.s.order_from_other_comp_id(2));
+        (void)h.s.feed(h.s.heartbeat(0));
         auto const got = h.read(t107::ending::eof_at_once, h.s.state() == fsm_state::Disconnected);
         // The ResendRequest at 2 brought NextNumOut to 3; NextNumIn 2 kept.
         t107::expect_o5(got,
@@ -4299,8 +4303,7 @@ void claimed_by_graceful_close_unnumbered(session_role role, phase1_stop how, bo
     SCOPED_TRACE(std::string{role_name(role)} +
                  (how == phase1_stop::to_admin_throws ? ", toAdmin throws" : ", assign fails") +
                  (vetoed ? ", vetoed" : ""));
-    t104::Rol104 r{
-        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs}};
     // The mark's receipt is the scene's only inbound Logout, so its only rejection.
     if (vetoed) r.app->logout_from_admin = t104::AdminCountingApp104::on_logout_from_admin::reject;
     auto& s = r.s;
@@ -4657,8 +4660,10 @@ TEST(TooHighLogout107, EngineStopWhilePending_Vetoed_NothingWritten) {
 namespace rc103 = fixpp::test_support::t103_reconnect;
 
 // ResendStateReconnect103.ArmD_MarkClearedAcrossAReconnectThroughDisconnected's route on its
-// lifted Rig, the knob on and a GateStore: the mark at 5, a CompID-mismatch frame ends connection
-// 1 silently, then Session::drive_reconnect() on the same Session (the install clears the mark's
+// lifted Rig, the knob on and a GateStore: the mark at 5, a frame with MsgSeqNum(34) 0 ends
+// connection 1 silently (108 (B106, #738) FR-011 answers the CompID mismatch this cell used with
+// Reject 9 and a Logout; data-model E-1 step 10a's ending is kept), then Session::drive_reconnect()
+// on the same Session (the install clears the mark's
 // phase, not its veto), the peer's 141=Y acknowledgement, and row D1's in-sequence Logout at 2.
 // A veto left over from connection 1's mark would read R kept and a Reject naming its S there.
 void silent_ending_then_reconnect_in_place(bool vetoed) {
@@ -4682,7 +4687,7 @@ void silent_ending_then_reconnect_in_place(bool vetoed) {
     ASSERT_EQ(session_test_access::peer_logout_phase(*r.s.session), 1) << "setup: no pending mark";
     ASSERT_EQ(r.s.count("2", mark), 1U) << "setup: no ResendRequest: " << r.s.written(mark);
     int const lo1 = static_cast<int>(r.app->logout_states.size());
-    (void)r.s.feed(r.s.order_from_other_comp_id(r.s.next_in()));
+    (void)r.s.feed(r.s.heartbeat(0));
     // Connection 1: the silent ending; the ResendRequest at 2 brought NextNumOut to 3, NextNumIn 2.
     t107::O5 got1;
     got1.R = gate_out_in(*st);
@@ -4767,8 +4772,7 @@ TEST(TooHighLogout107, SilentEndingWhilePending_Vetoed_ReconnectInPlace_InSequen
 void escalated_during_its_flush(session_role role, bool vetoed) {
     SCOPED_TRACE(std::string{role_name(role)} + (vetoed ? ", vetoed" : ""));
     bool flush_released = false;  // declared before the rig: the flush hook reads it
-    t104::Rol104 r{
-        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs}};
     r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
     struct release_on_exit {
         bool* f;
@@ -5172,8 +5176,7 @@ void escalated_with_the_writer_unnumbered(session_role role, escalation when) {
                                                      : ", in the poll-join"));
     bool flush_released = false;  // declared before the rig: the flush hook reads it
     t106::ManagerHold hold;
-    t104::Rol104 r{
-        t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs, .with_clock = true}};
+    t104::Rol104 r{t104::Opts104{.role = role, .logout_timeout_ms = kWitnessGraceMs}};
     if (when == escalation::during_the_flush) {
         r.factory->hooks.flush_until = [&flush_released] { return flush_released; };
     }
@@ -6075,7 +6078,7 @@ TEST(ValidationOff107, PossDupLogoutAbove_NoOrigSendingTime_RejectStaysActive) {
             if (!up) c.rig.stop();
             ASSERT_TRUE(up) << "setup: Active with NextNumIn 5, validation off";
             auto const o = send_and_read_stays(c, c.rig.msg("5", 7, v.extra), {}, reject_on_wire);
-            expect_refused_122(o, 7U, t107::StoreReading{{3U, 5U}}, 5U,
+            expect_refused_122(o, v.reason, 7U, t107::StoreReading{{3U, 5U}}, 5U,
                                "ValidationOff107 D7 above");
         }
     }
@@ -6593,9 +6596,16 @@ TEST(Parity107, MsgSeqNumInvalid_SameReadingOnEveryRoute) {
                 return pr::message(w.begin_string, "5", 5, w.sender, "ISLD", c.rig.sending_time());
             },
             "Parity107Identity");
-        rows.push_back(prow_of(w.row, o, 0U, 0,
-                               ended_with_event(o, 0) && o.run.got.W == t107::written::none,
-                               "the silent ending: EOF at once, nothing written, no event"));
+        // 108 (B106, #738) FR-010 and FR-011 supersede both rows' silent ending: the identity
+        // Logout as the reply to this Logout (no wait), NextNumIn + 1, no reset (data-model E-6);
+        // for the CompIDs, Reject 9 first.
+        bool const comp_id = w.begin_string == "FIX.4.2";
+        rows.push_back(prow_of(w.row, o, 1U, comp_id ? 1 : 0,
+                               ended_with_event(o, 0) && o.run.got.W == t107::written::text,
+                               comp_id ? "Reject 9, then the identity Logout as the reply: EOF at "
+                                         "once, a Logout with Text, no event"
+                                       : "the identity Logout as the reply: EOF at once, a Logout "
+                                         "with Text, no event"));
     }
     if (role == session_role::initiator) {
         bool refused = false;

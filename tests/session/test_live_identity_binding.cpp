@@ -45,6 +45,7 @@
 #include <cstdlib>
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/error.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/compid_authorization_policy.hpp>
 #include <fixpp/session/reconnect_fsm.hpp>
 #include <fixpp/session/session.hpp>
@@ -100,6 +101,7 @@ std::vector<std::byte> make_logon_frame(std::string_view begin_string, std::uint
     body += fix_field(35, "A");
     body += fix_field(34, std::to_string(seq));
     body += fix_field(49, sender);
+    body += fix_field(52, "20240101-00:00:00.000");
     body += fix_field(56, target);
     body += fix_field(98, "0");
     body += fix_field(108, "30");
@@ -211,9 +213,16 @@ private:
 class LiveIdentityBindingTest : public ::testing::Test {
 protected:
     asio::io_context ioc;
+    // At the frames' SendingTime(52), so Guard (3) judges it (108 D13, fixpp#745).
+    std::shared_ptr<fixpp::core::mock_clock> clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
     fixpp::core::EngineConfig engine{};
 
-    void SetUp() override { engine.executor = ioc.get_executor(); }
+    void SetUp() override {
+        engine.executor = ioc.get_executor();
+        engine.clock = clock;
+    }
 
     static fixpp::transport::ReconnectPolicy make_fast_policy(std::uint32_t max_attempts) {
         fixpp::transport::ReconnectPolicy policy;
@@ -273,19 +282,20 @@ TEST_F(LiveIdentityBindingTest, MockHandshakeIdentityDrivesAuthorization) {
     cfg.reconnect_endpoint = fixpp::transport::Endpoint{"127.0.0.1", 19876};
 
     fixpp::session::Session session{engine, cfg};
+    fixpp::test_support::quiesce_on_exit const teardown_guard{.ioc = ioc, .clock = *clock};
 
-    // open() will fail (no real server), but that sets up internal state.
     {
         auto open_fut = asio::co_spawn(ioc, session.open(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, open_fut, 500ms, "MockHandshakeIdentityDrivesAuthorization/open")) {
-            fixpp::test_support::drain_or_report(ioc,
-                                                 "MockHandshakeIdentityDrivesAuthorization/open");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "MockHandshakeIdentityDrivesAuthorization/open");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "MockHandshakeIdentityDrivesAuthorization/open";
             return;
         }
-        (void)open_fut.get();
+        auto const open_r = open_fut.get();
+        ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
     }
 
     // Drive reconnect via a standalone FSM (bypasses the initial open() path).
@@ -297,8 +307,8 @@ TEST_F(LiveIdentityBindingTest, MockHandshakeIdentityDrivesAuthorization) {
     auto drive_fut = asio::co_spawn(ioc, reconnect_fsm.drive_reconnect_attempt(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(
             ioc, drive_fut, 2s, "MockHandshakeIdentityDrivesAuthorization/reconnect")) {
-        fixpp::test_support::drain_or_report(ioc,
-                                             "MockHandshakeIdentityDrivesAuthorization/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(
+            ioc, *clock, "MockHandshakeIdentityDrivesAuthorization/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
                       << "MockHandshakeIdentityDrivesAuthorization/reconnect";
         return;
@@ -323,8 +333,8 @@ TEST_F(LiveIdentityBindingTest, MockHandshakeIdentityDrivesAuthorization) {
             ioc, session.on_inbound_frame(std::span<const std::byte>{logon_ack}), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, feed_fut, 500ms, "MockHandshakeIdentityDrivesAuthorization/logon-ack")) {
-            fixpp::test_support::drain_or_report(
-                ioc, "MockHandshakeIdentityDrivesAuthorization/logon-ack");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "MockHandshakeIdentityDrivesAuthorization/logon-ack");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "MockHandshakeIdentityDrivesAuthorization/logon-ack";
             return;
@@ -446,19 +456,20 @@ TEST_F(LiveIdentityBindingTest, LiveTlsCertCnDrivesAuthorizationDecision) {
     cfg.reconnect_endpoint = server_ep;
 
     fixpp::session::Session session{engine, cfg};
+    fixpp::test_support::quiesce_on_exit const teardown_guard{.ioc = ioc, .clock = *clock};
 
-    // Open (may succeed or fail; we only need internal state set up).
     {
         auto open_fut = asio::co_spawn(ioc, session.open(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, open_fut, 500ms, "LiveTlsCertCnDrivesAuthorizationDecision/open")) {
-            fixpp::test_support::drain_or_report(ioc,
-                                                 "LiveTlsCertCnDrivesAuthorizationDecision/open");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "LiveTlsCertCnDrivesAuthorizationDecision/open");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveTlsCertCnDrivesAuthorizationDecision/open";
             return;
         }
-        (void)open_fut.get();
+        auto const open_r = open_fut.get();
+        ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
     }
 
     // Drive client + server sides concurrently.
@@ -486,8 +497,8 @@ TEST_F(LiveIdentityBindingTest, LiveTlsCertCnDrivesAuthorizationDecision) {
 
     if (!fixpp::test_support::run_window_then_ready(
             ioc, client_fut, 5s, "LiveTlsCertCnDrivesAuthorizationDecision/reconnect")) {
-        fixpp::test_support::drain_or_report(ioc,
-                                             "LiveTlsCertCnDrivesAuthorizationDecision/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(
+            ioc, *clock, "LiveTlsCertCnDrivesAuthorizationDecision/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
                       << "LiveTlsCertCnDrivesAuthorizationDecision/reconnect";
         return;
@@ -506,8 +517,8 @@ TEST_F(LiveIdentityBindingTest, LiveTlsCertCnDrivesAuthorizationDecision) {
             ioc, session.on_inbound_frame(std::span<const std::byte>{logon_ack}), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, feed_fut, 1s, "LiveTlsCertCnDrivesAuthorizationDecision/logon-ack")) {
-            fixpp::test_support::drain_or_report(
-                ioc, "LiveTlsCertCnDrivesAuthorizationDecision/logon-ack");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "LiveTlsCertCnDrivesAuthorizationDecision/logon-ack");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveTlsCertCnDrivesAuthorizationDecision/logon-ack";
             return;

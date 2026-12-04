@@ -100,6 +100,7 @@
 #include "scan_frame_header.hpp"  // 040 US1: FrameHeader + scan_frame_header (moved from anon ns)
 #include "send_header_tags.hpp"   // 098: kSendHeaderTags + is_send_header_tag (moved from here)
 #include "session_strand.hpp"     // 103: detail::session_strand_check
+#include "shaped_reject.hpp"      // 108 research D1: detail::build_shaped_reject
 // 019 T011: Application callback dispatch (inbound). Include here (session.cpp
 // only) to avoid pulling wire/parser.hpp into the awaitable-corpus headers.
 // session → wire is ALLOWED per [arch §5.3] / check_layers.py.
@@ -655,6 +656,58 @@ asio::awaitable<void> Session::run_receipt_reset_unit_() noexcept {
         throw;
     }
 }
+
+// ── 108-inbound-refusal-reasons — the inbound Reject's record (FR-008; data-model E-7) ──
+namespace {
+// An inbound Reject's RefSeqNum(45), RefTagID(371) or SessionRejectReason(373) as its record
+// carries it (contract C-8.4): a number when present and numeric (every byte a digit, within the
+// u64 range), an empty inline string when absent, else the value's first 15 bytes inline, so an
+// absent field never reads as a received 0.
+fixpp::log::ArgValue inbound_reject_number_arg(std::optional<std::string_view> v) noexcept {
+    if (!v) {
+        return fixpp::log::ArgValue::from_inline({});
+    }
+    std::uint64_t n = 0;
+    auto const r = std::from_chars(v->data(), v->data() + v->size(), n);
+    if (!v->empty() && r.ec == std::errc{} && r.ptr == v->data() + v->size()) {
+        return fixpp::log::ArgValue::from_u64(n);
+    }
+    return fixpp::log::ArgValue::from_inline(*v);
+}
+
+// One FIXPP_SLOG record at warn per inbound Reject that passed its checks, written before
+// fromAdmin, through the session's logger and with its trace_context; its format string is
+// registered in src/log/format_registry.cpp. No rate bound (spec D-9). RefMsgType(372) and
+// Text(58) keep their first 15 bytes (ArgValue::from_inline), and Text's length tells an operator
+// it was cut (spec D-20). mv null: the frame's parse failed, so every field is absent.
+void note_inbound_reject(
+    fixpp::log::Logger* logger, fixpp::otel::trace_context const& tc,
+    fixpp::wire::MessageView<fixpp::wire::access_mode::Index> const* mv) noexcept {
+    if (logger == nullptr) {
+        return;
+    }
+    auto const field = [mv](std::uint16_t tag) -> std::optional<std::string_view> {
+        if (mv == nullptr) {
+            return std::nullopt;
+        }
+        auto const fv = mv->get(tag);
+        if (!fv) {
+            return std::nullopt;
+        }
+        return fv->as_string();
+    };
+    auto const ref_msg_type = field(372);
+    auto const text = field(58);
+    FIXPP_SLOG(logger, warn, tc, fixpp::log::cat::session,
+               "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={} SessionRejectReason={} "
+               "Text={} TextLength={}",
+               inbound_reject_number_arg(field(45)), inbound_reject_number_arg(field(371)),
+               fixpp::log::ArgValue::from_inline(ref_msg_type.value_or(std::string_view{})),
+               inbound_reject_number_arg(field(373)),
+               fixpp::log::ArgValue::from_inline(text.value_or(std::string_view{})),
+               fixpp::log::ArgValue::from_u64(text ? text->size() : 0U));
+}
+}  // namespace
 
 // ── 093-inbound-frame-dispositions — a frame over L (FR-013; data-model E-12) ──
 // One FIXPP_SLOG record carrying the failure kind and L, through the logger open()
@@ -2088,6 +2141,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::open() noexcept {
             std::make_shared<const fixpp::dict::table_view>(cfg_.dictionary->as_table_view());
     }
 
+    // 108 (B65, fixpp#745) FR-020, data-model E-11: a null effective clock → clock_not_set, as
+    // Engine::start() refuses a null EngineConfig::clock. Behind the table above, so that a session
+    // refused here has the table a later refusal leaves (a frame still reaches it: fixpp#762).
+    if (!cfg_.clock_override && !engine_.clock) {
+        co_return std::unexpected(error::clock_not_set);
+    }
+
     // RC#1 (gate-b/r1): default-constructed security_profile sentinel →
     // invalid_session_config (slot 53 / N-P2-3 / [const §XII.5] / FR-018).
     // The minimal-stub pattern (D-15 / D-21 amended) ships SecurityProfile
@@ -2303,9 +2363,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::open() noexcept {
 
     // (2) effective_clock = SessionConfig::clock_override ?:
     // EngineConfig::clock, resolved ONCE here, bound to session lifetime
-    // (FR-005 / I-03). The clock_not_set engine-level gate (FR-006) is
-    // validate_engine_config() at Engine::open — independent of per-session
-    // overrides; Session::open only resolves.
+    // (FR-005 / I-03). Not null: refused above (fixpp#745). The engine-level
+    // clock_not_set gate (FR-006) is validate_engine_config() at
+    // Engine::start(), independent of per-session overrides.
     effective_clock_ = cfg_.clock_override ? cfg_.clock_override : engine_.clock;
 
     // 093 (data-model E-12): the logger, resolved once here; may be null.
@@ -2847,7 +2907,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
                 effective_clock_->now(), cfg_.sending_time_precision, std::span<char>{rj_buf});
             std::string_view const rj_st52 =
                 rj_st ? std::string_view{rj_st->data(), rj_st->size()} : std::string_view{};
-            (void)co_await inbound_reject_best_effort_leaf_(true, owed.ref, "5", rj_st52);
+            (void)co_await inbound_reject_best_effort_leaf_(true, owed.ref, "5", owed.reason,
+                                                            rj_st52);
         }
     }
 
@@ -2918,7 +2979,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     // (saturating), and the condition is tested before the first post, so a close() with
     // nothing outstanding makes no pass. It needs no waker, so no exit from the condition can
     // be missed. On expiry it records session_event_close_reset_wait_expired and proceeds.
-    // With no clock there is no wait.
     if (effective_clock_) {
         // Saturates at steady_time_point::max() when not representable.
         auto const bound = detail::deadline_after(effective_clock_->steady_now(),
@@ -2939,7 +2999,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::close(close_mode mode) {
     FIXPP_JOIN_COUNTERS(ending_logout_bound_counter_);
     FIXPP_JOIN_COUNTERS(connection_close_counter_);
     // 104 (contract RR-2 item 4): the close-out. A receipt still `pending` here (the wait
-    // expired, or there was no clock to wait with) never reached its reset point, so it is
+    // expired) never reached its reset point, so it is
     // not reset under reset_on_logout (RR-1). It is set to `reached`, so that the arm, when it
     // resumes, runs no unit and issues no further store call (RR-2 item 5).
     if (logout_seen_ == receipt_marker::pending) {
@@ -3162,8 +3222,8 @@ struct SendingTimeStamp {
 // from the original message". FR-010's "the store is the authority" governs where
 // 122 comes from, not 52. Copying the stored 52 made every replay older than the
 // peer's MaxLatency fail its latency check (QuickFIX-J CheckLatency=Y/120 s, and
-// fixpp's own inbound guard). An empty `resend_sending_time` (clock-less Session)
-// keeps the stored 52, so this never emits an empty 52=.
+// fixpp's own inbound guard). An empty `resend_sending_time` (no clock, as
+// after a refused open(): fixpp#745, #762) keeps the stored 52, so this never emits an empty 52=.
 // fixpp#424 — a stored frame with no 52: emit 52 = the new stamp and 122 = that
 // same value (StandardHeader: "If data is not available set to same value as
 // SendingTime"), never an empty 122=. An EMPTY stored 52 is not available either:
@@ -3432,23 +3492,144 @@ std::span<std::byte> Session::inbound_reply_slot_hold::take() noexcept {
     return std::span<std::byte>{s_->inbound_reply_slot_};
 }
 
+namespace {
+
+// 101-inbound-reject-fidelity (research D3, FR-003): Text(58) of a validation-gate Reject, a
+// function of its SessionRejectReason(373): QuickFIX C++'s SessionRejectReason_*_TEXT literal
+// (src/C++/Values.h at the commit the spec cites), empty for any other reason. 108 (contract
+// C-1.2): the list is every reason QuickFIX C++'s Session::generateReject(const Message&, int, int)
+// gives a literal, so the shaped Text below FIX.4.2 is C++'s; re-derive it from that function's
+// switch. Values.h's texts for reasons the switch does not name stay out (C++ writes no Text for
+// them).
+[[nodiscard]] std::string_view session_reject_reason_text(int reason) noexcept {
+    switch (reason) {
+        case 0:
+            return "Invalid tag number";
+        case 1:
+            return "Required tag missing";
+        case 2:
+            return "Tag not defined for this message type";
+        case 4:
+            return "Tag specified without a value";
+        case 5:
+            return "Value is incorrect (out of range) for this tag";
+        case 6:
+            return "Incorrect data format for value";
+        case 9:
+            return "CompID problem";
+        case 10:
+            return "SendingTime accuracy problem";
+        case 11:
+            return "Invalid MsgType";
+        case 13:
+            return "Tag appears more than once";
+        case 14:
+            return "Tag specified out of required order";
+        case 16:
+            return "Incorrect NumInGroup count for repeating group";
+        default:
+            return {};
+    }
+}
+
+// Appends `s` to `buf` at `n`, cut at the buffer's end.
+void append_cut(std::span<char> buf, std::size_t& n, std::string_view s) noexcept {
+    std::size_t const k = std::min(s.size(), buf.size() - n);
+    std::copy_n(s.begin(), k, buf.data() + n);
+    n += k;
+}
+
+using shaped_reject_text_buffer = std::array<char, 128>;
+
+// 108 research D1 (data-model E-2, contract C-1.1 and C-1.2): which of 371, 372, 373 and 58 a
+// session Reject carries, judged against `table` (Session::reject_judging_table_). A null table,
+// or one that does not define MsgType 3, keeps the caller's fields. A composed Text lives in
+// `text_buf`, the caller's, cut at its end; nothing is allocated.
+[[nodiscard]] detail::shaped_reject_fields shape_session_reject(
+    fixpp::dict::table_view const* table, int ref_tag_id, std::string_view ref_msg_type, int reason,
+    std::string_view text, shaped_reject_text_buffer& text_buf) noexcept {
+    detail::shaped_reject_fields f{.ref_tag_id = ref_tag_id,
+                                   .ref_msg_type = ref_msg_type,
+                                   .with_reason = true,
+                                   .reason = reason,
+                                   .text = text};
+    if (table == nullptr) {
+        return f;
+    }
+    fixpp::dict::valid_tag_set_view const declared = table->valid_tags_for("3");
+    if (!declared.found()) {
+        return f;
+    }
+    bool const tag_declared = declared.contains(371);
+    if (!tag_declared) {
+        f.ref_tag_id = 0;
+    }
+    if (!declared.contains(372)) {
+        f.ref_msg_type = {};
+    }
+    // The reason as the encoder renders it (a negative one as 0).
+    std::array<char, 12> rbuf{};
+    auto const rendered =
+        std::to_chars(rbuf.data(), rbuf.data() + rbuf.size(), reason < 0 ? 0 : reason);
+    f.with_reason =
+        declared.contains(373) &&
+        table->enum_valid(
+            373, std::as_bytes(
+                     std::span{rbuf.data(), static_cast<std::size_t>(rendered.ptr - rbuf.data())}));
+    // C-1.2: a Text of the step's own only where a field the site gave is dropped.
+    if (tag_declared && f.with_reason) {
+        return f;
+    }
+    std::string_view base = !text.empty() ? text : session_reject_reason_text(reason);
+    if (base.empty() && reason == 99) {
+        base = "Other";
+    }
+    if (!tag_declared && ref_tag_id > 0 && !base.empty()) {
+        // "<text> (<tag>)", as QuickFIX C++'s populateRejectReason writes it below FIX.4.2.
+        std::size_t n = 0;
+        std::array<char, 12> tbuf{};
+        auto const tag = std::to_chars(tbuf.data(), tbuf.data() + tbuf.size(), ref_tag_id);
+        append_cut(text_buf, n, base);
+        append_cut(text_buf, n, " (");
+        append_cut(text_buf, n,
+                   std::string_view{tbuf.data(), static_cast<std::size_t>(tag.ptr - tbuf.data())});
+        append_cut(text_buf, n, ")");
+        base = std::string_view{text_buf.data(), n};
+    }
+    f.text = base;
+    return f;
+}
+
+}  // namespace
+
+fixpp::core::expected_t<std::span<std::byte>> Session::encode_session_reject_(
+    std::span<std::byte> out, seqnum_t seq, seqnum_t ref_seq, int ref_tag_id,
+    std::string_view ref_msg_type, int reason, std::string_view sending_time,
+    std::string_view text) const noexcept {
+    shaped_reject_text_buffer text_buf{};
+    return detail::build_shaped_reject(out, seq, cfg_.sender_comp_id, cfg_.target_comp_id, ref_seq,
+                                       shape_session_reject(reject_judging_table_(), ref_tag_id,
+                                                            ref_msg_type, reason, text, text_buf),
+                                       cfg_.begin_string, sending_time);
+}
+
 fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_reject_(
     std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
     int ref_tag_id, std::string_view ref_msg_type, int reason, std::string_view sending_time,
     std::string_view text) noexcept {
-    auto const build = [&](std::span<std::byte> out, std::string_view rmt) {
-        return fixpp::session::build_reject_with_text(
-            out, seq, cfg_.sender_comp_id, cfg_.target_comp_id, ref_seq, ref_tag_id, rmt, reason,
-            cfg_.begin_string, sending_time, text);
+    // 372 is optional in a Reject: above the ceiling it is sent without it; Text(58) stays.
+    std::string_view written_msg_type = ref_msg_type;
+    auto const build = [&](std::span<std::byte> out) {
+        return encode_session_reject_(out, seq, ref_seq, ref_tag_id, written_msg_type, reason,
+                                      sending_time, text);
     };
-    auto r = build_in_site_then_slot(
-        site, hold, [&](std::span<std::byte> out) { return build(out, ref_msg_type); });
+    auto r = build_in_site_then_slot(site, hold, build);
     if (r || r.error() != fixpp::core::error::wire_field_value_truncated) {
         return r;
     }
     if (!ref_msg_type.empty()) {
-        // 372 is optional in a Reject: above the ceiling it is sent without it; Text(58) stays.
-        r = build(hold.take(), std::string_view{});
+        written_msg_type = {};
+        r = build(hold.take());
     }
     // A Reject still over the ceiling, an empty MsgType's among them, is not sent: the record.
     if (!r && r.error() == fixpp::core::error::wire_field_value_truncated) {
@@ -3459,12 +3640,13 @@ fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_reject_(
 
 fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_business_reject_(
     std::span<std::byte> site, inbound_reply_slot_hold& hold, seqnum_t seq, seqnum_t ref_seq,
-    std::string_view ref_msg_type, std::string_view sending_time) noexcept {
+    std::string_view ref_msg_type, int business_reject_reason,
+    std::string_view sending_time) noexcept {
     auto const build = [&](std::span<std::byte> out) {
         return fixpp::session::build_business_message_reject(
             out, seq, cfg_.sender_comp_id, cfg_.target_comp_id, ref_seq,
-            ref_msg_type,  // RefMsgType(372)
-            0,             // BusinessRejectReason(380) = Other
+            ref_msg_type,            // RefMsgType(372)
+            business_reject_reason,  // BusinessRejectReason(380): the caller's (108 D10)
             cfg_.begin_string, sending_time);
     };
     // 372 is required in a BusinessMessageReject: there is no step without it.
@@ -3515,6 +3697,21 @@ static_assert(kTooLowPhrase1.size() + kTooLowPhrase2.size() +
     return static_cast<std::size_t>(out - buf.data());
 }
 
+// 108 (B106) D12 (contract C-7.1 to C-7.3; fixpp#734): the SessionStatus(1409) of a Logout whose
+// Text(58) is `text`; 0 omits the field. A too-low Logout is defined by its Text, the one
+// write_too_low_text builds, so the value follows that text to each Logout write it reaches; a
+// Logout with another Text has none. The condition: kTooLowPhrase1 is written by that builder alone
+// (re-derive: `git grep -n 'kTooLowPhrase1\|MsgSeqNum too low' -- src`), and quickstart C-6's
+// census of the text's writes finds each of them calling this.
+[[nodiscard]] std::uint8_t too_low_session_status(SessionConfig const& cfg,
+                                                  std::string_view text) noexcept {
+    constexpr std::uint8_t kReceivedMsgSeqNumTooLow = 9;
+    return cfg.session_status_on_too_low_logout && cfg.begin_string == "FIXT.1.1" &&
+                   text.starts_with(kTooLowPhrase1)
+               ? kReceivedMsgSeqNumTooLow
+               : std::uint8_t{0};
+}
+
 }  // namespace
 
 // 070-fix44-closeout S-029 — a Logon arm's refusal with a Logout, first written for a 464
@@ -3528,8 +3725,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::refuse_logon_with_logout
     std::string_view reason_text, fsm_state arm, bool arms_wait) noexcept {
     std::array<std::byte, 256> lo_buf{};
     const seqnum_t lo_seq = seqnum_mgr_.peek_outbound();
-    // gate-b/r2 FQ-5: guard the clock deref — a clock-less direct-Session posture
-    // refusal must not null-deref; mirrors the guarded ternary at ~L3034.
+    // The clock deref is guarded: after a refused open() there is no clock (fixpp#745, #762).
     const auto st = effective_clock_
                         ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                         : SendingTimeStamp{};
@@ -3543,7 +3739,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::refuse_logon_with_logout
             ending_entry::refused;
     auto lo_result = fixpp::session::build_logout(
         std::span<std::byte>{lo_buf.data(), lo_buf.size()}, lo_seq, cfg_.sender_comp_id,
-        cfg_.target_comp_id, reason_text, cfg_.begin_string, st.value);
+        cfg_.target_comp_id, reason_text, cfg_.begin_string, st.value,
+        too_low_session_status(cfg_, reason_text));
     bool transmitted = false;
     if (lo_result && !write_refused) {
         ending_write_unwind_guard const leave_guard{.s = this};
@@ -3584,67 +3781,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::refuse_too_low_logon_(
     co_return co_await refuse_logon_with_logout_(text, arm);
 }
 
-// ── emit_session_reject_ ─────────────────────────────────────────────────────
-//
-// Builds and emits a session Reject(35=3, RefTagID=0, reason=3) for an inbound
-// message that was rejected by a fromAdmin() veto (not-threw path),
-// OR for an inbound app-typed message when no Application is registered (unknown
-// MsgType in Active → reason=3 per [FIX-SL §4.5.4]).
-//
-// Error handling: Disconnected-on-failure for both assign_outbound and
-// store_then_emit. Callers that require "best-effort" emit (e.g. the Logout and
-// SequenceReset paths where the session disconnects or acts regardless) keep the
-// inline form — only the two sites with identical Disconnected-on-fail handling
-// are extracted here.
-//
-// Returns expected_t<void>{} on success, or when the Reject is not sent because it exceeds the
-// outbound ceiling even without 372 (101-inbound-reject-fidelity D7's outbound-ceiling ending; a
-// Reject that overflows only this site's buffer is rebuilt in the inbound reply slot and sent).
-// Returns unexpected(error) on assign_outbound / store_then_emit failure, after
-// recording Disconnected. Caller should propagate with co_return std::unexpected(…).
-// [019-app-callbacks T011/T016; FR-005; D4; INV-4]
-asio::awaitable<fixpp::core::expected_t<void>> Session::emit_session_reject_(
-    seqnum_t ref_seq, std::string_view ref_msg_type) noexcept {
-    std::array<std::byte, kInboundReplySiteBytes> rj_buf{};
-    inbound_reply_slot_hold hold{*this};
-    const auto rj_st52 = effective_clock_
-                             ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
-                             : SendingTimeStamp{};
-    const seqnum_t rj_seq = seqnum_mgr_.peek_outbound();
-    auto rj_r = build_inbound_reject_(rj_buf, hold, rj_seq, ref_seq,
-                                      0,                // RefTagID: n/a for MsgType/veto rejection
-                                      ref_msg_type, 3,  // SessionRejectReason = 3
-                                      rj_st52.value, std::string_view{});
-    if (rj_r) {
-        auto assign_r = co_await seqnum_mgr_.assign_outbound();
-        if (!assign_r) {
-            record_disconnected_unless_already_();
-            co_return std::unexpected(assign_r.error());
-        }
-        // 036 T015: ARM-1 — toAdmin observation before transmit (FR-001/FR-002).
-        // Throw arm: Disconnected + app_callback_threw (FR-003).
-        // Success path: no Disconnected recorded here (caller decides FSM state).
-        if (!fire_to_admin_(*rj_r)) {
-            record_state_transition_(fsm_state::Disconnected);
-            co_return std::unexpected(fixpp::core::error::app_callback_threw);
-        }
-        auto emit_r = co_await store_then_emit(rj_seq, *rj_r);
-        if (!emit_r) {
-            // 106 D11: a cut write or another ending's close returns here (FR-017).
-            record_disconnected_unless_already_();
-            co_return std::unexpected(emit_r.error());
-        }
-    }
-    co_return fixpp::core::expected_t<void>{};
-}
-
 // ── emit_session_reject_ (with reason + ref_tag_id) ──────────────────────────
-//
-// 041-validation-gate-wiring T010 — overload that threads the mapped
-// SessionRejectReason (373) and an optional offending RefTagID (371) through
-// to the Reject builder. 092-garbled-frame-reject (research R-5): it builds via
-// build_reject_with_text and carries `text` as Text(58); an empty text (the
-// default) omits 58, byte-identical to build_reject.
 //
 // validate() returns a wire_* error slot; the caller maps it via
 // wire_error_to_session_reject_reason() (T011) and passes the resulting reason
@@ -3654,7 +3791,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::emit_session_reject_(
 // 0 only when the failure site genuinely has no single offending tag (e.g.
 // Step-0 header-order).
 //
-// Identical Disconnected-on-failure handling to the zero-arg overload.
+// 108 (B65/B106) D3 supersedes 019's reasonless overload (RefTagID 0, reason 3), which is
+// removed: every caller names its 373.
+//
+// Returns expected_t<void>{} on success, or when the Reject is not sent because it exceeds the
+// outbound ceiling even without 372 (101-inbound-reject-fidelity D7's outbound-ceiling ending; a
+// Reject that overflows only this site's buffer is rebuilt in the inbound reply slot and sent).
+// Returns unexpected(error) on assign_outbound / store_then_emit failure, after recording
+// Disconnected. Caller should propagate with co_return std::unexpected(…).
 // [041-validation-gate-wiring T010; data-model E-4; RC-C; FR-004]
 asio::awaitable<fixpp::core::expected_t<void>> Session::emit_session_reject_(
     seqnum_t ref_seq, std::string_view ref_msg_type, int reason, int ref_tag_id,
@@ -3688,37 +3832,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::emit_session_reject_(
 }
 
 namespace {
-
-// 101-inbound-reject-fidelity (research D3, FR-003): Text(58) of a validation-gate Reject, a
-// function of its SessionRejectReason(373): QuickFIX C++'s SessionRejectReason_*_TEXT literal
-// (src/C++/Values.h at the commit the spec cites), empty for any other reason. The list is
-// derived, not kept: re-derive it from the reasons wire_error_to_session_reject_reason returns
-// from a named case, plus those refuse_active_frame_ and validate_inbound_'s 1128 arm set; a
-// reason found there that is missing here, other than the map's fail-closed default, is a defect.
-[[nodiscard]] std::string_view session_reject_reason_text(int reason) noexcept {
-    switch (reason) {
-        case 0:
-            return "Invalid tag number";
-        case 1:
-            return "Required tag missing";
-        case 2:
-            return "Tag not defined for this message type";
-        case 4:
-            return "Tag specified without a value";
-        case 5:
-            return "Value is incorrect (out of range) for this tag";
-        case 6:
-            return "Incorrect data format for value";
-        case 11:
-            return "Invalid MsgType";
-        case 13:
-            return "Tag appears more than once";
-        case 14:
-            return "Tag specified out of required order";
-        default:
-            return {};
-    }
-}
 
 // One parse of an ApplVerID value, for 1128, 1137 and 1130 (data-model E-7, E-10). A profile's
 // default answers only an empty value (resolve_application_version), and this one's is Unknown, so
@@ -3812,7 +3925,9 @@ Session::inbound_route Session::select_route_(std::span<const std::byte> frame,
 // SYNCHRONOUS — no co_await anywhere. All arenas are stack-local.
 // PRECONDITIONS (callers guard):
 //   • cfg_.validate_inbound_messages && session_route_.validator must hold
-//   • hdr.msg_type != "3" && hdr.msg_type != "5" (FR-004 no-reject-loop)
+//   • hdr.msg_type != "5" (the Logout's exemption). 108 (B65) FR-009 supersedes 041 FR-004 /
+//     I-5's 35=3 exemption at the Active arm; the establishment arms still skip 35=3 before
+//     calling
 //   • no callback of this session is on the stack: this is a parse site over the
 //     session's parse buffer, and on a build with assertions it asserts that before
 //     it builds the resource (fixpp#564, `.specify/563-564-callback-send.md` §2.2)
@@ -4216,16 +4331,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_reject_leaf_(
     co_return fixpp::core::expected_t<void>{};
 }
 
-// Reject(35=3, RefTagID omitted, SessionRejectReason=3) answering a fromAdmin reject.
+// Reject(35=3, RefTagID omitted) answering a fromAdmin reject, with the caller's reason (108 D3).
 // Best-effort: a failed assign skips the emit; only a throwing toAdmin returns an error.
 asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_reject_best_effort_leaf_(
-    bool tic, seqnum_t ref_seq, std::string_view ref_msg_type,
+    bool tic, seqnum_t ref_seq, std::string_view ref_msg_type, int reason,
     std::string_view sending_time) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     const seqnum_t rj_seq = seqnum_mgr_.peek_outbound();
     std::array<std::byte, kInboundReplySiteBytes> rj_buf{};
     inbound_reply_slot_hold hold{*this};
-    auto rj_r = build_inbound_reject_(rj_buf, hold, rj_seq, ref_seq, 0, ref_msg_type, 3,
+    auto rj_r = build_inbound_reject_(rj_buf, hold, rj_seq, ref_seq, 0, ref_msg_type, reason,
                                       sending_time, std::string_view{});
     if (rj_r) {
         auto assign_r = co_await seqnum_mgr_.assign_outbound();
@@ -4294,7 +4409,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_logout_leaf_(
     const seqnum_t lo_seq = seqnum_mgr_.peek_outbound();
     auto lo_result = fixpp::session::build_logout(
         std::span<std::byte>{lo_buf.data(), lo_buf.size()}, lo_seq, cfg_.sender_comp_id,
-        cfg_.target_comp_id, text, cfg_.begin_string, sending_time);
+        cfg_.target_comp_id, text, cfg_.begin_string, sending_time,
+        too_low_session_status(cfg_, text));
     bool transmitted = false;
     if (lo_result) {
         // 019 T014: toAdmin before transmitting Logout. [FR-008/010]
@@ -4459,14 +4575,14 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_heartbeat_reply_
 // a veto suppresses the emit and returns success, a throwing toApp closes the session
 // terminally and returns the error.
 asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_business_reject_leaf_(
-    bool tic, seqnum_t ref_seq, std::string_view ref_msg_type,
+    bool tic, seqnum_t ref_seq, std::string_view ref_msg_type, int business_reject_reason,
     std::string_view sending_time) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     const seqnum_t bmr_seq = seqnum_mgr_.peek_outbound();
     std::array<std::byte, kInboundReplySiteBytes> bmr_buf{};
     inbound_reply_slot_hold hold{*this};
-    auto bmr_r =
-        build_inbound_business_reject_(bmr_buf, hold, bmr_seq, ref_seq, ref_msg_type, sending_time);
+    auto bmr_r = build_inbound_business_reject_(bmr_buf, hold, bmr_seq, ref_seq, ref_msg_type,
+                                                business_reject_reason, sending_time);
     if (bmr_r) {
         // 036 C2: route 35=j through toApp before assign_outbound.
         // toApp fires BEFORE seqnum assignment so a veto consumes
@@ -4596,7 +4712,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::inbound_acceptor_reply_l
 //
 // Guard precedence per data-model.md matrix preamble (T056 adds steps 1/3/5):
 //   (1) parse/type recognised → else session Reject; for a well-formed frame the
-//       no-loop-guard exempts Reject(35=3) and Logout(35=5) from triggering a Reject.
+//       no-loop-guard exempts Logout(35=5) from triggering a Reject, and Reject(35=3) in
+//       the establishment arms (108 (B65) FR-009 supersedes that exemption in the Active
+//       arm, where a Reject is validated and SendingTime-checked).
 //       A faulty frame never reaches step (1): the check above disposes of it under
 //       092 contract C-2 whatever its MsgType, so a faulty Reject or Logout can be
 //       Rejected.
@@ -4637,6 +4755,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_frame(
     return on_inbound_active_(frame);
 }
 
+bool Session::comp_ids_match_(fixpp::session::detail::FrameHeader const& hdr) const noexcept {
+    return !cfg_.check_comp_id ||
+           (hdr.sender_comp_id == cfg_.target_comp_id && hdr.target_comp_id == cfg_.sender_comp_id);
+}
+
 // The arm for a state other than LogonReceived/Active. A non-coroutine: called from the
 // Active arm after its state read, so it adds no frame of its own.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_cold_(
@@ -4660,8 +4783,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_cold_(
                 auto const hdr = scan_frame_header(frame, session_hooks(inbound_tv_));
                 if (hdr.fault == fixpp::wire::field_fault::none && hdr.msg_type_is_third &&
                     hdr.msg_type == "5" && hdr.begin_string == cfg_.begin_string &&
-                    (!cfg_.check_comp_id || (hdr.sender_comp_id == cfg_.target_comp_id &&
-                                             hdr.target_comp_id == cfg_.sender_comp_id))) {
+                    comp_ids_match_(hdr)) {
                     // The wake only cancels the bound's timer, so the owe after it is
                     // recorded before the bound runs.
                     resolve_ending_wait_();
@@ -4751,6 +4873,29 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_not_connected
                 if (held_reject_refused_(frame, hdr, v.reject.ref_tag_id)) {
                     record_state_transition_(fsm_state::Disconnected);
                     co_return fixpp::core::expected_t<void>{};
+                }
+                // 108 (B65) D14 (fixpp#727): the Reject is numbered from the store's next outbound
+                // number, which is read alone: NextNumIn and hydrated_ stay as they are, so a Logon
+                // after a Reject that stays in the arm decides for itself whether to take the
+                // store's NextNumIn (029 C2.4), as it does below. The read runs at every such
+                // Reject, with no test of hydrated_ or refresh_on_logon: while hydrated_ is written
+                // by ensure_hydrated_ alone, whose success in this arm leads out of NotConnected,
+                // neither could skip it here; re-derive with D14's recipe.
+                if (store_is_persistent_) {
+                    auto const out_r = co_await store_->next_seqnum(direction_t::outbound, false);
+                    if (!out_r) {
+                        // As ensure_hydrated_ ends a failed read (029 C2.3; 093 OD-26).
+                        disconnect_unless_superseded_(fsm_state::NotConnected);
+                        co_return std::unexpected(out_r.error());
+                    }
+                    if (auto const set_r = co_await seqnum_mgr_.set_next_outbound(*out_r); !set_r) {
+                        disconnect_unless_superseded_(fsm_state::NotConnected);
+                        co_return std::unexpected(set_r.error());
+                    }
+                    // fixpp#518: a close() may have run while the read or the lock yielded.
+                    if (logon_arm_superseded_(fsm_state::NotConnected)) {
+                        co_return fixpp::core::expected_t<void>{};
+                    }
                 }
                 auto rj = co_await emit_session_reject_(parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
                                                         v.reject.reason, v.reject.ref_tag_id,
@@ -4913,8 +5058,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_not_connected
         // INV-4; contracts/acceptor-logon-sendingtime.md C-1]
         // [[feedback_admin_emit_bypasses_fire_to_admin]]: fire_to_admin_ before emit.
         // [[feedback_fixed_buffer_build_failure_silent_success]]: ≥512B buffer;
-        // fail-closed. Guard is skipped when effective_clock_ is null (analogous to Q3
-        // established-session SendingTime MaxLatency guard, T055/T056).
+        // fail-closed. The null test is for a frame after a refused open() (fixpp#745, #762).
         if (effective_clock_) {
             // Determine if SendingTime is valid: present AND parseable AND in-range.
             bool sending_time_ok = false;
@@ -5354,12 +5498,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             }
             co_return r;
         }
-        // T056 (US5) guard-precedence ordering:
-        // (1) parse/type recognised → else session Reject (no-loop-guard)
-        // (2) CompID/BeginString gate
-        // (3) SendingTime MaxLatency (Q3)
-        // (4) seqnum class
-        // (5) message-type-for-state
+        // T056 (US5) guard-precedence ordering. 108 (B106, #738) D7 supersedes it; data-model E-1
+        // is the one statement of the order: BeginString, the validate gate or the empty value,
+        // SendingTime MaxLatency (Q3), the CompID check, then the seqnum class and the message
+        // type for the state.
 
         // 099-fixt-appl-version-validation (data-model E-7, research R-7): the frame's route,
         // selected past the state test above, in this frame, which outlives every sub-arm it
@@ -5389,30 +5531,54 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // gate and every early return below. It supersedes the Active-only writer
             // that sat at the end of this arm. A refresh in LogonReceived is harmless: the
             // liveness loop runs only in Active, and both roles seed the value on
-            // entering it. The null check matches open()'s seed: a session may run
-            // without a clock.
+            // entering it. The null check is for a frame after a refused open()
+            // (fixpp#745, #762).
             if (effective_clock_) {
                 last_inbound_steady_ = effective_clock_->steady_now();
             }
 
+            // 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end"; contract
+            // C-4.3): while the identity Logout's wait is armed, the peer's Logout ends it,
+            // whatever its MsgSeqNum, ahead of every check below: its identity decides whether it
+            // is processed. The flag is read only with the wait armed after Active (a later write
+            // resets it).
+            if (ending_wait_.phase == ending_wait_state::phase_t::armed && ending_wait_.identity &&
+                ending_wait_.from_active() && hdr.msg_type == "5") {
+                slow.k = inbound_slow_t::kind::identity_wait_end;
+                break;
+            }
+
+            // 108 (B106, #738) D7 supersedes T056's guard-precedence ordering (data-model E-1 step
+            // 4): BeginString(8) is checked first, ahead of the validate gate and the empty value,
+            // as QuickFIX C++'s Session::verify does. In Active a mismatch goes to the identity
+            // sub-arm (FR-010); in LogonReceived it keeps the silent ending (contract C-4.4).
+            if (hdr.begin_string != cfg_.begin_string) {
+                if (fsm_state_ == fsm_state::Active) {
+                    slow.k = inbound_slow_t::kind::identity_refused;
+                    slow.identity = identity_refusal::begin_string;
+                    break;
+                }
+                end_session_silently_();
+                co_return fixpp::core::expected_t<void>{};
+            }
+
             // ── 041-validation-gate-wiring T014: dictionary-driven validate gate ─
-            // Runs after scan_frame_header (hdr.msg_type available for the 35=3, 35=5 exemption)
+            // Runs after scan_frame_header (hdr.msg_type available for the 35=5 exemption)
             // and BEFORE check_inbound. Erratum fixpp#423: an in-sequence rejected message
             // consumes its MsgSeqNum; 041 C-3's "seqnum NOT advanced" holds only out of
             // sequence. #423's row 4 ("garbled (unparseable) → no Reject, no advance") is
             // superseded by 092 contract C-2 (fixpp#507; research R-13; the owner
             // ruling of 2026-09-27 revising row 4). claim-ok: the date names the ruling
             // A frame the scan cannot read never reaches this gate.
-            // No-reject-loop: 35=3 and 35=5 exempt (FR-004), for a well-formed frame
-            // only; a faulty Reject or Logout is Rejected under C-2. [041 T014; E-4]
+            // 108 (B65) FR-009 supersedes 041 FR-004 / I-5: 35=5 only. A well-formed Logout is
+            // exempt from the validator; a faulty one is Rejected under C-2. [041 T014; E-4]
             // Buffer: the session's parse buffer B(L), as dispatch (093).
             if (cfg_.validate_inbound_messages && session_route_.validator) {
                 // 099 (data-model E-7's A1, A2), widened by 101 D5 to every validating session:
-                // ahead of the exemption of Reject and Logout and of the validator, so a frame with
-                // two MsgTypes is refused whichever its first 35 is.
+                // ahead of the Logout's exemption and of the validator, so a frame with two
+                // MsgTypes is refused whichever its first 35 is.
                 InboundValidation v = refuse_active_frame_(frame, hdr, route);
-                if (v.outcome == validate_outcome::pass && hdr.msg_type != "3" &&
-                    hdr.msg_type != "5") {
+                if (v.outcome == validate_outcome::pass && hdr.msg_type != "5") {
                     v = validate_inbound_(frame, hdr, route);
                 }
                 if (v.outcome != validate_outcome::pass) {
@@ -5420,10 +5586,51 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     slow.v = v;
                     break;
                 }
+            } else if (hdr.first_empty_tag != 0 && hdr.msg_type != "5") {
+                // 108 (B106) FR-004 (data-model E-1 step 5b): a session without a validator answers
+                // the frame's first empty value (scan_frame_header's first_empty_tag) with Reject 4
+                // naming it, through the validate gate's slow path: the resend gap deadline first,
+                // then consume_rejected_seqnum_ (which keeps a SequenceReset's and a Logon's
+                // number), then the Reject. A Logout is exempt, as at the validate gate.
+                slow.k = inbound_slow_t::kind::validate_failed;
+                slow.v = InboundValidation{
+                    .outcome = validate_outcome::reject,
+                    .reject = RejectDecision{.reason = 4, .ref_tag_id = hdr.first_empty_tag}};
+                break;
             }
 
-            // ── Guard (2): CompID/BeginString gate (scenarios 2i/2k) ──────────
-            // BeginString(8) mismatch → always session-fatal → Disconnected.
+            // 108 (B106) FR-026 (data-model E-1 step 5c, E-16; contract C-4.5): a frame without
+            // SenderCompID(49) or TargetCompID(56), on every session, in Active and LogonReceived,
+            // for any MsgType and whatever check_comp_id, draws Reject 1 naming the absent tag (49
+            // first), through the validate gate's slow path as step 5b does. It reads the presence
+            // bits, never the value: a present but empty CompID is answered by 5a, 5b or step 7.
+            if (!hdr.sender_comp_id_present || !hdr.target_comp_id_present) {
+                slow.k = inbound_slow_t::kind::validate_failed;
+                slow.v = InboundValidation{
+                    .outcome = validate_outcome::reject,
+                    .reject = RejectDecision{.reason = 1,
+                                             .ref_tag_id = hdr.sender_comp_id_present ? 56 : 49}};
+                break;
+            }
+
+            // ── Guard (3): SendingTime MaxLatency (Q3, T055/T056) ─────────────
+            // Check |inbound_sending_time − effective_now| ≤ MaxLatency (D-8: 120 s).
+            // 108 (B65) FR-009 supersedes 041 FR-004 / I-5: 35=5 only. A Logout(35=5) is exempt;
+            // a Reject(35=3) is checked as any other MsgType.
+            // Only a well-formed frame reaches this guard; a faulty one was disposed
+            // of above under 092 contract C-2.
+            // Established session: Reject(reason=10, refTag=52) → Logout → Disconnect.
+            // FR-007: missing SendingTime (empty) → Reject-Logout-Disconnect.
+            // FR-008: malformed SendingTime (parse failure) → Reject-Logout-Disconnect.
+            // T016 [US3] RC#5: both empty AND parse-failure fall through to the path.
+            // Note: the Logon-path special case (D-3) is handled in LogonSent below.
+            // 108 FR-020 (fixpp#745): no clock condition here; with no clock the check fails.
+            if (hdr.msg_type != "5" && !inbound_sending_time_ok_(hdr)) {
+                slow.k = inbound_slow_t::kind::sending_time_reject;
+                break;
+            }
+
+            // ── Guard (2): CompID gate (scenario 2k) ──────────────────────────
             // SenderCompID(49)/TargetCompID(56) mismatch → fatal ONLY when
             // cfg_.check_comp_id is true (default); skipped when false
             // (028 T005 / S1, data-model S1, contract C1, FR-003).
@@ -5431,12 +5638,20 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // at NotConnected) is untouched (FR-012 / I-VCT-6).
             // 105 (research D2 item 4): the peer-frame silent endings go through
             // end_session_silently_, absorbed while an ending is in progress (C-2 W-8).
-            if (hdr.begin_string != cfg_.begin_string) {
-                end_session_silently_();
-                co_return fixpp::core::expected_t<void>{};
-            }
-            if (cfg_.check_comp_id && (hdr.sender_comp_id != cfg_.target_comp_id ||
-                                       hdr.target_comp_id != cfg_.sender_comp_id)) {
+            // 108 D7: behind Guard (3), as data-model E-1 orders the two; its BeginString half is
+            // answered at the top of this loop (FR-010).
+            // 108 (B106, #738) FR-011 supersedes 028 S1/C1's silent Disconnected for a wrong CompID
+            // in Active: the identity sub-arm (data-model E-1 step 7, E-6), 49 when both differ.
+            // Step 5c above answers an absent CompID (contract C-4.5), so this judges a present
+            // value only; LogonReceived keeps the silent ending (C-4.4).
+            if (!comp_ids_match_(hdr)) {
+                if (fsm_state_ == fsm_state::Active) {
+                    slow.k = inbound_slow_t::kind::identity_refused;
+                    slow.identity = hdr.sender_comp_id != cfg_.target_comp_id
+                                        ? identity_refusal::sender_comp_id
+                                        : identity_refusal::target_comp_id;
+                    break;
+                }
                 end_session_silently_();
                 co_return fixpp::core::expected_t<void>{};
             }
@@ -5452,23 +5667,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 ending_wait_.from_active()) {
                 slow.k = inbound_slow_t::kind::ending_response;
                 break;
-            }
-
-            // ── Guard (3): SendingTime MaxLatency (Q3, T055/T056) ─────────────
-            // Check |inbound_sending_time − effective_now| ≤ MaxLatency (D-8: 120 s).
-            // No-reject-loop guard: Reject(35=3) and Logout(35=5) are exempt per I-5.
-            // Only a well-formed frame reaches this guard; a faulty one was disposed
-            // of above under 092 contract C-2.
-            // Established session: Reject(reason=10, refTag=52) → Logout → Disconnect.
-            // FR-007: missing SendingTime (empty) → Reject-Logout-Disconnect.
-            // FR-008: malformed SendingTime (parse failure) → Reject-Logout-Disconnect.
-            // T016 [US3] RC#5: both empty AND parse-failure fall through to the path.
-            // Note: the Logon-path special case (D-3) is handled in LogonSent below.
-            if (hdr.msg_type != "3" && hdr.msg_type != "5" && effective_clock_) {
-                if (!inbound_sending_time_ok_(hdr)) {
-                    slow.k = inbound_slow_t::kind::sending_time_reject;
-                    break;
-                }
             }
 
             // ── Inbound SequenceReset(35=4) — Reset mode (GapFillFlag ≠ Y) ───
@@ -5522,10 +5720,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 // (forward gaps still ResendRequest per engine parity — user decision
                 // 2026-06-04) and BEFORE check_inbound. claim-ok: the date names the decision
                 // Erratum fixpp#423: an at-expected rejected dup consumes its MsgSeqNum (Arms
-                // C/D and RC#1 below); 021 FR-004's "MUST NOT advance" holds only for a
-                // too-low one.
-                // data-model.md §1 Stage 1 rows 0–4; contracts/session-possdup.md C1.
-                // Arm E (row 0): 35=4 (SequenceReset) is exempt — guard below.
+                // C/D and stage 1's other refusals below); 021 FR-004's "MUST NOT advance" holds
+                // only for a too-low one. data-model.md §1 Stage 1 rows 0–4;
+                // contracts/session-possdup.md C1. Arm E (row 0): 35=4 (SequenceReset) is exempt —
+                // guard below.
                 if (hdr.poss_dup_flag == "Y" && hdr.msg_type != "4") {
                     {
                         FIXPP_INBOUND_SPLIT_AWAIT(
@@ -5576,13 +5774,37 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 break;
             }
 
-            // I-5: a well-formed inbound Reject(35=3) is logged and accepted; never
-            // re-rejected. A faulty Reject never reaches here: 092 contract C-2
-            // disposes of it above, and can Reject it.
+            // 108 (B65) FR-008 supersedes 005's I-5 here ("logged and accepted; never
+            // re-rejected", no fromAdmin dispatch): an inbound Reject(35=3) past every check
+            // above (data-model E-1 step 13, E-7) is parsed once on every path. The parse's
+            // callback writes the record (note_inbound_reject), then, in Active with an
+            // Application, returns fromAdmin's answer; a veto or a throw goes to
+            // on_inbound_active_from_admin_failed_ (the veto's Reject: 45 = this frame's 34,
+            // 372=3). A failed parse writes the record with its fields absent and closes the
+            // session only where fromAdmin was owed (spec D-19). A faulty Reject never reaches
+            // here: 092 contract C-2 disposes of it above, and can Reject it.
             if (hdr.msg_type == "3") {  // Reject (35=3)
-                // Active row: session-level log, no Reject-of-a-Reject (I-5).
+                bool const deliver =
+                    fsm_state_ == fsm_state::Active && engine_.application != nullptr;
+                auto cb_r = parse_and_dispatch_(
+                    frame, inbound_parse_buffer, route,
+                    [&](auto& mv, auto& sid) -> fixpp::core::expected_t<void> {
+                        note_inbound_reject(logger_.get(), get_trace_context(), &mv);
+                        if (!deliver) {
+                            return {};
+                        }
+                        return engine_.application->fromAdmin(mv, sid);
+                    });
+                if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+                    note_inbound_reject(logger_.get(), get_trace_context(), nullptr);
+                }
+                if (!cb_r || (deliver && *cb_r == dispatch_outcome::parse_failed)) {
+                    slow.k = inbound_slow_t::kind::from_admin_failed;
+                    slow.cb_r = cb_r;
+                    break;
+                }
                 // 029 T010 — PERSIST: check_inbound advanced next_inbound for the
-                // inbound Reject. No fromAdmin dispatch (I-5). Persist before return.
+                // inbound Reject. Persist before return; a Reject never reaches fromApp.
                 // [029 tasks T010; contracts C3.1; data-model §Persist matrix Reject site]
                 {
                     auto p_r = co_await persist_inbound_advance_();
@@ -5601,8 +5823,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 // that reach this point after FSM + seqnum validation.
                 // Note: Logout(35=5) and SequenceReset(35=4) return early ABOVE
                 // this block; they are NOT dispatched to fromAdmin in this slice
-                // (deferred to US3/US2 wiring). Heartbeat/TestRequest/ResendRequest/
-                // Reject are dispatched here.
+                // (deferred to US3/US2 wiring). Heartbeat/TestRequest/ResendRequest
+                // are dispatched here. 108 (B65) FR-008: a Reject(35=3) returns above,
+                // from its own step, which dispatches it.
                 // [research D3/D4; FR-004; INV-6]
                 if (engine_.application != nullptr && detail::is_admin_msgtype(hdr.msg_type)) {
                     // T019 note: parse_and_dispatch_'s callback_dispatch_scope ends
@@ -5813,9 +6036,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_slow_(
         case kind::resend_request:
             return on_inbound_active_resend_request_(tic, hdr);
         case kind::unsupported:
-            return on_inbound_active_unsupported_(tic, hdr);
+            return on_inbound_active_unsupported_(tic, hdr, route);
         case kind::from_app_failed:
             return on_inbound_active_from_app_failed_(tic, hdr, slow.cb_r);
+        case kind::identity_refused:
+            return on_inbound_active_identity_refused_(tic, hdr, slow.identity);
+        case kind::identity_wait_end:
+            return on_inbound_identity_wait_end_(tic, frame, hdr, route);
         case kind::none:
             break;
     }
@@ -5824,7 +6051,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_slow_(
 }
 
 // The Active arm's SendingTime(52) MaxLatency check (Q3, T055/T056): present AND parseable
-// AND in range. Synchronous.
+// AND in range. Synchronous. 108 (fixpp#745): false with no clock, which a frame on a session whose
+// open() was refused finds (fixpp#762).
 bool Session::inbound_sending_time_ok_(
     fixpp::session::detail::FrameHeader const& hdr) const noexcept {
     // Determine if SendingTime is valid: present AND parseable AND in-range.
@@ -5832,7 +6060,7 @@ bool Session::inbound_sending_time_ok_(
     if (!hdr.sending_time.empty()) {
         auto parse_r = fixpp::core::fix_string_to_utc_time(
             std::span<const char>{hdr.sending_time.data(), hdr.sending_time.size()});
-        if (parse_r) {
+        if (parse_r && effective_clock_) {
             const auto max_lat =
                 cfg_.sending_time_threshold.has_value()
                     ? std::chrono::duration_cast<std::chrono::seconds>(*cfg_.sending_time_threshold)
@@ -5967,9 +6195,16 @@ Session::test_req_id_class Session::classify_test_req_id_(
 // behind a FIXPP_INBOUND_SPLIT_AWAIT boundary; `hdr` and `frame` view the arm's storage.
 
 // validate_inbound_ did not pass: a late parse failure, or a Reject.
+// 108 (B65) FR-025 (data-model E-15; contract C-3.7; spec D-15): the refusal of steps 5a (row 3's
+// refuse_active_frame_ among them), 5b and 5c writes no Reject once fixpp's own Logout is on the
+// wire or about to be. Its other effects stand, unlike the identity arm's absorb: the resend gap
+// deadline's ending, then the frame's number consumed.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_validate_failed_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, InboundValidation v) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // FR-025's entry read. Holding here it withholds the Reject whatever the read below finds: the
+    // Logout on the wire at the frame's arrival may have ended the session by then.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     // 092 contract C-6: a late parse failure closes the session; the
     // number is not consumed.
     if (v.outcome == validate_outcome::parse_failed) {
@@ -5991,6 +6226,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
         if (auto c = co_await consume_rejected_seqnum_(rej_seq, rej_type); !c) {
             co_return c;
         }
+        // FR-025's read after the consume's persist, this arm's own suspension, and the last
+        // statement before the Reject leaf's call; with it, whether the session has recorded
+        // Disconnected (a terminal close() begun during the persist, or any ending).
+        if (own_logout_at_entry || writes_withheld_()) {
+            co_return fixpp::core::expected_t<void>{};
+        }
         co_return co_await emit_session_reject_(rej_seq, rej_type, v.reject.reason,
                                                 v.reject.ref_tag_id,
                                                 session_reject_reason_text(v.reject.reason));
@@ -5999,17 +6240,31 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
 }
 
 // The SendingTime(52) guard fired: Reject(reason=10, refTag=52) → Logout → Disconnect.
+// 108 (B65) FR-025 and spec D-23 (data-model E-15; contract C-3.7): once fixpp's own Logout is on
+// the wire or about to be, or the session has recorded Disconnected, the frame's number is
+// consumed, and neither its Reject nor its ending follows. D-23 supersedes the ending made here
+// during close()'s phase 1, where send_ending_logout_ (which tests ending_in_progress_()) recorded
+// Disconnected at the frame.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sending_time_reject_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // Q3 established-session path: Reject(reason=10, refTag=52) → Logout →
     // Disconnect. fixpp#423: an in-sequence message still consumes its
     // MsgSeqNum, so a reconnect does not ask for it again.
+    // FR-025's entry read, kept as on_inbound_active_validate_failed_ keeps it.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     const seqnum_t ref_seq = parse_seqnum(hdr.msg_seq_num);
     if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
         co_return c;
     }
-    const auto st52 = stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);
+    // 108 (fixpp#745): with no clock, as after a refused open() (fixpp#762), the stamp is empty.
+    const auto st52 = effective_clock_
+                          ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                          : SendingTimeStamp{};
+    // The read after the consume's persist, and the last statement before the Reject leaf's call.
+    if (own_logout_at_entry || writes_withheld_()) {
+        co_return fixpp::core::expected_t<void>{};
+    }
     // Step 1: emit Reject(35=3, RefTagID=52, reason=10).
     {
         FIXPP_INBOUND_SPLIT_AWAIT(
@@ -6022,6 +6277,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sendin
         if (!r) {
             co_return r;
         }
+    }
+    // The read after the Reject's write, this site's second suspension: the ending of a Logout
+    // begun during it governs (spec D-23).
+    if (writes_withheld_()) {
+        co_return fixpp::core::expected_t<void>{};
     }
     // Step 2: the Logout, and Step 3 the ending: 105 (research D2 item 1), an R-2 ending
     // through send_ending_logout_, which records Disconnected unless the wait was armed.
@@ -6059,16 +6319,26 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sequen
         if (!cb_r) {
             // fromAdmin reject → emit session Reject(35=3). Not consumed
             // (fixpp#423): consume_rejected_seqnum_ excludes SequenceReset.
-            // Best-effort: proceed even if assign or emit fails
-            // (session still applies the SequenceReset below — co_return ok).
-            const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
-            const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
-                                                                       cfg_.sending_time_precision)
-                                                  : SendingTimeStamp{};
-            {
-                FIXPP_INBOUND_SPLIT_AWAIT(
-                    r, tic,
-                    inbound_reject_best_effort_leaf_(tic, rj_ref, hdr.msg_type, rj_st52.value));
+            // Best-effort: proceed even if assign or emit fails. 108 (B65/B106) FR-015 supersedes
+            // 019's "the session still applies the SequenceReset": the arm returns after the
+            // Reject and the deadline below, so the reset is not applied; the Reject carries the
+            // veto's mapped reason (108 D2).
+            // 108 FR-025 (data-model E-15; contract C-3.7): no Reject once fixpp's own Logout is on
+            // the wire or about to be; the deadline still runs. One read is both the entry's and
+            // the leaf's: nothing yields the strand from the frame's entry in Active to the
+            // Reject's number, so disconnected_recorded_() is not read. A suspension added before
+            // the leaf's call brings that read back.
+            if (!own_logout_on_the_wire_()) {
+                const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
+                const int rj_reason =
+                    fixpp::wire::wire_error_to_session_reject_reason(cb_r.error());
+                const auto rj_st52 =
+                    effective_clock_
+                        ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                        : SendingTimeStamp{};
+                FIXPP_INBOUND_SPLIT_AWAIT(r, tic,
+                                          inbound_reject_best_effort_leaf_(
+                                              tic, rj_ref, hdr.msg_type, rj_reason, rj_st52.value));
                 if (!r) {
                     co_return r;
                 }
@@ -6136,7 +6406,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_hi
             co_return ans;
         }
     }
-    // 103 (research D4.2; FR-010, fixpp#577): a too-high Logout. With T = 0 or no clock it is
+    // 103 (research D4.2; FR-010, fixpp#577): a too-high Logout. With T = 0 it is
     // acknowledged at once, with no ResendRequest; otherwise the mark is set before fixpp's own
     // ResendRequest below.
     if (hdr.msg_type == "5") {
@@ -6228,7 +6498,8 @@ Session::on_inbound_active_too_high_logout_(bool tic, std::span<const std::byte>
                 co_return std::unexpected(cb_r.error());
             }
             if (!cb_r) {
-                peer_logout_.vetoed = true;
+                peer_logout_.veto = static_cast<std::uint8_t>(
+                    fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
             }
         }
         // The join counter is incremented before the spawn (liveness_counter_'s FQ-C), by
@@ -6256,10 +6527,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     assert((route == nullptr) == (hdr == nullptr));
     // 107 (B126, fixpp#719), ruling R9 (I-3; claim-ok: a ruling id; data-model E-10): the bound
     // (no frame, the mark acking) reads the mark's veto here, before its first suspension.
-    bool const bound_vetoed = route == nullptr &&
-                              peer_logout_.phase == peer_logout_mark::phase_t::acking &&
-                              peer_logout_.vetoed;
-    seqnum_t const mark_seq = peer_logout_.seq;
+    // 108 D4: set, the Reject's reason; the mark's veto here, or this frame's below.
+    std::optional<std::uint8_t> reject;
+    if (route == nullptr && peer_logout_.phase == peer_logout_mark::phase_t::acking) {
+        reject = peer_logout_.veto;
+    }
+    seqnum_t reject_ref = peer_logout_.seq;
     // 107 (B126, fixpp#719), ruling R8 (claim-ok: a ruling id; data-model E-11): read before the
     // leaf, as on_inbound_active_logout_ reads it.
     bool const own_logout = own_logout_on_the_wire_();
@@ -6279,8 +6552,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     // Reject (RefSeqNum(45) = the frame's MsgSeqNum) after the reply, none while fixpp's own
     // Logout is on the wire, and suppresses the reset; a throw records Disconnected and
     // returns app_callback_threw with no reset; a late parse failure closes.
-    bool rejected = bound_vetoed;
-    seqnum_t reject_ref = mark_seq;
     if (route != nullptr && engine_.application != nullptr) {
         auto cb_r = parse_and_dispatch_(
             frame, inbound_parse_buffer, *route,
@@ -6294,16 +6565,17 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
             co_return std::unexpected(cb_r.error());
         }
         if (!cb_r) {
-            rejected = true;
             reject_ref = parse_seqnum(hdr->msg_seq_num);
+            reject = static_cast<std::uint8_t>(
+                fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
         }
     }
-    if (rejected && !own_logout) {
+    if (reject && !own_logout) {
         const auto rj_st52 =
             effective_clock_ ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                              : SendingTimeStamp{};
         FIXPP_INBOUND_SPLIT_AWAIT(
-            r, tic, inbound_reject_best_effort_leaf_(tic, reject_ref, "5", rj_st52.value));
+            r, tic, inbound_reject_best_effort_leaf_(tic, reject_ref, "5", *reject, rj_st52.value));
         if (!r) {
             co_return r;
         }
@@ -6315,7 +6587,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::acknowledge_peer_logout_
     // after its reply, its event and its Disconnected. Shared by the immediate acknowledgement
     // (a pump frame, which set the marker `pending`) and the bound (the 103 mark `acking`; the
     // marker `none`). 107: not after a rejection or the mark's veto.
-    if (!rejected && cfg_.reset_on_logout) {
+    if (!reject && cfg_.reset_on_logout) {
         FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     co_return fixpp::core::expected_t<void>{};
@@ -6411,7 +6683,7 @@ asio::awaitable<void> Session::run_peer_logout_bound_body_(std::uint32_t gen) no
         // consumes it; it is actionable at once when that Logout already has its number.
         if (logout_in_flight_) {
             peer_logout_.phase = peer_logout_mark::phase_t::none;
-            record_owed_claim_(mark_claim{.moved = true, .vetoed = peer_logout_.vetoed});
+            record_owed_claim_(moved_mark_claim_());
             co_return;
         }
         peer_logout_.phase = peer_logout_mark::phase_t::acking;
@@ -6440,7 +6712,7 @@ asio::awaitable<void> Session::run_peer_logout_bound_body_(std::uint32_t gen) no
 
 // ── 105-transport-liveness: the ending Logout (research D2; data-model E-3) ──────────────
 
-// E-3 row 1 (row 2 with no clock or a 0 ms timeout, row 2a when the spawn throws): the
+// E-3 row 1 (row 2 with a 0 ms timeout, row 2a when the spawn throws): the
 // deadline is read once, here, at the write's start; the bound is spawned before the write, on
 // the entering coroutine's executor, its join the coroutine's parameter. The catch does not
 // rethrow (unlike on_inbound_active_too_high_logout_'s): a bound that cannot be spawned fails
@@ -6457,7 +6729,8 @@ Session::ending_entry Session::enter_ending_write_(ending_kind kind,
                           .cut = false,
                           .deadline = detail::deadline_after(
                               effective_clock_->steady_now(),
-                              std::chrono::milliseconds{cfg_.logout_disconnect_timeout_ms})};
+                              std::chrono::milliseconds{cfg_.logout_disconnect_timeout_ms}),
+                          .identity = false};
     try {
         ending_logout_bound_join join{ending_logout_bound_counter_};
         if (ending_bound_spawn_fails_ && ending_bound_spawn_fails_()) {
@@ -6806,10 +7079,14 @@ bool Session::decide_give_up_(std::chrono::milliseconds threshold,
 // recorded unless the wait was armed.
 asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
-    std::string_view text) noexcept {
+    std::string_view text, std::optional<mark_claim> identity) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
-    // W-8: a further ending during an ending in progress is absorbed.
+    // W-8: a further ending during an ending in progress is absorbed. 108 (data-model E-6 step 0a's
+    // exit rule): a claim handed in then owes nothing.
     if (ending_in_progress_()) {
+        if (identity) {
+            drop_owed_claim_unless_in_flight_();
+        }
         co_return fixpp::core::expected_t<void>{};
     }
     // 105 T143c (spec.md Clarifications, the Phase 9 implementation session; contract C-2 "Which
@@ -6829,12 +7106,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     // in between waits for it (B-104-2). The leaf's error returns at once and leaves the record,
     // not actionable, to the next consumer. A Logout already in flight when the leaf is called is
     // another writer's, which takes the record.
+    // 108 (data-model E-6 step 0a, E-14): the identity arm claimed at its entry and holds the
+    // receipt; its claim is used here as this helper's own, with no second claim.
     bool const other_writer = logout_in_flight_;
-    auto const claim = claim_peer_logout_none_();
-    record_owed_claim_(claim);
+    auto const claim = identity ? *identity : claim_peer_logout_none_();
     std::optional<pending_receipt_owner> receipt_owner;
-    if (claim.moved && !claim.vetoed && cfg_.reset_on_logout) {
-        receipt_owner.emplace(*this);
+    if (!identity) {
+        record_owed_claim_(claim);
+        if (claim.moved && !claim.veto && cfg_.reset_on_logout) {
+            receipt_owner.emplace(*this);
+        }
     }
     bool armed = false;
     FIXPP_INBOUND_SPLIT_AWAIT(
@@ -6844,6 +7125,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     }
     if (!armed) {
         record_disconnected_unless_already_();
+    } else if (identity) {
+        // Nothing yielded the strand since the leaf armed the wait (leave_ending_write_ is its last
+        // step), so this is the wait the identity Logout armed.
+        ending_wait_.identity = true;
     }
     if (!other_writer) {
         auto const owed = take_owed_claim_();
@@ -6854,7 +7139,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
                                                                        cfg_.sending_time_precision)
                                                   : SendingTimeStamp{};
             FIXPP_INBOUND_SPLIT_AWAIT(
-                rj, tic, inbound_reject_best_effort_leaf_(tic, owed.ref, "5", rj_st52.value));
+                rj, tic,
+                inbound_reject_best_effort_leaf_(tic, owed.ref, "5", owed.reason, rj_st52.value));
             if (!rj) {
                 co_return rj;
             }
@@ -6932,8 +7218,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_ending_respon
     co_return fixpp::core::expected_t<void>{};
 }
 
-// PossDup Stage-1 (Arms C/D, RC#1). Returns the arm's result when an Arm answered the frame,
-// or nullopt when OrigSendingTime(122) validated and the arm continues to check_inbound.
+// PossDup Stage-1 (data-model E-8: the 122 and 52 refusals, Arm D). Returns the arm's result when
+// an Arm answered the frame, or nullopt when OrigSendingTime(122) validated and the arm continues
+// to check_inbound.
 asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inbound_active_poss_dup_(
     bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
     inbound_route const& route) noexcept {
@@ -6942,10 +7229,39 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
     // the gap's deadline below, a 35=5 frame stage 1 refuses takes the receipt sub-arm with the
     // deadline's Logout and no fromAdmin: the event, Disconnected and the reset under the knob.
     inbound_route const* const deadline_receipt = hdr.msg_type == "5" ? &route : nullptr;
-    if (hdr.orig_sending_time.empty()) {
-        // Arm C (row 2): OrigSendingTime(122) absent → Reject(35=3),
-        // 371=122 (RefTagID=OrigSendingTime), 373=1 (RequiredTagMissing).
-        // Session survives (no disconnect). data-model INV-3; research D4.
+    // 108 (B65, #684) D11 (data-model E-8; contract C-6): absent, empty and unparseable are told
+    // apart by the presence bits (E-3), never by first_empty_tag, which an earlier unrelated empty
+    // field may name on a PossDup Logout. OrigSendingTime(122): absent 1 (Arm C), empty 4,
+    // unparseable 6. With a 122 that parses, SendingTime(52): absent 1, empty 4, unparseable or out
+    // of range 6 (fix_string_to_utc_time refuses both alike).
+    // 108 FR-017 supersedes 021 RC#1, which answered a present but unparseable 122 as an absent one
+    // (021 research D4), and 021's fall-through of an unusable 52 (research D5), which
+    // processed a PossDup Logout carrying one.
+    auto const parse_122 = fixpp::core::fix_string_to_utc_time(
+        std::span<const char>{hdr.orig_sending_time.data(), hdr.orig_sending_time.size()});
+    auto const parse_52 = fixpp::core::fix_string_to_utc_time(
+        std::span<const char>{hdr.sending_time.data(), hdr.sending_time.size()});
+    auto const unusable = [](bool present, std::string_view value) noexcept {
+        return !present ? 1 : value.empty() ? 4 : 6;
+    };
+    int ref_tag = 0;
+    int reason = 0;
+    if (!parse_122) {
+        ref_tag = 122;
+        reason = unusable(hdr.orig_sending_time_present, hdr.orig_sending_time);
+    } else if (!parse_52) {
+        ref_tag = 52;
+        reason = unusable(hdr.sending_time_present, hdr.sending_time);
+    }
+    if (ref_tag != 0) {
+        // Reject(35=3) and the session survives (021 data-model INV-3); a Logout refused here draws
+        // no reply, no fromAdmin and no reset.
+        // 108 (B65) FR-025 (data-model E-8, E-15; contract C-3.7): every row here but Arm C's, an
+        // absent 122, writes no Reject once fixpp's own Logout is on the wire or about to be, or
+        // the session has recorded Disconnected. Arm C's (CONFORMS) and Arm D's below are written
+        // whatever this reads.
+        bool const arm_c = ref_tag == 122 && reason == 1;
+        bool const own_logout_at_entry = !arm_c && own_logout_on_the_wire_();
         // fixpp#537 (D-537-5): when the gap's deadline fires here, no consume and no Reject.
         {
             FIXPP_INBOUND_SPLIT_AWAIT(expired, tic,
@@ -6955,124 +7271,70 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::on_inboun
                 co_return expired;
             }
         }
-        const seqnum_t rj_ref_c = parse_seqnum(hdr.msg_seq_num);
-        if (auto c = co_await consume_rejected_seqnum_(rj_ref_c, hdr.msg_type); !c) {
+        const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
+        if (auto c = co_await consume_rejected_seqnum_(rj_ref, hdr.msg_type); !c) {
             co_return c;
         }
-        const auto st52_c = effective_clock_
-                                ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
-                                : SendingTimeStamp{};
+        const auto st52 = effective_clock_
+                              ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                              : SendingTimeStamp{};
+        // The read after the consume's persist, and the last statement before the Reject leaf's
+        // call.
+        if (!arm_c && (own_logout_at_entry || writes_withheld_())) {
+            co_return fixpp::core::expected_t<void>{};
+        }
         {
             FIXPP_INBOUND_SPLIT_AWAIT(
                 r, tic,
-                inbound_reject_leaf_(tic, rj_ref_c,
-                                     122,  // RefTagID = 122 (OrigSendingTime)
-                                     hdr.msg_type,
-                                     1,  // SessionRejectReason = 1 (RequiredTagMissing)
-                                     st52_c.value));
+                inbound_reject_leaf_(tic, rj_ref, ref_tag, hdr.msg_type, reason, st52.value));
             if (!r) {
                 co_return r;
             }
         }
-        // Arm C: survive — do NOT disconnect.
         co_return fixpp::core::expected_t<void>{};
     }
-    // Arm D (row 3): parse 122 and 52; if BOTH parse and t122 > t52 (strict)
-    // → Reject(371=122, 373=10) + Logout + Disconnect; 107 (B126, fixpp#719), ruling R7 (claim-ok:
-    // a ruling id; P-3): for a Logout, then the event and the reset under the knob (Step 2 below).
-    // 122 == 52 (INV-4: equality) and 122 < 52 → validated, fall through.
-    // gate-b/r1 RC#1: if 122 is present (non-empty) but fails to parse →
-    // route to Arm C (Reject 371=122/373=1 RequiredTagMissing, session survives).
-    // Rationale: an unparseable 122 is unusable — morally identical to absent 122;
-    // Arm C (survive+reject) is consistent with SC-002 and the "present & valid"
-    // contract prose. data-model §1 row 2 (gate-b/r1 addendum); contracts C1
-    // gate-b/r1. Note: unparseable 52 while 122 parses is only reachable for 35=3/5
-    // (Guard-3 skips them); left as existing fall-through with a comment in that
-    // sub-case. data-model INV-4; research D5; reuses §1685-1737 pattern (RefTagID
-    // 52→122).
-    {
-        auto parse_122 = fixpp::core::fix_string_to_utc_time(
-            std::span<const char>{hdr.orig_sending_time.data(), hdr.orig_sending_time.size()});
-        // RC#1: present-but-unparseable 122 → Arm C (RequiredTagMissing, survive).
-        if (!parse_122) {
-            // 122 is non-empty (Arm C's empty-check above already handled empty),
-            // so it is present but malformed — treat as RequiredTagMissing.
-            // fixpp#537 (D-537-5): the gap's deadline, as at Arm C.
-            {
-                FIXPP_INBOUND_SPLIT_AWAIT(expired, tic,
-                                          resend_gap_deadline_(tic, hdr, frame, deadline_receipt,
-                                                               /*receipt_from_admin=*/false));
-                if (expired) {
-                    co_return expired;
-                }
-            }
-            const seqnum_t rj_ref_rc1 = parse_seqnum(hdr.msg_seq_num);
-            if (auto c = co_await consume_rejected_seqnum_(rj_ref_rc1, hdr.msg_type); !c) {
-                co_return c;
-            }
-            const auto st52_rc1 = effective_clock_ ? stamp_sending_time(*effective_clock_,
-                                                                        cfg_.sending_time_precision)
-                                                   : SendingTimeStamp{};
-            {
-                FIXPP_INBOUND_SPLIT_AWAIT(
-                    r, tic,
-                    inbound_reject_leaf_(tic, rj_ref_rc1,
-                                         122,  // RefTagID = 122 (OrigSendingTime)
-                                         hdr.msg_type,
-                                         1,  // SessionRejectReason = 1 (RequiredTagMissing)
-                                         st52_rc1.value));
-                if (!r) {
-                    co_return r;
-                }
-            }
-            co_return fixpp::core::expected_t<void>{};
+    // Arm D (row 3): 122 > 52 (strict) → Reject(371=122, 373=10) + Logout + Disconnect; 107 (B126,
+    // fixpp#719), ruling R7 (claim-ok: a ruling id; P-3): for a Logout, then the event and the
+    // reset under the knob (Step 2 below). 122 == 52 (INV-4: equality) and 122 < 52 → validated,
+    // fall through. data-model INV-4; research D5.
+    if (*parse_122 > *parse_52) {
+        // Arm D — strict 122 > 52.
+        const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
+        if (auto c = co_await consume_rejected_seqnum_(rj_ref, hdr.msg_type); !c) {
+            co_return c;
         }
-        auto parse_52 = fixpp::core::fix_string_to_utc_time(
-            std::span<const char>{hdr.sending_time.data(), hdr.sending_time.size()});
-        if (parse_122 && parse_52 && *parse_122 > *parse_52) {
-            // Arm D — strict 122 > 52.
-            const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
-            if (auto c = co_await consume_rejected_seqnum_(rj_ref, hdr.msg_type); !c) {
-                co_return c;
+        const auto st52_d = effective_clock_
+                                ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                                : SendingTimeStamp{};
+        // Step 1: emit Reject(35=3, 371=122, 373=10).
+        {
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                r, tic,
+                inbound_reject_leaf_(tic, rj_ref,
+                                     122,  // RefTagID = 122 (OrigSendingTime — research D5)
+                                     hdr.msg_type,
+                                     10,  // SessionRejectReason = 10 (SendingTimeAccuracyProblem)
+                                     st52_d.value));
+            if (!r) {
+                co_return r;
             }
-            const auto st52_d = effective_clock_ ? stamp_sending_time(*effective_clock_,
-                                                                      cfg_.sending_time_precision)
-                                                 : SendingTimeStamp{};
-            // Step 1: emit Reject(35=3, 371=122, 373=10).
-            {
-                FIXPP_INBOUND_SPLIT_AWAIT(
-                    r, tic,
-                    inbound_reject_leaf_(
-                        tic, rj_ref,
-                        122,  // RefTagID = 122 (OrigSendingTime — research D5)
-                        hdr.msg_type,
-                        10,  // SessionRejectReason = 10 (SendingTimeAccuracyProblem)
-                        st52_d.value));
-                if (!r) {
-                    co_return r;
-                }
-            }
-            // Step 2: the Logout, and Step 3 the ending: 105 (research D2 item 1), an R-2
-            // ending through send_ending_logout_, which arms no wait when this frame is the
-            // peer's Logout (T143c). 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id;
-            // P-3, row D4; data-model E-2, E-8) supersedes that ending for the peer's Logout: it
-            // takes the receipt sub-arm, which owns the receipt from its entry and writes the
-            // Logout (the reply kind, no wait, no Text), then the event, Disconnected and the
-            // reset under the knob, with no fromAdmin, since stage 1 refused the frame.
-            if (hdr.msg_type == "5") {
-                FIXPP_INBOUND_SPLIT_AWAIT(
-                    lo, tic,
-                    on_inbound_active_too_low_logout_(tic, frame, hdr, route, st52_d.value, {},
-                                                      /*from_admin=*/false));
-                co_return lo;
-            }
-            FIXPP_INBOUND_SPLIT_AWAIT(r, tic, send_ending_logout_(tic, hdr, st52_d.value, {}));
-            co_return r;
         }
-        // else: equal or 122 < 52 → validated, fall through.
-        // (parse failure of 52 while 122 parsed: only 35=3/5 reach here since
-        // Guard-3 kills malformed-52 for all other msg_types; leave as
-        // fall-through.)
+        // Step 2: the Logout, and Step 3 the ending: 105 (research D2 item 1), an R-2
+        // ending through send_ending_logout_, which arms no wait when this frame is the
+        // peer's Logout (T143c). 107 (B126, fixpp#719), ruling R7 (claim-ok: a ruling id;
+        // P-3, row D4; data-model E-2, E-8) supersedes that ending for the peer's Logout: it
+        // takes the receipt sub-arm, which owns the receipt from its entry and writes the
+        // Logout (the reply kind, no wait, no Text), then the event, Disconnected and the
+        // reset under the knob, with no fromAdmin, since stage 1 refused the frame.
+        if (hdr.msg_type == "5") {
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                lo, tic,
+                on_inbound_active_too_low_logout_(tic, frame, hdr, route, st52_d.value, {},
+                                                  /*from_admin=*/false));
+            co_return lo;
+        }
+        FIXPP_INBOUND_SPLIT_AWAIT(r, tic, send_ending_logout_(tic, hdr, st52_d.value, {}));
+        co_return r;
     }
     co_return std::nullopt;
 }
@@ -7161,7 +7423,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         co_return ans;
     }
     // 103 (research D4.1 route (b), D4.2; FR-009, FR-010): a too-high Logout while a resend
-    // is outstanding sets the mark, or with T = 0 or no clock is acknowledged at once; it sends
+    // is outstanding sets the mark, or with T = 0 is acknowledged at once; it sends
     // no second ResendRequest, and a second one while the mark is set is ignored.
     if (cfg_.validate_sequence_numbers &&
         chk_error == fixpp::core::error::session_seqnum_too_high && hdr.msg_type == "5") {
@@ -7328,6 +7590,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_gap_fi
     bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
     inbound_route const& route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // 108 (B65) FR-025's entry read (data-model E-15; contract C-3.7), for the veto below.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     // 028 T011 (S7): when validate_sequence_numbers=false, bypass
     // apply_inbound_sequence_reset. An exact-match gapfill 35=4 has already
     // advanced the counter by 1 via S5 (ordinary exact-match path); NewSeqNo
@@ -7371,6 +7635,34 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_gap_fi
         auto p_r = co_await persist_inbound_advance_();
         if (!p_r) co_return std::unexpected(p_r.error());
     }
+    // 108 (B65) FR-014 (data-model E-7 "GapFill"; contract C-3.4): with an Application, fromAdmin
+    // once before NewSeqNo(36) is applied; a late parse failure or a throw ends as on the
+    // validation-off branch above. A veto writes the Reject (45 = the GapFill's 34, 372=4, the
+    // veto's mapped reason) and returns: NewSeqNo not applied, the resend state untouched, and
+    // NextNumIn left at the +1 persisted above, where QuickFIX C++ leaves it at the GapFill's own
+    // number (research D9's departure).
+    if (engine_.application != nullptr) {
+        auto cb_r = parse_and_dispatch_(
+            frame, inbound_parse_buffer, route,
+            [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+        if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+            co_return co_await close_on_late_parse_failure_();
+        }
+        if (!cb_r) {
+            if (cb_r.error() == fixpp::core::error::app_callback_threw) {
+                (void)co_await close(close_mode::terminal);
+                co_return std::unexpected(cb_r.error());
+            }
+            // FR-025: the read after the persist, and the last statement before the Reject leaf's
+            // call (fromAdmin suspends nowhere): no Reject, the veto's other effects stand.
+            if (own_logout_at_entry || writes_withheld_()) {
+                co_return fixpp::core::expected_t<void>{};
+            }
+            co_return co_await emit_session_reject_(
+                parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
+                fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
+        }
+    }
     co_return co_await apply_inbound_sequence_reset(parse_seqnum(hdr.new_seqno),
                                                     parse_seqnum(hdr.msg_seq_num));
 }
@@ -7412,8 +7704,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     // leaf, as on_inbound_active_logout_ reads it.
     bool const own_logout = own_logout_on_the_wire_();
     auto const claim = claim_peer_logout_none_();
-    bool const mark_vetoed = claim.vetoed;
-    if (mark_vetoed) {
+    if (claim.veto) {
         record_owed_claim_(claim);
     }
     if (claim.moved && parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
@@ -7432,14 +7723,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
             co_return r;
         }
     }
-    if (mark_vetoed && !other_writer) {
+    if (claim.veto && !other_writer) {
         auto const owed = take_owed_claim_();
         if (owed.kind == owed_claim_record::kind_t::reject) {
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)
                                                   : SendingTimeStamp{};
             FIXPP_INBOUND_SPLIT_AWAIT(
-                rj, tic, inbound_reject_best_effort_leaf_(tic, owed.ref, "5", rj_st52.value));
+                rj, tic,
+                inbound_reject_best_effort_leaf_(tic, owed.ref, "5", owed.reason, rj_st52.value));
             if (!rj) {
                 co_return rj;
             }
@@ -7478,8 +7770,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
                                                   : SendingTimeStamp{};
             FIXPP_INBOUND_SPLIT_AWAIT(
                 r, tic,
-                inbound_reject_best_effort_leaf_(tic, parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
-                                                 rj_st52.value));
+                inbound_reject_best_effort_leaf_(
+                    tic, parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
+                    fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()), rj_st52.value));
             if (!r) {
                 co_return r;
             }
@@ -7488,7 +7781,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     // Step 6: onLogout, on the pre-reset numbers.
     record_disconnected_unless_already_();
     // Step 7: the reset point, unless fromAdmin rejected or the claimed mark was vetoed.
-    if (!from_admin_rejected && !mark_vetoed && cfg_.reset_on_logout) {
+    if (!from_admin_rejected && !claim.veto && cfg_.reset_on_logout) {
         FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     // Step 8: the connection closes at the frame's exit.
@@ -7521,13 +7814,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
     // arm's reset point and writes its Reject (RefSeqNum(45) = the mark's MsgSeqNum) after the
     // confirming Logout; this frame's own rejecting fromAdmin writes no second Reject for that
     // MsgSeqNum. No owed claim record is set.
-    bool mark_vetoed = false;
+    std::optional<std::uint8_t> mark_veto;  // 108 D4: the claimed mark's
     seqnum_t mark_seq = 0;
     if (fsm_state_ == fsm_state::Active) {
         // 103 (research D4.6): the in-sequence Logout claims a pending mark; its own
         // acknowledgement is the one.
-        auto const claim = claim_peer_logout_none_();
-        mark_vetoed = claim.vetoed;
+        mark_veto = claim_peer_logout_none_().veto;
         mark_seq = peer_logout_.seq;
         // Active → emit confirming Logout → Disconnected.
         // Emit a confirming Logout via store_then_emit.
@@ -7585,7 +7877,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
             // 104 (contract RR-1): a fromAdmin reject ends the receipt before its reset point.
             from_admin_rejected = true;
         }
-        if (!cb_r && !own_logout && (!mark_vetoed || parse_seqnum(hdr.msg_seq_num) != mark_seq)) {
+        if (!cb_r && !own_logout && (!mark_veto || parse_seqnum(hdr.msg_seq_num) != mark_seq)) {
             const seqnum_t rj_ref = parse_seqnum(hdr.msg_seq_num);
             const auto rj_st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                        cfg_.sending_time_precision)
@@ -7593,24 +7885,28 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_logout
             {
                 FIXPP_INBOUND_SPLIT_AWAIT(
                     r, tic,
-                    inbound_reject_best_effort_leaf_(tic, rj_ref, hdr.msg_type, rj_st52.value));
+                    inbound_reject_best_effort_leaf_(
+                        tic, rj_ref, hdr.msg_type,
+                        fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()),
+                        rj_st52.value));
                 if (!r) {
                     co_return r;
                 }
             }
         }
     }
-    if (mark_vetoed && !own_logout) {
+    if (mark_veto && !own_logout) {
         const auto rj_st52 =
             effective_clock_ ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                              : SendingTimeStamp{};
         FIXPP_INBOUND_SPLIT_AWAIT(
-            r, tic, inbound_reject_best_effort_leaf_(tic, mark_seq, "5", rj_st52.value));
+            r, tic,
+            inbound_reject_best_effort_leaf_(tic, mark_seq, "5", *mark_veto, rj_st52.value));
         if (!r) {
             co_return r;
         }
     }
-    if (mark_vetoed) {
+    if (mark_veto) {
         from_admin_rejected = true;
     }
     // 029 T010 — PERSIST: inbound Logout (35=5) in Active state.
@@ -7657,6 +7953,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
     bool tic, fixpp::session::detail::FrameHeader const& hdr,
     fixpp::core::expected_t<dispatch_outcome> cb_r) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // 108 (B65) FR-025's entry read (data-model E-15; contract C-3.7), for the veto below.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     // 092 contract C-6: a late parse failure closes the session.
     if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
         co_return co_await close_on_late_parse_failure_();
@@ -7673,7 +7971,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
         if (auto p_r = co_await persist_inbound_advance_(); !p_r) {
             co_return p_r;
         }
-        co_return co_await emit_session_reject_(parse_seqnum(hdr.msg_seq_num), hdr.msg_type);
+        // The read after the persist, and the last statement before the Reject leaf's call.
+        if (own_logout_at_entry || writes_withheld_()) {
+            co_return fixpp::core::expected_t<void>{};
+        }
+        // 108 (data-model E-5; contract C-3.1): the reason the veto's error maps to, no RefTagID
+        // (an expected_t error names no tag), and C-1.2's Text.
+        co_return co_await emit_session_reject_(
+            parse_seqnum(hdr.msg_seq_num), hdr.msg_type,
+            fixpp::wire::wire_error_to_session_reject_reason(cb_r.error()));
     }
     co_return fixpp::core::expected_t<void>{};
 }
@@ -7717,9 +8023,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_resend
 // route. An absent BeginSeqNo(7) is refused with Reject 373=1 (Required tag missing), 371=7 and
 // QuickFIX C++'s text, and no walk; in sequence, Guard (4) has already consumed the number, so
 // the advance is persisted before the Reject (fixpp#423's order, as on_inbound_active_unsupported_
-// does). A present 7 that is empty or not a number parses to 0 and is answered as 7=1
-// (replay_outbound_range_ clamps it). fromAdmin's order is unchanged: on_inbound_active_ has
-// already dispatched it.
+// does). A present 7 that is not a number parses to 0 and is answered as 7=1
+// (replay_outbound_range_ clamps it). 108 FR-001/FR-004 supersedes 103's "a present 7 that is
+// empty … is answered as 7=1": an empty 7 draws Reject 4 at the validate gate, or on a session
+// without a validator at the empty-value test, before this arm runs. fromAdmin's order is
+// unchanged: on_inbound_active_ has already dispatched it.
 asio::awaitable<fixpp::core::expected_t<void>> Session::answer_resend_request_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, bool in_sequence) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -7759,21 +8067,52 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::answer_resend_request_(
     co_return fixpp::core::expected_t<void>{};
 }
 
-// An application MsgType in Active with no Application registered: persist, then Reject.
+// An application MsgType in Active with no Application registered: persist, then answer.
+// 108 (B65/B106) D10 supersedes 019's "reason=3 unsupported message type" (3 is "Undefined tag"):
+// data-model E-9's table, judged by the frame's route's table (the session dictionary's, or on
+// FIXT the frame's application route). A Logon (35=A) while Active draws Reject 99 (spec D-12). A
+// MsgType the table does not define draws Reject 11, no RefTagID. A defined one draws a
+// BusinessMessageReject 380=3 from FIX.4.2 (FIXT.1.1 included), and below FIX.4.2, where MsgType j
+// is not defined, a Reject with Text "Unsupported message type" in C-1's shape.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_unsupported_(
-    bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept {
+    bool tic, fixpp::session::detail::FrameHeader const& hdr, inbound_route const& route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
-    // No Application registered — pre-019 behaviour: Reject.
-    // Unknown / app-type MsgType in Active →
-    // Reject(reason=session_msg_type_invalid_for_state=3).
-    // SessionRejectReason 3 = unsupported message type per [FIX-SL §4.5.4].
+    // 108 (B65) FR-025's entry read (data-model E-15; contract C-3.7), for every answer below.
+    bool const own_logout_at_entry = own_logout_on_the_wire_();
     // Disconnected-on-failure for assign_outbound + store_then_emit.
     // fixpp#423: Guard (4) consumed the seqnum; persist it before this
     // early return, as the delivering path does.
     if (auto p_r = co_await persist_inbound_advance_(); !p_r) {
         co_return p_r;
     }
-    co_return co_await emit_session_reject_(parse_seqnum(hdr.msg_seq_num), hdr.msg_type);
+    // The read after the persist, and the last one before each leaf's call below: nothing from here
+    // to it yields the strand. No Reject and no BusinessMessageReject.
+    if (own_logout_at_entry || writes_withheld_()) {
+        co_return fixpp::core::expected_t<void>{};
+    }
+    seqnum_t const ref_seq = parse_seqnum(hdr.msg_seq_num);
+    if (hdr.msg_type == "A") {
+        co_return co_await emit_session_reject_(ref_seq, hdr.msg_type, /*reason=*/99);
+    }
+    fixpp::dict::table_view const* const table =
+        route.entry.owner != nullptr ? route.entry.owner->get() : nullptr;
+    if (table == nullptr || !table->valid_tags_for(hdr.msg_type).found()) {
+        co_return co_await emit_session_reject_(ref_seq, hdr.msg_type, /*reason=*/11);
+    }
+    if (cfg_.begin_string == "FIX.4.0" || cfg_.begin_string == "FIX.4.1") {
+        // The reason is dropped on the stock tables below FIX.4.2, which declare no 373; on an
+        // inline table that declares one, 99 (Other) names no reason the frame did not have.
+        co_return co_await emit_session_reject_(ref_seq, hdr.msg_type, /*reason=*/99,
+                                                /*ref_tag_id=*/0, "Unsupported message type");
+    }
+    const auto st52 = effective_clock_
+                          ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                          : SendingTimeStamp{};
+    FIXPP_INBOUND_SPLIT_AWAIT(
+        r, tic,
+        inbound_business_reject_leaf_(tic, ref_seq, hdr.msg_type,
+                                      /*business_reject_reason=*/3, st52.value));
+    co_return r;
 }
 
 // fromApp did not accept the frame: a late parse failure, a throw, or a reject answered by a
@@ -7799,7 +8138,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
                               : SendingTimeStamp{};
         {
             FIXPP_INBOUND_SPLIT_AWAIT(
-                r, tic, inbound_business_reject_leaf_(tic, ref_seq, hdr.msg_type, st52.value));
+                r, tic,
+                inbound_business_reject_leaf_(tic, ref_seq, hdr.msg_type,
+                                              /*business_reject_reason=*/0, st52.value));
             if (!r) {
                 co_return r;
             }
@@ -7808,6 +8149,182 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
     {
         auto p_r = co_await persist_inbound_advance_();
         if (!p_r) co_return std::unexpected(p_r.error());
+    }
+    co_return fixpp::core::expected_t<void>{};
+}
+
+// 108 (B106, #738) D8 (data-model E-6; contract C-4.1 to C-4.3): the claim, the advance, Reject 9
+// for a CompID, the Logout and its wait. The frame is never processed: no fromAdmin, no fromApp, no
+// reset.
+asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identity_refused_(
+    bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept {
+    FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // E-6 step 0 (contract C-4.3; FR-025): while fixpp's own Logout is on the wire or about to be
+    // (an ending wait armed from Active, LogoutSent, or the Logout owner held, close()'s phase-1
+    // Logout among them), a frame failing an identity check is absorbed: NextNumIn kept, nothing
+    // written, nothing claimed. It supersedes Phase 8a's read of ending_in_progress_(), the
+    // narrower predicate end_session_silently_ tests.
+    if (own_logout_on_the_wire_()) {
+        co_return fixpp::core::expected_t<void>{};
+    }
+    // Step 0a (FR-013; spec D-14, D-16): the arm claims a pending too-high mark here, before its
+    // first suspension, so 103's bound, which the advance below wakes when NextNumIn passes the
+    // mark's number, finds nothing to acknowledge; the claim's owed outcome is recorded here and
+    // rides with the identity Logout, which is handed the claim (send_ending_logout_'s `identity`).
+    // Under reset_on_logout an unvetoed moved claim's reset is a receipt this frame holds pending
+    // from here to the reset point, so a close() begun meanwhile waits for it (B-104-2), except a
+    // terminal close() begun before the identity Logout has its MsgSeqNum (contract C-4.3: the
+    // Disconnected reads below). The exit rule: an exit before the Logout drops the record, and
+    // the receipt's owner releases it.
+    auto const claim = claim_peer_logout_none_();
+    record_owed_claim_(claim);
+    std::optional<pending_receipt_owner> receipt_owner;
+    if (claim.moved && !claim.veto && cfg_.reset_on_logout) {
+        receipt_owner.emplace(*this);
+    }
+    bool const comp_id = kind != identity_refusal::begin_string;
+    seqnum_t const ref_seq = parse_seqnum(hdr.msg_seq_num);
+    if (comp_id) {
+        // Step 1, a CompID: the frame's number consumed as a Reject consumes it
+        // (consume_rejected_seqnum_: at the expected number only, never a SequenceReset's or a
+        // Logon's; contract C-4.2). Its overflow has recorded Disconnected: the exit rule, success.
+        if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
+            drop_owed_claim_unless_in_flight_();
+            if (c.error() == fixpp::core::error::store_seqnum_overflow) {
+                co_return fixpp::core::expected_t<void>{};
+            }
+            co_return c;
+        }
+    } else {
+        // Step 1, the BeginString: NextNumIn + 1 at the expected number, whatever MsgSeqNum(34) and
+        // MsgType(35) say (not consume_rejected_seqnum_'s rule: a SequenceReset and a Logon advance
+        // too), persisted. An overflow is Guard (2)'s silent ending; another refusal (the sequence
+        // mutex drained by the session's own teardown) advances nothing and the Logout follows, as
+        // consume_rejected_seqnum_ goes on to its caller's Reject.
+        if (auto chk = co_await seqnum_mgr_.check_inbound(seqnum_mgr_.next_inbound_unsafe());
+            !chk) {
+            if (chk.error() == fixpp::core::error::store_seqnum_overflow) {
+                end_session_silently_();
+                co_return fixpp::core::expected_t<void>{};
+            }
+        } else {
+            note_inbound_advance_();
+            if (auto p = co_await persist_inbound_advance_(); !p) {
+                drop_owed_claim_unless_in_flight_();
+                co_return p;
+            }
+        }
+    }
+    // Step 1b (contract C-4.3): the persist above is this arm's own suspension; once fixpp's own
+    // Logout is on the wire or about to be, the arm writes nothing further (C-3.7: no Reject or
+    // Logout is numbered after the Logout owner is taken). This is also step 2's read, the last
+    // statement before the Reject leaf's call. Nor once the session has recorded Disconnected (a
+    // terminal close() begun during the persist; contract C-4.3); nothing is then owed. The exit
+    // rule: the claim's record is dropped unless the Logout in flight takes it, and the receipt's
+    // owner releases it.
+    if (writes_withheld_()) {
+        drop_owed_claim_unless_in_flight_();
+        co_return fixpp::core::expected_t<void>{};
+    }
+    // Step 2, a CompID: Reject 9 naming the field (contract C-4.2), with the Text C++ writes.
+    if (comp_id) {
+        int const tag = kind == identity_refusal::sender_comp_id ? 49 : 56;
+        if (auto rj = co_await emit_session_reject_(ref_seq, hdr.msg_type, 9, tag,
+                                                    session_reject_reason_text(9));
+            !rj) {
+            drop_owed_claim_unless_in_flight_();
+            co_return rj;
+        }
+    }
+    // Step 3: the Logout's Text names the received value and, for the BeginString, the expected
+    // one. It is composed in this frame, which outlives the Logout's await, into a buffer the size
+    // of the Logout leaf's: a Text cut at that size cannot be built into a Logout either, so the
+    // leaf writes nothing and the session ends Disconnected (contract C-4.3's last sentence).
+    std::array<char, 256> text_buf{};
+    std::size_t n = 0;
+    auto const put = [&text_buf, &n](std::string_view s) noexcept { append_cut(text_buf, n, s); };
+    switch (kind) {
+        case identity_refusal::begin_string:
+            put("Incorrect BeginString: received ");
+            put(hdr.begin_string);
+            put(", expected ");
+            put(cfg_.begin_string);
+            break;
+        case identity_refusal::sender_comp_id:
+            put("Incorrect SenderCompID: received ");
+            put(hdr.sender_comp_id);
+            break;
+        case identity_refusal::target_comp_id:
+            put("Incorrect TargetCompID: received ");
+            put(hdr.target_comp_id);
+            break;
+    }
+    const auto st52 = effective_clock_
+                          ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                          : SendingTimeStamp{};
+    // Step 3's read, the last statement before send_ending_logout_ (after Reject 9's write, the
+    // arm's second suspension, for a CompID), with step 1b's rule, its Disconnected read included.
+    if (writes_withheld_()) {
+        drop_owed_claim_unless_in_flight_();
+        co_return fixpp::core::expected_t<void>{};
+    }
+    // Step 4: send_ending_logout_ decides the kind from the frame (a 35=5 frame: the reply, no
+    // wait; else the R-2 wait), marks the wait it arms as the identity Logout's, and acts on step
+    // 0a's record after its Logout.
+    FIXPP_INBOUND_SPLIT_AWAIT(
+        r, tic,
+        send_ending_logout_(tic, hdr, st52.value, std::string_view{text_buf.data(), n}, claim));
+    co_return r;
+}
+
+// 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end", E-14; contract C-4.3):
+// see session.hpp. The correct-identity branch repeats on_inbound_logout_sent_'s 35=5 branch, with
+// resolve_ending_wait_ in place of its end of phase 1's wait and Disconnected recorded unless
+// already, as on_inbound_ending_response_ records it. NextNumIn is not advanced, and no SendingTime
+// or OrigSendingTime(122) check is made.
+asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_identity_wait_end_(
+    bool tic, std::span<const std::byte> frame, fixpp::session::detail::FrameHeader const& hdr,
+    inbound_route const& route) noexcept {
+    FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    // The checks the session runs, on the received views: an absent 49 or 56 reads as empty, so
+    // with check_comp_id on it is a wrong identity, and with it off it is not judged.
+    bool const identity_correct = hdr.begin_string == cfg_.begin_string && comp_ids_match_(hdr);
+    if (!identity_correct) {
+        // TC 2(i) and 2(k)'s note: the peer's reply likely carries the identity fixpp refused, so
+        // it ends the wait unprocessed: no fromAdmin, no reset, nothing written, NextNumIn kept.
+        resolve_ending_wait_();
+        record_disconnected_unless_already_();
+        co_return fixpp::core::expected_t<void>{};
+    }
+    // 104 (contract RR-2 items 1 and 2): with reset_on_logout set, the peer's Logout is a receipt,
+    // `pending` and owned by this frame until its reset point or its exit.
+    pending_receipt_owner const receipt_owner{*this};
+    // 107 (data-model E-8): the frame class from MsgSeqNum(34) and PossDupFlag(43) only.
+    auto const frame_class = classify_received_logout(hdr, seqnum_mgr_.next_inbound_unsafe());
+    bool resets = frame_class.valid_seq;
+    resolve_ending_wait_();
+    // fromAdmin before Disconnected. A reject writes no Reject (own_logout_on_the_wire_ held at
+    // the frame's entry: the wait was armed) and makes no reset; a throw returns app_callback_threw
+    // with no reset; a late parse failure closes the session with no reset.
+    if (engine_.application != nullptr && frame_class.from_admin) {
+        auto cb_r = parse_and_dispatch_(
+            frame, inbound_parse_buffer, route,
+            [&](auto& mv, auto& sid) { return engine_.application->fromAdmin(mv, sid); });
+        // 092 contract C-6: a late parse failure closes the session. The receipt ends first, so
+        // that close() does not wait for its own caller.
+        if (cb_r && *cb_r == dispatch_outcome::parse_failed) {
+            release_pending_receipt_();
+            co_return co_await close_on_late_parse_failure_();
+        }
+        if (!cb_r && cb_r.error() == fixpp::core::error::app_callback_threw) {
+            record_state_transition_(fsm_state::Disconnected);
+            co_return std::unexpected(cb_r.error());
+        }
+        resets = resets && cb_r.has_value();
+    }
+    record_disconnected_unless_already_();
+    if (resets && cfg_.reset_on_logout) {
+        FIXPP_RECEIVED_LOGOUT_RESET_POINT();
     }
     co_return fixpp::core::expected_t<void>{};
 }
@@ -9335,17 +9852,17 @@ asio::awaitable<void> Session::run_liveness_loop() noexcept {
 // in flight's writer. An actionable `reset` runs the marker-less reset point; an actionable
 // `reject` writes the vetoed mark's Reject after the give-up's Logout.
 // NOLINTBEGIN(cppcoreguidelines-macro-usage): statements with co_await, as the reset-point macros
-#define FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(writer)                                         \
-    if (writer) {                                                                         \
-        auto const owed_ = take_owed_claim_();                                            \
-        if (owed_.kind == owed_claim_record::kind_t::reset) {                             \
-            FIXPP_OWED_CLAIM_RESET_POINT();                                               \
-        } else if (owed_.kind == owed_claim_record::kind_t::reject && effective_clock_) { \
-            const auto owed_st52_ =                                                       \
-                stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);       \
-            (void)co_await inbound_reject_best_effort_leaf_(true, owed_.ref, "5",         \
-                                                            owed_st52_.value);            \
-        }                                                                                 \
+#define FIXPP_GIVE_UP_OWED_CLAIM_CONSUMER(writer)                                               \
+    if (writer) {                                                                               \
+        auto const owed_ = take_owed_claim_();                                                  \
+        if (owed_.kind == owed_claim_record::kind_t::reset) {                                   \
+            FIXPP_OWED_CLAIM_RESET_POINT();                                                     \
+        } else if (owed_.kind == owed_claim_record::kind_t::reject && effective_clock_) {       \
+            const auto owed_st52_ =                                                             \
+                stamp_sending_time(*effective_clock_, cfg_.sending_time_precision);             \
+            (void)co_await inbound_reject_best_effort_leaf_(true, owed_.ref, "5", owed_.reason, \
+                                                            owed_st52_.value);                  \
+        }                                                                                       \
     }
 // NOLINTEND(cppcoreguidelines-macro-usage)
 
@@ -10058,13 +10575,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::apply_inbound_sequence_r
                               ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
                               : SendingTimeStamp{};
         const seqnum_t rj_seq = seqnum_mgr_.peek_outbound();
-        auto rj_result =
-            fixpp::session::build_reject(std::span<std::byte>{rj_buf.data(), rj_buf.size()}, rj_seq,
-                                         cfg_.sender_comp_id, cfg_.target_comp_id, ref_seq,
-                                         36,   // RefTagID = 36 (NewSeqNo)
-                                         "4",  // RefMsgType = SequenceReset
-                                         5,    // SessionRejectReason = 5 (ValueIsIncorrect)
-                                         cfg_.begin_string, st52.value);
+        // 108 research D1: shaped as every session Reject is (contract C-1).
+        auto rj_result = encode_session_reject_(rj_buf, rj_seq, ref_seq,
+                                                36,   // RefTagID = 36 (NewSeqNo)
+                                                "4",  // RefMsgType = SequenceReset
+                                                5,    // SessionRejectReason = 5 (ValueIsIncorrect)
+                                                st52.value, std::string_view{});
         if (rj_result) {
             auto assign_r = co_await seqnum_mgr_.assign_outbound();
             if (!assign_r) {

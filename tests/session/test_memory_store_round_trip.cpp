@@ -120,6 +120,29 @@ TEST(MemoryStoreRoundTrip, RetrieveBeginZeroIsInvalid) {
     fut.get();
 }
 
+// An empty frame span has a null data(); store() copies it into the bounded slab. A
+// null source pointer to std::memcpy is undefined even for 0 bytes, so linux-clang-ubsan
+// (halt_on_error=1) is the lane that reads this cell.
+TEST(MemoryStoreRoundTrip, StoreEmptyFrame_RetrievesAnEmptyFrame) {
+    asio::thread_pool pool{1};
+    auto fut = asio::co_spawn(
+        pool.get_executor(),
+        [&]() -> asio::awaitable<void> {
+            auto store = make_store();
+            auto s = co_await store.store(1, std::span<const std::byte>{}, direction_t::outbound);
+            EXPECT_TRUE(s.has_value());
+            byte_collecting_visitor visitor;
+            auto r = co_await store.retrieve(1, 0, direction_t::outbound, visitor);
+            EXPECT_TRUE(r.has_value());
+            EXPECT_EQ(visitor.entries().size(), 1U);
+            if (visitor.entries().size() == 1U) {
+                EXPECT_TRUE(visitor.entries()[0].bytes.empty());
+            }
+        },
+        asio::use_future);
+    fut.get();
+}
+
 // retrieve(begin > end, end != 0) → store_invalid_range (I-19)
 TEST(MemoryStoreRoundTrip, RetrieveInvalidRange) {
     asio::thread_pool pool{1};

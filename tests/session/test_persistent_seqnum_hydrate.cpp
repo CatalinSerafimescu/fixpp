@@ -51,6 +51,7 @@
 #include <string_view>
 #include <vector>
 
+#include "support/close_before_destroy.hpp"
 #include "support/minimal_dictionary.hpp"
 #include "support/minimal_security_profile.hpp"
 #include "support/pump_until_ready.hpp"
@@ -376,10 +377,16 @@ private:
 
 struct Fixture {
     asio::io_context ioc;
+    // At the frames' SendingTime(52), so Guard (3) judges it (108 D13, fixpp#745).
+    std::shared_ptr<fixpp::core::mock_clock> clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
     OutboundCapture capture;
     fixpp::core::EngineConfig eng;
     fixpp::session::SessionConfig cfg;
     std::unique_ptr<fixpp::session::Session> session;
+
+    Fixture() { eng.clock = clock; }
 
     // A destructor BODY runs before ANY member is destroyed, i.e. at the one
     // moment when ioc/session/cfg/capture are all still alive. That covers every
@@ -394,7 +401,10 @@ struct Fixture {
     // It protects fixture MEMBERS only. `frame` in feed() below binds to storage
     // that is NOT a fixture member — dies BEFORE this runs and must be drained
     // in its own scope instead. See feed() below.
-    ~Fixture() { fixpp::test_support::drain_or_report(ioc, "Fixture::~Fixture"); }
+    ~Fixture() {
+        if (session) fixpp::test_support::close_before_destroy const closer{*session, ioc};
+        fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "Fixture::~Fixture");
+    }
 
     void feed(const std::vector<std::byte>& frame) {
         auto fut = asio::co_spawn(ioc, session->on_inbound_frame(std::span<const std::byte>(frame)),
@@ -409,7 +419,7 @@ struct Fixture {
             // destroyed BEFORE it too. Either shape dies long before the fixture.
             // The suspended coroutine holds a span into it, so ~Fixture's drain
             // would RESUME it over dead storage rather than protect it.
-            fixpp::test_support::drain_or_report(ioc, "Fixture::feed");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "Fixture::feed");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "Fixture::feed";
             return;
         }
@@ -433,7 +443,7 @@ std::unique_ptr<Fixture> make_acceptor(std::shared_ptr<MessageStoreFactory> stor
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::move(store_factory);
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -452,7 +462,7 @@ std::unique_ptr<Fixture> make_acceptor(std::shared_ptr<MessageStoreFactory> stor
     // open() — sets NotConnected for acceptor.
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s)) {
-        fixpp::test_support::drain_or_report(fix->ioc, "make_acceptor");
+        fixpp::test_support::cancel_and_drain_or_report(fix->ioc, *fix->clock, "make_acceptor");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "make_acceptor";
         // Return the fixture, NOT nullptr: no call site in this file
         // null-checks the result, so nullptr would turn a miss into a
@@ -519,7 +529,7 @@ std::unique_ptr<Fixture> make_initiator(
     // open() emits the initiator Logon and transitions to LogonSent.
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 2s)) {
-        fixpp::test_support::drain_or_report(fix->ioc, "make_initiator");
+        fixpp::test_support::cancel_and_drain_or_report(fix->ioc, *fix->clock, "make_initiator");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "make_initiator";
         // Return the fixture, NOT nullptr: no call site in this file
         // null-checks the result, so nullptr would turn a miss into a
@@ -1058,7 +1068,7 @@ TEST(PersistentSeqnumHydrate, Inbound_DurableTrack_AdminInclusive_Resumes6) {
     fix2->cfg.begin_string = "FIX.4.4";
     fix2->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix2->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix2->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix2->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix2->cfg.executor_override = fix2->ioc.get_executor();
     fix2->cfg.store_factory = factory2;
     fix2->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1170,7 +1180,7 @@ TEST(PersistentSeqnumHydrate, Acceptor_ColdResume_BothDirections) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = factory;
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1235,7 +1245,7 @@ TEST(PersistentSeqnumHydrate, InboundPersistFailure_Fatal_LowerBound_FirstWrite)
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = factory;
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1525,7 +1535,7 @@ TEST(PersistentSeqnumHydrate, Hydrate_HappensBefore_FirstCheckInbound_Acceptor) 
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = factory;
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1730,7 +1740,7 @@ TEST(PersistentSeqnumHydrate, PostGapFill_LowerBound_RecoveryPrecondition) {
     fix2->cfg.begin_string = "FIX.4.4";
     fix2->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix2->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix2->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix2->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix2->cfg.executor_override = fix2->ioc.get_executor();
     fix2->cfg.store_factory = factory2;
     fix2->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1791,7 +1801,7 @@ TEST(PersistentSeqnumHydrate, Acceptor_ResetLogon_InboundSeedWithheld_NoTooLowFa
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = factory;
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1952,7 +1962,7 @@ TEST(PersistentSeqnumHydrate, ValidateOff_35eq4_PersistSplit) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = factory;
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -2514,7 +2524,7 @@ TEST(PersistentSeqnumHydrate, INV_H1_Acceptor_789BehindSide_NoOverPersist) {
     manual_fix->cfg.begin_string = "FIX.4.4";
     manual_fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     manual_fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    manual_fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    manual_fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     manual_fix->cfg.executor_override = manual_fix->ioc.get_executor();
     manual_fix->cfg.store_factory = factory;
     manual_fix->cfg.reset_seqnum_policy_field =

@@ -44,6 +44,7 @@
 #include <cstdint>
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/error.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/compid_authorization_policy.hpp>
 #include <fixpp/session/reconnect_fsm.hpp>
 #include <fixpp/session/session.hpp>
@@ -313,9 +314,16 @@ public:
 class AuthFailReconnectCapTest : public ::testing::Test {
 protected:
     asio::io_context ioc;
+    // At the frames' SendingTime(52), so Guard (3) judges it (108 D13, fixpp#745).
+    std::shared_ptr<fixpp::core::mock_clock> clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
     fixpp::core::EngineConfig engine{};
 
-    void SetUp() override { engine.executor = ioc.get_executor(); }
+    void SetUp() override {
+        engine.executor = ioc.get_executor();
+        engine.clock = clock;
+    }
 
     static fixpp::transport::ReconnectPolicy make_policy(std::uint32_t max_attempts) {
         fixpp::transport::ReconnectPolicy policy;
@@ -362,6 +370,7 @@ TEST_F(AuthFailReconnectCapTest, AuthFailConsumesAttemptsAndTerminatesAtCap) {
     cfg.transport_send = [](std::span<const std::byte>) noexcept {};
 
     fixpp::session::Session session{engine, cfg};
+    fixpp::test_support::quiesce_on_exit const teardown_guard{.ioc = ioc, .clock = *clock};
 
     // Open the session (LogonSent).
     {
@@ -372,13 +381,10 @@ TEST_F(AuthFailReconnectCapTest, AuthFailConsumesAttemptsAndTerminatesAtCap) {
         // grace pump and a second `restart()`, so a future that becomes ready just after the
         // window now passes where the assertion failed. That boundary grace is deliberate and
         // is what every migrated site gets. Normalisation, not a hazard fix.
-        // The fixture's `engine` is an `EngineConfig` whose `clock` DATA MEMBER is never
-        // assigned in this file, so `*engine.clock` would compile and deref null on the
-        // miss path. The clock-free drain is REQUIRED here, not just permitted.
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, open_fut, 500ms, "AuthFailConsumesAttemptsAndTerminatesAtCap/open")) {
-            fixpp::test_support::drain_or_report(ioc,
-                                                 "AuthFailConsumesAttemptsAndTerminatesAtCap/open");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "AuthFailConsumesAttemptsAndTerminatesAtCap/open");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "AuthFailConsumesAttemptsAndTerminatesAtCap/open";
             return;
@@ -400,8 +406,8 @@ TEST_F(AuthFailReconnectCapTest, AuthFailConsumesAttemptsAndTerminatesAtCap) {
     auto fut = asio::co_spawn(ioc, reconnect_fsm.drive_reconnect_attempt(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(
             ioc, fut, 2s, "AuthFailConsumesAttemptsAndTerminatesAtCap/attempt")) {
-        fixpp::test_support::drain_or_report(ioc,
-                                             "AuthFailConsumesAttemptsAndTerminatesAtCap/attempt");
+        fixpp::test_support::cancel_and_drain_or_report(
+            ioc, *clock, "AuthFailConsumesAttemptsAndTerminatesAtCap/attempt");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
                       << "AuthFailConsumesAttemptsAndTerminatesAtCap/attempt";
         return;

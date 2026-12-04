@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/error.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/application.hpp>
 #include <fixpp/session/compid_authorization_policy.hpp>
 #include <fixpp/session/memory_store_factory.hpp>
@@ -45,6 +46,7 @@
 #include <string_view>
 #include <vector>
 
+#include "support/close_before_destroy.hpp"
 #include "support/identity_injecting_transport.hpp"
 #include "support/minimal_dictionary.hpp"
 #include "support/minimal_security_profile.hpp"
@@ -209,10 +211,16 @@ public:
 
 struct Fixture {
     asio::io_context ioc;
+    // At the frames' SendingTime(52), so Guard (3) judges it (108 D13, fixpp#745).
+    std::shared_ptr<fixpp::core::mock_clock> clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
     OutboundCapture capture;
     fixpp::core::EngineConfig eng;
     fixpp::session::SessionConfig cfg;
     std::unique_ptr<fixpp::session::Session> session;
+
+    Fixture() { eng.clock = clock; }
 
     // A destructor BODY runs before ANY member is destroyed, i.e. at the one
     // moment when ioc/session/cfg/capture are all still alive. That covers every
@@ -226,7 +234,10 @@ struct Fixture {
     //
     // It protects fixture MEMBERS only. A caller's temporary passed to feed()
     // dies BEFORE this runs and must be drained in its own scope instead.
-    ~Fixture() { fixpp::test_support::drain_or_report(ioc, "Fixture::~Fixture"); }
+    ~Fixture() {
+        if (session) fixpp::test_support::close_before_destroy const closer{*session, ioc};
+        fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "Fixture::~Fixture");
+    }
 
     void feed(const std::vector<std::byte>& frame) {
         auto fut = asio::co_spawn(ioc, session->on_inbound_frame(std::span<const std::byte>(frame)),
@@ -240,7 +251,7 @@ struct Fixture {
             // it too. Either shape dies long before the fixture. The suspended
             // coroutine holds a span into it, so ~Fixture's drain would RESUME it
             // over dead storage rather than protect it.
-            fixpp::test_support::drain_or_report(ioc, "Fixture::feed");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock, "Fixture::feed");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss << "Fixture::feed";
             return;
         }
@@ -248,6 +259,28 @@ struct Fixture {
     }
 
     void clear_capture() { capture.frames.clear(); }
+
+    // The ending of a refused frame (105 R-2): one Logout, the session Active through the wait,
+    // Disconnected at logout_disconnect_timeout_ms on the mock clock.
+    void expect_ending_logout_then_disconnect() {
+        EXPECT_EQ(count_frames_with_msgtype(capture.frames, "5"), 1) << "the ending's Logouts";
+        EXPECT_EQ(session->state(), fixpp::session::fsm_state::Active) << "right after the Logout";
+        auto const bound = std::chrono::milliseconds{cfg.logout_disconnect_timeout_ms};
+        pass(bound - std::chrono::milliseconds{1});
+        EXPECT_EQ(session->state(), fixpp::session::fsm_state::Active) << "at the bound - 1 ms";
+        pass(std::chrono::milliseconds{1});
+        EXPECT_EQ(session->state(), fixpp::session::fsm_state::Disconnected) << "at the bound";
+        EXPECT_EQ(count_frames_with_msgtype(capture.frames, "5"), 1) << "a second Logout";
+    }
+
+private:
+    // Moves the mock clock and runs every handler that became ready.
+    void pass(std::chrono::milliseconds d) {
+        clock->advance(d);
+        ioc.restart();
+        while (ioc.poll() > 0) ioc.restart();
+        ioc.restart();
+    }
 };
 
 std::unique_ptr<Fixture> make_acceptor(
@@ -261,7 +294,7 @@ std::unique_ptr<Fixture> make_acceptor(
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::move(store_factory);
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -274,7 +307,7 @@ std::unique_ptr<Fixture> make_acceptor(
 
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s)) {
-        fixpp::test_support::drain_or_report(fix->ioc, "make_acceptor");
+        fixpp::test_support::cancel_and_drain_or_report(fix->ioc, *fix->clock, "make_acceptor");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "make_acceptor";
         // Return the fixture, NOT nullptr: no call site in this file
         // null-checks the result, so nullptr would turn a miss into a
@@ -335,7 +368,7 @@ std::unique_ptr<Fixture> make_initiator(
 
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 2s)) {
-        fixpp::test_support::drain_or_report(fix->ioc, "make_initiator");
+        fixpp::test_support::cancel_and_drain_or_report(fix->ioc, *fix->clock, "make_initiator");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "make_initiator";
         // Return the fixture, NOT nullptr: no call site in this file
         // null-checks the result, so nullptr would turn a miss into a
@@ -416,10 +449,13 @@ TEST(ValidationCompatToggles, CompID_Default_MismatchRejected) {
     fix->feed(make_fix_frame("FIX.4.4", "D", 2, "WRONG_SENDER", "WRONG_TARGET"));
 
     // Post-conditions (C1.1, SC-001 default):
-    //   1. Session is Disconnected.
+    //   1. Session is Disconnected, after the ending Logout's wait.
     //   2. fromApp was NOT called.
-    EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-        << "C1.1/SC-001: at default (check_comp_id=true), a 49/56 mismatch must disconnect";
+    {
+        SCOPED_TRACE(
+            "C1.1/SC-001: at default (check_comp_id=true), a 49/56 mismatch must disconnect");
+        fix->expect_ending_logout_then_disconnect();
+    }
     EXPECT_EQ(app->from_app_count, from_app_before)
         << "C1.1/SC-001: mismatching frame must NOT be delivered when check_comp_id=true";
 }
@@ -438,7 +474,7 @@ TEST(ValidationCompatToggles, CompID_KnobOff_MatchingPathUnchanged) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<NullStoreFactory>();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -479,7 +515,7 @@ TEST(ValidationCompatToggles, CompID_KnobOff_BeginStringStillStrict) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<NullStoreFactory>();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -501,9 +537,12 @@ TEST(ValidationCompatToggles, CompID_KnobOff_BeginStringStillStrict) {
     fix->feed(make_fix_frame("FIX.4.2", "D", 2, "CLI", "SRV"));
 
     // Post-conditions (I-VCT-1, C1.3): BeginString is always enforced.
-    EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-        << "I-VCT-1/C1.3: BeginString mismatch must still disconnect even with "
-           "check_comp_id=false";
+    {
+        SCOPED_TRACE(
+            "I-VCT-1/C1.3: BeginString mismatch must still disconnect even with "
+            "check_comp_id=false");
+        fix->expect_ending_logout_then_disconnect();
+    }
     EXPECT_EQ(app->from_app_count, from_app_before)
         << "I-VCT-1/C1.3: wrong-BeginString frame must NOT be delivered";
 }
@@ -523,6 +562,10 @@ TEST(ValidationCompatToggles, CompID_KnobOff_AuthzAllowListStillEnforced) {
     asio::io_context ioc;
     fixpp::core::EngineConfig eng{};
     eng.executor = ioc.get_executor();
+    auto const clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
+    eng.clock = clock;
 
     auto app = std::make_shared<CountingApp028>();
     eng.application = app;
@@ -539,7 +582,7 @@ TEST(ValidationCompatToggles, CompID_KnobOff_AuthzAllowListStillEnforced) {
         fixpp::session::SecurityProfile{fixpp::session::SecurityProfile::kind::mtls_ca};
     cfg.compid_authorization_policy = std::move(policy);
     cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    cfg.heartbeat_interval = std::chrono::seconds{30};
+    cfg.heartbeat_interval = std::chrono::seconds{0};
     cfg.executor_override = ioc.get_executor();
     cfg.store_factory = std::make_shared<NullStoreFactory>();
     cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -558,13 +601,14 @@ TEST(ValidationCompatToggles, CompID_KnobOff_AuthzAllowListStillEnforced) {
     // every object it references. The drain has to happen here, while they are all
     // alive, and an ASSERT_* would `return` past it.
     if (!fixpp::test_support::run_window_then_ready(ioc, open_fut, 1s)) {
-        fixpp::test_support::drain_or_report(ioc,
-                                             "CompID_KnobOff_AuthzAllowListStillEnforced/open");
+        fixpp::test_support::cancel_and_drain_or_report(
+            ioc, *clock, "CompID_KnobOff_AuthzAllowListStillEnforced/open");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
                       << "CompID_KnobOff_AuthzAllowListStillEnforced/open";
         return;
     }
-    (void)open_fut.get();
+    auto const open_r = open_fut.get();
+    ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
 
     // Inject a peer identity that is NOT on the allow-list.
     fixpp::tls::peer_identity bad_pid;
@@ -605,8 +649,8 @@ TEST(ValidationCompatToggles, CompID_KnobOff_AuthzAllowListStillEnforced) {
     // `quiesce_on_exit` with `.transport` set instead; do not generalise from this
     // site to those.
     if (!fixpp::test_support::run_window_then_ready(ioc, feed_fut, 2s)) {
-        fixpp::test_support::drain_or_report(ioc,
-                                             "CompID_KnobOff_AuthzAllowListStillEnforced/feed");
+        fixpp::test_support::cancel_and_drain_or_report(
+            ioc, *clock, "CompID_KnobOff_AuthzAllowListStillEnforced/feed");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
                       << "CompID_KnobOff_AuthzAllowListStillEnforced/feed";
         return;
@@ -637,7 +681,7 @@ TEST(ValidationCompatToggles, CompID_KnobOff_LogonTimeMismatchStillRefused) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<NullStoreFactory>();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -648,7 +692,8 @@ TEST(ValidationCompatToggles, CompID_KnobOff_LogonTimeMismatchStillRefused) {
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
         << fixpp::test_support::kWindowMiss << "CompID_KnobOff_LogonTimeMismatchStillRefused";
-    (void)open_fut.get();
+    auto const open_r = open_fut.get();
+    ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
 
     ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::NotConnected)
         << "Precondition: acceptor starts NotConnected before any Logon";
@@ -680,7 +725,7 @@ std::unique_ptr<Fixture> make_acceptor_seqval_off(
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::move(store_factory);
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -694,7 +739,8 @@ std::unique_ptr<Fixture> make_acceptor_seqval_off(
 
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     if (!fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s)) {
-        fixpp::test_support::drain_or_report(fix->ioc, "make_acceptor_seqval_off");
+        fixpp::test_support::cancel_and_drain_or_report(fix->ioc, *fix->clock,
+                                                        "make_acceptor_seqval_off");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss << "make_acceptor_seqval_off";
         // Return the fixture, NOT nullptr: no call site in this file
         // null-checks the result, so nullptr would turn a miss into a
@@ -706,7 +752,7 @@ std::unique_ptr<Fixture> make_acceptor_seqval_off(
         // honest limits.
         return fix;
     }
-    (void)open_fut.get();
+    EXPECT_TRUE(open_fut.get().has_value()) << "make_acceptor_seqval_off: open() failed";
 
     fix->feed(make_logon("FIX.4.4", 1, "CLI", "SRV"));
 
@@ -808,10 +854,12 @@ TEST(ValidationCompatToggles, Seq_Default_OutOfOrder_RecoveryAndDisconnect) {
         ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::Active);
 
         // Feed too-low (seq=1, expected=2).
+        const int from_app_before = app->from_app_count;
         fix->feed(make_fix_frame("FIX.4.4", "D", 1, "CLI", "SRV"));
 
-        EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-            << "C2.1/SC-002 default: too-low must disconnect (fatal)";
+        SCOPED_TRACE("C2.1/SC-002 default: too-low must disconnect (fatal)");
+        fix->expect_ending_logout_then_disconnect();
+        EXPECT_EQ(app->from_app_count, from_app_before) << "the too-low frame was delivered";
     }
 }
 
@@ -987,7 +1035,7 @@ TEST(ValidationCompatToggles, Seq_KnobOff_LogonTimeTooHighStillRefused) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = std::make_shared<NullStoreFactory>();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -998,7 +1046,8 @@ TEST(ValidationCompatToggles, Seq_KnobOff_LogonTimeTooHighStillRefused) {
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
         << fixpp::test_support::kWindowMiss << "Seq_KnobOff_LogonTimeTooHighStillRefused";
-    (void)open_fut.get();
+    auto const open_r = open_fut.get();
+    ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
 
     ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::NotConnected)
         << "Precondition: acceptor starts NotConnected";
@@ -1503,7 +1552,7 @@ TEST(ValidationCompatToggles, SeqnumMax_PreActive_AcceptorLogon_Disconnects) {
     fix->cfg.begin_string = "FIX.4.4";
     fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
     fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-    fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+    fix->cfg.heartbeat_interval = std::chrono::seconds{0};
     fix->cfg.executor_override = fix->ioc.get_executor();
     fix->cfg.store_factory = memory_store_factory_092();
     fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1512,7 +1561,8 @@ TEST(ValidationCompatToggles, SeqnumMax_PreActive_AcceptorLogon_Disconnects) {
     auto open_fut = asio::co_spawn(fix->ioc, fix->session->open(), asio::use_future);
     ASSERT_TRUE(fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s))
         << fixpp::test_support::kWindowMiss << "SeqnumMax_PreActive_AcceptorLogon_Disconnects";
-    (void)open_fut.get();
+    auto const open_r = open_fut.get();
+    ASSERT_TRUE(open_r.has_value()) << "open() failed: " << static_cast<int>(open_r.error());
     ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::NotConnected);
 
     auto& smgr = fixpp::session::session_test_access::seqnum_mgr(*fix->session);
@@ -1643,9 +1693,8 @@ TEST(ValidationCompatToggles, Default_ByteIdenticalBaseline) {
         fix->feed(make_fix_frame("FIX.4.4", "D", 2, "WRONG_SENDER", "WRONG_TARGET"));
 
         // Post-condition (SC-003/I-VCT-7/C3.3): strict baseline → Disconnected.
-        EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-            << "SC-003/I-VCT-7/C3.3: at both-default, CompID mismatch must disconnect "
-               "(byte-identical to pre-feature baseline)";
+        SCOPED_TRACE("SC-003/I-VCT-7/C3.3: at both-default, CompID mismatch must disconnect");
+        fix->expect_ending_logout_then_disconnect();
         EXPECT_EQ(app->from_app_count, from_app_before)
             << "SC-003: mismatching frame must not be delivered at default";
     }
@@ -1658,10 +1707,13 @@ TEST(ValidationCompatToggles, Default_ByteIdenticalBaseline) {
             << "Precondition: validate_sequence_numbers must be default true";
         ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::Active);
 
+        const int from_app_before = app->from_app_count;
         fix->feed(make_fix_frame("FIX.4.4", "D", 1, "CLI", "SRV"));  // seq=1, expected=2 → too-low
 
-        EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-            << "SC-003/I-VCT-7: at default, too-low seqnum must disconnect (strict baseline)";
+        SCOPED_TRACE(
+            "SC-003/I-VCT-7: at default, too-low seqnum must disconnect (strict baseline)");
+        fix->expect_ending_logout_then_disconnect();
+        EXPECT_EQ(app->from_app_count, from_app_before) << "the too-low frame was delivered";
     }
 
     // Part (c): default session + too-high seqnum → ResendRequest (strict baseline).
@@ -1700,7 +1752,7 @@ TEST(ValidationCompatToggles, Combination_Matrix_FourCells) {
         fix->cfg.begin_string = "FIX.4.4";
         fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix->cfg.executor_override = fix->ioc.get_executor();
         fix->cfg.store_factory = std::make_shared<NullStoreFactory>();
         fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;
@@ -1719,8 +1771,8 @@ TEST(ValidationCompatToggles, Combination_Matrix_FourCells) {
         // null check, so nullptr would turn a miss into a SEGFAULT, which reports
         // strictly worse than the hang this migration removes.
         if (!fixpp::test_support::run_window_then_ready(fix->ioc, open_fut, 1s)) {
-            fixpp::test_support::drain_or_report(
-                fix->ioc, "Combination_Matrix_FourCells/make_acceptor_with_knobs");
+            fixpp::test_support::cancel_and_drain_or_report(
+                fix->ioc, *fix->clock, "Combination_Matrix_FourCells/make_acceptor_with_knobs");
             // The drain above is DEFENSIVE, not currently load-bearing: none of
             // the call sites below destroys a fixture member before ~Fixture
             // runs (each dereferences the result, calls feed(), and lets the
@@ -1751,9 +1803,11 @@ TEST(ValidationCompatToggles, Combination_Matrix_FourCells) {
             << "Cell1 precondition: Active after Logon";
 
         // CompID-mismatch test: must disconnect (C1.1).
+        const int from_app_before = app->from_app_count;
         fix->feed(make_fix_frame("FIX.4.4", "D", 2, "WRONG", "WRONG"));
-        EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-            << "Cell1 (both-default): CompID mismatch must disconnect (C1.1)";
+        SCOPED_TRACE("Cell1 (both-default): CompID mismatch must disconnect (C1.1)");
+        fix->expect_ending_logout_then_disconnect();
+        EXPECT_EQ(app->from_app_count, from_app_before) << "the mismatching frame was delivered";
     }
     {
         auto app = std::make_shared<CountingApp028>();
@@ -1761,9 +1815,11 @@ TEST(ValidationCompatToggles, Combination_Matrix_FourCells) {
         ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::Active);
 
         // Too-low test: must disconnect (C2.1).
+        const int from_app_before = app->from_app_count;
         fix->feed(make_fix_frame("FIX.4.4", "D", 1, "CLI", "SRV"));  // seq=1, expected=2
-        EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-            << "Cell1 (both-default): too-low must disconnect (C2.1)";
+        SCOPED_TRACE("Cell1 (both-default): too-low must disconnect (C2.1)");
+        fix->expect_ending_logout_then_disconnect();
+        EXPECT_EQ(app->from_app_count, from_app_before) << "the too-low frame was delivered";
     }
 
     // Cell 2: check_comp_id=false, validate_sequence_numbers=true (seqnum still strict).
@@ -1783,9 +1839,12 @@ TEST(ValidationCompatToggles, Combination_Matrix_FourCells) {
             << "Cell2: CompID-mismatching frame must be delivered to fromApp";
 
         // Too-low test: seqnum still strict → Disconnected (C2.1).
+        const int from_app_before_too_low = app->from_app_count;
         fix->feed(make_fix_frame("FIX.4.4", "D", 1, "CLI", "SRV"));  // seq=1, expected=3 now
-        EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-            << "Cell2: too-low must still disconnect when validate_sequence_numbers=true";
+        SCOPED_TRACE("Cell2: too-low must still disconnect when validate_sequence_numbers=true");
+        fix->expect_ending_logout_then_disconnect();
+        EXPECT_EQ(app->from_app_count, from_app_before_too_low)
+            << "the too-low frame was delivered";
     }
 
     // Cell 3: check_comp_id=true, validate_sequence_numbers=false (CompID still strict).
@@ -1805,9 +1864,12 @@ TEST(ValidationCompatToggles, Combination_Matrix_FourCells) {
             << "Cell3: too-low app frame must be delivered to fromApp";
 
         // CompID-mismatch test: CompID still strict → Disconnected (C1.1).
+        const int from_app_before_mismatch = app->from_app_count;
         fix->feed(make_fix_frame("FIX.4.4", "D", 2, "WRONG", "WRONG"));
-        EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-            << "Cell3: CompID mismatch must still disconnect when check_comp_id=true";
+        SCOPED_TRACE("Cell3: CompID mismatch must still disconnect when check_comp_id=true");
+        fix->expect_ending_logout_then_disconnect();
+        EXPECT_EQ(app->from_app_count, from_app_before_mismatch)
+            << "the mismatching frame was delivered";
     }
 
     // Cell 4: both-off (check_comp_id=false, validate_sequence_numbers=false).
@@ -1859,7 +1921,7 @@ TEST(ValidationCompatToggles, Inbound_Only_OutboundUnchanged) {
         fix->cfg.begin_string = "FIX.4.4";
         fix->cfg.security_profile = fixpp::test_support::make_minimal_security_profile();
         fix->cfg.dictionary = fixpp::test_support::make_minimal_dictionary();
-        fix->cfg.heartbeat_interval = std::chrono::seconds{30};
+        fix->cfg.heartbeat_interval = std::chrono::seconds{0};
         fix->cfg.executor_override = fix->ioc.get_executor();
         fix->cfg.store_factory = std::make_shared<NullStoreFactory>();
         fix->cfg.reset_seqnum_policy_field = fixpp::session::reset_seqnum_policy::bilateral_lenient;

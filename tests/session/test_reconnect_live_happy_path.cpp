@@ -51,6 +51,7 @@
 #include <cstdlib>
 #include <fixpp/core/engine_config.hpp>
 #include <fixpp/core/error.hpp>
+#include <fixpp/core/test/mock_clock.hpp>
 #include <fixpp/session/reconnect_fsm.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
@@ -112,7 +113,7 @@ std::vector<std::byte> make_logon_frame(std::string_view begin_string, std::uint
     body += fix_field(35, "A");
     body += fix_field(34, std::to_string(seq));
     body += fix_field(49, sender);
-    // No SendingTime(52) — harness has no clock → latency check skipped.
+    body += fix_field(52, "20240101-00:00:00.000");
     body += fix_field(56, target);
     body += fix_field(98, "0");    // EncryptMethod=None
     body += fix_field(108, "30");  // HeartBtInt=30s
@@ -270,13 +271,15 @@ public:
 class ReconnectLiveHappyPathTest : public ::testing::Test {
 protected:
     asio::io_context ioc;
+    // At the frames' SendingTime(52), so Guard (3) judges it (108 D13, fixpp#745).
+    std::shared_ptr<fixpp::core::mock_clock> clock = std::make_shared<fixpp::core::mock_clock>(
+        std::chrono::system_clock::time_point{} + std::chrono::seconds{1704067200},
+        fixpp::core::steady_time_point{}, ioc.get_executor());
     fixpp::core::EngineConfig engine{};
 
     void SetUp() override {
         engine.executor = ioc.get_executor();
-        // engine.clock is intentionally null: the harness Session will have no
-        // effective_clock_, so the SendingTime latency check in on_inbound_frame
-        // is skipped. This lets us feed a Logon-ack without a real timestamp.
+        engine.clock = clock;
     }
 
     static fixpp::transport::ReconnectPolicy make_fast_policy(std::uint32_t max_attempts) {
@@ -424,13 +427,15 @@ TEST_F(ReconnectLiveHappyPathTest, LiveTlsReconnectReachesActive) {
     cfg.reconnect_endpoint = server_ep;
 
     fixpp::session::Session session{engine, cfg};
+    fixpp::test_support::quiesce_on_exit const teardown_guard{.ioc = ioc, .clock = *clock};
 
     // ── Open session → LogonSent ────────────────────────────────────────────
     {
         auto open_fut = asio::co_spawn(ioc, session.open(), asio::use_future);
         if (!fixpp::test_support::run_window_then_ready(ioc, open_fut, 1s,
                                                         "LiveTlsReconnectReachesActive/open")) {
-            fixpp::test_support::drain_or_report(ioc, "LiveTlsReconnectReachesActive/open");
+            fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                            "LiveTlsReconnectReachesActive/open");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveTlsReconnectReachesActive/open";
             return;
@@ -483,7 +488,8 @@ TEST_F(ReconnectLiveHappyPathTest, LiveTlsReconnectReachesActive) {
     // Run both coroutines. 5s is ample for a loopback TLS handshake.
     if (!fixpp::test_support::run_window_then_ready(ioc, client_fut, 5s,
                                                     "LiveTlsReconnectReachesActive/reconnect")) {
-        fixpp::test_support::drain_or_report(ioc, "LiveTlsReconnectReachesActive/reconnect");
+        fixpp::test_support::cancel_and_drain_or_report(ioc, *clock,
+                                                        "LiveTlsReconnectReachesActive/reconnect");
         ADD_FAILURE() << fixpp::test_support::kWindowMiss
                       << "LiveTlsReconnectReachesActive/reconnect";
         return;
@@ -503,7 +509,6 @@ TEST_F(ReconnectLiveHappyPathTest, LiveTlsReconnectReachesActive) {
     //   sender_comp_id = "INITIATOR", target_comp_id = "ACCEPTOR"
     //   begin_string   = "FIX.4.2"
     //   reset_seqnum_policy = bilateral_lenient (no 141=Y required)
-    //   clock = null → SendingTime latency check skipped
     auto logon_ack = make_logon_frame("FIX.4.2",
                                       1,           // seq=1
                                       "ACCEPTOR",  // 49= (peer sender = our target)
@@ -516,7 +521,8 @@ TEST_F(ReconnectLiveHappyPathTest, LiveTlsReconnectReachesActive) {
 
         if (!fixpp::test_support::run_window_then_ready(
                 ioc, feed_fut, 1s, "LiveTlsReconnectReachesActive/logon-ack")) {
-            fixpp::test_support::drain_or_report(ioc, "LiveTlsReconnectReachesActive/logon-ack");
+            fixpp::test_support::cancel_and_drain_or_report(
+                ioc, *clock, "LiveTlsReconnectReachesActive/logon-ack");
             ADD_FAILURE() << fixpp::test_support::kWindowMiss
                           << "LiveTlsReconnectReachesActive/logon-ack";
             return;

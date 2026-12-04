@@ -372,12 +372,13 @@ public:
     [[nodiscard]] std::string heartbeat(std::uint32_t seq) const { return msg("0", seq); }
 
     // msg(msg_type, seq, prefix + filler) of exactly `size` bytes, or "" when no filler
-    // reaches it. Dense: the filler is `<tag>=<SOH>` fields, the densest layout for a
-    // one-digit tag, plus at most one longer `<tag>=x…<SOH>` for the remainder. Not
-    // dense: the filler is one `<tag>=x…<SOH>` field.
+    // reaches it. Dense: the filler is `<tag>=<dense_value><SOH>` fields (with the default
+    // empty `dense_value`, the densest layout for a one-digit tag), plus at most one longer
+    // `<tag>=x…<SOH>` for the remainder. Not dense: the filler is one `<tag>=x…<SOH>` field.
     [[nodiscard]] std::string msg_of_size(std::string_view msg_type, std::uint32_t seq,
                                           std::string_view prefix, std::size_t size,
-                                          std::string_view tag, bool dense) const {
+                                          std::string_view tag, bool dense,
+                                          std::string_view dense_value = {}) const {
         std::string const m0 = msg(msg_type, seq, prefix);
         std::size_t const body0 = std::stoul(field_value(m0, "9"));
         std::size_t const head = 3 + begin_string.size();  // "8=<bs><SOH>"
@@ -390,21 +391,22 @@ public:
         }
         if (body < body0) return {};
         std::size_t const fill = body - body0;
-        std::size_t const unit = tag.size() + 2;  // "<tag>=<SOH>"
-        std::string const empty_field = std::string{tag} + "=\x01";
+        std::size_t const base = tag.size() + 2;  // "<tag>=<SOH>"
+        std::size_t const unit = base + dense_value.size();
+        std::string const dense_field = std::string{tag} + "=" + std::string{dense_value} + "\x01";
         auto long_field = [&](std::size_t bytes) {
-            return std::string{tag} + "=" + std::string(bytes - unit, 'x') + "\x01";
+            return std::string{tag} + "=" + std::string(bytes - base, 'x') + "\x01";
         };
         std::string filler;
         if (fill != 0U && !dense) {
-            if (fill < unit) return {};
+            if (fill < base) return {};
             filler = long_field(fill);
         } else if (fill != 0U) {
             std::size_t const n = fill / unit;
             std::size_t const rem = fill % unit;
             if (n == 0) return {};
             filler.reserve(fill);
-            for (std::size_t i = 0; i + (rem != 0U ? 1U : 0U) < n; ++i) filler += empty_field;
+            for (std::size_t i = 0; i + (rem != 0U ? 1U : 0U) < n; ++i) filler += dense_field;
             if (rem != 0U) filler += long_field(unit + rem);
         }
         std::string m = msg(msg_type, seq, std::string{prefix} + filler);

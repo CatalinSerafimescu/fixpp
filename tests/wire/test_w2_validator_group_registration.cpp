@@ -848,6 +848,7 @@ std::string value_for(dd::Dictionary const& d, dd::table_view const& tv, std::ui
         case dd::field_type::Length:
             return "1";
         case dd::field_type::Char:
+        case dd::field_type::Boolean:
             return "Y";
         default:
             return "x";

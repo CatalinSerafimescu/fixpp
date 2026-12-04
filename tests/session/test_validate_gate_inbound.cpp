@@ -12,7 +12,8 @@
 //      (093-inbound-frame-dispositions FR-004 superseded this row's Reject(373=14))
 //  W2: undefined-tag message             → Reject(35=3, 373=2)
 //  W3: required-field-missing message    → Reject(35=3, 373=1)
-//  W4: type-nonconformant (Int field with non-numeric value) → Reject(35=3, 373=5)
+//  W4: type-nonconformant (Int field with non-numeric value) → Reject(35=3, 373=6)
+//      (108 D5 supersedes this row's 373=5)
 //  W5: Float/decimal precision-loss      → Reject(35=3, 373=6)
 //  W6: conformant message               → dispatched (no Reject emitted)
 //  W7: an in-sequence reject consumes its seqnum; W7b: out of sequence, Logon and
@@ -25,10 +26,10 @@
 // reaches the WIRE (not just validate()'s ref_tag_out return value — see
 // tests/wire/validator_enum_domain_test.cpp for the validator-level pin).
 //
-// NOTE (T009a): the Float garbage-value (e.g. "abc") test is NOT reason=6 —
-// decimal_invalid_input remaps to wire_field_value_out_of_range (40) → reason=5.
-// Reason=6 is ONLY for decimal_precision_loss, tested via a high-precision decimal
-// that loses precision when rounded to the representable form.
+// NOTE (T009a; 108 D5 and spec D-18 supersede its reason 5): the Float
+// garbage-value (e.g. "abc") test is reason=6 — decimal_invalid_input remaps to
+// wire_invalid_field_format. A decimal_overflow (valid syntax outside decimal_t's
+// range) remaps to wire_field_value_out_of_range, reason=5.
 //
 // TDD RED: These tests must fail (WRONG reason or no reject) BEFORE T014 wires
 // the validate gate in on_inbound_frame. Once T014 is complete, they turn GREEN.
@@ -426,11 +427,12 @@ TEST(ValidateGateInbound, RequiredFieldMissing_Reason1) {
         << "W3: Reject(373=1) must carry RefTagID(371)=11 (the missing ClOrdID tag)";
 }
 
-// ── W4: type-nonconformant (Int field with non-numeric chars) → reason=5 ─────
+// ── W4: type-nonconformant (Int field with non-numeric chars) → reason=6 ─────
 //
 // Feed a NewOrderSingle(35=D) with OrderQty(38)="abc" (non-numeric for INT field).
-// The validator's type arm returns wire_field_value_out_of_range → reason=5.
-TEST(ValidateGateInbound, TypeNonconformant_Int_Reason5) {
+// The validator's type arm returns wire_invalid_field_format → reason=6 (108 D5
+// supersedes this cell's wire_field_value_out_of_range → 5).
+TEST(ValidateGateInbound, TypeNonconformant_Int_Reason6) {
     ValidateGateFixture fix;
     auto cfg = fix.make_cfg_with_validation();
     Session sess{fix.engine, cfg};
@@ -442,20 +444,19 @@ TEST(ValidateGateInbound, TypeNonconformant_Int_Reason5) {
 
     fix.feed(sess, frame);
 
-    EXPECT_TRUE(fix.has_reject_with_reason(5))
-        << "W4: type-nonconformant Int must produce Reject(373=5)";
+    EXPECT_TRUE(fix.has_reject_with_reason(6))
+        << "W4: type-nonconformant Int must produce Reject(373=6)";
     // 075 T020a (FR-006): RefTagID(371)=38 — the malformed OrderQty tag.
-    EXPECT_EQ(fix.reject_ref_tag_id(5), 38)
-        << "W4: Reject(373=5) must carry RefTagID(371)=38 (the malformed OrderQty tag)";
+    EXPECT_EQ(fix.reject_ref_tag_id(6), 38)
+        << "W4: Reject(373=6) must carry RefTagID(371)=38 (the malformed OrderQty tag)";
 }
 
-// ── W5: Float garbage value → reason=5 (via decimal_invalid_input remap, T009a)
+// ── W5: Float garbage value → reason=6 (via the decimal_invalid_input remap)
 //
 // Feed a NewOrderSingle(35=D) with Price(44)="abc" — a garbage Float value.
-// decimal_t::parse returns decimal_invalid_input (10) → T009a remap →
-// wire_field_value_out_of_range (40) → reason=5.
-// NOTE: this is reason=5, NOT reason=6. Reason=6 is ONLY for decimal_precision_loss.
-TEST(ValidateGateInbound, FloatGarbageValue_Reason5) {
+// decimal_t::parse returns decimal_invalid_input → remap → wire_invalid_field_format
+// → reason=6 (108 D5 and spec D-18 supersede T009a's reason 5 for this input).
+TEST(ValidateGateInbound, FloatGarbageValue_Reason6) {
     ValidateGateFixture fix;
     auto cfg = fix.make_cfg_with_validation();
     Session sess{fix.engine, cfg};
@@ -467,18 +468,21 @@ TEST(ValidateGateInbound, FloatGarbageValue_Reason5) {
 
     fix.feed(sess, frame);
 
-    EXPECT_TRUE(fix.has_reject_with_reason(5))
-        << "W5 (T009a remap): Float garbage must produce Reject(373=5), not 6";
+    EXPECT_TRUE(fix.has_reject_with_reason(6))
+        << "W5: Float garbage must produce Reject(373=6), a format fault";
+    // 108 D5: RefTagID(371)=44 — the malformed Price tag.
+    EXPECT_EQ(fix.reject_ref_tag_id(6), 44)
+        << "W5: Reject(373=6) must carry RefTagID(371)=44 (the malformed Price tag)";
 }
 
 // NOTE: W5b (Float decimal-precision-loss → reason=6) is deliberately OMITTED.
-// The reason=6 / wire_field_value_truncated arm in validator.hpp check_field_type
+// The reason=6 / wire_field_value_truncated arm in validator.hpp check_float
 // requires decimal_t::parse to return decimal_precision_loss. The current
 // pod_decimal implementation (from_chars with mantissa+exponent int64) does NOT
 // return decimal_precision_loss on parse — it succeeds for any representable
 // mantissa. decimal_precision_loss is only produced by cross-traits conversions
 // (decimal<T>::from<U>() when T≠U and the value loses precision in transit).
-// The wire_field_value_truncated re-map path in check_field_type is therefore
+// The wire_field_value_truncated re-map path in check_float is therefore
 // dead code with the current FIXPP_DECIMAL_T=pod_decimal configuration.
 // This is a forward-looking guard for alternate decimal trait types. When a
 // fixed-precision decimal type is introduced (FR-005 / 2c work), this test

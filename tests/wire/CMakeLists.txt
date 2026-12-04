@@ -142,6 +142,7 @@ add_executable(wire_dict_tests
   test_101_validator_reasons.cpp                                      # 101 T008 (W101-6, 7, 14)
   test_100_group_read_status.cpp                                      # 100 T015
   test_100_typed_reads.cpp                                            # 100 T016/T017
+  test_108_validator_value_checks.cpp                                 # 108 T008
   unknown_fields_dict_test.cpp                                        # W1 (fixpp#688, R-W1-3)
   test_w2_validator_group_registration.cpp)                           # W2 (fixpp#666, D-666-1)
 target_link_libraries(wire_dict_tests PRIVATE
@@ -191,6 +192,9 @@ set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS 100)
 # 101-inbound-reject-fidelity: label 101 (tasks.md T019). APPEND, after the last LABELS setter for
 # this entry, so the existing labels survive.
 set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS 101)
+# 108-inbound-refusal-reasons: label 108 (tasks.md T008). APPEND, after the last LABELS setter for
+# this entry, so the existing labels survive.
+set_property(TEST ${wire_dict_entries} APPEND PROPERTY LABELS 108)
 # 083 T021 (W-10a leg 4, contracts/typed_read_splitter.md): a BACKSTOP, never
 # the discriminator. Leg 4's depth-capped chain fixture drives
 # consume_group_extent's outer loop with an attacker-shaped declared count; an

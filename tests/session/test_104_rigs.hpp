@@ -405,7 +405,6 @@ struct Opts104 {
     bool reset_on_disconnect = false;
     store_kind store = store_kind::hooked;
     std::uint32_t logout_timeout_ms = kBoundT;
-    bool with_clock = true;
     bool fail_held = false;  // HookedStore's fail_held: a held operation returns store_io_failure
     // When set, the session's TransportFactory (SessionConfig::transport_factory_override), so a
     // standalone initiator can drive_reconnect().
@@ -456,7 +455,6 @@ public:
     explicit Rol104(Opts104 const& o)
         : s{rg::Options{.role = o.role,
                         .heartbeat = o.heartbeat,
-                        .with_clock = o.with_clock,
                         .app = app,
                         .with_store = o.store == store_kind::memory,
                         .logout_timeout_ms = o.logout_timeout_ms}} {

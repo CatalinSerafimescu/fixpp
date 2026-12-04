@@ -144,7 +144,7 @@ TEST(AbiSymbolGolden, ErrorEnumUnchanged) {
     using fixpp::core::error;
 
     // The boundary (see file header): the newest block's last enumerator
-    // (106's session_write_timeout) is the last message-bearing one, and
+    // (108's wire_field_value_empty) is the last message-bearing one, and
     // the slot after it is "unknown error". 062 must not have pushed this
     // boundary forward.
     EXPECT_EQ(static_cast<std::uint8_t>(error::app_payload_malformed), 131U)
@@ -152,9 +152,9 @@ TEST(AbiSymbolGolden, ErrorEnumUnchanged) {
     // The cast names the slot one past the last enumerator on purpose: the
     // assertion is that the slot has no message.
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-    EXPECT_EQ(fixpp::core::error_message(
-                  static_cast<error>(static_cast<std::uint8_t>(error::session_write_timeout) + 1U)),
+    EXPECT_EQ(fixpp::core::error_message(static_cast<error>(
+                  static_cast<std::uint8_t>(error::wire_field_value_empty) + 1U)),
               std::string_view{"unknown error"})
-        << "the slot after session_write_timeout must remain unknown — 062 "
+        << "the slot after wire_field_value_empty must remain unknown — 062 "
            "introduces no error enumerator (FR-007)";
 }

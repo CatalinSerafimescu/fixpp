@@ -50,6 +50,7 @@
 #include "session/plain_engine_rig.hpp"
 #include "session/resend_gap_scene.hpp"
 #include "session/test_105_support.hpp"
+#include "support/engine_test_access.hpp"
 #include "support/hooked_store.hpp"
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
@@ -191,24 +192,67 @@ void expect_silent_eof(SilentReading const& r, const char* site) {
     EXPECT_TRUE(r.eof) << site << ": the peer's read did not end in EOF at once";
 }
 
-TEST_P(ConnectionClose105, PumpSilentEnding_BeginStringGuard_PeerSeesEofAtOnce) {
+// 108 (B106, #738) FR-010 supersedes this guard's silent ending in Active: a wrong BeginString
+// draws the identity Logout and its wait (data-model E-6), so the peer reads that Logout, then EOF
+// once the mock clock passes the wait's bound.
+TEST_P(ConnectionClose105, BeginStringGuard_IdentityLogoutThenEofAtTheBound) {
     Cell c;
-    auto const r = run_silent(
-        c, c.cfg(GetParam()), nullptr,
-        [](Cell& x) { return pr::message("FIX.4.4", "0", 2, "TW", "ISLD", x.rig.sending_time()); },
-        "BeginStringGuard");
-    expect_silent_eof(r, "BeginStringGuard");
+    auto cfg = c.cfg(GetParam());
+    auto const bound = std::chrono::milliseconds{cfg.logout_disconnect_timeout_ms};
+    bool const active = c.start_active(std::move(cfg));
+    bool logout = false;
+    bool eof = false;
+    std::string after;
+    fsm_state during_wait = fsm_state::Disconnected;
+    if (active) {
+        auto const mark = c.rig.peer.received.size();
+        c.rig.peer.send(pr::message("FIX.4.4", "0", 2, "TW", "ISLD", c.rig.sending_time()));
+        logout =
+            c.rig.run_until([&] { return !pr::frames_of_type(c.wire_since(mark), "5").empty(); });
+        during_wait = c.rig.state();
+        (void)t105::advance_and_drive(*c.rig.clock, c.rig.ioc, bound + 1ms, 256);
+        eof = c.eof_at_once("BeginStringGuard");
+        after = c.wire_since(mark);
+    }
+    c.rig.stop();
+    EXPECT_TRUE(active) << "setup, the session did not reach Active";
+    EXPECT_TRUE(logout) << "no identity Logout: " << after;
+    EXPECT_EQ(pr::frames_of_type(after, "5").size(), 1U) << after;
+    EXPECT_TRUE(pr::frames_of_type(after, "3").empty()) << "a Reject: " << after;
+    EXPECT_EQ(during_wait, fsm_state::Active) << "the session did not wait for the peer's Logout";
+    EXPECT_TRUE(eof) << "the peer's read did not end in EOF at the wait's bound";
 }
 
-TEST_P(ConnectionClose105, PumpSilentEnding_CompIdGuard_PeerSeesEofAtOnce) {
+// 108 (B106, #738) FR-011 supersedes this guard's silent ending in Active: a present wrong CompID
+// draws Reject 9 and the identity Logout, then its wait (data-model E-6), so the peer reads the
+// two, then EOF once the mock clock passes the wait's bound.
+TEST_P(ConnectionClose105, CompIdGuard_Reject9AndIdentityLogoutThenEofAtTheBound) {
     Cell c;
-    auto const r = run_silent(
-        c, c.cfg(GetParam()), nullptr,
-        [](Cell& x) {
-            return pr::message(x.rig.begin_string, "0", 2, "XX", "ISLD", x.rig.sending_time());
-        },
-        "CompIdGuard");
-    expect_silent_eof(r, "CompIdGuard");
+    auto cfg = c.cfg(GetParam());
+    auto const bound = std::chrono::milliseconds{cfg.logout_disconnect_timeout_ms};
+    bool const active = c.start_active(std::move(cfg));
+    bool logout = false;
+    bool eof = false;
+    std::string after;
+    fsm_state during_wait = fsm_state::Disconnected;
+    if (active) {
+        auto const mark = c.rig.peer.received.size();
+        c.rig.peer.send(
+            pr::message(c.rig.begin_string, "0", 2, "XX", "ISLD", c.rig.sending_time()));
+        logout =
+            c.rig.run_until([&] { return !pr::frames_of_type(c.wire_since(mark), "5").empty(); });
+        during_wait = c.rig.state();
+        (void)t105::advance_and_drive(*c.rig.clock, c.rig.ioc, bound + 1ms, 256);
+        eof = c.eof_at_once("CompIdGuard");
+        after = c.wire_since(mark);
+    }
+    c.rig.stop();
+    EXPECT_TRUE(active) << "setup, the session did not reach Active";
+    EXPECT_TRUE(logout) << "no identity Logout: " << after;
+    EXPECT_EQ(pr::frames_of_type(after, "3").size(), 1U) << "Reject 9: " << after;
+    EXPECT_EQ(pr::frames_of_type(after, "5").size(), 1U) << after;
+    EXPECT_EQ(during_wait, fsm_state::Active) << "the session did not wait for the peer's Logout";
+    EXPECT_TRUE(eof) << "the peer's read did not end in EOF at the wait's bound";
 }
 
 TEST_P(ConnectionClose105, PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce) {
@@ -343,12 +387,12 @@ TEST_P(ConnectionClose105, PumpSilentEnding_TooLowLogoutDoesNotFit_PeerSeesEofAt
 }
 
 // N-4: a session with no application attached (EngineConfig::application null) closes too.
+// 108 (B106, #738) FR-010 answers a wrong BeginString in Active with a Logout, so the stimulus is a
+// MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a).
 TEST_P(ConnectionClose105, PumpSilentEnding_NoApplication_PeerSeesEofAtOnce) {
     Cell c{/*with_application=*/false};
     auto const r = run_silent(
-        c, c.cfg(GetParam()), nullptr,
-        [](Cell& x) { return pr::message("FIX.4.4", "0", 2, "TW", "ISLD", x.rig.sending_time()); },
-        "NoApplication");
+        c, c.cfg(GetParam()), nullptr, [](Cell& x) { return x.rig.heartbeat(0); }, "NoApplication");
     expect_silent_eof(r, "NoApplication");
 }
 
@@ -852,6 +896,8 @@ TEST(AcceptorFirstFrame105, AcceptorFirstFrameAcceptedLaterFrameRefused_EofAtOnc
 
 // onLogout starts close(): the edge's owe and close()'s clear give one close. The close is at
 // once with the mock clock still, onLogout fires once and the close returns.
+// 108 (B106, #738) FR-010 answers a wrong BeginString in Active with a Logout, so the stimulus is a
+// MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a).
 TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
     Cell c;
     std::optional<std::future<fixpp::core::expected_t<void>>> close_fut;
@@ -866,7 +912,7 @@ TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
     bool eof = false;
     bool close_done = false;
     if (active) {
-        c.rig.peer.send(pr::message("FIX.4.4", "0", 2, "TW", "ISLD", c.rig.sending_time()));
+        c.rig.peer.send(c.rig.heartbeat(0));
         eof = c.eof_at_once("OnLogoutCallsClose");
         close_done = close_fut.has_value() && c.rig.run_until([&] {
             return close_fut->wait_for(0s) == std::future_status::ready;
@@ -882,24 +928,65 @@ TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
 
 // Engine::stop() started as soon as the ending is recorded, racing its close: the stop returns
 // and the peer reads EOF.
+// 108 (B106, #738) FR-010 answers a wrong BeginString in Active with a Logout, so the stimulus is a
+// MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a). 108 tasks.md T087c: the
+// stop is started from onLogout, which the ending's Disconnected edge calls inside the frame, so it
+// is in flight before the pump has taken the ending's latch and closed the connection; the cell
+// reads that the connection was still open there, and that the role loop still had it published
+// when the stop's body began. A stimulus that ends no session at the frame never calls onLogout,
+// and the cell then fails on "the stop never began". 108 tasks.md T096b: the reading is
+// deterministic because the stop's coroutine begins inside onLogout, inside the frame, before the
+// pump can exit and the role loop unpublish: co_spawn on the io_context's executor dispatches, and
+// onLogout runs inside that io_context's run. The cell asserts that it began there
+// (body_inside_hook), and asserts the reading with ASSERT after the rig's stop, so it fails and
+// never skips.
 TEST_P(ConnectionClose105, EngineStopRacesEndingClose_OneClose) {
+    struct StopRun {
+        int began = 0;
+        bool open_at_begin = false;
+        bool in_hook = false;
+        bool body_inside_hook = false;
+        std::optional<bool> published_at_body = std::nullopt;
+        bool returned = false;
+    };
     Cell c;
+    auto const run = std::make_shared<StopRun>();
+    c.app->on_logout_hook = [run, &c] {
+        if (++run->began != 1) return;
+        run->open_at_begin = !c.rig.peer.read_ended;
+        run->in_hook = true;
+        asio::co_spawn(
+            c.rig.ioc,
+            [run, engine = c.rig.engine.get(), id = c.rig.id]() -> asio::awaitable<void> {
+                run->body_inside_hook = run->in_hook;
+                run->published_at_body =
+                    fixpp::session::engine_test_access::live_transport_published(*engine, id);
+                co_await engine->stop();
+                run->returned = true;
+            },
+            asio::detached);
+        run->in_hook = false;
+    };
     bool const active = c.start_active(c.cfg(GetParam()));
     bool eof = false;
-    bool stopped = false;
     if (active) {
-        c.rig.peer.send(pr::message("FIX.4.4", "0", 2, "TW", "ISLD", c.rig.sending_time()));
-        (void)c.rig.run_until([&] { return c.rig.state() == fsm_state::Disconnected; });
-        auto fut = asio::co_spawn(c.rig.ioc, c.rig.engine->stop(), asio::use_future);
+        c.rig.peer.send(c.rig.heartbeat(0));
         eof = c.eof_at_once("EngineStopRacesEndingClose");
-        stopped = fixpp::test_support::pump_until_ready(c.rig.ioc, fut, kWallCap,
-                                                        "EngineStopRacesEndingClose");
-        if (stopped) fut.get();
+        (void)c.rig.run_until([&] { return run->returned; }, kWallCap);
     }
-    if (!stopped) c.rig.stop();
+    // Read before the rig's own stop, which ends the session and so calls onLogout itself.
+    StopRun const seen = *run;
+    if (!seen.returned) c.rig.stop();
     EXPECT_TRUE(active) << "setup";
+    EXPECT_EQ(seen.began, 1) << "the stop never began at the ending (onLogout calls)";
+    EXPECT_TRUE(seen.open_at_begin) << "the connection was already closed when the stop began";
+    EXPECT_TRUE(seen.returned) << "Engine::stop() did not return";
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF";
-    EXPECT_TRUE(stopped) << "Engine::stop() did not return";
+    // The precondition, after the rig's stop (an assertion that ends the cell before the engine
+    // has stopped would abort in ~Engine instead of failing).
+    ASSERT_TRUE(seen.body_inside_hook) << "the stop's coroutine did not begin inside onLogout";
+    ASSERT_EQ(seen.published_at_body, std::optional<bool>{true})
+        << "the pump had unpublished the connection before the stop's body ran";
 }
 
 // [guard: the latch's lifecycle term deleted] a graceful close() in Active: its Logout, the
@@ -931,8 +1018,10 @@ TEST_P(ConnectionClose105, InsideClose_NoSecondClose) {
     EXPECT_EQ(c.app->logouts, 1) << "onLogout";
 }
 
-// [guard: the latch's lifecycle term deleted] A class P ending (the BeginString guard) recorded
-// while a graceful close() is in its Logout's store call. close() owns the connection from its
+// [guard: the latch's lifecycle term deleted] A class P ending (a MsgSeqNum(34) of 0) recorded
+// while a graceful close() is in its Logout's store call. 108 (B106, #738) contract C-4.3 absorbs a
+// wrong BeginString while close()'s Logout is in flight, so the stimulus is a silent ending 108
+// keeps there (data-model E-1 step 10a). close() owns the connection from its
 // commit of closing, so the ending owes nothing and the pump does not close the session: the
 // Logout's store call runs to its end (FR-008), the Logout is written, and the close() that owns
 // the connection closes it and returns success. A second consumer of the ending would close the
@@ -962,7 +1051,7 @@ TEST_P(ConnectionClose105, InsideClose_EndingDuringItsLogoutStore_NoSecondClose)
                                   s->close(fixpp::session::close_mode::graceful), asio::use_future);
         held = c.rig.run_until([&] { return st->parked == 1U; });
         st->hold_when = nullptr;
-        c.rig.peer.send(pr::message("FIX.4.4", "0", 2, "TW", "ISLD", c.rig.sending_time()));
+        c.rig.peer.send(c.rig.heartbeat(0));
         ended = c.rig.run_until([&] { return c.rig.state() == fsm_state::Disconnected; });
         // The pump has returned from the ending's frame. The bounded drive runs every handler that
         // is ready (it stops at the first wait in which none ran), so a consumer of a latch the
@@ -980,7 +1069,7 @@ TEST_P(ConnectionClose105, InsideClose_EndingDuringItsLogoutStore_NoSecondClose)
     c.rig.stop();
     EXPECT_TRUE(active) << "setup";
     EXPECT_TRUE(held) << "setup: close()'s Logout was not held in its store call";
-    EXPECT_TRUE(ended) << "setup: the BeginString guard did not end the session";
+    EXPECT_TRUE(ended) << "setup: the MsgSeqNum(34) 0 frame did not end the session";
     EXPECT_EQ(pr::frames_of_type(after, "5").size(), 1U)
         << "close()'s Logout, whose store call the ending did not cut: " << after;
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF";
@@ -1097,8 +1186,10 @@ TEST(ConnectionClose105Direct, DirectInitiator_EndingThenDriveReconnect_Reconnec
     ASSERT_TRUE(first && first->has_value()) << "setup: the first drive_reconnect()";
     (void)d.s.feed(d.s.logon(1));
     ASSERT_EQ(d.s.state(), fsm_state::Active) << "setup: not Active on the first connection";
-    // The CompID guard ends the session (a class P ending; a direct Session has no pump).
-    (void)d.s.feed(rg::Scene::raw("0", 2, "XX", d.s.sending_time()));
+    // A MsgSeqNum(34) of 0 ends the session (a class P ending; a direct Session has no pump). 108
+    // (B106, #738) FR-011 answers the CompID guard this cell used with Reject 9 and a Logout, so
+    // the stimulus is a silent ending 108 keeps (data-model E-1 step 10a).
+    (void)d.s.feed(rg::Scene::raw("0", 0, "TW", d.s.sending_time()));
     EXPECT_EQ(d.s.state(), fsm_state::Disconnected) << "setup: the frame did not end the session";
     static constexpr char kPayload[] = "35=D\x01";
     auto const sent =

@@ -214,7 +214,8 @@ public:
         seqnum_t n) noexcept;
 
     // set_next_outbound(n): force next_outbound_ to n, for a reset unit's outbound target,
-    // the 032 initiator's restore-after-reset (Mechanism A) among them. Its callers:
+    // the 032 initiator's restore-after-reset (Mechanism A) among them, or the store's number for
+    // an acceptor's validate-first Reject (108 D14). Its callers:
     // `git grep -n 'set_next_outbound(' -- src`. Mutex-guarded; production path. Only the
     // outbound counter moves. Store persistence — when applicable — is the session's
     // responsibility, mirroring set_next_inbound()'s split. [032 contract C1/Mechanism A]

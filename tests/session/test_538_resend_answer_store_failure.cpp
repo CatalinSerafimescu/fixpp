@@ -28,7 +28,7 @@
 // file reads carries MsgSeqNum(34)=0 (SC-003, test_103_support.hpp's no_frame_carries_34_zero).
 //
 // The unbuildable-replay control of D-538-4's row "class 1 controls" is an existing
-// cell, ResendAnswerReplayTest.Replay_NoClockAndNoStoredSendingTime_SlotIsGapFilled
+// cell, ResendAnswerReplayTest.Replay_StoredTagAbove65535_SlotIsGapFilled
 // (test_resend_answer_field_order.cpp); it is not copied here.
 
 #include <gtest/gtest.h>
@@ -613,19 +613,21 @@ TEST(ResendAnswerBeginSeqNo580, SevenZero_NoStore_OneGapFillFromOne) {
 }
 
 // 103 (fixpp#580; B-103-5): a ResendRequest whose BeginSeqNo(7) is present but empty, or
-// present but not a number. On a session that does not validate, each reads as 0 and is
-// answered as 7=1 is (contracts/session-wire-endings.md E5's comparison). On a session that
+// present but not a number. On a session that does not validate, a non-numeric 7 reads as 0 and
+// is answered as 7=1 is (contracts/session-wire-endings.md E5's comparison). On a session that
 // validates against the vendored FIX 4.4 dictionary the gate Rejects each before the arm
 // runs, with RefTagID(371)=7, and the session stays up.
 //
-// The validating arms pin a departure, not a conformance witness. The validator maps an
-// empty value and a value its type check refuses to SessionRejectReason(373)=5; the FIX
-// Session Layer Test Cases (June 2020), test 14, require 373=4 for a tag with no value
-// (sub-case 14d) and 373=6 for a value in the wrong data format (sub-case 14f), and QuickFIX
-// sends 4 or 6. That gap is B-075-4 and L-075-1; fixpp#694 tracks it. This cell makes no
-// claim on TC-010.
+// 108 (B106) FR-004 supersedes "each reads as 0" for the empty 7 on a session that does not
+// validate: its empty-value test answers it with Reject 4 naming 7 before the arm runs, as the
+// validating gate does, and the session stays up.
+//
+// The validating arms: 108 D5 (B106) supersedes their 373=5. The validator answers an empty
+// value with SessionRejectReason(373)=4 and a value its type check refuses with 373=6, as the
+// FIX Session Layer Test Cases (June 2020), test 14, require (sub-cases 14d and 14f) and
+// QuickFIX sends. This cell makes no claim on TC-010.
 TEST(ResendAnswerBeginSeqNo580,
-     SevenEmptyOrNonNumeric_ValidatingRejects_OtherwiseAnsweredAsSevenOne) {
+     SevenEmptyRejected_NonNumericValidatingRejects_OtherwiseAnsweredAsSevenOne) {
     auto const fix44 = [](bool const validate) {
         return DirectAcceptor::Options{.tweak_cfg = [validate](fixpp::session::SessionConfig& cfg) {
             cfg.begin_string = "FIX.4.4";
@@ -636,8 +638,13 @@ TEST(ResendAnswerBeginSeqNo580,
     struct Arm {
         char const* name;
         char const* begin_field;
+        char const* gate_reason;  // the validating arm's SessionRejectReason(373)
+        // The SessionRejectReason(373) a session that does not validate answers with, or null
+        // where it answers as 7=1.
+        char const* lax_reason;
     };
-    for (Arm const arm : {Arm{"empty", "7=\x01"}, Arm{"non-numeric", "7=X\x01"}}) {
+    for (Arm const arm :
+         {Arm{"empty", "7=\x01", "4", "4"}, Arm{"non-numeric", "7=X\x01", "6", nullptr}}) {
         SCOPED_TRACE(arm.name);
         ActiveSession gate{fix44(true)};
         ASSERT_TRUE(gate.setup(kStoredFor580))
@@ -649,7 +656,8 @@ TEST(ResendAnswerBeginSeqNo580,
         ASSERT_EQ(ag.written.size(), 1U) << printable(ag.written);
         EXPECT_EQ(plain_rig::field_value(ag.written.front(), "35"), "3") << printable(ag.written);
         EXPECT_EQ(plain_rig::field_value(ag.written.front(), "371"), "7") << printable(ag.written);
-        EXPECT_EQ(plain_rig::field_value(ag.written.front(), "373"), "5") << printable(ag.written);
+        EXPECT_EQ(plain_rig::field_value(ag.written.front(), "373"), arm.gate_reason)
+            << printable(ag.written);
         EXPECT_TRUE(replayed_numbers(ag.written).empty()) << printable(ag.written);
 
         ActiveSession lax{fix44(false)};
@@ -665,6 +673,17 @@ TEST(ResendAnswerBeginSeqNo580,
         ASSERT_TRUE(al.call.completed) << "on_inbound_frame did not complete";
         EXPECT_TRUE(al.call.returned_success()) << al.call.call_text();
         EXPECT_EQ(al.state_after_call, fsm_state::Active);
+        if (arm.lax_reason != nullptr) {
+            ASSERT_EQ(al.written.size(), 1U) << printable(al.written);
+            EXPECT_EQ(plain_rig::field_value(al.written.front(), "35"), "3")
+                << printable(al.written);
+            EXPECT_EQ(plain_rig::field_value(al.written.front(), "371"), "7")
+                << printable(al.written);
+            EXPECT_EQ(plain_rig::field_value(al.written.front(), "373"), arm.lax_reason)
+                << printable(al.written);
+            EXPECT_TRUE(replayed_numbers(al.written).empty()) << printable(al.written);
+            continue;
+        }
         ASSERT_EQ(a1.written.size(), 3U) << printable(a1.written);
         EXPECT_TRUE(equal_as_e5(al.written, a1.written));
         EXPECT_TRUE(fixpp::test_support::t103::no_frame_carries_34_zero(al.written))  // SC-003

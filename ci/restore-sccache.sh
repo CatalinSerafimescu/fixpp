@@ -19,6 +19,9 @@ IMAGE="ghcr.io/catalinserafimescu/fixpp-sccache"
 
 # shellcheck source=ci/sccache-cache-key.sh
 . "$(dirname "$0")/sccache-cache-key.sh"
+# 108 (S-R100): each stage's wall time is a `sccache-cache restore timing` line
+# (sccache_timing); the total line counts from here.
+T_START=$SECONDS
 
 emit() { [ -n "${GITHUB_OUTPUT:-}" ] && echo "hit=$1" >> "$GITHUB_OUTPUT"; }
 note() { echo "$1"; [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
@@ -58,7 +61,7 @@ sccache_archive_names "$PRESET"
 # STAGE sits beside SCCACHE_DIR, not under $WORK, so the swap-in below is a
 # rename on the same volume rather than a multi-GB copy across one. $WORK, which
 # holds the pulled parts, is on the workspace drive (sccache_archive_workdir).
-STAGE="${DIR_POSIX%/}.restore.$$"
+STAGE="$(sccache_stage_dir "$DIR_POSIX")"
 WORK="$(sccache_archive_workdir)" || WORK=""
 trap 'rm -rf "$WORK" "$STAGE"' EXIT
 rm -rf "$STAGE"
@@ -67,7 +70,7 @@ rm -rf "$STAGE"
 # against it, decompressed and extracted into STAGE. Prints a MISS reason and
 # returns 1 on any failure; STAGE is then discarded by the caller.
 extract_parts() {
-  local m="$WORK/$SCCACHE_ARCHIVE_MANIFEST" line idx name digest want n=0
+  local m="$WORK/$SCCACHE_ARCHIVE_MANIFEST" line idx name digest want n=0 t bytes
   local pat="${SCCACHE_ARCHIVE_PART_PREFIX//./\\.}"
   local -a parts=()
   for tool in zstd sha256sum; do
@@ -75,6 +78,7 @@ extract_parts() {
   done
   # The manifest comes from the registry: every name must be the fixed pattern at
   # its own index, in order from 000, which also rules out any path in it.
+  t=$SECONDS
   while IFS= read -r line || [ -n "$line" ]; do
     if ! printf '%s\n' "$line" | grep -Eq "^[0-9]{3} ${pat}[0-9]{3} [0-9a-f]{64}\$"; then
       echo "the manifest is malformed at line $((n + 1))"; return 1
@@ -93,13 +97,20 @@ extract_parts() {
     parts+=("$WORK/$name"); n=$((n + 1))
   done < "$m"
   [ "$n" -gt 0 ] || { echo "the manifest lists no part"; return 1; }
+  sccache_timing restore "checksum" "$t"
+  bytes="$(sccache_bytes "${parts[@]}")"
+  t=$SECONDS
   cat "${parts[@]}" | zstd -q -t
   local -a pipe=("${PIPESTATUS[@]}")
+  sccache_timing restore "zstd test" "$t"
   [ "${pipe[*]}" = "0 0" ] || { echo "the parts did not decompress cleanly (cat | zstd -t exited ${pipe[*]})"; return 1; }
   mkdir -p "$STAGE" || { echo "could not create the staging directory"; return 1; }
+  t=$SECONDS
   cat "${parts[@]}" | zstd -q -dc | tar -xf - -C "$STAGE"
   pipe=("${PIPESTATUS[@]}")
+  sccache_timing restore "decompress + tar extract" "$t"
   [ "${pipe[*]}" = "0 0 0" ] || { echo "the archive did not extract cleanly (cat | zstd -d | tar -x exited ${pipe[*]})"; return 1; }
+  sccache_sizes restore "$bytes" "$n" "$STAGE"
   # The parts are no longer needed; free their space before the swap.
   rm -f "${parts[@]}"
   return 0
@@ -114,10 +125,16 @@ extract_parts() {
 # serves from a directory nobody verified. Every leg of the condition is
 # checked: the pull, the archive's presence, and the extraction itself.
 miss_reason=""
+pulled=no
+if [ -n "$WORK" ]; then
+  t=$SECONDS
+  oras pull "$IMAGE:$TAG" -o "$WORK" >/dev/null 2>&1 && pulled=yes
+  sccache_timing restore "oras pull" "$t"
+fi
 if [ -z "$WORK" ]; then
   note "sccache-cache MISS \`$TAG\` — no work directory for the pull; compiling with an empty cache"
   emit false
-elif ! oras pull "$IMAGE:$TAG" -o "$WORK" >/dev/null 2>&1; then
+elif [ "$pulled" != yes ]; then
   # MISS: no cache published for this preset+toolset yet, the package is not
   # readable from this context, or GHCR is unreachable. All three are the same
   # disposition — compile from scratch.
@@ -137,8 +154,14 @@ else
     miss_reason="$(extract_parts)" || true
     [ -z "$miss_reason" ] || miss_reason="pulled, but $miss_reason"
   elif [ -f "$WORK/$SCCACHE_ARCHIVE_LEGACY" ]; then
-    { mkdir -p "$STAGE" && tar -xf "$WORK/$SCCACHE_ARCHIVE_LEGACY" -C "$STAGE"; } \
-      || miss_reason="pulled, but the legacy archive did not extract cleanly"
+    t=$SECONDS
+    if { mkdir -p "$STAGE" && tar -xf "$WORK/$SCCACHE_ARCHIVE_LEGACY" -C "$STAGE"; }; then
+      sccache_timing restore "tar extract (legacy archive)" "$t"
+      sccache_sizes restore "$(sccache_bytes "$WORK/$SCCACHE_ARCHIVE_LEGACY")" 1 "$STAGE"
+    else
+      sccache_timing restore "tar extract (legacy archive)" "$t"
+      miss_reason="pulled, but the legacy archive did not extract cleanly"
+    fi
   else
     miss_reason="pulled, but the archive was missing"
   fi
@@ -149,8 +172,12 @@ else
     note "sccache-cache MISS \`$TAG\` — ${miss_reason}. Treated as no cache; compiling from scratch."
     emit false
   else
+    t=$SECONDS
     rm -rf "$DIR_POSIX"
-    if mv "$STAGE" "$DIR_POSIX"; then
+    swapped=no
+    mv "$STAGE" "$DIR_POSIX" && swapped=yes
+    sccache_timing restore "swap into SCCACHE_DIR" "$t"
+    if [ "$swapped" = yes ]; then
       note "sccache-cache HIT  \`$TAG\`  ($(du -sh "$DIR_POSIX" | cut -f1) restored)"
       emit true
     else
@@ -178,3 +205,4 @@ sccache --zero-stats >/dev/null || {
   echo "::error::sccache server would not start against ${SCCACHE_DIR}. Every compile in the Build step invokes it, so this is fatal rather than a lost speedup."
   exit 1
 }
+sccache_timing restore "total" "$T_START"

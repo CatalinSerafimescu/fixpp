@@ -41,6 +41,15 @@ character literals holding braces in their bodies.
   (o) a listed helper whose definition calls no raw builder: refused.
   (p) a listed helper whose comment and ordinary string literal name the
       other family's builder, around its own builder: passes.
+  (q) Session::build_inbound_reject_ wrapping detail::build_shaped_reject, with
+      a wired caller: passes, because 108's shaped Reject needs fire_to_admin_.
+  (r) as session.cpp has it: Session::encode_session_reject_ wrapping
+      detail::build_shaped_reject and Session::build_inbound_reject_ wrapping
+      it, with a wired caller of each: passes.
+  (s) a caller of Session::encode_session_reject_ with no fire_to_admin_ before
+      its emit: flagged at the caller's line.
+  (t) Session::build_inbound_reject_ wrapping only the other family's helper,
+      Session::build_inbound_business_reject_: refused.
 
 Line numbers in the expected messages are found in the fixture by a marker,
 and each flagged arm names how many sites the gate must report.
@@ -236,6 +245,63 @@ SRC_P = source(
     ],
     HELPER_DEFS[9:],
 )
+# (q): 108 research D1's builder, the one session.cpp's build_inbound_reject_ calls.
+SRC_Q = source(
+    WIRED_CALLERS,
+    [
+        "fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_reject_(",
+        "    std::span<std::byte> site) noexcept {",
+        "    return detail::build_shaped_reject(site, seq);",
+        "}",
+    ],
+    HELPER_DEFS[9:],
+)
+
+# (r) to (t): a listed helper that wraps another listed helper.
+ENCODER_DEF = [
+    "fixpp::core::expected_t<std::span<std::byte>> Session::encode_session_reject_(",
+    "    std::span<std::byte> out) const noexcept {",
+    "    return detail::build_shaped_reject(out, seq);",
+    "}",
+    "fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_reject_(",
+    "    std::span<std::byte> site) noexcept {",
+    "    return encode_session_reject_(site);",
+    "}",
+]
+SRC_R = source(
+    WIRED_CALLERS,
+    [
+        "void Session::reset_site() {",
+        "    auto r = encode_session_reject_(buf);",
+        "    if (!fire_to_admin_(*r)) return;",
+        "    auto e = co_await store_then_emit(seq, *r);",
+        "}",
+    ],
+    ENCODER_DEF,
+    HELPER_DEFS[9:],
+)
+SRC_S = source(
+    WIRED_CALLERS,
+    [
+        "void Session::reset_site() {",
+        "    auto r = encode_session_reject_(buf);  // CALLER",
+        "    int x = 0;",
+        "    auto e = co_await store_then_emit(seq, *r);",
+        "}",
+    ],
+    ENCODER_DEF,
+    HELPER_DEFS[9:],
+)
+SRC_T = source(
+    WIRED_CALLERS,
+    [
+        "fixpp::core::expected_t<std::span<std::byte>> Session::build_inbound_reject_(  // DEF",
+        "    std::span<std::byte> site) noexcept {",
+        "    return build_inbound_business_reject_(site);  // SWAPPED",
+        "}",
+    ],
+    HELPER_DEFS[9:],
+)
 
 
 def comment_filler() -> list[str]:
@@ -408,6 +474,31 @@ ARMS = {
         ],
     ),
     "p_other_family_named_only_in_a_comment_and_a_literal": (SRC_P, 0, [OK_TEXT]),
+    "q_helper_wrapping_the_shaped_reject_builder": (SRC_Q, 0, [OK_TEXT]),
+    "r_helper_wrapping_a_listed_helper": (SRC_R, 0, [OK_TEXT]),
+    "s_encoder_caller_without_fire_to_admin": (
+        SRC_S,
+        1,
+        [
+            unwired(1),
+            f"s_encoder_caller_without_fire_to_admin.cpp:{line_of(SRC_S, '// CALLER')}: "
+            "admin/app emit site uses 'encode_session_reject_(' but 'fire_to_admin_(' was "
+            "NOT found before store_then_emit",
+        ],
+    ),
+    "t_reject_helper_wrapping_the_bmr_helper": (
+        SRC_T,
+        1,
+        [
+            unwired(2),
+            f"t_reject_helper_wrapping_the_bmr_helper.cpp:{line_of(SRC_T, '// DEF')}: helper "
+            "'Session::build_inbound_reject_(' is listed with 'fire_to_admin_(' but the "
+            "builders its definition calls need '->toApp(' — a listed helper's hook is the "
+            "hook of the builder it wraps",
+            f"t_reject_helper_wrapping_the_bmr_helper.cpp:{line_of(SRC_T, '// SWAPPED')}: "
+            "builder 'build_inbound_business_reject_(' has no store_then_emit within",
+        ],
+    ),
 }
 
 

@@ -816,7 +816,8 @@ Staged stage(Rig& r, wclass c) {
         case wclass::reject:
             r.hold_write_of("3");
             held = held_feed(sc.heartbeat(2), "3") &&
-                   fixpp::test_support::extract_tag(r.d.bw->recorded.back().bytes, 373) == "3";
+                   // 108 D2: the veto's app_do_not_send, which the reason map does not name.
+                   fixpp::test_support::extract_tag(r.d.bw->recorded.back().bytes, 373) == "99";
             break;
         case wclass::resend_request:
             r.hold_write_of("2");

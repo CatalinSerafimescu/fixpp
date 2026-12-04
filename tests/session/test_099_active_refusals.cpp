@@ -95,7 +95,9 @@ const KeyedRow kActiveRows[] = {
      .l = "R 5/1137 A 45=2 | stays | k | app=0 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=9", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=10", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=empty", .t = "- | stays | c | app=1 adm=0"},
+    // 108 D5 (B106; contract C-9a pair E16): an empty value draws Reject 4; a Logon in Active is
+    // not consumed.
+    {.cell = "AC-e", .input = "Logon 1137=empty", .t = "R 4/1137 A 45=2 | stays | k | app=0 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=4", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 141=Y 1137=4", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e",
@@ -108,17 +110,14 @@ const KeyedRow kActiveRows[] = {
      .t = "- | stays | c | app=1 adm=0",
      .a = nullptr,
      .l = "R 5/1137 A 45=2 | stays | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS NOS", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137=9", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137=4", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f",
-     .input = "wrongBS Logon 1137=99",
-     .t = "- | Disc | k | app=0 adm=0",
-     .a = nullptr,
-     .l = "R 5/1137 A 45=2 | stays | k | app=0 adm=0"},
-    {.cell = "AC-f",
-     .input = "wrongBS Logon 1137 absent",
-     .t = "R 1/1137 A 45=2 | stays | k | app=0 adm=0"},
+    // 108 (B106, #738) FR-010 and D7 supersede the AC-f rows' silent ending and their validate-gate
+    // answers: the BeginString is checked first, and in Active it draws the identity Logout, the
+    // wait, and NextNumIn + 1 whatever the MsgType (a Logon included) (data-model E-6).
+    {.cell = "AC-f", .input = "wrongBS NOS", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=9", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=4", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=99", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137 absent", .t = "Logout | wait | c | app=0 adm=0"},
     {.cell = "AC-g", .input = "stale NOS", .t = "R 10/52 D 45=2 + Logout | wait | c | app=0 adm=0"},
     {.cell = "AC-g",
      .input = "stale Heartbeat",

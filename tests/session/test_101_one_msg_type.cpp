@@ -279,12 +279,13 @@ TEST(OneMsgType101, W101_27_SameValueRepeat_DThenD) {
 }
 
 // The Reject(35=3) and Logout(35=5) exemption on validation off: one of them with one MsgType
-// reaches its own handling, as before.
+// reaches its own handling, as before. 108 (B65) FR-008 supersedes "as before" for the Reject: its
+// own handling now delivers it to fromAdmin once.
 TEST(OneMsgType101, W101_27_ValidationOff_RejectAndLogout) {
     const Spec off = spec(Kind::fix44).off();
     EXPECT_EQ(
         control(off, Arm::Active, [](const Rig101& r) { return r.frame("3", 2, "45=1\x01"); }),
-        "Active->Active | in 2->3 | out# 2->2 | fromApp=0 fromAdmin=0 toAdmin=0 toApp=0 | sent: "
+        "Active->Active | in 2->3 | out# 2->2 | fromApp=0 fromAdmin=1 toAdmin=0 toApp=0 | sent: "
         "none");
     EXPECT_EQ(
         control(off, Arm::Active, [](const Rig101& r) { return r.frame("5", 2); }),

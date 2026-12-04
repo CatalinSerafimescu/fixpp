@@ -57,17 +57,17 @@ TEST(Error019Completeness, ExactSetEquality) {
     // Message-table boundary: later features append their own blocks after the
     // 019 [129,130] block, each pinned exactly by its own completeness gate
     // (test_0NN_*). The forward "unknown" boundary is the slot after the newest
-    // block's last enumerator (106's session_write_timeout); here we only
+    // block's last enumerator (108's wire_field_value_empty); here we only
     // assert the 019 block did not grow and that nothing exists beyond that
     // boundary. [const §X.4] append-only.
     // The cast names the slot one past the last enumerator on purpose: the
     // assertion is that the slot has no message.
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-    EXPECT_EQ(fixpp::core::error_message(
-                  static_cast<error>(static_cast<std::uint8_t>(error::session_write_timeout) + 1U)),
+    EXPECT_EQ(fixpp::core::error_message(static_cast<error>(
+                  static_cast<std::uint8_t>(error::wire_field_value_empty) + 1U)),
               std::string_view{"unknown error"})
-        << "the slot after session_write_timeout carries a message — a "
-           "message-bearing enumerator was added beyond the 106 block; see "
+        << "the slot after wire_field_value_empty carries a message — a "
+           "message-bearing enumerator was added beyond the 108 block; see "
            "[const §X.4] append-only review";
 }
 

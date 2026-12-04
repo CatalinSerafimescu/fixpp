@@ -523,6 +523,23 @@ target_compile_options(session_107_tests PRIVATE
   $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
 )
 
+# 108-inbound-refusal-reasons (tasks.md T007): the feature's Session cells, in
+# add_session_105_bucket's shape, so `ctest -L 108 --no-tests=error` selects them. Each cell task
+# appends its cells to its file.
+add_session_105_bucket(session_108_tests "session;108"
+  test_108_inbound_refusal_reasons.cpp                                  # 108 T007
+)
+# The TOML cell of 108's SessionStatus(1409) option drives the SessionConfig load_toml_config
+# returns, from toml_106_bundle.hpp's bundle over the config suite's fixtures.
+target_link_libraries(session_108_tests PRIVATE fixpp::config_toml)
+target_compile_definitions(session_108_tests PRIVATE
+  FIXPP_CONFIG_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/config/fixtures")
+# MSVC C1128: a TU whose section count exceeds the default COFF object-format limit under the
+# debug configuration needs /bigobj, as session_107_tests does.
+target_compile_options(session_108_tests PRIVATE
+  $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
+)
+
 # 103 T023: test_reset_seqnum_policy_matrix.cpp's AS5 cells use mock_reconnect_factory.hpp's
 # FaultStoreFactory, whose header includes the mock transport.
 set_source_files_properties(test_reset_seqnum_policy_matrix.cpp PROPERTIES
@@ -1546,6 +1563,7 @@ add_executable(reconnect_live_happy_path
   test_reconnect_live_happy_path.cpp)
 target_link_libraries(reconnect_live_happy_path PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   fixpp_tls
   "${FIXPP_TRANSPORT_OPENSSL_SSL_LIB}"
@@ -1571,6 +1589,7 @@ add_executable(reconnect_backoff_cap
   test_reconnect_backoff_cap.cpp)
 target_link_libraries(reconnect_backoff_cap PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   GTest::gtest
   GTest::gtest_main
@@ -1612,6 +1631,7 @@ add_executable(live_identity_binding
   test_live_identity_binding.cpp)
 target_link_libraries(live_identity_binding PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   fixpp_tls
   "${FIXPP_TRANSPORT_OPENSSL_SSL_LIB}"
@@ -1639,6 +1659,7 @@ add_executable(compid_binding_seam
   test_compid_binding_seam.cpp)
 target_link_libraries(compid_binding_seam PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   GTest::gtest
   GTest::gtest_main
@@ -1659,6 +1680,7 @@ add_executable(engine_seam_removal
   engine_seam_removal_test.cpp)
 target_link_libraries(engine_seam_removal PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   GTest::gtest
   GTest::gtest_main
@@ -1690,6 +1712,7 @@ add_executable(credentials_rotated_emit
   test_credentials_rotated_emit.cpp)
 target_link_libraries(credentials_rotated_emit PRIVATE
   fixpp_session
+  fixpp_mock_clock
   fixpp_transport
   fixpp_tls
   "${FIXPP_TRANSPORT_OPENSSL_SSL_LIB}"

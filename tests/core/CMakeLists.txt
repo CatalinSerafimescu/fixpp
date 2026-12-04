@@ -17,6 +17,7 @@ add_executable(threading_session_executor_round_trip
 )
 target_link_libraries(threading_session_executor_round_trip PRIVATE
   fixpp_session
+  fixpp_mock_clock
   GTest::gtest
   GTest::gtest_main
 )

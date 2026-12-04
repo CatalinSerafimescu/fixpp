@@ -124,18 +124,6 @@ TEST_P(TooHighLogout103, ArmC_BoundZero_AcknowledgedAtOnceNoResendRequest) {
     EXPECT_EQ(s.state(), fsm_state::Disconnected) << s.written(mark);
 }
 
-// (i) no clock: as (c).
-TEST_P(TooHighLogout103, ArmI_NoClock_AcknowledgedAtOnceNoResendRequest) {
-    rg::Scene s{rg::Options{.role = GetParam(), .with_clock = false, .logout_timeout_ms = kT}};
-    ASSERT_TRUE(s.open_to_active());
-    seqnum_t const n = s.next_in();
-    auto const mark = s.sent.size();
-    (void)s.feed(s.logout(n + 3));
-    EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
-    EXPECT_EQ(s.count("2", mark), 0U) << s.written(mark);
-    EXPECT_EQ(s.state(), fsm_state::Disconnected) << s.written(mark);
-}
-
 // (d) Session::send while a too-high Logout waits for its acknowledgement: refused, and
 // nothing written.
 TEST_P(TooHighLogout103, ArmD_SendWhilePending_Refused) {

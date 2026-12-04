@@ -200,9 +200,10 @@ const std::vector<HeaderCell>& kHeaderCells() {
          .field = "5021=Z\x01",
          .with_envelope = rejected(error::wire_field_value_out_of_range, 5021)},
         {.name = "IntValid", .field = "5022=7\x01", .with_envelope = kPass},
+        // 108 D5 (B106) supersedes this row's wire_field_value_out_of_range: a format fault.
         {.name = "IntInvalid",
          .field = "5022=abc\x01",
-         .with_envelope = rejected(error::wire_field_value_out_of_range, 5022)},
+         .with_envelope = rejected(error::wire_invalid_field_format, 5022)},
     };
     return value;
 }

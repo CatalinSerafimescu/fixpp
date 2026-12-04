@@ -173,9 +173,9 @@ TEST(ReplySlotRelease101, CloseWhileReplyStoreSuspended_ReleasesTheSlot_NextRepl
     ASSERT_TRUE(rsite);
     const std::string rmt = long_msg_type(*rsite + 1);
     const std::string st = rig->stamped_sending_time();
-    auto again =
-        asio::co_spawn(ioc, session_test_access::inbound_reject_best_effort_leaf(sess, 3, rmt, st),
-                       asio::use_future);
+    auto again = asio::co_spawn(
+        ioc, session_test_access::inbound_reject_best_effort_leaf(sess, 3, rmt, rin.reason, st),
+        asio::use_future);
     ASSERT_TRUE(t99::pump_ready(ioc, again, std::chrono::seconds{30}));
     (void)again.get();
     EXPECT_TRUE(slot_used(*rig)) << "the next reply was rebuilt in the slot";
@@ -199,9 +199,11 @@ std::vector<BoundarySite> boundary_sites() {
     return {
         {"gate", spec(Kind::fix44), 11, 0, kTextInvalidMsgType, {}, kSite},
         {"inbound_reject_leaf_", spec(Kind::fix44).off(), 1, 122, {}, "43=Y\x01", kSite},
+        // 108 (B65/B106) D10: the no-Application site answers a MsgType the table does not
+        // define with 11.
         {"emit_session_reject_",
          spec(Kind::fix44).off().without_application(),
-         3,
+         11,
          0,
          {},
          {},
@@ -268,7 +270,7 @@ TEST(BestEffortLeaf101, OverflowingMsgTypeFitsTheCeiling_SentWith372) {
     const std::string st = rig->stamped_sending_time();
     auto fut = asio::co_spawn(
         rig->r->ioc,
-        session_test_access::inbound_reject_best_effort_leaf(rig->session(), 2, mt, st),
+        session_test_access::inbound_reject_best_effort_leaf(rig->session(), 2, mt, in.reason, st),
         asio::use_future);
     ASSERT_TRUE(t99::pump_ready(rig->r->ioc, fut, std::chrono::seconds{30}));
     EXPECT_TRUE(fut.get().has_value());

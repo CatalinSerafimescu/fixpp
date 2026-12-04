@@ -97,9 +97,8 @@ public:
     // shape_scene(s), when set, runs last, before the session is built (an EngineConfig change).
     explicit DirectRig(fixpp::session::session_role r,
                        std::function<void(fixpp::session::SessionConfig&)> const& tweak = {},
-                       bool with_clock = true,
                        std::function<void(rgs::Scene&)> const& shape_scene = {})
-        : role{r}, s{rgs::Options{.role = r, .with_clock = with_clock, .app = app}} {
+        : role{r}, s{rgs::Options{.role = r, .app = app}} {
         bw->record_bytes = true;
         stream->hold_open = true;
         s.cfg.logout_disconnect_timeout_ms = 500;

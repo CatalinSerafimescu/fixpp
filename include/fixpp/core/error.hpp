@@ -115,8 +115,8 @@ enum class error : std::uint8_t {
     // dict_no_dictionary_for_application_version).
     executor_already_stopped = 47,    // [2d §4.4] — resolved executor
                                       //   (executor_override.value_or(
-                                      //   EngineConfig::executor)) joined before
-                                      //   Engine::open / Session::open.
+                                      //   EngineConfig::executor)) joined before open.
+                                      //   Who returns it: `git grep -n <name> -- src`.
                                       //   → FIXPP_ERR_THREAD_CONFIG
     executor_not_serialised = 48,     // [2d §4.5]/§6.1 — mode==direct_executor
                                       //   without already_serialized_executor
@@ -155,8 +155,10 @@ enum class error : std::uint8_t {
                                   //   sentinel — N-P2-3).
                                   //   → FIXPP_ERR_THREAD_CONFIG
     clock_not_set = 54,           // [2d §4.4] — EngineConfig::clock is null
-                                  //   at Engine::open, regardless of
-                                  //   per-session clock_override (root #2).
+                                  //   at Engine::start(), regardless of
+                                  //   per-session clock_override (root #2); or
+                                  //   Session::open() with neither clock set
+                                  //   (fixpp#745).
                                   //   → FIXPP_ERR_THREAD_CONFIG
     dispatch_aborted = 55,        // [2d §6.5] — cancellable_dispatch's slot
                                   //   fired BEFORE the posted handler was
@@ -859,6 +861,13 @@ enum class error : std::uint8_t {
                                   //   within SessionConfig::write_timeout_ms; the
                                   //   write that was cut returns it.
                                   //   → C-ABI FIXPP_ERR_TRANSPORT_IO
+    // ── 108-inbound-refusal-reasons ───────────────────────────────────────
+    //    specs/108-inbound-refusal-reasons/data-model.md E-4. Appended after the
+    //    106 block per [const §X.4] (append-only, no numeric reuse).
+    wire_field_value_empty = 137,  // FR-001 — a field is present with an empty
+                                   //   value. RefTagID is the tag.
+                                   //   → SessionRejectReason 4;
+                                   //   → C-ABI FIXPP_ERR_WIRE_CONFORMANCE
 };
 
 // ── 035-filestore-io-offload: FR-021 store_* error-set freeze guard ──────────
@@ -1128,6 +1137,9 @@ using expected_t = std::expected<T, error>;
         // ── 106-logon-guards-write-bounds (slot 136) ──────────────────────
         case error::session_write_timeout:
             return "session: write did not complete within write_timeout_ms";
+        // ── 108-inbound-refusal-reasons (slot 137) ────────────────────────
+        case error::wire_field_value_empty:
+            return "wire: field value empty";
     }
     return "unknown error";
 }

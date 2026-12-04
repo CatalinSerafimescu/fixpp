@@ -50,6 +50,11 @@
 // not a TestRequest is pending; a disagreement traps. The seeds are `seed_105_*`. Its counter is
 // checked at exit, and a zero fails the process.
 //
+// 108-inbound-refusal-reasons (tasks.md T207; [const §VII.7]): the scan's `first_empty_tag` and its
+// presence bits (data-model E-3) are compared with the entries of OffsetTable::build, over the
+// whole payload when it has no fault and over the fields before the fault when it has one. The
+// seeds are `seed_108_*`. Its counters are checked at exit, and a zero fails the process.
+//
 // Build: cmake --preset linux-clang-asan -DFIXPP_BUILD_FUZZ=ON
 //   then: build/linux-clang-asan/bin/fuzz_session_recovery_admin_parse
 //         -max_len=512 -runs=10000
@@ -272,6 +277,54 @@ void check_repeat_walk_against_entries(std::span<const std::byte> buf, dict_hook
     ++g_101_walk_checked;
 }
 
+// 108 (data-model E-3; tasks T207): the positive controls, registered as the 101 arm's are. Scans
+// whose first_empty_tag was set, frames with a fault, and frames with a set presence bit.
+std::uint64_t g_108_empty_named = 0;
+std::uint64_t g_108_faulted_checked = 0;
+std::uint64_t g_108_presence_set = 0;
+
+void report_108_arms() {
+    std::cerr << "[108 fuzz arms] first_empty_tag set " << g_108_empty_named << ", faulted frames "
+              << g_108_faulted_checked << ", presence bit set " << g_108_presence_set << "\n";
+    if (g_108_empty_named == 0 || g_108_faulted_checked == 0 || g_108_presence_set == 0) {
+        std::cerr << "[108 fuzz arms] a counter read zero\n";
+        std::_Exit(1);
+    }
+}
+
+[[maybe_unused]] const int g_108_report_registered = std::atexit(report_108_arms);
+
+// 108 E-3: `entries` are the fields read before any fault. first_empty_tag is the tag of the first
+// of them whose value is empty, 8, 9, 10 and 34 excepted, and 0 when there is none (tag 0 cannot be
+// told from none). Each presence bit is set exactly when one of them carries its tag.
+void check_empty_and_presence(FrameHeader const& h, std::span<const OffsetTable::entry> entries) {
+    std::uint32_t first_empty = 0;
+    bool seen_49 = false;
+    bool seen_52 = false;
+    bool seen_56 = false;
+    bool seen_122 = false;
+    for (auto const& e : entries) {
+        bool const excepted = e.tag == 8 || e.tag == 9 || e.tag == 10 || e.tag == 34;
+        if (first_empty == 0 && e.length == 0 && !excepted) {
+            first_empty = e.tag;
+        }
+        seen_49 = seen_49 || e.tag == 49;
+        seen_52 = seen_52 || e.tag == 52;
+        seen_56 = seen_56 || e.tag == 56;
+        seen_122 = seen_122 || e.tag == 122;
+    }
+    if (h.first_empty_tag != first_empty) {
+        __builtin_trap();  // first_empty_tag does not name the first empty field
+    }
+    if (h.sender_comp_id_present != seen_49 || h.sending_time_present != seen_52 ||
+        h.target_comp_id_present != seen_56 || h.orig_sending_time_present != seen_122) {
+        __builtin_trap();  // a presence bit differs from the fields read
+    }
+    g_108_empty_named += first_empty != 0 ? 1U : 0U;
+    g_108_presence_set += (seen_49 || seen_52 || seen_56 || seen_122) ? 1U : 0U;
+    g_108_faulted_checked += h.fault != field_fault::none ? 1U : 0U;
+}
+
 // One (payload, hooks) comparison of the scan with OffsetTable::build.
 void check_scan_agrees_with_build(std::span<const std::byte> buf, dict_hooks const& hooks) {
     auto& counts = fixpp::fuzz092::counter("R-2 scan_frame_header vs OffsetTable::build");
@@ -291,6 +344,7 @@ void check_scan_agrees_with_build(std::span<const std::byte> buf, dict_hooks con
             __builtin_trap();  // the build found an encoding fault the scan did not
         }
         check_references_against_entries(h, buf, table);
+        check_empty_and_presence(h, table.entries());
         check_repeat_walk_against_entries(buf, hooks, table);
         return;
     }
@@ -327,6 +381,7 @@ void check_scan_agrees_with_build(std::span<const std::byte> buf, dict_hooks con
     if (!prefix_status.has_value()) {
         __builtin_trap();  // the build fails before the scan's first fault
     }
+    check_empty_and_presence(h, prefix.entries());
     auto const tag_at_fault = well_formed_tag_at(buf, h.fault_offset);
     if (h.fault == field_fault::malformed_tag) {
         if (tag_at_fault.has_value()) {

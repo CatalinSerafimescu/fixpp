@@ -42,7 +42,9 @@ const KeyedRow kActiveOff[] = {
     {.cell = "AC-b", .input = "1128=99 hdr", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-b", .input = "1128=abc hdr", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-b", .input = "1128=4 hdr", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-b", .input = "1128=empty hdr", .t = "- | stays | c | app=1 adm=0"},
+    // 108 (B106) FR-004 supersedes this row's delivery: a session without a validator answers an
+    // empty value with Reject 4 naming it.
+    {.cell = "AC-b", .input = "1128=empty hdr", .t = "R 4/1128 D 45=2 | stays | c | app=0 adm=0"},
     {.cell = "AC-c", .input = "1128=6 past", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-c", .input = "1128=abc past", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-d", .input = "NOS", .t = "- | stays | c | app=1 adm=0"},
@@ -55,16 +57,19 @@ const KeyedRow kActiveOff[] = {
     {.cell = "AC-e", .input = "Logon 1137=9", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=10", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137 absent", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=empty", .t = "- | stays | c | app=1 adm=0"},
+    // 108 (B106) FR-004: Reject 4 naming 1137; a Logon in Active is not consumed.
+    {.cell = "AC-e", .input = "Logon 1137=empty", .t = "R 4/1137 A 45=2 | stays | k | app=0 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=99", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon undeclared 5999", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=abc", .t = "- | stays | c | app=1 adm=0"},
     {.cell = "AC-e", .input = "Logon 1137=4", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137=9", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137=99", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137=4", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS Logon 1137 absent", .t = "- | Disc | k | app=0 adm=0"},
-    {.cell = "AC-f", .input = "wrongBS NOS", .t = "- | Disc | k | app=0 adm=0"},
+    // 108 (B106, #738) FR-010 supersedes the AC-f rows' silent ending: the identity Logout, the
+    // wait, and NextNumIn + 1 whatever the MsgType (a Logon included) (data-model E-6).
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=9", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=99", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137=4", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS Logon 1137 absent", .t = "Logout | wait | c | app=0 adm=0"},
+    {.cell = "AC-f", .input = "wrongBS NOS", .t = "Logout | wait | c | app=0 adm=0"},
     {.cell = "AC-g",
      .input = "stale Logon 1137=9",
      .t = "R 10/52 A 45=2 + Logout | wait | k | app=0 adm=0"},
@@ -368,20 +373,23 @@ TEST_P(W6PerShape, AdminFrame_AccessorUnknown) {
     EXPECT_EQ(a.accessor, Version::Unknown);
 }
 
-// An empty `1128=`: refused by nothing on this session. The accessor is `Unknown`, and `reify`
-// passes the empty value to the resolver, whose rule means "use the default".
-TEST(W6Splits, EmptyApplVerId_AccessorUnknown_ReifyTheProfilesDefault) {
+// An empty `1128=`. 108 (B106) FR-004 supersedes "refused by nothing on this session": a session
+// without a validator answers an empty value with Reject 4 naming it, so no callback reads a view
+// of it. The accessor and `reify` on an empty 1128 are read on a view parsed directly
+// (tests/session/test_099_resolved_version.cpp,
+// W10DictFree.EmptyValue_AccessorUnknown_ReifyTheProfilesDefault).
+TEST(W6Splits, EmptyApplVerId_Reject4_NotDelivered) {
     RigOptions o;
     o.validate = false;
     CellRun run = enter_arm(shape_fixture(Shape::T), Arm::Active, std::move(o));
     ASSERT_TRUE(run.setup_failure.empty()) << run.setup_failure;
     Answers a;
+    a.accessor = Version::v40;  // a seed no answer here can be, so a callback that ran must write
     watch_answers(*run.rig, a, kVt11At50);
     run.ending = run.rig->deliver(frame_35("D", run.rig->peer_ctx(2), kNos(), "1128=\x01"));
-    expect_ending(run, "- | stays | c | app=1 adm=0");
-    EXPECT_EQ(a.accessor, Version::Unknown);
-    ASSERT_TRUE(a.reified.has_value());
-    EXPECT_EQ(a.reified->application, Version::v50sp2);
+    expect_ending(run, "R 4/1128 D 45=2 | stays | c | app=0 adm=0");
+    EXPECT_EQ(a.accessor, Version::v40) << "no callback read a view";
+    EXPECT_FALSE(a.reified.has_value());
 }
 
 // `1128=99`: the accessor is `Unknown`, and `reify` refuses with no handle.

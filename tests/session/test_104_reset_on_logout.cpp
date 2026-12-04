@@ -1700,16 +1700,15 @@ TEST(ResetOnLogout104, ThrowingResetTo_ReceiptUnit_ArmS_Logged) {
     expect_one_threw_record(log);
 }
 
-// Arm B: a too-high Logout on a session with no clock, so its acknowledgement is immediate and
-// its reset point is acknowledge_peer_logout_'s. With no clock close() does not wait, so the
-// close is pumped to its end rather than through close_returned_within.
+// Arm B: a too-high Logout with logout_disconnect_timeout_ms 0, so its acknowledgement is
+// immediate and its reset point is acknowledge_peer_logout_'s.
 TEST(ResetOnLogout104, ThrowingResetTo_ReceiptUnit_ArmB_ImmediateAck_Logged) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(rg::role_name(role));
         fixpp::test_support::LogCapture log;  // declared before the session it serves
         Rol104 r{Opts104{.role = role,
                          .store = store_kind::throwing_reset_to,
-                         .with_clock = false,
+                         .logout_timeout_ms = 0,
                          .logger = log.logger}};
         auto& s = r.s;
         ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
@@ -1775,19 +1774,39 @@ TEST(ResetOnLogout104, ThrowingResetTo_ReceiptUnit_ArmB_Bound_Logged) {
 
 namespace {
 
+int close_reset_wait_expired_count(fixpp::session::Session const& sess) {
+    int n = 0;
+    for (auto const& ev : sess.recent_events()) {
+        n += static_cast<int>(
+            std::holds_alternative<fixpp::session::session_event_close_reset_wait_expired>(ev));
+    }
+    return n;
+}
+
+// Starts close(terminal) and ends its wait for the pending receipt by moving the mock clock past
+// logon_timeout_ms, as R-1w StuckPending does; true when the close returned. The pumps stay inside
+// kHoldBound, so a hold in place when it is called is in place when it returns.
+bool close_past_the_reset_wait(Rol104& r) {
+    r.spawn_close(close_mode::terminal);
+    (void)r.s.pump_until([&] { return r.close_run.done; }, kHoldWindow / 2);
+    r.s.mock->advance(std::chrono::milliseconds{r.s.cfg.logon_timeout_ms} +
+                      std::chrono::milliseconds{1});
+    return r.s.pump_until([&] { return r.close_run.done; }, kHoldWindow);
+}
+
 enum class held_call : std::uint8_t { reply_store, persist };
 
-// R-1l, one arm: no clock, rol only, A in Active; HookedStore holds the reply's store or the
-// Logout's inbound persist after completing it. close(terminal) returns during the hold; no
-// reset call is made at any point; after the release the arm runs no unit. `live` attaches a
-// ScriptedReadTransport to the acceptor (its own seam), so the session writes through a live
-// transport; otherwise the Scene's config-time sink is the session's transport (the
-// transport_send twin, B-563-5).
-void close_while_pending_no_clock(held_call const held, bool const live) {
+// R-1l, one arm: rol only, logout_disconnect_timeout_ms 0, A in Active; HookedStore holds the
+// reply's store or the Logout's inbound persist after completing it. close(terminal)'s wait for
+// the receipt expires and it returns during the hold; no reset call is made at any point; after the
+// release the arm runs no unit. `live` attaches a ScriptedReadTransport to the acceptor (its own
+// seam), so the session writes through a live transport; otherwise the Scene's config-time sink is
+// the session's transport (the transport_send twin, B-563-5).
+void close_while_pending_wait_expired(held_call const held, bool const live) {
     SCOPED_TRACE(
         std::string{held == held_call::reply_store ? "HeldInReplyStore" : "HeldInPersist"} +
         (live ? "/live transport" : "/transport_send"));
-    Rol104 r{Opts104{.role = session_role::acceptor, .with_clock = false}};
+    Rol104 r{Opts104{.role = session_role::acceptor, .logout_timeout_ms = 0}};
     auto& s = r.s;
     auto const stream = std::make_shared<fixpp::session::test::ScriptedStream>();
     auto open_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
@@ -1817,8 +1836,8 @@ void close_while_pending_no_clock(held_call const held, bool const live) {
                                                   : !r.ctl.hold_next_persist;
         },
         kHoldWindow);
-    r.spawn_close(close_mode::terminal);
-    bool const close_during_hold = s.pump_until([&] { return r.close_run.done; }, kHoldWindow);
+    bool const close_during_hold = close_past_the_reset_wait(r);
+    int const waits_expired = close_reset_wait_expired_count(*s.session);
     auto const live_at_close = stream->written.size();
     bool const reset_before_release = !r.log().calls.empty();
     r.ctl.released = true;
@@ -1827,6 +1846,7 @@ void close_while_pending_no_clock(held_call const held, bool const live) {
 
     ASSERT_TRUE(reached) << "setup: the held call was not reached";
     EXPECT_TRUE(close_during_hold) << "close() did not return during the hold";
+    EXPECT_EQ(waits_expired, 1) << "close_reset_wait_expired events";
     EXPECT_TRUE(frame_returned) << "the Logout's frame did not return";
     EXPECT_FALSE(r.log().hold_timed_out) << "the hold ended by its bound, not its release";
     EXPECT_FALSE(reset_before_release) << "a reset call before the release";
@@ -1854,13 +1874,13 @@ void close_while_pending_no_clock(held_call const held, bool const live) {
 
 }  // namespace
 
-TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_HeldInReplyStore) {
-    close_while_pending_no_clock(held_call::reply_store, /*live=*/true);
-    close_while_pending_no_clock(held_call::reply_store, /*live=*/false);
+TEST(ResetOnLogout104, CloseWhilePending_WaitExpired_NoReset_HeldInReplyStore) {
+    close_while_pending_wait_expired(held_call::reply_store, /*live=*/true);
+    close_while_pending_wait_expired(held_call::reply_store, /*live=*/false);
 }
 
-TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_HeldInPersist) {
-    close_while_pending_no_clock(held_call::persist, /*live=*/true);
+TEST(ResetOnLogout104, CloseWhilePending_WaitExpired_NoReset_HeldInPersist) {
+    close_while_pending_wait_expired(held_call::persist, /*live=*/true);
 }
 
 // R-1u: A in Active with a clock; close(terminal) is started inside the onLogout that the
@@ -1944,19 +1964,6 @@ TEST(ResetOnLogout104, TerminalEmissionAtResetPoint_ResetOnce) {
 //
 // The Storeless arm is dropped: a write held in BlockingWriteTransport does not outlast
 // close()'s close_async() (tasks.md T032's recorded reading).
-
-namespace {
-
-int close_reset_wait_expired_count(fixpp::session::Session const& sess) {
-    int n = 0;
-    for (auto const& ev : sess.recent_events()) {
-        n += static_cast<int>(
-            std::holds_alternative<fixpp::session::session_event_close_reset_wait_expired>(ev));
-    }
-    return n;
-}
-
-}  // namespace
 
 // R-1w FromAdminThrow: close(terminal) is started during A's held reply store; the hold is
 // released and fromAdmin throws. With the mock clock moved to just below logon_timeout_ms
@@ -2829,7 +2836,7 @@ TEST(ResetOnLogout104, InFlightRejectAcrossBoundUnit_RefusedBeforeToAdmin_RolOff
 
 namespace {
 
-// R-5e: A in Active, reset_on_logout and reset_on_disconnect, no clock, on the refusing double
+// R-5e: A in Active, reset_on_logout and reset_on_disconnect, T = 0, on the refusing double
 // (for its record of outbound store() calls). The reply's store completes and then holds until
 // a reset() is issued after close() began (hold_until_close_reset's condition, written as
 // release_when so that the cell's release also ends it), and fromAdmin rejects the Logout.
@@ -2840,7 +2847,7 @@ void close_out_then_from_admin_reject(session_role const role, bool const close)
     Rol104 r{Opts104{.role = role,
                      .reset_on_disconnect = true,
                      .store = store_kind::refusing,
-                     .with_clock = false}};
+                     .logout_timeout_ms = 0}};
     r.factory->hooks.hold_until_close_reset = true;
     r.factory->hooks.release_when = [c = &r.ctl, lg = r.factory->log.get()] {
         return c->released || lg->resets_issued_after_close_began != 0;
@@ -2857,8 +2864,7 @@ void close_out_then_from_admin_reject(session_role const role, bool const close)
     bool const held = s.pump_until([&] { return !r.log().store_events.empty(); }, kReachBudget);
     bool close_returned = false;
     if (close) {
-        r.spawn_close(close_mode::terminal);
-        close_returned = r.close_returned_within(kReleaseBudget);
+        close_returned = close_past_the_reset_wait(r);
     } else {
         r.ctl.released = true;
     }
@@ -2884,6 +2890,7 @@ void close_out_then_from_admin_reject(session_role const role, bool const close)
     EXPECT_EQ(s.count("3", mark), 0U) << "a Reject was written: " << s.written(mark);
     EXPECT_EQ(disconnected_entries(*s.session), 1) << "Disconnected entries in the history";
     EXPECT_TRUE(close_returned) << "close() did not return";
+    EXPECT_EQ(close_reset_wait_expired_count(*s.session), 1) << "close_reset_wait_expired events";
     EXPECT_EQ(r.log().reset_to_calls, 0) << "a reset_to call";
     EXPECT_EQ(r.log().reset_calls, 1) << "reset() calls";
     Numbers104 const mgr = r.manager_numbers();
@@ -2914,6 +2921,11 @@ enum class reject_arm : std::uint8_t { sending_time, arm_d };
 // logout_disconnect_timeout_ms during the hold. RolOn holds the Reject's store, selected at
 // its toAdmin (nothing suspends from toAdmin to the store call); RolOff holds the frame's
 // consume persist.
+// 108 (B65) FR-025 (data-model E-15; contract C-3.7) supersedes the SendingTime arm's reach pin:
+// with Disconnected recorded during the persist the site writes no Reject, so RolOff SendingTime
+// pins the held persist and the Disconnected recorded in the hold, and that toAdmin saw no Reject.
+// The site then returns ahead of its step 3, so step 3's witness is
+// InFlightSendingTimeEndingLogoutAcrossClose_OneDisconnected below; SendingTime has no RolOn here.
 void in_flight_sending_time_reject(session_role const role, reject_arm const arm, bool const rol) {
     SCOPED_TRACE(std::string{rg::role_name(role)} +
                  (arm == reject_arm::sending_time ? "/SendingTime" : "/ArmD") +
@@ -2959,9 +2971,10 @@ void in_flight_sending_time_reject(session_role const role, reject_arm const arm
     EXPECT_EQ(disconnected_entries(*s.session), 1) << "Disconnected entries in the history";
     EXPECT_TRUE(result.has_value() && result->has_value())
         << "the frame's on_inbound_frame did not return success";
-    // Reach: step 1 was passed (the Reject's toAdmin ran), and the bound wrote Disconnected
-    // while the selected call was held.
-    EXPECT_EQ(r.app->to_admin_count("3"), 1) << "toAdmin calls for a 35=3";
+    // Reach: step 1 was passed (the Reject's toAdmin ran; not at SendingTime's persist, above), and
+    // the bound wrote Disconnected while the selected call was held.
+    EXPECT_EQ(r.app->to_admin_count("3"), arm == reject_arm::sending_time ? 0 : 1)
+        << "toAdmin calls for a 35=3";
     EXPECT_TRUE(held) << "setup: the selected store call was not reached";
     EXPECT_TRUE(bound_ended) << "setup: the bound did not end during the hold";
     EXPECT_EQ(acks_in_hold, 1U) << "setup: the bound's acknowledgement: " << s.written(mark);
@@ -2975,12 +2988,65 @@ void in_flight_sending_time_reject(session_role const role, reject_arm const arm
     }
 }
 
+// R-5i's step 3 at the SendingTime site, re-targeted (108 FR-025, above): the too-high Logout's
+// mark pending as above, the stale frame at N draws its Reject and its ending's Logout, whose store
+// call is held, selected at its toAdmin. close(terminal) records Disconnected during the hold;
+// after the release the site's ending records none of its own. Under reset_on_logout the ending
+// claimed the mark, so its receipt's one reset follows and close() waits for it (B-104-2).
+void in_flight_ending_logout_across_close(session_role const role, bool const rol) {
+    SCOPED_TRACE(std::string{rg::role_name(role)} + (rol ? "/RolOn" : "/RolOff"));
+    Rol104 r{Opts104{.role = role, .reset_on_logout = rol}};
+    auto& s = r.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
+    seqnum_t const n = s.next_in();
+    (void)s.feed(s.logout(n + 3));
+    ASSERT_EQ(r.phase(), kPending) << "setup: no pending mark";
+    auto const mark = s.sent.size();
+    r.app->to_admin_hook = [c = &r.ctl](std::string_view const t) {
+        if (t == "5") c->hold_next_store = true;
+    };
+    auto fut = s.feed_spawn(s.order_with_stale_sending_time(n));
+    bool const held = s.pump_until([&] { return !r.log().store_events.empty(); }, kReachBudget);
+    auto const state_before_close = s.state();
+    r.spawn_close(close_mode::terminal);
+    bool const recorded =
+        s.pump_until([&] { return s.state() == fsm_state::Disconnected; }, kInHoldBudget);
+    auto const events_in_hold = r.log().store_events.size();
+    bool const hold_in_place = !r.log().hold_timed_out;
+    r.ctl.released = true;
+    r.app->to_admin_hook = nullptr;
+    bool const returned = s.pump_until([&] { return rg::Scene::ready(fut); }, kReleaseBudget);
+    bool const close_returned = r.close_returned_within(kReleaseBudget);
+    std::optional<fixpp::core::expected_t<void>> result;
+    if (returned) result = fut.get();
+
+    EXPECT_EQ(disconnected_entries(*s.session), 1) << "Disconnected entries in the history";
+    EXPECT_TRUE(result.has_value() && result->has_value())
+        << "the frame's on_inbound_frame did not return success";
+    EXPECT_EQ(r.app->to_admin_count("3"), 1) << "toAdmin calls for a 35=3: " << s.written(mark);
+    EXPECT_EQ(r.app->to_admin_count("5"), 1) << "toAdmin calls for a 35=5: " << s.written(mark);
+    EXPECT_TRUE(held) << "setup: the ending Logout's store was not held";
+    EXPECT_EQ(state_before_close, fsm_state::Active)
+        << "setup: the state in the hold, before close(): " << rg::state_name(state_before_close);
+    EXPECT_TRUE(recorded) << "setup: close() did not record Disconnected during the hold";
+    EXPECT_EQ(events_in_hold, 1U) << "setup: the Logout's store returned during the hold";
+    EXPECT_TRUE(hold_in_place) << "the hold reached its bound before the release";
+    EXPECT_TRUE(close_returned) << "close() did not return";
+    if (rol) {
+        expect_one_reset_to_one_one_disconnected(r);
+    } else {
+        EXPECT_EQ(r.reset_tos().size(), 0U) << "a reset_to call";
+    }
+}
+
 }  // namespace
 
-TEST(ResetOnLogout104, InFlightSendingTimeRejectAcrossBound_OneDisconnected_SendingTime_RolOn) {
-    for (auto const role : kRoles) {
-        in_flight_sending_time_reject(role, reject_arm::sending_time, true);
-    }
+TEST(ResetOnLogout104, InFlightSendingTimeEndingLogoutAcrossClose_OneDisconnected_RolOn) {
+    for (auto const role : kRoles) in_flight_ending_logout_across_close(role, true);
+}
+
+TEST(ResetOnLogout104, InFlightSendingTimeEndingLogoutAcrossClose_OneDisconnected_RolOff) {
+    for (auto const role : kRoles) in_flight_ending_logout_across_close(role, false);
 }
 
 TEST(ResetOnLogout104, InFlightSendingTimeRejectAcrossBound_OneDisconnected_SendingTime_RolOff) {
@@ -3870,12 +3936,19 @@ TEST(ResetOnLogout104, LivenessHeartbeatAcrossBoundUnit_OneEnding_StoreHeld_RolO
 
 namespace {
 
-enum class held_persist_arm : std::uint8_t { from_admin_reject, gap_fill_above, gap_fill_below };
+enum class held_persist_arm : std::uint8_t {
+    from_admin_reject,
+    resend_request,
+    gap_fill_above,
+    gap_fill_below
+};
 
 std::string_view held_persist_arm_name(held_persist_arm const arm) {
     switch (arm) {
         case held_persist_arm::from_admin_reject:
             return "Heartbeat, fromAdmin rejects";
+        case held_persist_arm::resend_request:
+            return "ResendRequest, no BeginSeqNo(7)";
         case held_persist_arm::gap_fill_above:
             return "GapFill, NewSeqNo above NextNumIn";
         case held_persist_arm::gap_fill_below:
@@ -3885,10 +3958,12 @@ std::string_view held_persist_arm_name(held_persist_arm const arm) {
 }
 
 // reset_on_logout off and no Logout received, so nothing waits in close(). The frame's inbound
-// persist is held. A Heartbeat whose fromAdmin rejects is persisted before its Reject's
-// assign_outbound (emit_session_reject_); an in-sequence GapFill is persisted before
-// apply_inbound_sequence_reset, whose NewSeqNo above NextNumIn calls set_next_inbound and whose
-// NewSeqNo below it calls its Reject's assign_outbound.
+// persist is held. A ResendRequest with no BeginSeqNo(7) is persisted before its Reject's
+// assign_outbound (emit_session_reject_). 108 (B65) FR-025 and its data-model E-15 supersede that
+// step for a Heartbeat whose fromAdmin rejects: with Disconnected recorded during the persist the
+// veto site writes no Reject and the frame returns success. An in-sequence GapFill is persisted
+// before apply_inbound_sequence_reset, whose NewSeqNo above NextNumIn calls set_next_inbound and
+// whose NewSeqNo below it calls its Reject's assign_outbound.
 void close_during_held_persist(session_role const role, held_persist_arm const arm,
                                bool const close) {
     SCOPED_TRACE(std::string{rg::role_name(role)} + "/" + std::string{held_persist_arm_name(arm)} +
@@ -3900,8 +3975,10 @@ void close_during_held_persist(session_role const role, held_persist_arm const a
     seqnum_t const n = s.next_in();
     auto const mark = s.sent.size();
     std::vector<std::byte> f = arm == held_persist_arm::from_admin_reject ? s.heartbeat(n)
-                               : arm == held_persist_arm::gap_fill_above  ? s.gap_fill(n, n + 5)
-                                                                          : s.gap_fill(n, n);
+                               : arm == held_persist_arm::resend_request
+                                   ? s.frame("2", n, "16=0\x01")
+                               : arm == held_persist_arm::gap_fill_above ? s.gap_fill(n, n + 5)
+                                                                         : s.gap_fill(n, n);
     r.ctl.hold_next_persist = true;
     auto fut = s.feed_spawn(std::move(f));
     bool const held = s.pump_until([&] { return !r.ctl.hold_next_persist; }, kReachBudget);
@@ -3938,8 +4015,10 @@ void close_during_held_persist(session_role const role, held_persist_arm const a
         return;
     }
     EXPECT_TRUE(close_during_hold) << "close() did not return during the hold";
-    EXPECT_TRUE(!result->has_value() &&
-                result->error() == fixpp::core::error::session_already_closed)
+    bool const refused =
+        !result->has_value() && result->error() == fixpp::core::error::session_already_closed;
+    bool const want_refused = arm != held_persist_arm::from_admin_reject;
+    EXPECT_TRUE(want_refused ? refused : result->has_value())
         << "the frame's return: "
         << (result->has_value() ? std::string{"success"}
                                 : std::to_string(static_cast<int>(result->error())));
@@ -4004,8 +4083,8 @@ void too_high_resend_request_close_during_answer(session_role const role, bool c
 TEST(ResetOnLogout104, CloseDuringHeldPersist_Refused_OneDisconnected) {
     for (auto const role : kRoles) {
         for (auto const arm :
-             {held_persist_arm::from_admin_reject, held_persist_arm::gap_fill_above,
-              held_persist_arm::gap_fill_below}) {
+             {held_persist_arm::from_admin_reject, held_persist_arm::resend_request,
+              held_persist_arm::gap_fill_above, held_persist_arm::gap_fill_below}) {
             close_during_held_persist(role, arm, true);
         }
     }
@@ -4015,8 +4094,8 @@ TEST(ResetOnLogout104, CloseDuringHeldPersist_Refused_OneDisconnected) {
 TEST(ResetOnLogout104, CloseDuringHeldPersist_Refused_OneDisconnected_NoClose) {
     for (auto const role : kRoles) {
         for (auto const arm :
-             {held_persist_arm::from_admin_reject, held_persist_arm::gap_fill_above,
-              held_persist_arm::gap_fill_below}) {
+             {held_persist_arm::from_admin_reject, held_persist_arm::resend_request,
+              held_persist_arm::gap_fill_above, held_persist_arm::gap_fill_below}) {
             close_during_held_persist(role, arm, false);
         }
     }
@@ -4031,18 +4110,18 @@ TEST(ResetOnLogout104, TooHighResendRequest_CloseDuringAnswer_OneDisconnected_No
     for (auto const role : kRoles) too_high_resend_request_close_during_answer(role, false);
 }
 
-// R-1l's twin for arm B. No clock, so a too-high Logout is acknowledged at once (103 D4.2) by a
-// pump frame whose receipt is `pending`. The acknowledgement's store is held; close(terminal)
-// returns during the hold and closes the receipt out; after the release the arm's reply
-// returns success (acknowledge_peer_logout_ has no exit between its reply and its reset point),
-// finds `reached` at its reset point, and runs no unit. A unit run there would meet a drained
-// manager and write contract RT-4's record, so the cell also reads that the record is absent.
-// The cell alone cannot tell "the reset point was not reached" from "it was reached and ran no
-// unit"; its reach witness is the mutant row that forces the unit at the reset point, T108-5726
+// R-1l's twin for arm B. T = 0, so a too-high Logout is acknowledged at once (103 D4.2) by a
+// pump frame whose receipt is `pending`. The acknowledgement's store is held; close(terminal)'s
+// wait expires, so it returns during the hold and closes the receipt out; after the release the
+// arm's reply returns success (acknowledge_peer_logout_ has no exit between its reply and its reset
+// point), finds `reached` at its reset point, and runs no unit. A unit run there would meet a
+// drained manager and write contract RT-4's record, so the cell also reads that the record is
+// absent. The cell alone cannot tell "the reset point was not reached" from "it was reached and ran
+// no unit"; its reach witness is the mutant row that forces the unit at the reset point, T108-5726
 // in the 104 evidence file's table of T108's Article IX cells.
-TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_ImmediateAck) {
+TEST(ResetOnLogout104, CloseWhilePending_WaitExpired_NoReset_ImmediateAck) {
     fixpp::test_support::LogCapture log;  // declared before the session it serves
-    Rol104 r{Opts104{.role = session_role::acceptor, .with_clock = false, .logger = log.logger}};
+    Rol104 r{Opts104{.role = session_role::acceptor, .logout_timeout_ms = 0, .logger = log.logger}};
     auto& s = r.s;
     ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
     seqnum_t const n = s.next_in();
@@ -4050,8 +4129,8 @@ TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_ImmediateAck) {
     r.ctl.hold_next_store = true;
     auto fut = s.feed_spawn(s.logout(n + 3));
     bool const reached = s.pump_until([&] { return !r.log().store_events.empty(); }, kHoldWindow);
-    r.spawn_close(close_mode::terminal);
-    bool const close_during_hold = s.pump_until([&] { return r.close_run.done; }, kHoldWindow);
+    bool const close_during_hold = close_past_the_reset_wait(r);
+    int const waits_expired = close_reset_wait_expired_count(*s.session);
     bool const reset_before_release = !r.log().calls.empty();
     bool const hold_in_place = !r.log().hold_timed_out;
     r.ctl.released = true;
@@ -4061,6 +4140,7 @@ TEST(ResetOnLogout104, CloseWhilePending_NoClock_NoReset_ImmediateAck) {
 
     ASSERT_TRUE(reached) << "setup: the acknowledgement's store was not held";
     EXPECT_TRUE(close_during_hold) << "close() did not return during the hold";
+    EXPECT_EQ(waits_expired, 1) << "close_reset_wait_expired events";
     EXPECT_TRUE(hold_in_place) << "the hold reached its bound before the release";
     EXPECT_EQ(s.count("2", mark), 0U) << "setup: a ResendRequest, so the acknowledgement was "
                                          "not immediate: "

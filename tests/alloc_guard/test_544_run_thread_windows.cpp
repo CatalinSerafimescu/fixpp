@@ -18,7 +18,9 @@
 //   (b-S)  W-A with a planted nest that, with the pending read's r frames, is one over,
 //          or exactly, the slot count;
 //   (s)    W-A driven by a `run_one_for` loop on the test thread, T044's shape; it must
-//          allocate whatever the tree, because every handler starts a scheduler call.
+//          allocate whatever the tree, because every handler starts a scheduler call;
+//   W108   the inbound Reject with and without an Application, its log record included, and
+//          the in-sequence GapFill (at the end of the file).
 //
 // TWO BINARIES FROM THIS SOURCE. `mallocnesia.c` refuses a process that defines the
 // allocator names, so the interceptor runs a build without a counter, and the build with
@@ -34,18 +36,26 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fixpp/core/error.hpp>
+#include <fixpp/log/logger.hpp>
+#include <fixpp/log/record.hpp>
+#include <fixpp/log/sink.hpp>
 #include <fixpp/session/admin_messages.hpp>
 #include <fixpp/session/memory_store_factory.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_fsm.hpp>
 #include <memory>
+#include <memory_resource>
 #include <new>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "session/session_strand.hpp"  // fixpp#544 §2.1: the target-type oracle
@@ -201,6 +211,7 @@ struct window_result {
     std::size_t tu_count = 0;
     int warm = 0;
     int measured = 0;
+    std::uint32_t seq_step = 1;
     // The target-type oracle (§2.1), read on the session strand after the window: the
     // session executor's target is the fast-path strand, or the fallback strand. Each is
     // -1 when the read did not run.
@@ -208,7 +219,7 @@ struct window_result {
     int fallback_strand = -1;
 };
 
-enum class inbound : std::uint8_t { heartbeat, new_order };
+enum class inbound : std::uint8_t { heartbeat, new_order, reject, gap_fill };
 
 // A body a woken loop runs: a plant, or a send.
 enum class loop_kind : std::uint8_t { none, plant, sender };
@@ -220,7 +231,43 @@ struct cell_spec {
     bool veto_one_before_window = false;
     // Arm (e): the test holds the send slot, on the session strand, before the warm-up.
     bool hold_send_slot = false;
+    // 108 (tasks.md T206): the counter each frame raises by one; the Application's completions
+    // when null.
+    std::atomic<std::uint64_t>* done = nullptr;
+    // 108: the known positive, an over-limit frame made and destroyed after the last frame's
+    // completion and before the window closes.
+    bool tail_plant = false;
 };
+
+// 108: the known positive's coroutine, called through a pointer the compiler cannot see through,
+// so that its frame's allocation is not elided (test_107_receipt_windows.cpp's form).
+using plant_fn = asio::awaitable<void> (*)(asio::any_io_executor);
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the opaque pointer
+plant_fn volatile g_tail_plant = &rc::hold_across_post<rc::kOverLimitPlantBytes>::run;
+
+// One inbound frame of the cell's kind.
+std::string make_frame(rt::Rig const& rig, inbound kind, std::uint32_t seq) {
+    switch (kind) {
+        case inbound::heartbeat:
+            return rig.heartbeat(seq);
+        case inbound::new_order:
+            return rig.new_order(seq);
+        case inbound::reject:
+            return rig.msg("3", seq,
+                           "45=1\x01"
+                           "371=58\x01"
+                           "372=D\x01"
+                           "373=5\x01"
+                           "58=Value is incorrect (out of range) for this tag\x01");
+        case inbound::gap_fill:
+            // NewSeqNo(36) two above its own number, so it moves NextNumIn past the +1.
+            return rig.msg("4", seq,
+                           "123=Y\x01"
+                           "36=" +
+                               std::to_string(seq + 2) + "\x01");
+    }
+    return {};
+}
 
 // Runs one window: setup, K warm-up frames, the window over M + 1 frames, a strand-side
 // state read, teardown. `make_body(rig)` builds the woken loop's body, when the cell has
@@ -230,7 +277,10 @@ window_result run_window(cell_spec const& spec, MakeBody make_body) {
     window_result r;
     r.warm = kWarmFrames;
     r.measured = measured_frames();
+    r.seq_step = spec.frames == inbound::gap_fill ? 2U : 1U;
     rt::Rig rig{spec.opt};
+    if (spec.frames == inbound::reject) rig.app->admin_type = "3";
+    if (spec.frames == inbound::gap_fill) rig.app->admin_type = "4";
 
     // Every frame is built before the run thread starts. Seq 1 is the Logon.
     int const veto_frames = spec.veto_one_before_window ? 1 : 0;
@@ -238,13 +288,12 @@ window_result run_window(cell_spec const& spec, MakeBody make_body) {
     std::vector<std::string> frames;
     frames.reserve(static_cast<std::size_t>(total));
     for (int i = 0; i < total; ++i) {
-        auto const seq = static_cast<std::uint32_t>(2 + i);
-        frames.push_back(spec.frames == inbound::heartbeat ? rig.heartbeat(seq)
-                                                           : rig.new_order(seq));
+        frames.push_back(
+            make_frame(rig, spec.frames, 2U + (static_cast<std::uint32_t>(i) * r.seq_step)));
     }
     std::vector<std::byte> const payload = rig.send_payload();
 
-    auto& done = rig.app->completions;
+    auto& done = spec.done != nullptr ? *spec.done : rig.app->completions;
     r.up = rig.start_and_logon();
     auto sess = rig.session();
     auto body = make_body(rig, sess.get(), std::span<const std::byte>{payload});
@@ -271,6 +320,10 @@ window_result run_window(cell_spec const& spec, MakeBody make_body) {
         open_window();
         for (int j = 0; j <= r.measured && ok; ++j, ++next) {
             ok = rig.write_and_wait(frames[next], done, static_cast<std::uint64_t>(next + 1));
+        }
+        if (spec.tail_plant) {
+            auto frame = g_tail_plant(asio::any_io_executor{rig.ioc.get_executor()});
+            (void)frame;
         }
         r.tu_count = close_window();
         r.window_done = ok;
@@ -321,7 +374,7 @@ void expect_window_ran(window_result const& r, int extra_frames = 0) {
     EXPECT_EQ(r.completions, frames) << "the completion signal did not fire once per frame";
     ASSERT_TRUE(r.snap.read) << "the strand-side state read did not run";
     EXPECT_EQ(r.snap.state, fsm_state::Active);
-    EXPECT_EQ(r.snap.next_inbound, static_cast<fixpp::session::seqnum_t>(2 + frames))
+    EXPECT_EQ(r.snap.next_inbound, static_cast<fixpp::session::seqnum_t>(2 + (frames * r.seq_step)))
         << "NextNumIn does not show every frame processed";
 }
 
@@ -606,6 +659,107 @@ TEST(B35RunThreadWindows, W101_45_RejectFittingTwin) {
     expect_replies(rr);
     EXPECT_TRUE(rr.w.snap.has_validator) << "validation is off, so no gate Reject was drawn";
     check_tu_count(rr.w.tu_count, tu_expect::zero, "W101-45 Reject twin");
+}
+
+// ── 108-inbound-refusal-reasons (tasks.md T206; research D16) ────────────────
+//
+// The peer drives these per message, so 544's once-per-connection exemption (R-6) does not cover
+// them: an in-sequence inbound Reject in Active, with an accepting fromAdmin and with no
+// Application (the record-only parse), each with its log record, and an in-sequence GapFill
+// (123=Y) with sequence validation on and an accepting fromAdmin. Each window has an arm with the
+// known positive planted at its tail.
+
+// The record the session writes at each inbound Reject (session.cpp's note_inbound_reject).
+constexpr char const kInboundRejectRecordFormat[] =
+    "inbound Reject: RefSeqNum={} RefTagID={} RefMsgType={} SessionRejectReason={} "
+    "Text={} TextLength={}";
+
+// Counts the inbound Reject's records on the logger's own thread and stores nothing.
+class RejectRecordSink final : public fixpp::log::Sink {
+public:
+    explicit RejectRecordSink(std::atomic<std::uint64_t>& n) : n_{&n} {}
+    [[nodiscard]] fixpp::core::expected_t<void> open() override { return {}; }
+    void emit(fixpp::log::Record const& rec) noexcept override {
+        if (rec.format_id == FIXPP_FORMAT_ID(kInboundRejectRecordFormat)) {
+            n_->fetch_add(1, std::memory_order_release);
+        }
+    }
+    void flush(std::chrono::milliseconds /*deadline*/) noexcept override {}
+    void close() noexcept override {}
+
+private:
+    std::atomic<std::uint64_t>* n_;
+};
+
+struct reject_records {
+    std::atomic<std::uint64_t> count{0};
+    std::shared_ptr<fixpp::log::Logger> logger;  // after `count`: its drain thread writes it
+
+    reject_records() {
+        std::pmr::vector<std::unique_ptr<fixpp::log::Sink>> sinks(std::pmr::get_default_resource());
+        sinks.push_back(std::make_unique<RejectRecordSink>(count));
+        logger = std::make_shared<fixpp::log::Logger>(fixpp::log::LoggerConfig{}, std::move(sinks));
+    }
+};
+
+// With an Application, fromAdmin's signal ends each frame's wait; without one, the record's does.
+void run_reject_window(bool with_application, bool tail_plant, char const* cell) {
+    reject_records records;
+    cell_spec spec{
+        .opt = {.mode = rt::hook::signal_from_admin, .with_application = with_application},
+        .frames = inbound::reject,
+        .tail_plant = tail_plant};
+    spec.opt.shape_session = [&records](fixpp::session::SessionConfig& c) {
+        c.logger_override = records.logger;
+    };
+    if (!with_application) spec.done = &records.count;
+    auto const r = run_window(spec);
+    (void)records.logger->shutdown();
+    expect_window_ran(r);
+    EXPECT_EQ(r.heartbeats, with_application ? r.completions : 0U)
+        << "fromAdmin calls for the inbound Rejects";
+    EXPECT_EQ(records.count.load(), r.completions) << "the records of the inbound Rejects";
+    EXPECT_EQ(r.fast_path_strand, 1) << "the session strand is not the fast-path strand";
+    check_tu_count(r.tu_count, tail_plant ? tu_expect::print_only : tu_expect::zero, cell);
+}
+
+void run_gap_fill_window(bool tail_plant, char const* cell) {
+    cell_spec spec{.opt = {.mode = rt::hook::signal_from_admin},
+                   .frames = inbound::gap_fill,
+                   .tail_plant = tail_plant};
+    spec.opt.shape_session = [](fixpp::session::SessionConfig& c) {
+        c.validate_sequence_numbers = true;
+    };
+    auto const r = run_window(spec);
+    expect_window_ran(r);
+    EXPECT_EQ(r.heartbeats, r.completions) << "fromAdmin calls for the GapFills";
+    EXPECT_EQ(r.fast_path_strand, 1) << "the session strand is not the fast-path strand";
+    check_tu_count(r.tu_count, tail_plant ? tu_expect::print_only : tu_expect::zero, cell);
+}
+
+TEST(B35RunThreadWindows, W108_InboundReject_AcceptingFromAdmin) {
+    run_reject_window(/*with_application=*/true, /*tail_plant=*/false, "W108 Reject");
+}
+
+TEST(B35RunThreadWindows, W108_InboundReject_AcceptingFromAdmin_TailPlantArm) {
+    run_reject_window(/*with_application=*/true, /*tail_plant=*/true, "W108 Reject, planted");
+}
+
+TEST(B35RunThreadWindows, W108_InboundReject_NoApplication) {
+    run_reject_window(/*with_application=*/false, /*tail_plant=*/false, "W108 Reject, no app");
+}
+
+TEST(B35RunThreadWindows, W108_InboundReject_NoApplication_TailPlantArm) {
+    run_reject_window(/*with_application=*/false, /*tail_plant=*/true,
+                      "W108 Reject, no app, planted");
+}
+
+TEST(B35RunThreadWindows, W108_GapFill_AcceptingFromAdmin) {
+    run_gap_fill_window(/*tail_plant=*/false, "W108 GapFill");
+}
+
+TEST(B35RunThreadWindows, W108_GapFill_AcceptingFromAdmin_TailPlantArm) {
+    run_gap_fill_window(/*tail_plant=*/true, "W108 GapFill, planted");
 }
 
 }  // namespace

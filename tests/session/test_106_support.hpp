@@ -307,7 +307,7 @@ public:
                 c.logger_override = log.logger;
                 if (tweak) tweak(c);
             },
-            true, shape_scene} {}
+            shape_scene} {}
     GiveUpRig(GiveUpRig const&) = delete;
     GiveUpRig& operator=(GiveUpRig const&) = delete;
     ~GiveUpRig() {

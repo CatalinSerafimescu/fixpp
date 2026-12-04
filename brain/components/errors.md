@@ -14,6 +14,7 @@ refs:
   - .specify/447-458-452-capi-refusals.md
   - specs/092-garbled-frame-reject/spec.md
   - specs/092-garbled-frame-reject/data-model.md
+  - specs/108-inbound-refusal-reasons/data-model.md
   - spec/behaviors-and-limitations.md
 refs_external:
   - research/G19-fix-fpml-iso20022/decisions/2k-log-otel.md
@@ -141,6 +142,14 @@ already returned for the outbound side.
 
 Re-derive the error-enumerating oracles with 092 research R-7's commands. Every oracle that
 enumerates the error set moves with the enum.
+
+**Applied again by 108** (data-model E-4, research D5): the validator's has-value failure has its own variant,
+`wire_field_value_empty`, appended after the enum's last block (rule 2) and coalesced in the C ABI into
+`FIXPP_ERR_WIRE_CONFORMANCE` (rule 4), as 101's two were, so no C code is added. The bad format took no variant: it
+reuses `wire_invalid_field_format`, which already meant it and which the validator had never returned. Only the
+validator returns the new variant; a session without a validator builds its Reject 4 from the header scan. The reason
+map's default is 99, because 3 (UndefinedTag) states a fault nothing found; on a dictionary whose 373 enumeration does
+not hold 99 the session's shaping drops the 373 and says "Other" in Text.
 
 ## What this page deliberately does NOT contain
 

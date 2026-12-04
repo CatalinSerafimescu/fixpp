@@ -159,7 +159,7 @@ std::vector<std::uint16_t> const kHeaderTags{8, 9, 10, 34, 35, 49, 52, 56};
 // Generic filler-value chooser (advisor-directed design): probes a small
 // per-field_type candidate list against `tv.enum_valid`, so this test does
 // NOT need to hand-read 12 message schemas' required-field enum domains.
-// check_field_type's structural rules are honored
+// check_value's structural rules are honored
 // by construction: Int/Length -> digit strings, Char -> single byte,
 // Boolean -> Y/N, Float -> a decimal-parseable token, String/Data -> no
 // structural constraint beyond enum.

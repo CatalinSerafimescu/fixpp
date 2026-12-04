@@ -872,13 +872,13 @@ public:
         }
 
         // Floor 2 [FR-008]: an EMPTY field value bypasses the enum check
-        // UNCONDITIONALLY — check_field_type decides instead. Distinct from
-        // Floor 1: a literal byte-exact compare with no empty guard would
-        // find "" absent from every codeset and reject via THIS arm, wrongly
-        // flipping empty x String (e.g. ExecInst(18)=) from accept to reject
-        // (contracts/enum-domain.md C-1 / DV-2). fixpp has no reason-4 slot,
-        // so routing empty through the enum check would manufacture a 5-vs-4
-        // divergence rather than achieve parity (FR-008 disposition (a)).
+        // UNCONDITIONALLY, so the enumeration never decides an empty value.
+        // Distinct from Floor 1: a literal byte-exact compare with no empty
+        // guard would find "" absent from every codeset and reject via THIS
+        // arm (contracts/enum-domain.md C-1 / DV-2). 108 D5 (B106) supersedes
+        // FR-008 disposition (a)'s "fixpp has no reason-4 slot":
+        // dictionary_driven_validator tests has-value (wire_field_value_empty)
+        // before it calls this, so its empty value is answered there.
         if (value.empty()) {
             return true;
         }
