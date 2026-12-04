@@ -676,11 +676,10 @@ TEST(IdentityFirst106, ValidateFirst_Acceptor_RefusedLogonResets_727) {
     run_next_logon_after_reject_727(kOut727, /*refused_resets=*/true);
 }
 
-// [mutant: delete the NotConnected arm's exit after set_next_outbound fails] The
-// validate-first Reject's numbering from the store, with the session's sequence-number lock
-// drained before the Logon (SeqnumManager::drain, the lock its teardown drains):
-// set_next_outbound fails, nothing is written, the session leaves NotConnected for Disconnected,
-// and the failure is returned.
+// [coverage-only] The validate-first Reject's numbering from the store, with the session's
+// sequence-number lock drained before the Logon (SeqnumManager::drain, the lock its teardown
+// drains): set_next_outbound fails, nothing is written, the session leaves NotConnected for
+// Disconnected, and the failure is returned, whichever later step refuses on the drained lock.
 TEST(IdentityFirst106, ValidateFirst_Acceptor_SeqnumLockDrained_727) {
     Cell c{Spec{.input = "Logon undeclared 5999", .out = kOut727}};
     ASSERT_TRUE(c.open()) << "setup";

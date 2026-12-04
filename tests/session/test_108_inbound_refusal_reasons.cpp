@@ -7068,9 +7068,9 @@ TEST(Refusal108, IdentityRefused_CompId_Reject9StoreRefused_NoLogout) {
     EXPECT_EQ(s.count("3", mark), 0U) << "the refused Reject was written: " << s.written(mark);
 }
 
-// [coverage-only unless its mutant reads RED: delete the second writes_withheld_() exit] A CompID
-// refusal whose Reject 9 store is held while a terminal close() records Disconnected: no Logout
-// is written after the release.
+// [coverage-only] A CompID refusal whose Reject 9 store is held while a terminal close() records
+// Disconnected: no Logout is written after the release. It asserts what the terminal close
+// guarantees, whichever exit stops the Logout.
 TEST(Refusal108, IdentityRefused_CompId_TerminalCloseDuringReject9_NoLogout) {
     t104::Rol104 r{fixpp::session::session_role::initiator};
     auto& s = r.s;
@@ -7156,6 +7156,18 @@ TEST(Refusal108, GapFill_FromAdminThrows_TerminalClose) {
     EXPECT_EQ(r.error(), fixpp::core::error::app_callback_threw);
     EXPECT_EQ(s->count("3", mark), 0U) << "a Reject: " << s->written(mark);
     EXPECT_FALSE(s->session->is_open()) << "the terminal close";
+}
+
+// [mutant: the CompID test's `fsm_state_ == fsm_state::Active` read as true] Class row 6 in
+// LogonReceived (data-model E-1 step 7): a Heartbeat at N whose SenderCompID(49) is XX ends the
+// session silently: nothing written, Disconnected.
+TEST(Refusal108, CompIdMismatch_LogonReceived_SilentEnding) {
+    auto s = prec_logon_received();
+    ASSERT_TRUE(s);
+    auto const mark = s->sent.size();
+    (void)s->feed(vframe(prec_version(), *s, "0", s->next_in(), {}, "XX"));
+    EXPECT_EQ(s->sent.size(), mark) << "the frame drew " << s->written(mark);
+    EXPECT_EQ(s->state(), fsm_state::Disconnected);
 }
 
 // [coverage-only: every append after 1409 needs room as well, so a buffer too small for 1409 is
