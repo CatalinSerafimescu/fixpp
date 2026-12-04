@@ -1889,9 +1889,9 @@ One build or ctest at a time throughout.
   `local build: green on linux-clang-debug @ <sha>` line.
 - [X] T215 `linux-gcc-release` `-Werror` build of the library and the touched targets, `ninja -k 0`, no error and no warning;
   then the targeted set on it.
-- [ ] T216 The WHOLE pytest suite, `python3 -m pytest bindings/python/tests`, with the debug tree's module rebuilt
+- [X] T216 The WHOLE pytest suite, `python3 -m pytest bindings/python/tests`, with the debug tree's module rebuilt
   (§X.7: in-repository consumers re-run; the 1.21 version pins T144 moved). Record passed and skipped counts.
-- [ ] T217 Every buildless Tier 1 step, derived from `.github/workflows/tier1.yml` and run locally (`ci-script-pins` all
+- [X] T217 Every buildless Tier 1 step, derived from `.github/workflows/tier1.yml` and run locally (`ci-script-pins` all
   its steps, `check-layers`, `co-spawn-closure-audit`, `ci/pump-census.sh` against `ci/expected-pump-sites.txt`). Also read
   the diff's added lines for `co_spawn`, `mutex` and `replay_gate` (plan Constraints: none added) and record each hit.
 - [X] T218 Comment-claim lint: PARENT `.claude/scripts/check-comment-claims.py --root PARENT/research/G19-fix-fpml-iso20022/library --base origin/main`;
