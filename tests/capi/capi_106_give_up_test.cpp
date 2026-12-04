@@ -107,8 +107,8 @@ constexpr std::chrono::milliseconds kParkBudget{20000};
 // The peer's SO_RCVBUF.
 constexpr int kPeerReceiveBuffer = 4096;
 // How far the system clock may move against the steady clock between the re-base and the
-// TestRequest's stamp; under kParkedFor, by which the TestRequest of a session that did not read the
-// re-base is stamped earlier.
+// TestRequest's stamp; under kParkedFor, by which the TestRequest of a session that did not read
+// the re-base is stamped earlier.
 constexpr std::chrono::milliseconds kUtcTolerance{50};
 // How long the peer reads what the session wrote, after the ending, before it stops short of
 // end-of-stream.
