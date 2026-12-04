@@ -6,6 +6,7 @@ status: stable
 
 # Log
 
+- **2026-12-04 — lane W2 (PR #768, squash `7c65aa29`): `failure-classes.md` class 4 gains a form (owner-approved close-out row 15).** A change to a store is declared for its readers, not for the keys whose content moved; the cure derives the condition from the deleted code, writes one mechanism sentence, and checks every entry point that reads the store. A form of class 4, beside its narrowing form, because the parent half names that class. The parent half is in `.claude/agents/phase-implementer.md` ("Declaring a moved contract"). This lands on `main` after the merge, docs only, outside Gate B's reviewed range.
 - **2026-11-30 — 107 (PR #746, squash `07346d11`): `failure-classes.md` gains classes 30–33 (owner-approved close-out row 15).** They are a rig that reads a store it did not write (an empty store reads as a reset), a mutant named by its site but not that site's other mutant, a census scoped to a named set or keyword, and a name check against merged lists. The parent half is in `.claude/agents/phase-implementer.md` ("Four instrument forms from 107"). These land on `main` after the merge, docs only, outside Gate B's reviewed range.
 - **2026-11-29 — lane W1 (PR #739, squash `38f392f2`), the library half of its close-out: `failure-classes.md` class 24 is
   widened.** Its scan becomes the W1 note's trait recipe (`.specify/688-707-559-wire-headroom-token.md` §2.2: the union of
