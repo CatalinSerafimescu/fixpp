@@ -1874,7 +1874,7 @@ One build or ctest at a time throughout.
   per-binary profraw of the targeted set. Every uncovered added line or branch is tested or waived with a one-line
   rationale; the identity Logout's and the shaped Text's build-failure exits are named (covered by
   `Refusal108DoesNotFit.IdentityLogout_DoesNotFit_StillDisconnected`, or assessed here).
-- [ ] T213 **(orchestrator)** windows-msvc-debug in PARENT `/mnt/c/temp/fixpp`: take `.sandbox-lock` (PARENT
+- [X] T213 **(orchestrator)** windows-msvc-debug in PARENT `/mnt/c/temp/fixpp`: take `.sandbox-lock` (PARENT
   `research/G19-fix-fpml-iso20022/msvc-local-build-procedure.md` Step 0; a lock held by someone else, W2 included, means
   stop and ask the owner); build with `-k 0`, before the first labelled push: `fixpp`, `fixpp_capi`, every binary of
   T016's recorded set, re-derived at the head with the Test-scope recipe (Execution rules) and diffed against T016's
