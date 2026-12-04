@@ -20,7 +20,7 @@ IMAGE="ghcr.io/catalinserafimescu/fixpp-sccache"
 # shellcheck source=ci/sccache-cache-key.sh
 . "$(dirname "$0")/sccache-cache-key.sh"
 # 108 (S-R100): each stage's wall time is a `sccache-cache restore timing` line
-# (sccache_timing), measured from here for the total.
+# (sccache_timing); the total line counts from here.
 T_START=$SECONDS
 
 emit() { [ -n "${GITHUB_OUTPUT:-}" ] && echo "hit=$1" >> "$GITHUB_OUTPUT"; }
