@@ -1533,11 +1533,12 @@ any observable change; then Guard (3) runs on every non-exempt frame with no clo
 **Purpose**: the C-ABI bump (behaviour only), every record the PR carries, and the follow-up issues, before the Polish
 phases read them.
 
-- [ ] T143 **(orchestrator)** FR-024: file follow-ups F-1 to F-10 (spec "Out of scope") as fixpp issues, each with
+- [X] T143 **(orchestrator)** FR-024: file follow-ups F-1 to F-10 (spec "Out of scope") as fixpp issues, each with
   labels chosen from `gh label list` at creation, each folded into an existing batch of PARENT
   `research/G19-fix-fpml-iso20022/phases/phase-4/issue-batches.md` (owner rule: no new batch ID), placed in that file's
   table and its batch section. F-4 is filed only if the plan's reading that the acceptor's Logon SendingTime Reject
   diverges from C++ is confirmed in source. Record each issue number in the evidence; T146 cites them.
+  Ticked on the record: S-R104 (the rulings record, its T143 clause).
 - [X] T144 `include/fix/c_api/version.h`, `include/fix/c_api/session.h`, `tools/capi_freeze.sha256` (research D15;
   S-R16; Article X §1, §7): first merge `origin/main` (orchestrator) and re-read `version.h`: if W2 merged first, take the
   next minor. `FIXPP_C_ABI_VERSION_MINOR` = 21 (S-R82; W2 took 1.20); a 1.21 entry, BREAKING, behaviour only, stating: a C session
@@ -1559,12 +1560,13 @@ phases read them.
   S-R74 extends the cell (`pair_kinds()`): T145's missing kinds through their real routes, and one kind per frame
   shape (373 after the shaping step, and which of 371, 372 and 58 are present) that no other kind writes. The evidence
   maps each kind to its shape and sub-case.
-- [ ] T145a **(orchestrator)** QuickFIX C++'s answer per class-table row (spec "What fixpp does today, as one class"):
+- [X] T145a **(orchestrator)** QuickFIX C++'s answer per class-table row (spec "What fixpp does today, as one class"):
   for every row whose Authority cell names neither QuickFIX C++ nor a recorded departure, read C++'s answer for the same
   frame in PARENT `reference-engines/quickfix-cpp/src/C++/Session.cpp` at the checkout the spec cites, and record it in
   the evidence file. A row where fixpp differs gains a row of the spec's "New departures from QuickFIX" list before
   T146 writes the B&L table. S-R51: also C++'s answer to an establishment Logon with an empty or malformed value (an
   empty 1137, 1130, 372, 384, 385 or 1410; 384, 1406 or 1410 malformed), whose departure the spec's list records.
+  Ticked on the record: S-R104 (the rulings record, its T145a clause).
 - [X] T146 `spec/behaviors-and-limitations.md` (the **live** file only) and `spec/behaviors-and-limitations-closed.md`
   (plan "B&L and brain"; spec "B&L and catalogue delta"; FR-023). Re-grep each id in the live file before editing it.
   - **Close** (move to the closed file): `L-075-1`, `L-509-1`.
@@ -1806,12 +1808,13 @@ nothing.
 
 ## Phase 19: Polish part 3 — benchmarks, allocation, fuzz (Article VIII §2, §3, §5; XV §1; VII §7; S-R15; research D6, D16)
 
-- [ ] T205 The paired benchmarks (quickstart §6; S-R15, a merge condition): every row T015 found (re-run its recipe at
+- [X] T205 The paired benchmarks (quickstart §6; S-R15, a merge condition): every row T015 found (re-run its recipe at
   the head first; `bench/wire/validate_group_bench` is in the set, S-R37), run base-against-candidate on one machine, A-B-A-B, min-per-tree, both trees built `linux-clang-release`
   at equal-length paths (pad the base path; `cmp` the `.text` sizes), before the first labelled push. Record each
   benchmark's delta for the PR body. A slowdown over +5 % goes to the PR thread for the owner's ratification (R-W1-4 form;
   §VIII.2's recorded approval). Record too the replay path's bound: the scan bench's delta times the scan calls per
   replayed frame (research D6). `bench/ci-suite.txt` is unchanged.
+  Ticked on the record: S-R104 (the rulings record, its T205 clause).
 - [X] T206 `tests/alloc_guard/test_544_run_thread_windows.cpp`, `tests/alloc_guard/CMakeLists.txt` (research D16; plan
   Constraints): a Release mallocnesia window for an in-sequence inbound Reject in Active with an accepting `fromAdmin` (the
   record included), one for the same frame on a session with no Application (the record-only parse), and one for an
@@ -1852,9 +1855,10 @@ nothing.
 
 One build or ctest at a time throughout.
 
-- [ ] T208 **(orchestrator)** `/simplify` over the implementation diff. The orchestrator triages; the implementer
+- [X] T208 **(orchestrator)** `/simplify` over the implementation diff. The orchestrator triages; the implementer
   sub-agent applies the accepted items (Article XVI §6, §7), behaviour-neutral, one commit per item or group; then `-L 108`
   and the touched labels re-run.
+  Ticked on the record: S-R104 (the rulings record, its T208 clause).
 - [X] T209 clang-format on the changed lines of the touched files only (S-R86 (2); never `specs/`, never `include/fix/c_api/*.h`):
   `git diff --name-only --diff-filter=d origin/main...HEAD -- src include tests | grep -E '\.(cpp|hpp|h)$' | grep -vE '^include/fix/c_api/' | xargs git clang-format --diff origin/main --`
   (rc 0 and no diff printed: clean).
@@ -1942,7 +1946,7 @@ One build or ctest at a time throughout.
 
 ### Mandatory close-out tasks (ALWAYS emit — Gate-B preconditions, Article XVII §8)
 
-- [ ] T229 **Catalogue close-out**: `spec/feature-catalogue.md` and `spec/coverage-index.md`.
+- [X] T229 **Catalogue close-out**: `spec/feature-catalogue.md` and `spec/coverage-index.md`.
   1. Read `spec/feature-catalogue.md` for every OFFICIAL row whose Feature column names 108, or whose subject is B65, B106,
      #612, #684, #694, #727, #734, #738 or #745: `grep -nE '108-inbound|B65|B106|#612|#684|#694|#727|#734|#738|#745' spec/feature-catalogue.md`,
      with a seeded row first.
