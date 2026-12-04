@@ -2019,6 +2019,32 @@ TEST(MessageWrite, SetBytesNullPtrLen) {
     fixpp_engine_destroy(eng);
 }
 
+// 108 S-R94: the empty value set_bytes accepts (bytes==nullptr, len==0) reaches the commit's
+// serialiser with a value whose data() is null. A null source pointer to std::memcpy is undefined
+// even for 0 bytes, so linux-clang-ubsan (halt_on_error=1) is the lane that reads this cell.
+TEST(MessageWrite, CommitEmptyBytesValue_WritesTheTagWithAnEmptyValue) {
+    fixpp_engine_t* eng = nullptr;
+    ASSERT_EQ(make_engine(&eng), FIXPP_ERR_OK);
+    fixpp_session_config_t* sc = make_session_cfg("FIXSRV", "FIXCLI", FIXPP_ROLE_ACCEPTOR);
+    set_loopback_endpoint(sc, "127.0.0.1", 0);
+    fixpp_session_t* sess = nullptr;
+    ASSERT_EQ(fixpp_session_open(eng, sc, &sess), FIXPP_ERR_OK);
+    ASSERT_EQ(fixpp_engine_start(eng), FIXPP_ERR_OK);
+
+    fixpp_msg_t* msg = nullptr;
+    ASSERT_EQ(fixpp_msg_create_outbound(sess, "0", 1, &msg), FIXPP_ERR_OK);
+    ASSERT_EQ(fixpp_msg_set_bytes(msg, 112, nullptr, 0), FIXPP_ERR_OK);
+
+    const uint8_t* payload = nullptr;
+    size_t payload_len = 0;
+    EXPECT_EQ(fixpp_msg_commit(msg, &payload, &payload_len), FIXPP_ERR_OK);
+    std::string const expected = std::string("35=0\x01") + "112=\x01";
+    EXPECT_EQ(std::string(reinterpret_cast<const char*>(payload), payload_len), expected);
+
+    fixpp_msg_destroy(msg);
+    fixpp_engine_destroy(eng);
+}
+
 // set_bytes framing tag → MSG_FRAMING_TAG_FORBIDDEN.
 TEST(MessageWrite, SetBytesFramingTagForbidden) {
     fixpp_engine_t* eng = nullptr;
