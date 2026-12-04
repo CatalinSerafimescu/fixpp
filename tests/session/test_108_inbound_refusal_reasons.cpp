@@ -3500,14 +3500,14 @@ TEST(Refusal108, GapFillVeto_NewSeqNoNotApplied) {
     ASSERT_TRUE(s);
     rg::Gap const g = prec_gap(*s);
     ASSERT_NE(g.n, 0U);
-    seqnum_t const far = g.n + rg::kGapWidth + 1;
+    seqnum_t const beyond_gap = g.n + rg::kGapWidth + 1;
     s->log->arm();
     auto const at = s->log->mark();
     auto const mark = s->sent.size();
     auto const r = s->feed(pf(*s, "4", g.n,
                               "123=Y\x01"
                               "36=" +
-                                  std::to_string(far) + "\x01"));
+                                  std::to_string(beyond_gap) + "\x01"));
     EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
     EXPECT_EQ(app->gap_fills, 1) << "fromAdmin for the GapFill";
     auto const rejects = s->of_type("3", mark);
@@ -7185,9 +7185,9 @@ TEST(Refusal108, BuildLogout_SessionStatus_EveryShorterBufferRefused) {
               std::string::npos)
         << "no 1409 in " << f;
     for (std::size_t size = 0; size < f.size(); ++size) {
-        std::vector<std::byte> small(size);
+        std::vector<std::byte> shorter(size);
         auto const r =
-            fixpp::session::build_logout(small, 7, "ISLD", "TW", "text", "FIXT.1.1", kWhen, 9);
+            fixpp::session::build_logout(shorter, 7, "ISLD", "TW", "text", "FIXT.1.1", kWhen, 9);
         EXPECT_FALSE(r.has_value()) << "built into " << size << " of " << f.size() << " bytes";
     }
 }
