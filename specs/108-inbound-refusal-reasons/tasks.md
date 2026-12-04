@@ -1637,8 +1637,9 @@ nothing.
 - [X] T156 `include/fixpp/wire/validator.hpp`: M-5, two arms (S-R78 (4)): has-value alone after membership → RED
   `ValueChecks108.UndefinedEmpty_Reason4`; the whole value check after membership (M-5/2) → RED
   `ValueChecks108.OrderPerField_FirstFaultDecides`, `ValueChecks108.UndefinedEmpty_Reason4`.
-- [X] T157 `include/fixpp/wire/validator.hpp`: M-6, enumeration before format. RED:
-  `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
+- [X] T157 `include/fixpp/wire/validator.hpp`: M-6, two arms: enumeration before format → RED
+  `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`; `enum_ok` ignored (S-R93, M-6/2) → RED the three
+  `ValidatorEnumDomain.*OutOfDomainRejectsReason5` cells.
 - [X] T158 `src/session/session.cpp` (the shaping step): M-7, always write 373. RED: `Refusal108.RejectShape_ByBeginString`,
   `Refusal108.FixppPair_NoRejectOfOwnReject`.
 - [X] T159 `src/session/session.cpp`: M-8, BeginString back behind the validate gate. RED:

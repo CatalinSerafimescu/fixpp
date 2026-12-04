@@ -176,7 +176,9 @@ named; `session.cpp` unless said). S-R75 fixes `Hm` after these edits.
 - **M-5** two arms (S-R78 (4)): has-value alone after membership → `ValueChecks108.UndefinedEmpty_Reason4`; the whole value
   check after membership (101 D2's order; M-5/2) → `ValueChecks108.OrderPerField_FirstFaultDecides` and
   `ValueChecks108.UndefinedEmpty_Reason4`. The first cell sends no empty value, so the first arm does not reach it.
-- **M-6** enumeration before format → `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`.
+- **M-6** two arms: enumeration before format (at `check_value` since S-R93: the `enum_ok` fault returned before the type
+  switch) → `ValueChecks108.Boolean43X_FormatBeforeEnum_Reason6`; `enum_ok` ignored, an enumeration fault never returned
+  (S-R93's condition, M-6/2) → the three `ValidatorEnumDomain.*OutOfDomainRejectsReason5` cells.
 - **M-7** shape: always write 373 → `Refusal108.RejectShape_ByBeginString` and `Refusal108.FixppPair_NoRejectOfOwnReject`, on the
   versions whose table lacks 373 or the reason (FIX.4.0 to FIX.4.3); FIX.4.4's and FIXT11's declare both, so those instances
   do not move (S-R78 (4)).
