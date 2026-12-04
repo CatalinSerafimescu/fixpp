@@ -1958,7 +1958,7 @@ One build or ctest at a time throughout.
      prerequisites T147 added), or record "none owned" after the check.
   4. A row this feature amends but does not own gets a dated "108 amends this row" note naming B-108-1 and its witnesses
      (cell names checked against `--gtest_list_tests`); its state does not change.
-- [ ] T230 **Feature-completeness audit (MUST be the FINAL task)**: against the final head, check that:
+- [X] T230 **Feature-completeness audit (MUST be the FINAL task)**: against the final head, check that:
   1. every task of this file is `[X]` or carries a waiver rationale (T228 and T227 recorded as
      pending where the merge has not happened);
   2. the traceability tables below hold: every FR and SC maps to a landed cell and a landed implementation (re-read cell by
