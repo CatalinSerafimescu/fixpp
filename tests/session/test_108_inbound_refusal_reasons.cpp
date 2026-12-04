@@ -6508,8 +6508,9 @@ template <class Config>
 [[nodiscard]] bool option_of(Config const& c) {
     if constexpr (requires { c.session_status_on_too_low_logout; }) {
         return c.session_status_on_too_low_logout;
+    } else {
+        return false;
     }
-    return false;
 }
 
 template <class Config = fixpp::session::SessionConfig>
