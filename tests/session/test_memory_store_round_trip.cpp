@@ -120,7 +120,7 @@ TEST(MemoryStoreRoundTrip, RetrieveBeginZeroIsInvalid) {
     fut.get();
 }
 
-// 108 S-R94: an empty frame span has a null data(); store() copies it into the bounded slab. A
+// An empty frame span has a null data(); store() copies it into the bounded slab. A
 // null source pointer to std::memcpy is undefined even for 0 bytes, so linux-clang-ubsan
 // (halt_on_error=1) is the lane that reads this cell.
 TEST(MemoryStoreRoundTrip, StoreEmptyFrame_RetrievesAnEmptyFrame) {

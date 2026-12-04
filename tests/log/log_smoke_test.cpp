@@ -64,7 +64,7 @@ TEST(LogSlice3a, ArgValueFromInlineTruncates) {
     EXPECT_EQ(av.inl.len, 15U);
 }
 
-// 108 S-R94: a default std::string_view has a null data() and size 0, the form an absent
+// A default std::string_view has a null data() and size 0, the form an absent
 // optional field's value_or({}) yields. A null source pointer to std::memcpy is undefined even
 // for 0 bytes, so linux-clang-ubsan (halt_on_error=1) is the lane that reads this cell.
 TEST(LogSlice3a, ArgValueFromInlineDefaultViewIsEmpty) {

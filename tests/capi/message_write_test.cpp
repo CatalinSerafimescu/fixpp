@@ -2019,7 +2019,7 @@ TEST(MessageWrite, SetBytesNullPtrLen) {
     fixpp_engine_destroy(eng);
 }
 
-// 108 S-R94: the empty value set_bytes accepts (bytes==nullptr, len==0) reaches the commit's
+// The empty value set_bytes accepts (bytes==nullptr, len==0) reaches the commit's
 // serialiser with a value whose data() is null. A null source pointer to std::memcpy is undefined
 // even for 0 bytes, so linux-clang-ubsan (halt_on_error=1) is the lane that reads this cell.
 TEST(MessageWrite, CommitEmptyBytesValue_WritesTheTagWithAnEmptyValue) {

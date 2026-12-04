@@ -277,7 +277,7 @@ static bool append_field(std::byte* buf, std::size_t cap, std::size_t& pos, uint
     std::memcpy(buf + pos, tagbuf, static_cast<std::size_t>(taglen));
     pos += static_cast<std::size_t>(taglen);
     buf[pos++] = static_cast<std::byte>('=');
-    // 108 S-R94: an empty value (set_bytes with a null pointer and length 0, or an empty
+    // An empty value (set_bytes with a null pointer and length 0, or an empty
     // value_bytes vector) has a null pointer, which std::memcpy's source must not be even for
     // 0 bytes.
     if (vlen != 0) {
