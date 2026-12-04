@@ -1861,7 +1861,7 @@ One build or ctest at a time throughout.
 - [X] T210 clang-tidy, cppcheck (the local 2.22 first on PATH) and IWYU on the touched `src/` and `include/` files (Article
   IX §4). Each new finding against `$B` is fixed or dispositioned; a seeded control must be reported in every TU; a TU
   that cppcheck abandons is not clean.
-- [ ] T211 Targeted sanitizer lanes (quickstart §5; Article IX §2). First re-derive the binary set at the head with the
+- [X] T211 Targeted sanitizer lanes (quickstart §5; Article IX §2). First re-derive the binary set at the head with the
   Test-scope recipe (Execution rules) and diff it against T016's record; a binary the record lacks is added to it and the
   difference recorded. `linux-clang-asan` and `linux-clang-ubsan` on that set (`session_106_tests`' new cells and every
   re-pinned binary included) and the fuzz corpus runs; `linux-clang-tsan` on the session binaries of that set. On TSan, the `IdentityWait_*`,
