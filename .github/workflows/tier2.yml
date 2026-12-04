@@ -714,7 +714,10 @@ jobs:
       # cannot spend the time the ctest steps after it need: the save runs before
       # them, and the job's timeout-minutes ends the whole job, tests included. A
       # save cut here publishes nothing new (oras writes the tag last, with the
-      # manifest, after every part), and continue-on-error lets the tests run.
+      # manifest, after every part). Whether the steps after a cut save still run
+      # rests on how Actions applies continue-on-error to a step timeout: read it
+      # from the first run with a cut save (that step's conclusion and the status
+      # of the test steps after it) before relying on it.
       # Re-derive per leg from the push:main runs #773 lists and the later ones,
       # each step's completed_at minus started_at from
       # `gh api repos/CatalinSerafimescu/fixpp/actions/runs/<id>/jobs`:

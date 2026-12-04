@@ -195,8 +195,8 @@ want_sizes() {
 }
 # parts_bytes <case-dir>: the registry's parts, counted here.
 parts_bytes() { cat "$1/registry/$TAG/$PREFIX"[0-9][0-9][0-9] | wc -c | tr -d ' '; }
-SEED_STAGES=("tar + zstd + split" "read-back (zstd -d + tar -t)" "checksum" "oras push" "prune" "total")
-RESTORE_STAGES=("oras pull" "checksum" "zstd test" "decompress + tar extract" "swap into SCCACHE_DIR" "total")
+SEED_STAGES=("tar + zstd + split" "read-back (zstd -d + tar -t)" "checksum" "tree walk (sizes)" "oras push" "prune" "total")
+RESTORE_STAGES=("oras pull" "checksum" "zstd test" "decompress + tar extract" "tree walk (sizes)" "swap into SCCACHE_DIR" "total")
 want_seed_report() {
   local c="$1"
   want_timing "$c" seed "${SEED_STAGES[@]}" && want_sizes "$c" seed "$(parts_bytes "$c")" "$(nparts "$c")" \
@@ -244,7 +244,7 @@ cell_legacy() {
   tar -cf "$c/registry/$TAG/$LEGACY" -C "$fixture" .
   fresh_cache "$c"; run_script "$d" restore "$c"
   want_rc "$c" 0 && want_hit "$c" true && want_line "$c" "sccache-cache HIT  \`$TAG\`" && want_tree "$c" \
-    && want_timing "$c" restore "oras pull" "tar extract (legacy archive)" "swap into SCCACHE_DIR" "total" \
+    && want_timing "$c" restore "oras pull" "tar extract (legacy archive)" "tree walk (sizes)" "swap into SCCACHE_DIR" "total" \
     && want_sizes "$c" restore "$(wc -c < "$c/registry/$TAG/$LEGACY" | tr -d ' ')" 1
 }
 
@@ -499,16 +499,14 @@ else
   echo "FAIL mutant M8 did not apply"; failures=$((failures + 1))
 fi
 
-if d="$(mutate M9 sccache-cache-key.sh '  echo "$line" >&2
-  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$line" >> "$GITHUB_STEP_SUMMARY"; fi
+if d="$(mutate M9 sccache-cache-key.sh "  if [ -n \"\${GITHUB_STEP_SUMMARY:-}\" ]; then printf '\\n%s\\n\\n' \"\$line\" >> \"\$GITHUB_STEP_SUMMARY\"; fi
   return 0
 }
 
-# sccache_sizes' '  echo "$line" >&2
-  return 0
+# sccache_sizes" "  return 0
 }
 
-# sccache_sizes')"; then
+# sccache_sizes")"; then
   expect_red M9 "$d" single
 else
   echo "FAIL mutant M9 did not apply"; failures=$((failures + 1))

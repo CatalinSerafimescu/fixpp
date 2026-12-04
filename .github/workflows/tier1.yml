@@ -2404,8 +2404,9 @@ jobs:
       # parts with a manifest. The harness round-trips one part and several, reads
       # a legacy archive, shows a pre-103 restore MISSing on a new one and the
       # manifest refusing a truncated or reordered part, then requires each of its
-      # mutants RED. 108 (S-R100) added each stage's timing line, one fault per
-      # stage and the Defender step's paths (tier2.yml) to it.
+      # mutants RED. It also requires each stage's timing and sizes lines, one
+      # fault per stage caught by its own line, and the fixed directories that
+      # tier2.yml's Defender exclusion step names.
       # bash, coreutils, tar, zstd and python3; no network, no build.
       - name: Regression pin — sccache archive format (103)
         run: bash ci/test-sccache-archive.sh

@@ -135,7 +135,8 @@ sccache_stage_dir() {
 sccache_timing() {
   local line="sccache-cache $1 timing — $2: $(( SECONDS - $3 )) s"
   echo "$line" >&2
-  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$line" >> "$GITHUB_STEP_SUMMARY"; fi
+  # Blank lines around it: the summary is markdown, where adjacent lines join.
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '\n%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"; fi
   return 0
 }
 
@@ -145,12 +146,13 @@ sccache_timing() {
 # parts as pulled or pushed) and the cache tree it holds, uncompressed (regular
 # files and the sum of their sizes, one walk). A failed walk is said, not read as 0.
 sccache_sizes() {
-  local tree
+  local tree t=$SECONDS
   tree="$(set -o pipefail; find "$4" -type f -printf '%s\n' | awk '{ n++; b += $1 } END { printf "%d files, %.0f bytes", n, b }')" \
     || tree="(not measured: the walk of $4 failed)"
+  sccache_timing "$1" "tree walk (sizes)" "$t"
   local line="sccache-cache $1 sizes — archive $2 bytes compressed in $3 part(s); cache tree $tree uncompressed"
   echo "$line" >&2
-  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$line" >> "$GITHUB_STEP_SUMMARY"; fi
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '\n%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"; fi
   return 0
 }
 
