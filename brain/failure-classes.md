@@ -1275,6 +1275,7 @@ comment and the records describe is then false.
   seed: include/seed.hpp
   positive:     friend class Session;
   positive:     friend expected_t<void> make_snapshot(table const&);
+  positive:     friend std::shared_ptr<const dictionary_snapshot> fixpp::dict::make_dictionary_snapshot(
   negative:     class friendly_name;
   note: List 1 over the added lines. A hit is a candidate passkey only if its class meets the trait above; step 3 (the compile) is not mechanical here.
   ```
@@ -1287,6 +1288,7 @@ comment and the records describe is then false.
   seed: include/seed.hpp
   positive:     struct freeze_key {
   positive: class group_writer_token final {
+  positive: class snapshot_key {
   negative:     struct freeze_key;
   negative:     struct freezer {
   negative:     auto k = make_key(freeze_key{});
@@ -1398,6 +1400,7 @@ there and only there, so every Linux lane is green.
   strip: cxx
   seed: src/seed.cpp
   positive:     socket_.close(ec);
+  positive:         socket_.close(close_ec);
   negative:     socket_.shutdown(asio::ip::tcp::socket::shutdown_send, ec);
   note: Over the added lines only: a close the diff does not touch, on a path the diff changes, is read from the prose heuristic above.
   ```
@@ -1433,12 +1436,15 @@ connection's answer, or gives up naming an ID it never sent. Single-connection t
   ```scan
   name: 27-session-members
   paths: include/fixpp/session/session.hpp
-  match: ^\s*(?!return\b|using\b|friend\b|co_return\b)[A-Za-z_][\w:<>,\s*&]*[\s*&>]\w+_\s*(\{[^;]*\}|=[^;]*)?;
+  match: ^\s*(?!return\b|using\b|friend\b|co_return\b)[A-Za-z_][\w:<>,\s*&()]*[\s*&>]\w+_\s*(\{[^;]*\}|=[^;]*)?;
   strip: cxx
   seed: include/fixpp/session/session.hpp
   positive:     std::optional<std::string> pending_test_req_id_{};
   positive:     bool peer_logout_seen_ = false;
+  positive:     std::function<void()> peer_logout_wake_;
+  positive:     std::uint32_t test_request_id_floor_ = 0;
   negative:     void begin_connection_();
+  negative:     std::function<void()> make_wake_();
   negative:         return pending_test_req_id_;
   negative:         ending_claim_ = who;
   note: The first step only: each hit is a member to follow to its first consumer on a new connection, by hand.
