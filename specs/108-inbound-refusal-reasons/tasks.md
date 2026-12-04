@@ -1882,7 +1882,7 @@ One build or ctest at a time throughout.
   finds at the head (T205's set), and the codegen targets that regenerate from `dictionaries/FIXT11.xml` (re-derive: `git grep -lnE 'FIXT11' -- '*CMakeLists.txt' cmake`). Run the test targets
   targeted. Check new identifiers against the `<windows.h>` macro class (`near`, `far`, `min`, `max`, `small`, `ERROR`,
   `IN`, `OUT`). Release the lock.
-- [ ] T214 ONE full `ctest --preset linux-clang-debug --no-tests=error -j3` (Article XVII §7), the last test run before
+- [X] T214 ONE full `ctest --preset linux-clang-debug --no-tests=error -j3` (Article XVII §7), the last test run before
   the labelled push, in `$V` (created with `git worktree add --detach` at the head on `/mnt/wsl/fixppbuild`, reconfigured
   with rc 0, every target built `-j5 -k 0`: this is also C-5's full `-k 0` build after the by-value types grew). Read the
   sandbox lock first. Record the count, every failure and its attribution, and the SHA for the PR body's
