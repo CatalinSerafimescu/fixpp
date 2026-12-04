@@ -160,10 +160,12 @@ jobs:
       contents: read
       packages: write  # save the rebuilt Conan cache + the sccache cache to GHCR
     # Hung-job backstop, set per leg. windows-msvc-asan is the slowest leg and
-    # gets its own value; windows-msvc-debug and windows-msvc-release keep the
-    # original backstop, so a hung debug or release leg is still stopped at it
-    # rather than at the asan value. The owner set both values as permanent, so
-    # a cache fix is not a reason to lower either.
+    # gets its own value; windows-msvc-release keeps the original backstop, so a
+    # hung release leg is still stopped at it rather than at the asan value. The
+    # owner set both values as permanent, so a cache fix is not a reason to lower
+    # either. windows-msvc-debug has its own value since the owner ruling of
+    # 2026-12-04 (108, S-R104), which raised it so that the debug leg's push:main  claim-ok: the date names the ruling, a pointer
+    # sccache save fits beside its tests (the save step's timeout below).
     #
     # It must cover a COLD Build: when the sccache cache has been evicted at its
     # size cap, the asan leg recompiles every TU and then runs its full ctest.
@@ -175,7 +177,7 @@ jobs:
     # Keep the value itself below GitHub-hosted runners' per-job execution
     # limit, which ends the job whatever this key says. Re-derive the debug and
     # release value the same way, from their own legs.
-    timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 300 || 210 }}
+    timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 300 || matrix.preset == 'windows-msvc-debug' && 240 || 210 }}
     needs: filter
     if: needs.filter.outputs.should_run == 'true'
 
@@ -727,12 +729,14 @@ jobs:
       # Take a value between them. When the bounds cross (a leg whose save no
       # longer fits beside its tests) the upper one wins and the crossing is
       # reported: a cut save costs a staler cache, an overrun job costs the lane.
+      # The owner may move the job's cap instead, as the owner ruling of
+      # 2026-12-04 (108, S-R104) did for windows-msvc-debug.  claim-ok: the date names the ruling, a pointer
       # Each stage of the save prints its wall time (ci/seed-sccache.sh), which is
       # where to look before moving this value.
       - name: Save sccache to GHCR (push:main / dispatch on main)
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         continue-on-error: true
-        timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 110 || 70 }}
+        timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 110 || matrix.preset == 'windows-msvc-debug' && 90 || 70 }}
         shell: bash
         env:
           # Prune needs `delete:packages`, which GITHUB_TOKEN does NOT carry — verified
