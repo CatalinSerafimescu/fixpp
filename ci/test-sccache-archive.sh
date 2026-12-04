@@ -180,7 +180,7 @@ want_timing() {
   local c="$1" side="$2" s f; shift 2
   for s in "$@"; do
     for f in out summary; do
-      grep -F -- "sccache-cache $side timing — $s: " "$c/$f" | grep -Eq ': [0-9]+ s$' \
+      grep -Eq ': [0-9]+ s$' <<<"$(grep -F -- "sccache-cache $side timing — $s: " "$c/$f")" \
         || { echo "  no $side timing line for '$s' in $f"; return 1; }
     done
   done
@@ -375,7 +375,7 @@ cell_paths() {
                on && /^      - name:/ { exit } on { print }' "$repo_root/.github/workflows/tier2.yml")"
   [ -n "$step" ] || { echo "  tier2.yml has no Defender exclusion step"; return 1; }
   for want in "\$env:SCCACHE_DIR" "\"\$(\$env:SCCACHE_DIR).restore\"" "Join-Path \$env:RUNNER_TEMP 'sccache-archive'"; do
-    printf '%s\n' "$step" | grep -qF -- "$want" || { echo "  the Defender step does not name $want"; return 1; }
+    grep -qF -- "$want" <<<"$step" || { echo "  the Defender step does not name $want"; return 1; }
   done
 }
 
