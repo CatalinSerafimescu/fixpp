@@ -26,6 +26,9 @@ PKG=fixpp-sccache
 
 # shellcheck source=ci/sccache-cache-key.sh
 . "$(dirname "$0")/sccache-cache-key.sh"
+# 108 (S-R100): each stage's wall time is a `sccache-cache seed timing` line
+# (sccache_timing), measured from here for the total.
+T_START=$SECONDS
 
 note() { echo "$1"; [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
 
@@ -140,6 +143,10 @@ done
 WORK="$(sccache_archive_workdir)" || { note "::error::sccache-cache SEED FAILED for \`$TAG\` — no work directory. Nothing was published."; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
+# Whether -T0 below runs more than one worker is a property of the zstd build on
+# PATH, which -q hides; zstd -vv names the thread count it would use.
+note "sccache-cache seed zstd — $(zstd -V 2>&1 | head -1); $(printf x | zstd -T0 -vv -c 2>&1 >/dev/null | grep -o -- '--threads=[0-9]*' | head -1 || true) at level $SCCACHE_ARCHIVE_ZSTD_LEVEL"
+
 # One pipeline, so a whole tar or a whole .zst never sits on disk beside the parts.
 # Every stage's status is CHECKED. This script runs without `set -e` (most
 # failures here are deliberately non-fatal), which made an unchecked `tar -cf` the
@@ -147,10 +154,12 @@ trap 'rm -rf "$WORK"' EXIT
 # marker the operator gates the warm run on. On Windows a single locked or
 # vanished cache entry — antivirus, or the daemon's own churn — is enough: tar
 # skips it, exits non-zero, and leaves a perfectly pushable archive behind.
+t=$SECONDS
 tar -cf - -C "$DIR_POSIX" . \
   | zstd -q -"$SCCACHE_ARCHIVE_ZSTD_LEVEL" -T0 -c \
   | ( cd "$WORK" && split -b "$PART_BYTES" -d -a 3 - "$SCCACHE_ARCHIVE_PART_PREFIX" )
 pipe=("${PIPESTATUS[@]}")
+sccache_timing seed "tar + zstd + split" "$t"
 if [ "${pipe[*]}" != "0 0 0" ]; then
   note "::error::sccache-cache SEED FAILED for \`$TAG\` — could not archive $DIR_POSIX (tar | zstd | split exited ${pipe[*]}). Nothing was published; a following 'warm' run would measure another cold build."
   exit 1
@@ -166,8 +175,10 @@ fi
 # The listing pass is not redundant with the statuses above: it reads back the
 # parts in order, through the same decompression the restore uses, and is what
 # catches an archive that was truncated after the fact.
+t=$SECONDS
 ( cd "$WORK" && cat "${parts[@]}" ) | zstd -q -dc | tar -tf - >/dev/null 2>&1
 pipe=("${PIPESTATUS[@]}")
+sccache_timing seed "read-back (zstd -d + tar -t)" "$t"
 if [ "${pipe[*]}" != "0 0 0" ]; then
   note "::error::sccache-cache SEED FAILED for \`$TAG\` — the archive did not read back cleanly (cat | zstd -d | tar -t exited ${pipe[*]}). Nothing was published."
   exit 1
@@ -175,6 +186,7 @@ fi
 
 # The manifest: index, name and sha256 of each part, in order. The digest is read
 # from stdin so no file-name column (which can carry a mode marker) is parsed.
+t=$SECONDS
 idx=0
 : > "$WORK/$SCCACHE_ARCHIVE_MANIFEST"
 for f in "${parts[@]}"; do
@@ -185,6 +197,7 @@ for f in "${parts[@]}"; do
   printf '%03d %s %s\n' "$idx" "$f" "$digest" >> "$WORK/$SCCACHE_ARCHIVE_MANIFEST"
   idx=$((idx + 1))
 done
+sccache_timing seed "checksum" "$t"
 
 # Report the SIZES BEFORE attempting the push, not after. SCCACHE_CACHE_SIZE is
 # set per leg in tier2.yml from the condition its comment states, and is checked
@@ -192,18 +205,23 @@ done
 # one, before the GHCR package exists) is exactly the run whose sizing datum would
 # otherwise be lost. The archive figure is the total of the parts.
 note "sccache-cache archive \`$TAG\` — $( (cd "$WORK" && du -ch "${parts[@]}") | tail -1 | cut -f1) archive, $(du -sh "$DIR_POSIX" | cut -f1) on disk (cap \`${SCCACHE_CACHE_SIZE:-default}\`)"
+sccache_sizes seed "$( cd "$WORK" && sccache_bytes "${parts[@]}" )" "${#parts[@]}" "$DIR_POSIX"
 
 # Push from inside $WORK with RELATIVE filenames so oras' absolute-path guard
 # passes and each layer's title is the clean basename (same reason as
 # seed-conan-cache.sh). One layer per part, plus the manifest.
 push_files=("$SCCACHE_ARCHIVE_MANIFEST:text/plain")
 for f in "${parts[@]}"; do push_files+=("$f:application/zstd"); done
+t=$SECONDS
+pushed=no
 ( cd "$WORK" && oras push "$IMAGE:$TAG" \
     --artifact-type application/vnd.fixpp.sccache.v1 \
     --annotation "org.opencontainers.image.source=https://github.com/CatalinSerafimescu/fixpp" \
     --annotation "fixpp.preset=$PRESET" \
     --annotation "fixpp.msvc.toolset=$SCCACHE_CACHE_TOOLSET" \
-    "${push_files[@]}" ) || {
+    "${push_files[@]}" ) && pushed=yes
+sccache_timing seed "oras push" "$t"
+[ "$pushed" = yes ] || {
   # The caller sets continue-on-error, so this exit is INVISIBLE in the step's
   # status. Shout into the summary instead — a silently unseeded cache makes the
   # next run a second COLD build that reads as a warm one, which would corrupt
@@ -258,10 +276,12 @@ prune_log="$WORK/prune.log"
 # or the job summary — a silent hole in the very thing being instrumented.
 # Synthesising the marker here keeps the one parse below authoritative.
 prune_rc=0
+t=$SECONDS
 "$(dirname "$0")/prune-sccache.sh" "$PRESET" "$TAG" > "$prune_log" 2>&1 || prune_rc=$?
 if [ "$prune_rc" -ne 0 ]; then
   echo "prune: PENDING ? — the prune command exited $prune_rc before reporting a disposition" >> "$prune_log"
 fi
+sccache_timing seed "prune" "$t"
 cat "$prune_log"
 # FIRST TOKEN ONLY. `\(.*\)$` swallowed the whole remainder of the line, so the
 # job-summary note rendered the count plus prune's entire parenthetical remedy
@@ -274,4 +294,5 @@ pending=$(sed -n 's/^prune: PENDING \([^ ]*\).*$/\1/p' "$prune_log" | head -1)
 if [ -n "${pending:-}" ]; then
   note "sccache-cache: **dead version(s) could not be reclaimed** from CI — \`$pending\`. Run \`ci/prune-sccache.sh $PRESET $TAG\` locally with a \`delete:packages\` token."
 fi
+sccache_timing seed "total" "$T_START"
 exit 0

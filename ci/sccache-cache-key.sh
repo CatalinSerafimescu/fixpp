@@ -102,10 +102,61 @@ sccache_archive_names() {
 # Prints a new empty directory for the archive's parts. Under RUNNER_TEMP when the
 # runner sets it (the workspace drive on the Windows runner, not the system drive
 # that holds SCCACHE_DIR), else under the default temporary directory.
+#
+# 108 (S-R100): under the FIXED parent `<RUNNER_TEMP>/sccache-archive`, so that a
+# step running before this directory exists can name it. tier2.yml's Windows
+# Defender exclusion step names this parent and sccache_stage_dir's; a rename here
+# is a rename there, and ci/test-sccache-archive.sh's `paths` cell checks both.
 sccache_archive_workdir() {
   if [ -n "${RUNNER_TEMP:-}" ]; then
-    mktemp -d "$(posixpath "$RUNNER_TEMP")/sccache-archive.XXXXXX"
+    local parent
+    parent="$(posixpath "$RUNNER_TEMP")/sccache-archive"
+    mkdir -p "$parent" && mktemp -d "$parent/XXXXXX"
   else
     mktemp -d
   fi
+}
+
+# sccache_stage_dir <sccache-dir-posix>
+#
+# Prints the restore's staging directory: under the fixed sibling
+# `<SCCACHE_DIR>.restore`, on the same volume as SCCACHE_DIR so the swap-in is a
+# rename, and a fixed name for the same reason as sccache_archive_workdir's parent.
+sccache_stage_dir() {
+  printf '%s.restore/%s' "${1%/}" "$$"
+}
+
+# sccache_timing <seed|restore> <stage> <start, in $SECONDS>
+#
+# 108 (S-R100): one wall-time line per stage, to stderr (never stdout: the restore
+# calls it inside a command substitution whose stdout is its MISS reason) and to
+# the step summary. A step cut by its timeout may not flush the summary; the log
+# keeps the lines up to the cut. Seconds, from bash's $SECONDS.
+sccache_timing() {
+  local line="sccache-cache $1 timing — $2: $(( SECONDS - $3 )) s"
+  echo "$line" >&2
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$line" >> "$GITHUB_STEP_SUMMARY"; fi
+  return 0
+}
+
+# sccache_sizes <seed|restore> <archive-bytes> <parts> <cache-tree-dir>
+#
+# One line, to stderr and the step summary: the archive's compressed bytes (the
+# parts as pulled or pushed) and the cache tree it holds, uncompressed (regular
+# files and the sum of their sizes, one walk). A failed walk is said, not read as 0.
+sccache_sizes() {
+  local tree
+  tree="$(set -o pipefail; find "$4" -type f -printf '%s\n' | awk '{ n++; b += $1 } END { printf "%d files, %.0f bytes", n, b }')" \
+    || tree="(not measured: the walk of $4 failed)"
+  local line="sccache-cache $1 sizes — archive $2 bytes compressed in $3 part(s); cache tree $tree uncompressed"
+  echo "$line" >&2
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then echo "$line" >> "$GITHUB_STEP_SUMMARY"; fi
+  return 0
+}
+
+# sccache_bytes <file>...: the files' total size in bytes.
+sccache_bytes() {
+  local f total=0
+  for f in "$@"; do total=$(( total + $(wc -c < "$f") )); done
+  printf '%s' "$total"
 }
