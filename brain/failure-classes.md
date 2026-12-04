@@ -5,6 +5,7 @@ description: A taxonomy, not a checklist. Each carries the condition that trigge
 status: stable
 refs:
   - tools/check_brain.py
+  - tools/check_failure_class_scans.py
   - tools/check_line_citations.py
   - tools/check_dropin_blocks.py
 codegraph_entry: []
@@ -19,6 +20,12 @@ the **trigger** (when you are at risk) and the **procedure** (what refutes it). 
 > ⚠️ **The instances are deliberately NOT here.** They live in a private corpus of ~330 recorded
 > defects and are queried at the moment of a trigger, not read up front. Copying a subset into this
 > repo would create a second list that drifts from the first — which is class 4 below.
+
+**Scan blocks.** Where a class's scanning heuristic is mechanical, the class carries it as a fenced `scan`
+block: the pathspecs, the added-line patterns, and a known positive and a known negative.
+`tools/check_failure_class_scans.py` runs every block over a diff's added lines; run its `--self-test`
+first, and read the block format in its docstring. A hit is a lead to read at its site. No hit means no
+block matched an added line, never that the class is absent: most classes have no mechanical form.
 
 ---
 
@@ -241,6 +248,18 @@ prints `0` for a whole syntax.
   the matcher says "not found" while the surrounding diagnostic prints the very text it wanted —
   chase that rather than re-reading the pattern.
 
+  ```scan
+  name: 01-pipefail-grep-quiet
+  paths: *.sh *.bash .github
+  match: \|\s*(command\s+)?[ef]?grep\b[^|;&]*\s(-[A-Za-z]*q[A-Za-z]*|--quiet|--silent)\b
+  seed: ci/seed.sh
+  positive: if printf '%s' "$out" | grep -q 'NO REPORT'; then
+  positive: printf '%s' "$out" | command grep -Eq 'a|b' && ok=1
+  negative: if grep -q 'NO REPORT' <<<"$out"; then
+  negative: printf '%s' "$out" | grep -c 'NO REPORT'
+  note: A lead: the exit is 141 only under set -o pipefail (GitHub run: steps use it by default) and only when the producer is still writing; read the script for pipefail, then use a herestring.
+  ```
+
 - ⚠️ **Ask what the instrument does when it finds NOTHING — and require that to be an error.** An
   extractor that runs to EOF, a query that returns empty, a matcher that never fires: if the
   no-result path exits 0 and yields a value, the value is wrong and confident. **Fail closed**, then
@@ -363,6 +382,17 @@ the source is amended, and **nothing links the two**. A "verbatim because normat
 - **Trigger:** you are about to reproduce text, a type, or a rule that something else owns.
 - **Procedure:** link, don't copy. If you must copy, name the source and the date, and expect it to rot.
 - **Scanning heuristic:** grep for `verbatim`, `normative`, `quoted`.
+
+  ```scan
+  name: 04-copy-words
+  paths: . :(exclude)brain/failure-classes.md
+  match: (?i)\b(verbatim|normative|quoted)\b
+  seed: spec/seed.md
+  positive: The rule below is quoted verbatim from the design doc.
+  negative: The rule below links to the design doc that owns it.
+  note: This page is excluded because its own scan blocks carry the words as known positives; read an edit to this page by hand.
+  ```
+
 - ⚠️ **WHEN A RULE IS NARROWED, A SWEEP FOR ITS WORDING FINDS THE SITES THAT STATE IT, NOT THE SITES
   THAT CITE OR REGISTER IT.** The amendment lands where the rule is owned (a header comment, a
   ruling), and the fix then searches for the rule's phrasing to correct the copies. A copy that
@@ -755,6 +785,17 @@ name it was watching really is gone.
 - **Scanning heuristic:** grep for `copied rather than shared`, `duplicates`, `same pattern as`,
   `mirrors`. Each is a census entry nobody registered.
 
+  ```scan
+  name: 13-copy-census-words
+  paths: . :(exclude)brain/failure-classes.md
+  match: (?i)(copied rather than shared|\bduplicates\b|same pattern as|\bmirrors\b)
+  seed: src/seed.cpp
+  positive: // copied rather than shared: the same pattern as the sender's loop
+  positive: // this helper mirrors the acceptor path
+  negative: // shared with the sender's loop through send_one()
+  note: This page is excluded because its own scan blocks carry the words as known positives.
+  ```
+
 ⚠️ **WHERE THE ITEMS HAVE NO IDENTIFIER, ENCOUNTER ORDER BECOMES THE KEY, AND IT SHIFTS.** The same
 class in a differential census. Two snapshots of one corpus (before and after a macro, a commit, a
 flag) each hold N unnamed items, and the instrument pairs them by position: first with first, second
@@ -831,6 +872,17 @@ that only fails under a shuffled order.
   because the timing version may be unreproducible with the forcing seams available.
 - **Scanning heuristic:** grep for `install_`/`uninstall_` pairs not wrapped in a guard, and for a
   guard declared *after* the pool or context whose work it observes.
+
+  ```scan
+  name: 15-install-calls
+  paths: tests bench
+  match: \b(un)?install_\w*\s*\(
+  strip: cxx
+  seed: tests/seed_test.cpp
+  positive:         fixpp::session::install_store_offload_probe(entry);
+  negative:     fixpp::session::store_offload_probe probe{};
+  note: A lead for the first half only: read whether each install sits in a guard declared outside the pool or context whose work it observes. The guard-after-the-pool half is not mechanical.
+  ```
 
 ### 16. A disabled gate rots everything written to satisfy it, and the two gaps hide each other
 
@@ -1141,6 +1193,20 @@ object.
     mutant that deletes the backstop must turn the first cell RED.
 - **Scanning heuristic:** grep for a member assigned a lambda with a by-reference capture inside an
   `asio::awaitable` function, and check each exit of that function for the matching reset.
+
+  ```scan
+  name: 23-member-lambda-by-reference
+  paths: src include
+  match: \b\w+_\s*=\s*\[[^\]]*&
+  strip: cxx
+  seed: src/seed.cpp
+  positive:         peer_logout_wake_ = [&woken] { woken.cancel(); };
+  positive:         close_grace_wake_ = [=, &close_grace] { close_grace.cancel(); };
+  negative:         auto wake = [&woken] { woken.cancel(); };
+  negative:         peer_logout_wake_ = [self] { self->cancel(); };
+  note: A lead: whether the function is an asio::awaitable and whether every exit, unwinding included, resets the member is read at the site.
+  ```
+
 - **Instance (103-resend-logon-reset-fidelity, PR #698, Gate B round 1).** The too-high Logout bound,
   `Session::run_peer_logout_bound_` in `src/session/session.cpp`, publishes `peer_logout_wake_ =
   [&woken] { woken.cancel(); }`. Its exception path left the wake pointing at a destroyed timer, and
@@ -1200,6 +1266,33 @@ comment and the records describe is then false.
   - **Self-check:** lists 1 and 2 together must name every type the census dispositions, its own
     findings included. A recipe that misses one of its own findings reports clean because it cannot
     report anything else.
+
+  ```scan
+  name: 24-friend
+  paths: include
+  match: \bfriend\s
+  strip: cxx
+  seed: include/seed.hpp
+  positive:     friend class Session;
+  positive:     friend expected_t<void> make_snapshot(table const&);
+  negative:     class friendly_name;
+  note: List 1 over the added lines. A hit is a candidate passkey only if its class meets the trait above; step 3 (the compile) is not mechanical here.
+  ```
+
+  ```scan
+  name: 24-key-name
+  paths: include
+  match: ^(?=.*\b(struct|class)\b).*(_key|_token|_tag|passkey)\b[^;(]*\{
+  strip: cxx
+  seed: include/seed.hpp
+  positive:     struct freeze_key {
+  positive: class group_writer_token final {
+  negative:     struct freeze_key;
+  negative:     struct freezer {
+  negative:     auto k = make_key(freeze_key{});
+  note: List 2 over the added lines.
+  ```
+
 - **Instance (104-sequence-reset-fidelity, PR #706, Gate B rounds 1 and 2).**
   - `SeqnumManager::freeze_key` in `include/fixpp/session/seqnum_manager.hpp` was empty and
     trivially copyable, so the claim that only `Session` can freeze the numbers was false. The fix
@@ -1246,6 +1339,36 @@ Linux lane is green.
   is reported, `nearest` and `(std::max)(a, b)` are not). `-w` also reports the words inside hyphenated strings and
   comments (`SENT-IN-WAIT`); read each hit. The `std::min`/`std::max` half matters only where the build does not define
   `NOMINMAX`; re-derive with `git grep -n NOMINMAX -- CMakeLists.txt cmake`.
+
+  ```scan
+  name: 25-windows-h-macro-names
+  paths: *.c *.cc *.cpp *.cxx *.h *.hh *.hpp *.hxx *.inl *.ipp *.tpp *.cpp.in *.hpp.in
+  match: \b(near|far|small|ERROR|IN|OUT)\b
+  strip: cxx
+  seed: tests/seed_test.cpp
+  positive:     auto near = f();
+  positive:     seqnum_t const far = g.n + rg::kGapWidth + 1;
+  positive:         std::vector<std::byte> small(size);
+  negative:     auto nearest = f();
+  negative:     EXPECT_EQ(send_order(h, "OUT"), FIXPP_ERR_OK);
+  negative: // How far the system clock may move against the steady clock
+  note: Every C and C++ file, not a named directory set. Comments and string literals are stripped because the preprocessor does not expand a macro inside them, so C++ that a generator emits from a string literal is not scanned here.
+  ```
+
+  ```scan
+  name: 25-minmax-installed-headers
+  paths: include
+  match: \b(min|max)\s*\(
+  strip: cxx
+  seed: include/seed.hpp
+  positive:     return std::max(a, b);
+  positive:     auto m = std::numeric_limits<int>::max();
+  negative:     return (std::max)(a, b);
+  negative:     auto m = (std::numeric_limits<int>::max)();
+  negative:     int maximum(int a);
+  note: The build defines NOMINMAX for its own targets only (re-derive: git grep -n NOMINMAX -- CMakeLists.txt cmake). A consumer that compiles an installed header on MSVC without it gets the macro, so this half reads include/ only.
+  ```
+
 - **Sibling.** Class 1 (an instrument that cannot report): a lane that does not compile the platform's headers cannot
   report this class.
 
@@ -1267,6 +1390,18 @@ there and only there, so every Linux lane is green.
     A Linux-only green is no evidence for this class.
 - **Scanning heuristic:** `git grep -nE 'socket_?\.close\(' -- src` and check that each plaintext close with a possibly
   pending operation is preceded by a send-side shutdown.
+
+  ```scan
+  name: 26-socket-close
+  paths: src
+  match: socket_?\.close\(
+  strip: cxx
+  seed: src/seed.cpp
+  positive:     socket_.close(ec);
+  negative:     socket_.shutdown(asio::ip::tcp::socket::shutdown_send, ec);
+  note: Over the added lines only: a close the diff does not touch, on a path the diff changes, is read from the prose heuristic above.
+  ```
+
 - **Instance (105-transport-liveness, T141a).** `asio_plain_transport::close()` in `src/transport/asio_plain_transport.cpp`
   (`B-105-9`), measured with a Winsock probe. See [components/transport](./components/transport.md).
 - **Sibling.** Class 25 (a platform header's macro): another defect only the platform that has it can report.
@@ -1294,6 +1429,21 @@ connection's answer, or gives up naming an ID it never sent. Single-connection t
   For each, find its first consumer on a new connection, and check that every connection-start path resets or seeds it
   before that consumer: `git grep -n 'begin_connection_()' -- src/session/session.cpp` lists the paths through the
   helper, and a reset outside it is read at its site.
+
+  ```scan
+  name: 27-session-members
+  paths: include/fixpp/session/session.hpp
+  match: ^\s*(?!return\b|using\b|friend\b|co_return\b)[A-Za-z_][\w:<>,\s*&]*[\s*&>]\w+_\s*(\{[^;]*\}|=[^;]*)?;
+  strip: cxx
+  seed: include/fixpp/session/session.hpp
+  positive:     std::optional<std::string> pending_test_req_id_{};
+  positive:     bool peer_logout_seen_ = false;
+  negative:     void begin_connection_();
+  negative:         return pending_test_req_id_;
+  negative:         ending_claim_ = who;
+  note: The first step only: each hit is a member to follow to its first consumer on a new connection, by hand.
+  ```
+
 - **Instance (105-transport-liveness, PR #720 Gate B round 1, RC#1).** `pending_test_req_id_`, reset in
   `begin_connection_()` with `test_request_id_floor_`; the witnesses are the `TestReqId105Direct` reconnect cells. See
   [components/session-liveness-and-reconnect](./components/session-liveness-and-reconnect.md).
@@ -1326,6 +1476,28 @@ and the head reads faster than the base. The strace tells the two apart.
 - **Scanning heuristic:** for each io_context a bench or test constructs, check whether anything on it creates a
   socket or a timer before the timed region: `git grep -nE 'io_context|steady_timer|ip::tcp::socket' -- bench`. One
   with neither is reactor-less, and a timer added to the code it drives changes its cost.
+
+  ```scan
+  name: 28-bench-io-objects
+  paths: bench
+  match: \b(io_context|steady_timer|ip::tcp::socket)\b
+  strip: cxx
+  seed: bench/seed_bench.cpp
+  positive:     asio::io_context ioc;
+  negative:     auto t0 = clock::now();
+  ```
+
+  ```scan
+  name: 28-new-timer-in-code
+  paths: src include
+  match: \b(steady_timer|system_timer|deadline_timer|basic_waitable_timer)\b
+  strip: cxx
+  seed: src/seed.cpp
+  positive:     asio::steady_timer bound{exec_};
+  negative:     auto deadline = clock_->now() + bound;
+  note: The trigger side: a timer the diff adds to code a bench drives. Each hit sends you to the benches that drive that code, to check their io_context has a reactor in both arms.
+  ```
+
 - **Instance (106-logon-guards-write-bounds, T164, ruling R19).** The connection bound's `asio::steady_timer` in the
   Session started the reactor in the head arm only; `session_send_bench` and `on_inbound_frame_bench` now construct an
   unarmed timer on their io_context. The code's own timer-queue effect is `engine_send_bench`'s read-pump case. See
@@ -1358,6 +1530,18 @@ in exactly the races the new tests did not drive.
     says otherwise. Add a mutant that re-adds the over-broad return and turns the base crossing cells RED.
 - **Scanning heuristic:** `git grep -n "claim_ending\|ending_claim_ =\|ending_claim::" -- src include`, then read each
   site's refused branch for a write or a close that the base performs.
+
+  ```scan
+  name: 29-ending-claim
+  paths: src include
+  match: claim_ending|\bending_claim_\s*=|\bending_claim::
+  strip: cxx
+  seed: src/seed.cpp
+  positive:         !claim_ending_(ending_claim::ending_logout) ||
+  negative:         record_state_transition_(fsm_state::Disconnected);
+  note: Over the added lines only; each hit is read for what its refused branch skips that the base performed.
+  ```
+
 - **Instance (106-logon-guards-write-bounds, T169, rulings R21 and R22).** `inbound_logout_leaf_` returns without writing
   on a refused claim only for a Logout fixpp starts; the reply to the peer's Logout is written whatever the claim's
   outcome (`B-103-15`, the `Crossing103` cells). The establishment deadline in `run_read_pump` records its event and
