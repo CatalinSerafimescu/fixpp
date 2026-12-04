@@ -387,10 +387,16 @@ the source is amended, and **nothing links the two**. A "verbatim because normat
   name: 04-copy-words
   paths: . :(exclude)brain/failure-classes.md
   match: (?i)\b(verbatim|normative|quoted)\b
+  exclude: (?i)^(?!.*\b(verbatim|quoted)\b)(?!.*\bnormative(?!\s+references\b|\?)).*\bnormative(\s+references\b|\?)
   seed: spec/seed.md
   positive: The rule below is quoted verbatim from the design doc.
+  positive: ## Normative References (the first entry is quoted verbatim from the design doc)
+  positive: | Normative? | the normative order is restated here |
   negative: The rule below links to the design doc that owns it.
+  negative: ## Normative References
+  negative: | Section | Title | Normative? | Catalogue IDs | Gap note |
   note: This page is excluded because its own scan blocks carry the words as known positives; read an edit to this page by hand.
+  note: The exclude drops a line only when every match on it is the Spec-Kit template's "Normative References" section title or its "Normative?" column: those name a section and a column, they copy nothing. A line that also carries another of the words is still reported.
   ```
 
 - ⚠️ **WHEN A RULE IS NARROWED, A SWEEP FOR ITS WORDING FINDS THE SITES THAT STATE IT, NOT THE SITES
