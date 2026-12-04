@@ -1870,7 +1870,7 @@ One build or ctest at a time throughout.
   whole grouped binary), because the identity wait and the GapFill dispatch run on the strand with the liveness loop. No
   `windows-msvc-asan`. A report is a defect until disproven by a reproduction or a client-path analysis. Record each
   lane's entries, test count and skip count.
-- [ ] T212 Coverage of added lines (Article IX §1, diff coverage 95/85, no uncovered error path), from fresh
+- [X] T212 Coverage of added lines (Article IX §1, diff coverage 95/85, no uncovered error path), from fresh
   per-binary profraw of the targeted set. Every uncovered added line or branch is tested or waived with a one-line
   rationale; the identity Logout's and the shaped Text's build-failure exits are named (covered by
   `Refusal108DoesNotFit.IdentityLogout_DoesNotFit_StillDisconnected`, or assessed here).
