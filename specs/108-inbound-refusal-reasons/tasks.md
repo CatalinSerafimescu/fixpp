@@ -1918,12 +1918,14 @@ One build or ctest at a time throughout.
   `.claude/scripts/check_bl_delta.py gate --feature 108-inbound-refusal-reasons`; the cell names B&L rows cite are checked
   once by hand against the head binaries' `--gtest_list_tests`, the method recorded (S-R94 (5); no new script). Record the
   B&L delta for Gate B.
-- [ ] T223 **(orchestrator)** `/speckit-verify 108-inbound-refusal-reasons` (Article XVII §8): targeted only, plus the ONE full
+- [X] T223 **(orchestrator)** `/speckit-verify 108-inbound-refusal-reasons` (Article XVII §8): targeted only, plus the ONE full
   ctest of T214. It writes `.specify/decisions/108-inbound-refusal-reasons-verify.md`. As the last actions before
   any labelled push, re-run T209 (its changed-lines form, S-R86 (2)), T218, T219, T217 and T222.
-- [ ] T224 **(orchestrator)** Before merge: every follow-up F-1 to F-10 that T143 filed exists, carries its
+  Ticked on the record: `108-inbound-refusal-reasons-verify.md` (PARENT `decisions/speckit/`), its verdict and waivers.
+- [X] T224 **(orchestrator)** Before merge: every follow-up F-1 to F-10 that T143 filed exists, carries its
   labels, and is placed in PARENT `issue-batches.md` (FR-024); the S3 row of that file names the PR.
-- [ ] T225 **(orchestrator)** The PR body, written before the gate labels and before CI runs (an edited body re-queues the
+  Ticked on the record: S-R104 (its T143 clause) and PARENT `issue-batches.md`'s S3 row, which names PR #776.
+- [X] T225 **(orchestrator)** The PR body, written before the gate labels and before CI runs (an edited body re-queues the
   matrix). It states: C-ABI 1.21 BREAKING (behaviour only) with its `version.h` entry; `build_logout`'s symbol and
   `sizeof(SessionConfig)` and `Session`'s layout change; the bench deltas (T205); the `local build` line (T214); the Gate A
   outcome and, after it, the Gate B outcome; the owner-review flags of every S-R in the rulings record (re-derived from the record when the body is written; D-8
@@ -1932,17 +1934,21 @@ One build or ctest at a time throughout.
   `closingIssuesReferences` is read back: a keyword fires inside a negation, in the body and in commit messages, so no
   follow-up issue and no issue outside that list may be closed. Then the final sign-off order: body → labels in one API
   call → wait about 2 minutes → push last.
-- [ ] T226 **(orchestrator)** `/gate-b` on the PR. Its preconditions: the verify record non-RED, T230 non-failing,
+  Ticked on the record: PR #776's body, written before the gate labels.
+- [X] T226 **(orchestrator)** `/gate-b` on the PR. Its preconditions: the verify record non-RED, T230 non-failing,
   the B&L delta recorded (T222). Every fixer round re-runs the touched cells only, then T223's last
   actions.
-- [ ] T227 `/mnt/wsl/fixppbuild/fixpp-108-base`, `/mnt/wsl/fixppbuild/fixpp-108-mutants`,
+  Ticked on the record: `108-inbound-refusal-reasons-gateb.md` (PARENT `decisions/speckit/`).
+- [X] T227 `/mnt/wsl/fixppbuild/fixpp-108-base`, `/mnt/wsl/fixppbuild/fixpp-108-mutants`,
   `/mnt/wsl/fixppbuild/fixpp-108-verify`: remove `$B`, `$M` and `$V` (`git worktree remove`, then `git worktree prune`) once
   every RED reading, mutant and the full ctest are recorded. Never `fixpp-parallel`, never the MSVC sandbox.
-- [ ] T228 **(orchestrator, post-merge)** Close-out per `.specify/close-out.md` §1: a `CLAUDE-history.md` entry for
+  Ticked on the record: the orchestrator's cleanup after the merge; re-check with `git -C <tree> worktree list` and `ls /mnt/wsl/fixppbuild`.
+- [X] T228 **(orchestrator, post-merge)** Close-out per `.specify/close-out.md` §1: a `CLAUDE-history.md` entry for
   `108-inbound-refusal-reasons` (newest first: B65 + B106, the PR and squash SHA, the issues closed, the B-108 rows, the C-ABI
   line); `CLAUDE.md`'s "Last merged FEATURE" line names 108 and 107's moves to `CLAUDE-history.md` only; late brain edits to
   `main`; PARENT `issue-batches.md`'s S3 row marked done; then the post-merge reset of the main checkout and the purge of
   the merged branch, locally and on the remote; W2 needs no rebase: it merges before 108 (S-R82).
+  Ticked on the record: the 108 close-out docs commit on `main` (this tick, `CLAUDE-history.md`, `CLAUDE.md`, `brain/log.md`); PARENT `issue-batches.md`'s S3 row; the reset and the purge, by the orchestrator.
 
 ### Mandatory close-out tasks (ALWAYS emit — Gate-B preconditions, Article XVII §8)
 

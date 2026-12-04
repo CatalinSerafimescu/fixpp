@@ -6,6 +6,7 @@ status: stable
 
 # Log
 
+- **2026-12-04 — 108 (PR #776, squash `cbbcfd42`): `failure-classes.md` gains machine-readable `scan` blocks on classes 1, 4, 13, 15 and 23–29, and `tools/check_failure_class_scans.py` runs them over a diff's added lines (S-R100 (1), S-R101).** No new class. `/speckit-verify`'s Step K, which runs the tool, lives in the parent skill. The blocks and the tool rode PR #776 and Gate B reviewed them; only this log line lands on `main` after the merge.
 - **2026-12-04 — lane W2 (PR #768, squash `7c65aa29`): `failure-classes.md` class 4 gains a form (owner-approved close-out row 15).** A change to a store is declared for its readers, not for the keys whose content moved; the cure derives the condition from the deleted code, writes one mechanism sentence, and checks every entry point that reads the store. A form of class 4, beside its narrowing form, because the parent half names that class. The parent half is in `.claude/agents/phase-implementer.md` ("Declaring a moved contract"). This lands on `main` after the merge, docs only, outside Gate B's reviewed range.
 
 - **2026-12-03 — 108, the held half of T148 (S-R82), rides 108's PR.** `components/c-api.md` gains a C-ABI 1.21 section (why
