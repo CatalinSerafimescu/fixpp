@@ -1902,7 +1902,7 @@ One build or ctest at a time throughout.
   `Refusal108TooLowLogout.SessionStatus1409_OnFixt_TooLowLogouts` and every row an entry), E-1's leaves and C-9a's grid regenerated
   (T011's recipe; a cell that moved since the bundle goes to the orchestrator), SC-009's recipe (every hit
   re-pinned or a pin). Each first shows its known positive.
-- [ ] T221 T017's list re-read at the head (`$T`, `linux-clang-debug`), plus every pin task's cells: T021, T035, T036,
+- [X] T221 T017's list re-read at the head (`$T`, `linux-clang-debug`), plus every pin task's cells: T021, T035, T036,
   T044 (its 14e sub-case), T052, T053, T054, T054a, T063, T071, T082, T090, T097 (its validating non-Logout instances),
   T106, T112 (`Refusal108.RejectNumberedBeforeLogout_CloseDuringStore`), T130, the absorption pins T084a keeps, and the
   helpers' leaf pins C-9a "Leaf pins" names (S-R45; T011 read them on the base and wrote the two new ones). Every
