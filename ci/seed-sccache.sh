@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # CI-side: publish this run's sccache disk cache to GHCR under a rolling
-# preset+toolset tag. Runs AFTER Build (so the cache is populated) and BEFORE
-# the ctest steps (so a red test does not withhold a cache that is purely about
-# compilation).
+# preset+toolset tag. Runs AFTER Build (so the cache is populated). #773: tier2.yml
+# runs it in the background beside the ctest steps, through
+# ci/sccache-save-background.sh, so a red test does not withhold a cache that is
+# purely about compilation.
 #
 # Gated by the caller to push:main / workflow_dispatch — both maintainer
 # triggered, never a PR — mirroring the Conan save step. Unlike Conan, gating
@@ -115,6 +116,10 @@ fi
 # are no worse off than before this check existed, and reddening a green lane
 # over a missing diagnostic tool would be the wrong trade. It is, however, said
 # out loud every time rather than silently assumed.
+
+# #773: tell a caller that waits for it (ci/sccache-save-background.sh start)
+# that the check above is done, so the caller can let later steps run.
+[ -z "${SCCACHE_SEED_QUIESCED_FILE:-}" ] || : > "$SCCACHE_SEED_QUIESCED_FILE"
 
 [ -d "$DIR_POSIX" ] || { echo "seed: $DIR_POSIX does not exist — nothing to publish."; exit 0; }
 

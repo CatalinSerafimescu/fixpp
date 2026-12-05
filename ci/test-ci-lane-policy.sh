@@ -529,7 +529,7 @@ p = pathlib.Path(sys.argv[1]); s = p.read_text(encoding="utf-8")
 old_guard = "github.event_name == 'push' ||"
 new_guard = "github.event_name != 'pull_request' ||"
 n = s.count(old_guard)
-assert n == 2, f"MUTATION DID NOT APPLY ({n} sites) — re-point the pattern, do not delete the mutant"
+assert n == 3, f"MUTATION DID NOT APPLY ({n} sites) — re-point the pattern, do not delete the mutant"
 s = s.replace(old_guard, new_guard)
 old_branches = '  push:\n    branches: ["main"]\n'
 assert s.count(old_branches) == 1, "MUTATION DID NOT APPLY (branches) — re-point the pattern, do not delete the mutant"

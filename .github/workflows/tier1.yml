@@ -2400,14 +2400,16 @@ jobs:
       - name: Regression pin — ccache GHCR script dispositions (#240)
         run: bash ci/test-ccache-scripts.sh
 
-      # 103 (tasks T160): the sccache archive is zstd-compressed and split into
-      # parts with a manifest. The harness round-trips one part and several, reads
-      # a legacy archive, shows a pre-103 restore MISSing on a new one and the
-      # manifest refusing a truncated or reordered part, then requires each of its
-      # mutants RED. It also requires each stage's timing and sizes lines, one
-      # fault per stage caught by its own line, and the fixed directories that
-      # tier2.yml's Defender exclusion step names.
-      # bash, coreutils, tar, zstd and python3; no network, no build.
+      # #773 (103 before it): the sccache archive is a set of tar parts with a
+      # manifest naming its format; the restore also reads the 103 .tar.zst parts
+      # and the legacy single tar. The harness round-trips each format, shows an
+      # older restore MISSing on a new archive and the manifest refusing a
+      # corrupted, truncated, reordered or wrong-format part, and requires each
+      # stage's timing and sizes lines, one fault per stage caught by its own
+      # line, the fixed directories tier2.yml's Defender exclusion step names, and
+      # the background save script with its tier2.yml wiring; then each of its
+      # mutants RED.
+      # bash, coreutils, tar, zstd, split and python3; no network, no build.
       - name: Regression pin — sccache archive format (103)
         run: bash ci/test-sccache-archive.sh
 

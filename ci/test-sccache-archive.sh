@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Regression pin for the sccache archive (#773; 103,
+# Regression pin for the sccache archive and its background save (#773; 103,
 # tasks T160 before it). ci/seed-sccache.sh writes the cache's files as parts,
 # each a complete uncompressed tar of a disjoint subset, plus a manifest whose
 # first line names the format; ci/restore-sccache.sh checks every part against
 # the manifest and extracts each part on its own. The restore still reads the
 # 103 format (a zstd-compressed tar split into parts, a manifest with no format
-# line) and the pre-103 single tar. Shims `oras` (a directory per tag stands in for GHCR)
+# line) and the pre-103 single tar. ci/sccache-save-background.sh runs the seed
+# detached and reports it. Shims `oras` (a directory per tag stands in for GHCR)
 # and `sccache`, and drives COPIES of the real scripts and of tier2.yml, so a
 # mutant can be applied to a copy and never to the tree.
 #
@@ -50,7 +51,19 @@
 #                bytes only) → the part-size check's SEED FAILED, nothing pushed;
 #   seedempty    a cache with no file                         → nothing published, exit 0;
 #   paths        the work and staging directories sit under the fixed parents
-#                tier2.yml's Defender exclusion step names, and that step names them.
+#                tier2.yml's Defender exclusion step names, and that step names them;
+#   bg           `start` writes the other SCCACHE_DIR and port to GITHUB_ENV and
+#                returns; `wait` waits for the save, prints its log, appends its
+#                summary lines, exits 0, and the tag is published;
+#   bgfail       the save's push fails → `wait` exits 1 with its error line;
+#   bgtimeout    the save does not end before the job's bound → `wait` exits 1
+#                with its warning, promptly;
+#   bgstep       the same, before the step's own bound;
+#   bgnone       no save was started → `wait` exits 0 and says so;
+#   wiring       tier2.yml: the wait step's SCCACHE_SAVE_JOB_TIMEOUT_MIN repeats
+#                the job's timeout-minutes and its SCCACHE_SAVE_STEP_TIMEOUT_MIN its
+#                own, the wait step runs under !cancelled(), and both steps carry the
+#                publish guard and call the script.
 # Every MISS cell asserts exit 0, `hit=false`, its own MISS line (spelled out
 # here, not read from the script) and that the sentinel in SCCACHE_DIR survives:
 # nothing partial was swapped in.
@@ -73,6 +86,14 @@
 #   M15 the restore no longer reads the 103 format                  → zst
 #   M16 the seed's one-file-too-big check deleted                   → seedbig
 #   M17 the seed's part-size check deleted                          → seedover
+#   M18 `start` no longer redirects later steps                     → bg
+#   M19 `wait` reads any status as success                          → bgfail
+#   M20 `wait` does not wait                                        → bg
+#   M21 / M25 / M26 tier2.yml's wait step under the guard alone (an implicit
+#                success()), always(), or success() instead of !cancelled() → wiring
+#   M22 tier2.yml's wait-step job timeout differs from the job's     → wiring
+#   M23 `wait` ignores the step's own bound                          → bgstep
+#   M24 tier2.yml's wait-step step timeout differs from the step's   → wiring
 #
 # The pre-103 fixture is the pair of scripts at 103's merge-base, the key file with one
 # `claim-ok` marker added to a comment for the comment-claim lint; re-derive with
@@ -117,6 +138,7 @@ case "${1:-}" in
     ref="${2:-}"; shift 2
     case "$ref" in "$want"*) ;; *) echo "SHIM-VIOLATION: oras push $ref" >&2; exit 2 ;; esac
     [ "${FAKE_PUSH_FAIL:-}" = 1 ] && { echo "Error: push refused (FAKE_PUSH_FAIL)" >&2; exit 1; }
+    [ -z "${FAKE_PUSH_DELAY:-}" ] || sleep "$FAKE_PUSH_DELAY"
     tag="${ref#"$want"}"; dest="$FAKE_REGISTRY/$tag"
     rm -rf "$dest"; mkdir -p "$dest"
     while [ "$#" -gt 0 ]; do
@@ -173,7 +195,8 @@ make_scripts() {
   local d="$1"
   mkdir -p "$d"
   cp "$repo_root/ci/seed-sccache.sh" "$repo_root/ci/restore-sccache.sh" \
-     "$repo_root/ci/sccache-cache-key.sh" "$repo_root/.github/workflows/tier2.yml" "$d/"
+     "$repo_root/ci/sccache-cache-key.sh" "$repo_root/ci/sccache-save-background.sh" \
+     "$repo_root/.github/workflows/tier2.yml" "$d/"
   printf '#!/usr/bin/env bash\necho "prune: stub"\n' > "$d/prune-sccache.sh"
   chmod +x "$d"/*.sh
 }
@@ -202,6 +225,21 @@ run_script() {
       GITHUB_OUTPUT="$c/output" GITHUB_STEP_SUMMARY="$c/summary" "$@" \
       bash "$d/$which-sccache.sh" "$PRESET" ) > "$c/out" 2>&1
   echo $? > "$c/rc"
+  set -e
+}
+
+# run_bg <scripts-dir> <case-dir> <start|wait> [VAR=value...]: the background
+# script's subcommand, same environment plus GITHUB_ENV; output to <case-dir>/<sub>.out,
+# status to <case-dir>/<sub>.rc.
+run_bg() {
+  local d="$1" c="$2" sub="$3"; shift 3
+  mkdir -p "$c/rt"
+  set +e
+  ( cd "$c" && env PATH="$shims:$PATH" VCToolsVersion="$TOOLSET" \
+      SCCACHE_DIR="$c/cache" FAKE_REGISTRY="$c/registry" RUNNER_TEMP="$c/rt" \
+      GITHUB_ENV="$c/env" GITHUB_STEP_SUMMARY="$c/$sub.summary" "$@" \
+      bash "$d/sccache-save-background.sh" "$sub" $([ "$sub" = start ] && echo "$PRESET") ) > "$c/$sub.out" 2>&1
+  echo $? > "$c/$sub.rc"
   set -e
 }
 
@@ -541,6 +579,94 @@ cell_paths() {
   done
 }
 
+# bg_case <case-dir>: a fixture cache and an empty GITHUB_ENV.
+bg_case() { rm -rf "$1"; mkdir -p "$1"; cp -r "$fixture" "$1/cache"; : > "$1/env"; }
+WAIT_ENV=(SCCACHE_SAVE_JOB_TIMEOUT_MIN=10 SCCACHE_SAVE_STEP_TIMEOUT_MIN=10 SCCACHE_SAVE_RESERVE_S=0 SCCACHE_SAVE_POLL_S=1)
+
+cell_bg() {
+  local d="$1" c="$root/case-bg"
+  bg_case "$c"
+  run_bg "$d" "$c" start FAKE_PUSH_DELAY=2
+  [ "$(cat "$c/start.rc")" = 0 ] || { echo "  start exited $(cat "$c/start.rc")"; cat "$c/start.out"; return 1; }
+  [ "$(cat "$c/env")" = "$(printf 'SCCACHE_DIR=%s\nSCCACHE_SERVER_PORT=4227' "$c/cache.post-save")" ] \
+    || { echo "  GITHUB_ENV does not point later steps at the other directory and port: $(cat "$c/env")"; return 1; }
+  [ -d "$c/cache.post-save" ] && [ -z "$(ls -A "$c/cache.post-save")" ] || { echo "  the other directory is not an empty directory"; return 1; }
+  [ -e "$c/rt/sccache-save/quiesced" ] || { echo "  start returned before the seed's quiescence check"; return 1; }
+  run_bg "$d" "$c" wait FIXPP_JOB_START_EPOCH="$(date +%s)" "${WAIT_ENV[@]}"
+  [ "$(cat "$c/wait.rc")" = 0 ] || { echo "  wait exited $(cat "$c/wait.rc")"; cat "$c/wait.out"; return 1; }
+  grep -qF "sccache-cache SEEDED \`$TAG\`" "$c/wait.out" || { echo "  wait did not print the save's log"; return 1; }
+  grep -qF "sccache-cache SEEDED \`$TAG\`" "$c/wait.summary" && grep -qF "sccache-cache seed timing — tar: " "$c/wait.summary" \
+    || { echo "  wait did not append the save's summary lines"; return 1; }
+  [ -f "$c/registry/$TAG/$MANIFEST" ] || { echo "  nothing was published"; return 1; }
+}
+
+cell_bgfail() {
+  local d="$1" c="$root/case-bgfail"
+  bg_case "$c"
+  run_bg "$d" "$c" start FAKE_PUSH_FAIL=1
+  run_bg "$d" "$c" wait FIXPP_JOB_START_EPOCH="$(date +%s)" "${WAIT_ENV[@]}"
+  [ "$(cat "$c/wait.rc")" = 1 ] || { echo "  wait exited $(cat "$c/wait.rc"), want 1"; return 1; }
+  grep -qF "::error::sccache save: the background save exited 1 (its log is above)." "$c/wait.out" || { echo "  no error line"; return 1; }
+}
+
+# A seed that does not end in time: the copy's seed is replaced by a sleep.
+cell_bgtimeout() {
+  local d="$1" e="$root/scripts-bgtimeout-$RANDOM" c="$root/case-bgtimeout" t
+  rm -rf "$e"; cp -r "$d" "$e"
+  printf '#!/usr/bin/env bash\nsleep 8\n' > "$e/seed-sccache.sh"
+  bg_case "$c"
+  run_bg "$e" "$c" start SCCACHE_SAVE_QUIESCE_WAIT_S=1
+  t=$SECONDS
+  run_bg "$e" "$c" wait FIXPP_JOB_START_EPOCH=$(( $(date +%s) - 600 )) "${WAIT_ENV[@]}"
+  [ "$(cat "$c/wait.rc")" = 1 ] || { echo "  wait exited $(cat "$c/wait.rc"), want 1"; return 1; }
+  [ $(( SECONDS - t )) -lt 5 ] || { echo "  wait waited past its bound"; return 1; }
+  grep -qF "::warning::sccache save: the background save did not end within the job's remaining time." "$c/wait.out" \
+    || { echo "  no warning line"; return 1; }
+}
+
+# The job's bound is far off; the step's own, one minute less its one-minute
+# margin, has already passed.
+cell_bgstep() {
+  local d="$1" e="$root/scripts-bgstep-$RANDOM" c="$root/case-bgstep" t
+  rm -rf "$e"; cp -r "$d" "$e"
+  printf '#!/usr/bin/env bash\nsleep 8\n' > "$e/seed-sccache.sh"
+  bg_case "$c"
+  run_bg "$e" "$c" start SCCACHE_SAVE_QUIESCE_WAIT_S=1
+  t=$SECONDS
+  run_bg "$e" "$c" wait FIXPP_JOB_START_EPOCH="$(date +%s)" "${WAIT_ENV[@]}" SCCACHE_SAVE_STEP_TIMEOUT_MIN=1
+  [ "$(cat "$c/wait.rc")" = 1 ] || { echo "  wait exited $(cat "$c/wait.rc"), want 1"; return 1; }
+  [ $(( SECONDS - t )) -lt 5 ] || { echo "  wait waited past the step's bound"; return 1; }
+  grep -qF "::warning::sccache save: the background save did not end within the job's remaining time." "$c/wait.out" \
+    || { echo "  no warning line"; return 1; }
+}
+
+cell_bgnone() {
+  local d="$1" c="$root/case-bgnone"
+  rm -rf "$c"; mkdir -p "$c/rt"
+  run_bg "$d" "$c" wait FIXPP_JOB_START_EPOCH="$(date +%s)" "${WAIT_ENV[@]}"
+  [ "$(cat "$c/wait.rc")" = 0 ] && grep -qF "the background save was not started" "$c/wait.out" \
+    || { echo "  wait with no save did not exit 0 saying so"; return 1; }
+}
+
+cell_wiring() {
+  local d="$1" y="$1/tier2.yml" job_to step_to launch wait guard
+  guard="github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')"
+  job_to="$(awk '/^  windows:/ { on = 1 } on && /^    timeout-minutes: / { sub(/^    timeout-minutes: /, ""); print; exit }' "$y")"
+  [ -n "$job_to" ] || { echo "  no job timeout-minutes in the windows job"; return 1; }
+  launch="$(step_text "$y" "Save sccache to GHCR — start in the background")"
+  wait="$(step_text "$y" "Wait for the background sccache save")"
+  [ -n "$launch" ] && [ -n "$wait" ] || { echo "  a save step is missing"; return 1; }
+  grep -qxF "        if: $guard" <<<"$launch" && grep -qxF "          ci/sccache-save-background.sh start \${{ matrix.preset }}" <<<"$launch" \
+    || { echo "  the launch step lost its guard or its call"; return 1; }
+  grep -qxF "        if: \${{ !cancelled() && ($guard) }}" <<<"$wait" || { echo "  the wait step is not under !cancelled() with the guard"; return 1; }
+  grep -qxF "        run: ci/sccache-save-background.sh wait" <<<"$wait" || { echo "  the wait step does not call the script"; return 1; }
+  grep -qxF "          SCCACHE_SAVE_JOB_TIMEOUT_MIN: $job_to" <<<"$wait" \
+    || { echo "  the wait step's SCCACHE_SAVE_JOB_TIMEOUT_MIN is not the job's timeout-minutes ($job_to)"; return 1; }
+  step_to="$(sed -n 's/^        timeout-minutes: //p' <<<"$wait")"
+  [ -n "$step_to" ] && grep -qxF "          SCCACHE_SAVE_STEP_TIMEOUT_MIN: $step_to" <<<"$wait" \
+    || { echo "  the wait step's SCCACHE_SAVE_STEP_TIMEOUT_MIN is not its own timeout-minutes ('$step_to')"; return 1; }
+}
+
 failures=0
 run_cell() {
   local name="$1" d="$2" why
@@ -551,7 +677,7 @@ run_cell() {
 make_scripts "$root/scripts-clean"
 CELLS=(single multi tight names zst legacy pre103 corrupt truncated reordered zstcorrupt format
        pullfail tarextract zstextract extract swapfail seedtar seedhash seedpush seedbig seedover
-       seedempty paths)
+       seedempty paths bg bgfail bgtimeout bgstep bgnone wiring)
 for cell in "${CELLS[@]}"; do
   run_cell "$cell" "$root/scripts-clean" || failures=$((failures + 1))
 done
@@ -636,6 +762,18 @@ mutant M15 restore-sccache.sh '  elif [ -f "$WORK/$SCCACHE_ARCHIVE_ZST_MANIFEST"
   '  elif false; then' -- zst
 mutant M16 seed-sccache.sh '    if (cost > budget - 11264) { print $2 > big; toobig = 1; exit }' '' -- seedbig
 mutant M17 seed-sccache.sh '  if [ "$size" -gt "$PART_BYTES" ]; then' '  if false; then' -- seedover
+mutant M18 sccache-save-background.sh '  { echo "SCCACHE_DIR=$post_dir"; echo "SCCACHE_SERVER_PORT=$post_port"; } >> "$GITHUB_ENV" \' \
+  '  : >> "$GITHUB_ENV" \' -- bg
+mutant M19 sccache-save-background.sh '  [ "$rc" = 0 ] && return 0' '  return 0' -- bgfail
+mutant M20 sccache-save-background.sh '    deadline=$(( start + job_min * 60 - reserve ))' '    deadline=0' -- bg
+mutant M21 tier2.yml "        if: \${{ !cancelled() && (github.event_name == 'push'" "        if: \${{ (github.event_name == 'push'" -- wiring
+mutant M25 tier2.yml "        if: \${{ !cancelled() && (github.event_name == 'push'" "        if: \${{ always() && (github.event_name == 'push'" -- wiring
+mutant M26 tier2.yml "        if: \${{ !cancelled() && (github.event_name == 'push'" "        if: \${{ success() && (github.event_name == 'push'" -- wiring
+mutant M22 tier2.yml "          SCCACHE_SAVE_JOB_TIMEOUT_MIN: \${{ matrix.preset == 'windows-msvc-asan' && 300" \
+  "          SCCACHE_SAVE_JOB_TIMEOUT_MIN: \${{ matrix.preset == 'windows-msvc-asan' && 310" -- wiring
+mutant M23 sccache-save-background.sh '    if [ "$step_deadline" -lt "$deadline" ]; then deadline=$step_deadline; fi' '' -- bgstep
+mutant M24 tier2.yml "          SCCACHE_SAVE_STEP_TIMEOUT_MIN: \${{ matrix.preset == 'windows-msvc-asan' && 110" \
+  "          SCCACHE_SAVE_STEP_TIMEOUT_MIN: \${{ matrix.preset == 'windows-msvc-asan' && 120" -- wiring
 
 if [ "$failures" -ne 0 ]; then
   echo "test-sccache-archive: $failures failure(s)" >&2

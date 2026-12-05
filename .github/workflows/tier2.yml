@@ -165,15 +165,19 @@ jobs:
     # owner set both values as permanent, so a cache fix is not a reason to lower
     # either. windows-msvc-debug has its own value since the owner ruling of
     # 2026-12-04 (108, S-R104), which raised it so that the debug leg's push:main  claim-ok: the date names the ruling, a pointer
-    # sccache save fits beside its tests (the save step's timeout below).
+    # sccache save fits beside its tests. #773: the save now runs in the
+    # background beside the tests, and the step that waits for it near the end of
+    # the job derives its bound from this value; its env carries the same
+    # expression (ci/test-sccache-archive.sh's `wiring` cell checks they match).
     #
     # It must cover a COLD Build: when the sccache cache has been evicted at its
     # size cap, the asan leg recompiles every TU and then runs its full ctest.
     # The cache cap is tracked in feature 103. To re-derive the asan value, take
     # a push:main Tier 2 run whose `sccache statistics` step shows a cold cache,
     # sum the durations of EVERY step of the asan leg (the Conan and sccache
-    # restores, Configure, Build, the push:main Save step, Test, and the small
-    # steps between them), add a margin, and keep the result below this value.
+    # restores, Configure, Build, Test, the push:main wait for the background
+    # sccache save, and the small steps between them), add a margin, and keep the
+    # result below this value.
     # Keep the value itself below GitHub-hosted runners' per-job execution
     # limit, which ends the job whatever this key says. Re-derive the debug and
     # release value the same way, from their own legs.
@@ -230,6 +234,14 @@ jobs:
           - windows-msvc-asan
 
     steps:
+      # #773: the wait for the background sccache save, near the end of the job,
+      # bounds itself by this start time plus the job's timeout-minutes. Through
+      # GITHUB_ENV, not job-level env, which the parallelism campaign would have
+      # to mirror (ci/assert-ci-lane-policy.py, check_campaign_job_env).
+      - name: Record the job start time
+        shell: bash
+        run: echo "FIXPP_JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v6
 
       - uses: actions/setup-python@v6
@@ -674,12 +686,20 @@ jobs:
           # SCCACHE_DIR before the seed step archives it; seed-sccache.sh repeats
           # the call because it must hold that property on its own.
           sccache --stop-server >/dev/null 2>&1 || true
-      # Publish BEFORE the ctest steps, not after. The cache is a compilation
-      # artifact: a red test says nothing about whether these objects are worth
-      # keeping, and withholding the cache on a test failure would make the next
-      # run pay a full cold build to fix an unrelated test. The Build step above
-      # succeeding is the only precondition that matters, and step ordering
-      # already enforces it.
+      # #773 — the save runs in the BACKGROUND, beside the steps after this one.
+      # This step launches ci/seed-sccache.sh detached, through
+      # ci/sccache-save-background.sh (`start`), and returns; the step "Wait for
+      # the background sccache save" near the end of the job waits for it and
+      # prints its log. Launched here, after Build: the cache is a compilation
+      # artifact, so the Build step succeeding is the only precondition, and a red
+      # test must not withhold it. The wait step runs under !cancelled() for the
+      # same reason.
+      #
+      # While it runs, the save reads SCCACHE_DIR. `start` points every later
+      # step at another directory and sccache server port before it launches
+      # anything, so no later step can write to the directory being archived;
+      # the condition that rests on is stated in ci/sccache-save-background.sh's
+      # header. The save runs below the tests' priority, also stated there.
       #
       # Gating and continue-on-error mirror the Conan save step above; the
       # rationale differs and is recorded in ci/seed-sccache.sh.
@@ -709,34 +729,14 @@ jobs:
       # Not a correctness risk — sccache hashes compilation inputs internally, so
       # a foreign entry is a MISS, never a wrong object. The cost is main's warm
       # cache being replaced by a feature branch's, making the next push:main
-      # legs rebuild cold (#231 measured 75-94 min cold against a 100% warm hit
-      # rate). Same fix and shape as the four Conan save gates in #245.
+      # legs rebuild cold. The Conan save step above carries the same guard.
       #
-      # 108 (S-R100), #773: timeout-minutes bounds the save, so that a slow upload
-      # cannot spend the time the ctest steps after it need: the save runs before
-      # them, and the job's timeout-minutes ends the whole job, tests included. A
-      # save cut here publishes nothing new (oras writes the tag last, with the
-      # manifest, after every part). Whether the steps after a cut save still run
-      # rests on how Actions applies continue-on-error to a step timeout: read it
-      # from the first run with a cut save (that step's conclusion and the status
-      # of the test steps after it) before relying on it.
-      # Re-derive per leg from the push:main runs #773 lists and the later ones,
-      # each step's completed_at minus started_at from
-      # `gh api repos/CatalinSerafimescu/fixpp/actions/runs/<id>/jobs`:
-      #   upper bound — the job's timeout-minutes, less the sum of that leg's
-      #     OTHER steps on its longest recent run, less a margin for test time;
-      #   lower bound — the longest save that completed on that leg.
-      # Take a value between them. When the bounds cross (a leg whose save no
-      # longer fits beside its tests) the upper one wins and the crossing is
-      # reported: a cut save costs a staler cache, an overrun job costs the lane.
-      # The owner may move the job's cap instead, as the owner ruling of
-      # 2026-12-04 (108, S-R104) did for windows-msvc-debug.  claim-ok: the date names the ruling, a pointer
-      # Each stage of the save prints its wall time (ci/seed-sccache.sh), which is
-      # where to look before moving this value.
-      - name: Save sccache to GHCR (push:main / dispatch on main)
+      # Each stage of the save prints its wall time (ci/seed-sccache.sh); the wait
+      # step prints how long it waited. Read both before moving the wait step's
+      # timeout or the job's.
+      - name: Save sccache to GHCR — start in the background (push:main / dispatch on main)
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         continue-on-error: true
-        timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 110 || matrix.preset == 'windows-msvc-debug' && 90 || 70 }}
         shell: bash
         env:
           # Prune needs `delete:packages`, which GITHUB_TOKEN does NOT carry — verified
@@ -746,7 +746,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}  # for prune's `gh api`
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
-          ci/seed-sccache.sh ${{ matrix.preset }}
+          ci/sccache-save-background.sh start ${{ matrix.preset }}
 
       # 087 T025 / FR-014 / SC-008 — the last gate-closable vacuity path.
       #
@@ -1018,6 +1018,32 @@ jobs:
           path: ${{ github.workspace }}/_artifacts/*
           if-no-files-found: error
           retention-days: 14
+
+      # #773 — wait for the background sccache save started after Build, print its
+      # log and its stage timings, and report its result. !cancelled(): it runs when
+      # a test step failed, so a red test never withholds the cache, and it skips
+      # itself when no save was started. Not always(): a cancelled run (a newer
+      # push supersedes it) publishes nothing by waiting, since the newer run
+      # saves anyway, so its runner is not held; the save is stopped at job end. The bound it waits to is the job's start
+      # (the first step) plus the job's timeout-minutes, which SCCACHE_SAVE_JOB_TIMEOUT_MIN
+      # repeats, less a reserve for the steps after it; ci/test-sccache-archive.sh's
+      # `wiring` cell checks the two expressions match. The script also stops
+      # waiting a minute before this step's own timeout-minutes, which
+      # SCCACHE_SAVE_STEP_TIMEOUT_MIN repeats (same cell), so the log is printed
+      # before the step is cut; timeout-minutes stays the hard bound on the step
+      # itself. A save still running at job end is stopped then,
+      # and publishes nothing new (oras writes the tag last, after every part).
+      # continue-on-error: a failed or unfinished save costs a staler cache, never
+      # the lane.
+      - name: Wait for the background sccache save (push:main / dispatch on main)
+        if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+        continue-on-error: true
+        timeout-minutes: ${{ matrix.preset == 'windows-msvc-asan' && 110 || matrix.preset == 'windows-msvc-debug' && 90 || 70 }}
+        shell: bash
+        env:
+          SCCACHE_SAVE_JOB_TIMEOUT_MIN: ${{ matrix.preset == 'windows-msvc-asan' && 300 || matrix.preset == 'windows-msvc-debug' && 240 || 210 }}
+          SCCACHE_SAVE_STEP_TIMEOUT_MIN: ${{ matrix.preset == 'windows-msvc-asan' && 110 || matrix.preset == 'windows-msvc-debug' && 90 || 70 }}
+        run: ci/sccache-save-background.sh wait
 
       # ── #613 (`.specify/613-builders-export.md` §4.4) — disk at JOB END ──────────
       # tier1's `Measure disk at job end (#254)` has no Windows counterpart.
