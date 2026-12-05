@@ -165,7 +165,7 @@ jobs:
     # owner set both values as permanent, so a cache fix is not a reason to lower
     # either. windows-msvc-debug has its own value since the owner ruling of
     # 2026-12-04 (108, S-R104), which raised it so that the debug leg's push:main  claim-ok: the date names the ruling, a pointer
-    # sccache save fits beside its tests. #773: the save now runs in the
+    # sccache save fits beside its tests. #773: the save's upload now runs in the
     # background beside the tests, and the step that waits for it near the end of
     # the job derives its bound from this value; its env carries the same
     # expression (ci/test-sccache-archive.sh's `wiring` cell checks they match).
@@ -175,9 +175,9 @@ jobs:
     # The cache cap is tracked in feature 103. To re-derive the asan value, take
     # a push:main Tier 2 run whose `sccache statistics` step shows a cold cache,
     # sum the durations of EVERY step of the asan leg (the Conan and sccache
-    # restores, Configure, Build, Test, the push:main wait for the background
-    # sccache save, and the small steps between them), add a margin, and keep the
-    # result below this value.
+    # restores, Configure, Build, the push:main sccache save step (its local
+    # stages), Test, the push:main wait for the save's upload, and the small
+    # steps between them), add a margin, and keep the result below this value.
     # Keep the value itself below GitHub-hosted runners' per-job execution
     # limit, which ends the job whatever this key says. Re-derive the debug and
     # release value the same way, from their own legs.
@@ -686,20 +686,22 @@ jobs:
           # SCCACHE_DIR before the seed step archives it; seed-sccache.sh repeats
           # the call because it must hold that property on its own.
           sccache --stop-server >/dev/null 2>&1 || true
-      # #773 — the save runs in the BACKGROUND, beside the steps after this one.
-      # This step launches ci/seed-sccache.sh detached, through
-      # ci/sccache-save-background.sh (`start`), and returns; the step "Wait for
-      # the background sccache save" near the end of the job waits for it and
-      # prints its log. Launched here, after Build: the cache is a compilation
-      # artifact, so the Build step succeeding is the only precondition, and a red
-      # test must not withhold it. The wait step runs under !cancelled() for the
+      # #773 — the save's UPLOAD runs in the background, beside the steps after
+      # this one. This step launches ci/seed-sccache.sh detached, through
+      # ci/sccache-save-background.sh (`start`), and returns once the save's local
+      # stages (tar, checksum) are done; the step "Wait for the background sccache
+      # save" near the end of the job waits for the rest and prints its log.
+      # Launched here, after Build: the cache is a compilation artifact, so the
+      # Build step succeeding is the only precondition, and a red test must not
+      # withhold it. The wait step runs under !cancelled() for the
       # same reason.
       #
-      # While it runs, the save reads SCCACHE_DIR. `start` points every later
-      # step at another directory and sccache server port before it launches
-      # anything, so no later step can write to the directory being archived;
-      # the condition that rests on is stated in ci/sccache-save-background.sh's
-      # header. The save runs below the tests' priority, also stated there.
+      # The archive is complete on disk before any later step runs, so a later
+      # step that compiles (Build packages, a test fixture) uses the warm
+      # SCCACHE_DIR without changing what is archived, and the save's disk-heavy
+      # stages stay out of the test steps' window; the condition and the bound on
+      # that wait are stated in ci/sccache-save-background.sh's header. The save
+      # runs below the tests' priority, also stated there.
       #
       # Gating and continue-on-error mirror the Conan save step above; the
       # rationale differs and is recorded in ci/seed-sccache.sh.

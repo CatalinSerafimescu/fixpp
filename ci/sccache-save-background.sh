@@ -2,10 +2,10 @@
 # #773 — run ci/seed-sccache.sh in the BACKGROUND, beside tier2.yml's test steps,
 # and report it at the end of the job.
 #
-#   start <preset>  the save step. Points every LATER step at another sccache
-#                   directory and server port (GITHUB_ENV), launches `run`
-#                   detached, and returns once the seed has checked that the
-#                   cache directory is quiescent (or has ended).
+#   start <preset>  the save step. Launches `run` detached and returns once the
+#                   seed has finished its LOCAL stages (quiescence check, list +
+#                   group, tar, checksum, tree walk), or has ended, so only the
+#                   upload and the prune run beside the later steps.
 #   run <preset>    the detached half: runs the seed with its output in the state
 #                   directory's save.log, its step-summary lines in summary.md, and
 #                   its exit status, written once it ends, in status.
@@ -19,19 +19,15 @@
 # The state directory is SCCACHE_SAVE_STATE, by default
 # <RUNNER_TEMP>/sccache-save. It is cleared by `start` and read by `wait`.
 #
-# Isolation of the archived directory, by construction. The seed reads
-# SCCACHE_DIR while the test steps run, so nothing may write to it meanwhile.
-# The fixpp build passes the sccache launcher only at Configure, but a later
-# step can still compile in the same build tree (a test fixture, packaging).
-# The condition this rests on: an sccache client reaches only a server on its
-# own SCCACHE_SERVER_PORT, and a server's cache directory is fixed when that
-# server starts, from the environment of the client that started it. `start`
-# writes a different SCCACHE_DIR and SCCACHE_SERVER_PORT to GITHUB_ENV before it
-# launches anything, so any server a later step starts serves another, empty
-# directory. The server that served the archived directory was stopped by the
-# `sccache statistics` step, and the seed checks that it is gone before it
-# archives; `start` returns only after that check, so a server a later step
-# starts cannot be mistaken for the old one.
+# Isolation of the archived directory. The condition it rests on: the archive is
+# complete on disk before any later step runs. `start` returns only once the
+# seed has written SCCACHE_SEED_LOCAL_DONE_FILE, after its last read of
+# SCCACHE_DIR, or has ended; after that the seed reads only its own parts, so a
+# later step may use SCCACHE_DIR (a test fixture or packaging that compiles in
+# the same build tree reaches the warm cache) without touching the archive. The
+# disk-heavy stages also stay out of the test steps' window. When the bound on
+# that wait runs out, `start` warns and returns, and the condition no longer
+# holds for that run: the warning says so.
 #
 # Windows detachment (`start`): the launch goes through PowerShell's
 # Start-Process without redirection, i.e. ShellExecute, which does not hand the
@@ -61,24 +57,16 @@ on_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return
 cmd_start() {
   local preset="${1:?usage: sccache-save-background.sh start <preset>}" state waited=0
   : "${SCCACHE_DIR:?SCCACHE_DIR must be set (the workflow sets it job-wide)}"
-  : "${GITHUB_ENV:?GITHUB_ENV must be set}"
   state="$(state_dir)"
   { rm -rf "$state" && mkdir -p "$state"; } || { echo "::error::could not create $state"; return 1; }
 
-  # First, before anything is launched: later steps use another directory and port.
-  local post_dir="${SCCACHE_DIR}.post-save" post_port=$(( ${SCCACHE_SERVER_PORT:-4226} + 1 ))
-  { echo "SCCACHE_DIR=$post_dir"; echo "SCCACHE_SERVER_PORT=$post_port"; } >> "$GITHUB_ENV" \
-    || { echo "::error::could not write $GITHUB_ENV; the save is not started"; return 1; }
-  mkdir -p "$(posixpath "$post_dir")" || { echo "::error::could not create $post_dir; the save is not started"; return 1; }
-  echo "sccache save: later steps use SCCACHE_DIR=$post_dir and SCCACHE_SERVER_PORT=$post_port; the save archives $SCCACHE_DIR"
-
   export SCCACHE_SAVE_STATE="$state" SCCACHE_SAVE_PRESET="$preset"
-  export SCCACHE_SEED_QUIESCED_FILE="$state/quiesced"
+  export SCCACHE_SEED_LOCAL_DONE_FILE="$state/local-done"
   if on_windows; then
     # The state paths pass through PowerShell, a native process, so they are
     # handed over in Windows form, which bash on the far side also reads.
     SCCACHE_SAVE_STATE="$(cygpath -m "$state")"
-    SCCACHE_SEED_QUIESCED_FILE="$SCCACHE_SAVE_STATE/quiesced"
+    SCCACHE_SEED_LOCAL_DONE_FILE="$SCCACHE_SAVE_STATE/local-done"
     export SCCACHE_SAVE_BASH SCCACHE_SAVE_SCRIPT
     SCCACHE_SAVE_BASH="$(cygpath -w "$BASH")"
     SCCACHE_SAVE_SCRIPT="$(cygpath -m "$here/sccache-save-background.sh")"
@@ -101,15 +89,18 @@ PS1
   fi
   : > "$state/launched"
 
-  # Until the seed has checked the old server is gone, or has ended, the next step must not start.
-  local bound="${SCCACHE_SAVE_QUIESCE_WAIT_S:-180}"
-  while [ ! -e "$state/quiesced" ] && [ ! -e "$state/status" ] && [ "$waited" -lt "$bound" ]; do
+  # Until the seed's local stages are done, or it has ended, the next step must
+  # not start. The bound covers the local stages of a full cache with a wide
+  # margin; re-derive it from the seed's `sccache-cache seed timing` lines
+  # (quiescence wait, list + group, tar, checksum, tree walk) on push:main runs.
+  local bound="${SCCACHE_SAVE_LOCAL_WAIT_S:-2400}"
+  while [ ! -e "$state/local-done" ] && [ ! -e "$state/status" ] && [ "$waited" -lt "$bound" ]; do
     sleep 1; waited=$((waited + 1))
   done
-  if [ -e "$state/quiesced" ] || [ -e "$state/status" ]; then
-    echo "sccache save: the seed's quiescence check is done (waited ${waited}s); the save continues in the background"
+  if [ -e "$state/local-done" ] || [ -e "$state/status" ]; then
+    echo "sccache save: the seed's local stages are done (waited ${waited}s); only the upload continues in the background"
   else
-    echo "::warning::sccache save: the seed had not reported its quiescence check after ${bound}s; later steps still use the other directory and port"
+    echo "::warning::sccache save: the seed's local stages had not finished after ${bound}s; later steps now run while the save still reads $SCCACHE_DIR, so a compile in a later step can change what is archived"
   fi
   return 0
 }

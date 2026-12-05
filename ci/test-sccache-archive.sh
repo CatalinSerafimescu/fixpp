@@ -52,18 +52,22 @@
 #   seedempty    a cache with no file                         → nothing published, exit 0;
 #   paths        the work and staging directories sit under the fixed parents
 #                tier2.yml's Defender exclusion step names, and that step names them;
-#   bg           `start` writes the other SCCACHE_DIR and port to GITHUB_ENV and
-#                returns; `wait` waits for the save, prints its log, appends its
-#                summary lines, exits 0, and the tag is published;
+#   bg           with a slow tar, `start` returns only after the seed's local
+#                stages (the local-done marker and the tree-walk timing line
+#                exist) and before the upload ends, and writes nothing to
+#                GITHUB_ENV; `wait` waits for the save, prints its log, appends
+#                its summary lines, exits 0, and the tag is published;
 #   bgfail       the save's push fails → `wait` exits 1 with its error line;
 #   bgtimeout    the save does not end before the job's bound → `wait` exits 1
-#                with its warning, promptly;
+#                with its warning, promptly (and `start`, whose bound on the
+#                local stages ran out, warned and returned 0);
 #   bgstep       the same, before the step's own bound;
 #   bgnone       no save was started → `wait` exits 0 and says so;
 #   wiring       tier2.yml: the wait step's SCCACHE_SAVE_JOB_TIMEOUT_MIN repeats
 #                the job's timeout-minutes and its SCCACHE_SAVE_STEP_TIMEOUT_MIN its
-#                own, the wait step runs under !cancelled(), and both steps carry the
-#                publish guard and call the script.
+#                own, the wait step runs under !cancelled(), both steps carry the
+#                publish guard and call the script, and no step writes
+#                SCCACHE_DIR or SCCACHE_SERVER_PORT.
 # Every MISS cell asserts exit 0, `hit=false`, its own MISS line (spelled out
 # here, not read from the script) and that the sentinel in SCCACHE_DIR survives:
 # nothing partial was swapped in.
@@ -86,7 +90,10 @@
 #   M15 the restore no longer reads the 103 format                  → zst
 #   M16 the seed's one-file-too-big check deleted                   → seedbig
 #   M17 the seed's part-size check deleted                          → seedover
-#   M18 `start` no longer redirects later steps                     → bg
+#   M18 `start` does not wait for the local stages                  → bg
+#   M27 the seed marks its local stages done before the tar          → bg
+#   M28 `start` writes an SCCACHE_DIR redirect to GITHUB_ENV          → bg
+#   M29 tier2.yml's launch step writes an SCCACHE_DIR redirect        → wiring
 #   M19 `wait` reads any status as success                          → bgfail
 #   M20 `wait` does not wait                                        → bg
 #   M21 / M25 / M26 tier2.yml's wait step under the guard alone (an implicit
@@ -161,11 +168,13 @@ esac
 SHIM
 # Fault shims, each put first on PATH by the one cell that wants it.
 real_tar="$(command -v tar)"
-mkdir -p "$root/fail-mv" "$root/fail-tarc" "$root/fail-sha"
+mkdir -p "$root/fail-mv" "$root/fail-tarc" "$root/fail-sha" "$root/slow-tar"
 printf '#!/usr/bin/env bash\necho "mv: refused by the swapfail shim" >&2\nexit 1\n' > "$root/fail-mv/mv"
 printf '#!/usr/bin/env bash\ncase " $* " in *" -cf "*) "%s" "$@"; exit 2 ;; esac\nexec "%s" "$@"\n' "$real_tar" "$real_tar" > "$root/fail-tarc/tar"
 printf '#!/usr/bin/env bash\ncat > /dev/null\necho "not-a-digest  -"\n' > "$root/fail-sha/sha256sum"
-chmod +x "$root/fail-mv/mv" "$root/fail-tarc/tar" "$root/fail-sha/sha256sum"
+# A tar whose archive writes take 2 s each, so the seed's local stages are slow.
+printf '#!/usr/bin/env bash\ncase " $* " in *" -cf "*) sleep 2 ;; esac\nexec "%s" "$@"\n' "$real_tar" > "$root/slow-tar/tar"
+chmod +x "$root/fail-mv/mv" "$root/fail-tarc/tar" "$root/fail-sha/sha256sum" "$root/slow-tar/tar"
 
 # Fake sccache: no server to stop; a server that starts.
 cat > "$shims/sccache" <<'SHIM'
@@ -579,19 +588,27 @@ cell_paths() {
   done
 }
 
-# bg_case <case-dir>: a fixture cache and an empty GITHUB_ENV.
+# bg_case <case-dir>: a fixture cache and an empty GITHUB_ENV. Each background
+# cell takes a fresh case directory: a save a failing cell leaves running must
+# not write into the next cell's state.
 bg_case() { rm -rf "$1"; mkdir -p "$1"; cp -r "$fixture" "$1/cache"; : > "$1/env"; }
 WAIT_ENV=(SCCACHE_SAVE_JOB_TIMEOUT_MIN=10 SCCACHE_SAVE_STEP_TIMEOUT_MIN=10 SCCACHE_SAVE_RESERVE_S=0 SCCACHE_SAVE_POLL_S=1)
 
 cell_bg() {
-  local d="$1" c="$root/case-bg"
+  local d="$1" c
+  c="$(mktemp -d "$root/case-bg.XXXXXX")"
   bg_case "$c"
-  run_bg "$d" "$c" start FAKE_PUSH_DELAY=2
+  run_bg "$d" "$c" start PATH="$root/slow-tar:$shims:$PATH" FAKE_PUSH_DELAY=4
+  # Read at the moment start returned: the local stages are done, the upload is not.
+  local done_then=no walked_then=no ended_then=no
+  [ -e "$c/rt/sccache-save/local-done" ] && done_then=yes
+  grep -qF "sccache-cache seed timing — tree walk (sizes): " "$c/rt/sccache-save/save.log" 2>/dev/null && walked_then=yes
+  [ -e "$c/rt/sccache-save/status" ] && ended_then=yes
   [ "$(cat "$c/start.rc")" = 0 ] || { echo "  start exited $(cat "$c/start.rc")"; cat "$c/start.out"; return 1; }
-  [ "$(cat "$c/env")" = "$(printf 'SCCACHE_DIR=%s\nSCCACHE_SERVER_PORT=4227' "$c/cache.post-save")" ] \
-    || { echo "  GITHUB_ENV does not point later steps at the other directory and port: $(cat "$c/env")"; return 1; }
-  [ -d "$c/cache.post-save" ] && [ -z "$(ls -A "$c/cache.post-save")" ] || { echo "  the other directory is not an empty directory"; return 1; }
-  [ -e "$c/rt/sccache-save/quiesced" ] || { echo "  start returned before the seed's quiescence check"; return 1; }
+  [ "$done_then" = yes ] || { echo "  start returned before the local-done marker"; return 1; }
+  [ "$walked_then" = yes ] || { echo "  start returned before the seed's last local stage"; return 1; }
+  [ "$ended_then" = no ] || { echo "  start returned only after the whole save, upload included"; return 1; }
+  [ ! -s "$c/env" ] || { echo "  start wrote to GITHUB_ENV: $(cat "$c/env")"; return 1; }
   run_bg "$d" "$c" wait FIXPP_JOB_START_EPOCH="$(date +%s)" "${WAIT_ENV[@]}"
   [ "$(cat "$c/wait.rc")" = 0 ] || { echo "  wait exited $(cat "$c/wait.rc")"; cat "$c/wait.out"; return 1; }
   grep -qF "sccache-cache SEEDED \`$TAG\`" "$c/wait.out" || { echo "  wait did not print the save's log"; return 1; }
@@ -601,7 +618,8 @@ cell_bg() {
 }
 
 cell_bgfail() {
-  local d="$1" c="$root/case-bgfail"
+  local d="$1" c
+  c="$(mktemp -d "$root/case-bgfail.XXXXXX")"
   bg_case "$c"
   run_bg "$d" "$c" start FAKE_PUSH_FAIL=1
   run_bg "$d" "$c" wait FIXPP_JOB_START_EPOCH="$(date +%s)" "${WAIT_ENV[@]}"
@@ -611,11 +629,14 @@ cell_bgfail() {
 
 # A seed that does not end in time: the copy's seed is replaced by a sleep.
 cell_bgtimeout() {
-  local d="$1" e="$root/scripts-bgtimeout-$RANDOM" c="$root/case-bgtimeout" t
+  local d="$1" e="$root/scripts-bgtimeout-$RANDOM" c t
+  c="$(mktemp -d "$root/case-bgtimeout.XXXXXX")"
   rm -rf "$e"; cp -r "$d" "$e"
   printf '#!/usr/bin/env bash\nsleep 8\n' > "$e/seed-sccache.sh"
   bg_case "$c"
-  run_bg "$e" "$c" start SCCACHE_SAVE_QUIESCE_WAIT_S=1
+  run_bg "$e" "$c" start SCCACHE_SAVE_LOCAL_WAIT_S=1
+  [ "$(cat "$c/start.rc")" = 0 ] && grep -qF "::warning::sccache save: the seed's local stages had not finished after 1s" "$c/start.out" \
+    || { echo "  start on an expired bound did not warn and return 0"; return 1; }
   t=$SECONDS
   run_bg "$e" "$c" wait FIXPP_JOB_START_EPOCH=$(( $(date +%s) - 600 )) "${WAIT_ENV[@]}"
   [ "$(cat "$c/wait.rc")" = 1 ] || { echo "  wait exited $(cat "$c/wait.rc"), want 1"; return 1; }
@@ -627,11 +648,12 @@ cell_bgtimeout() {
 # The job's bound is far off; the step's own, one minute less its one-minute
 # margin, has already passed.
 cell_bgstep() {
-  local d="$1" e="$root/scripts-bgstep-$RANDOM" c="$root/case-bgstep" t
+  local d="$1" e="$root/scripts-bgstep-$RANDOM" c t
+  c="$(mktemp -d "$root/case-bgstep.XXXXXX")"
   rm -rf "$e"; cp -r "$d" "$e"
   printf '#!/usr/bin/env bash\nsleep 8\n' > "$e/seed-sccache.sh"
   bg_case "$c"
-  run_bg "$e" "$c" start SCCACHE_SAVE_QUIESCE_WAIT_S=1
+  run_bg "$e" "$c" start SCCACHE_SAVE_LOCAL_WAIT_S=1
   t=$SECONDS
   run_bg "$e" "$c" wait FIXPP_JOB_START_EPOCH="$(date +%s)" "${WAIT_ENV[@]}" SCCACHE_SAVE_STEP_TIMEOUT_MIN=1
   [ "$(cat "$c/wait.rc")" = 1 ] || { echo "  wait exited $(cat "$c/wait.rc"), want 1"; return 1; }
@@ -665,6 +687,7 @@ cell_wiring() {
   step_to="$(sed -n 's/^        timeout-minutes: //p' <<<"$wait")"
   [ -n "$step_to" ] && grep -qxF "          SCCACHE_SAVE_STEP_TIMEOUT_MIN: $step_to" <<<"$wait" \
     || { echo "  the wait step's SCCACHE_SAVE_STEP_TIMEOUT_MIN is not its own timeout-minutes ('$step_to')"; return 1; }
+  ! grep -nE 'SCCACHE_DIR=|SCCACHE_SERVER_PORT' "$y" || { echo "  tier2.yml writes an SCCACHE_DIR or SCCACHE_SERVER_PORT redirect"; return 1; }
 }
 
 failures=0
@@ -762,8 +785,25 @@ mutant M15 restore-sccache.sh '  elif [ -f "$WORK/$SCCACHE_ARCHIVE_ZST_MANIFEST"
   '  elif false; then' -- zst
 mutant M16 seed-sccache.sh '    if (cost > budget - 11264) { print $2 > big; toobig = 1; exit }' '' -- seedbig
 mutant M17 seed-sccache.sh '  if [ "$size" -gt "$PART_BYTES" ]; then' '  if false; then' -- seedover
-mutant M18 sccache-save-background.sh '  { echo "SCCACHE_DIR=$post_dir"; echo "SCCACHE_SERVER_PORT=$post_port"; } >> "$GITHUB_ENV" \' \
-  '  : >> "$GITHUB_ENV" \' -- bg
+mutant M18 sccache-save-background.sh '  while [ ! -e "$state/local-done" ] && [ ! -e "$state/status" ] && [ "$waited" -lt "$bound" ]; do' \
+  '  while false; do' -- bg
+if d="$(mutate M27 seed-sccache.sh \
+      '[ -z "${SCCACHE_SEED_LOCAL_DONE_FILE:-}" ] || : > "$SCCACHE_SEED_LOCAL_DONE_FILE"
+' '' \
+      '( cd "$DIR_POSIX" && find . -type f' \
+      '[ -z "${SCCACHE_SEED_LOCAL_DONE_FILE:-}" ] || : > "$SCCACHE_SEED_LOCAL_DONE_FILE"
+( cd "$DIR_POSIX" && find . -type f')"; then
+  expect_red M27 "$d" bg
+else
+  echo "FAIL mutant M27 did not apply"; failures=$((failures + 1))
+fi
+mutant M28 sccache-save-background.sh '  state="$(state_dir)"
+  { rm -rf' '  state="$(state_dir)"
+  echo "SCCACHE_DIR=${SCCACHE_DIR}.post-save" >> "$GITHUB_ENV"
+  { rm -rf' -- bg
+mutant M29 tier2.yml '          ci/sccache-save-background.sh start ${{ matrix.preset }}' \
+  '          ci/sccache-save-background.sh start ${{ matrix.preset }}
+          echo "SCCACHE_DIR=${SCCACHE_DIR}.post-save" >> "$GITHUB_ENV"' -- wiring
 mutant M19 sccache-save-background.sh '  [ "$rc" = 0 ] && return 0' '  return 0' -- bgfail
 mutant M20 sccache-save-background.sh '    deadline=$(( start + job_min * 60 - reserve ))' '    deadline=0' -- bg
 mutant M21 tier2.yml "        if: \${{ !cancelled() && (github.event_name == 'push'" "        if: \${{ (github.event_name == 'push'" -- wiring

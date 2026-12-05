@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI-side: publish this run's sccache disk cache to GHCR under a rolling
 # preset+toolset tag. Runs AFTER Build (so the cache is populated). #773: tier2.yml
-# runs it in the background beside the ctest steps, through
+# runs its upload in the background beside the ctest steps, through
 # ci/sccache-save-background.sh, so a red test does not withhold a cache that is
 # purely about compilation.
 #
@@ -116,10 +116,6 @@ fi
 # are no worse off than before this check existed, and reddening a green lane
 # over a missing diagnostic tool would be the wrong trade. It is, however, said
 # out loud every time rather than silently assumed.
-
-# #773: tell a caller that waits for it (ci/sccache-save-background.sh start)
-# that the check above is done, so the caller can let later steps run.
-[ -z "${SCCACHE_SEED_QUIESCED_FILE:-}" ] || : > "$SCCACHE_SEED_QUIESCED_FILE"
 
 [ -d "$DIR_POSIX" ] || { echo "seed: $DIR_POSIX does not exist — nothing to publish."; exit 0; }
 
@@ -241,6 +237,12 @@ sccache_timing seed "checksum" "$t"
 # otherwise be lost. The archive figure is the total of the parts.
 note "sccache-cache archive \`$TAG\` — $( (cd "$WORK" && du -ch "${parts[@]}") | tail -1 | cut -f1) archive, $(du -sh "$DIR_POSIX" | cut -f1) on disk (cap \`${SCCACHE_CACHE_SIZE:-default}\`)"
 sccache_sizes seed "$( cd "$WORK" && sccache_bytes "${parts[@]}" )" "${#parts[@]}" "$DIR_POSIX"
+
+# #773: every LOCAL stage is done. Nothing below reads $DIR_POSIX; what remains
+# is the upload of the parts in $WORK and the prune. A caller that waits for
+# this marker (ci/sccache-save-background.sh start) lets later steps run, and
+# use the cache directory, from here on.
+[ -z "${SCCACHE_SEED_LOCAL_DONE_FILE:-}" ] || : > "$SCCACHE_SEED_LOCAL_DONE_FILE"
 
 # Push from inside $WORK with RELATIVE filenames so oras' absolute-path guard
 # passes and each layer's title is the clean basename (same reason as

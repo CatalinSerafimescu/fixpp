@@ -23,7 +23,7 @@
 
 > **Amended for #773.** Each part is now a complete, uncompressed tar of a subset of the cache's
 > files, and the manifest's first line names that format; the restore still reads the 103
-> `.tar.zst` parts and the old single tar. The save runs in the background beside the test steps
+> `.tar.zst` parts and the old single tar. The save's upload runs in the background beside the test steps
 > (`ci/sccache-save-background.sh`), and the step "Wait for the background sccache save" near the
 > end of the job prints its log and copies its summary lines, the `SEEDED` marker below included,
 > into that step's summary.
