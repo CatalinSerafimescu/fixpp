@@ -120,9 +120,6 @@ fi
 
 sccache_archive_names "$PRESET"
 
-# 103 (tasks T160): the archive is compressed at this level, one named constant
-# (the restore decompresses whatever level the seed used).
-SCCACHE_ARCHIVE_ZSTD_LEVEL=3
 # Each part is one OCI layer. GHCR documents a per-layer limit of 10 GB
 # (docs.github.com, "Working with the Container registry"), read here as
 # 10,000,000,000 bytes; a part is that limit less a 500,000,000-byte margin.
@@ -133,7 +130,7 @@ case "$PART_BYTES" in
   ''|*[!0-9]*|0) note "::error::sccache-cache SEED FAILED for \`$TAG\` — SCCACHE_ARCHIVE_PART_BYTES='$PART_BYTES' is not a positive byte count. Nothing was published."; exit 1 ;;
 esac
 
-for tool in zstd split sha256sum; do
+for tool in tar find awk sha256sum; do
   command -v "$tool" >/dev/null 2>&1 || {
     note "::error::sccache-cache SEED FAILED for \`$TAG\` — \`$tool\` is not on PATH. Nothing was published."
     exit 1
@@ -143,52 +140,85 @@ done
 WORK="$(sccache_archive_workdir)" || { note "::error::sccache-cache SEED FAILED for \`$TAG\` — no work directory. Nothing was published."; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
-# Whether -T0 below runs more than one worker is a property of the zstd build on
-# PATH, which -q hides; zstd -vv names the thread count it would use.
-note "sccache-cache seed zstd — $(zstd -V 2>&1 | head -1); $(printf x | zstd -T0 -vv -c 2>&1 >/dev/null | grep -o -- '--threads=[0-9]*' | head -1 || true) at level $SCCACHE_ARCHIVE_ZSTD_LEVEL"
-
-# One pipeline, so a whole tar or a whole .zst never sits on disk beside the parts.
-# Every stage's status is CHECKED. This script runs without `set -e` (most
-# failures here are deliberately non-fatal), which made an unchecked `tar -cf` the
-# one path that could publish a TRUNCATED archive and still print the `SEEDED`
-# marker the operator gates the warm run on. On Windows a single locked or
-# vanished cache entry — antivirus, or the daemon's own churn — is enough: tar
-# skips it, exits non-zero, and leaves a perfectly pushable archive behind.
+# #773 — the format (ci/sccache-cache-key.sh, sccache_archive_names): the cache's
+# regular files, grouped in the order find lists them into parts, each part one
+# uncompressed tar written straight to its file. No zstd: sccache already
+# compresses its entries. No pipe and no whole-archive copy beside the parts: the
+# work directory holds one copy of the cache, never two.
+#
+# A group's size is bounded from tar's layout: per member, a header block, a
+# long-name header and its block (a path of up to 511 bytes), and the data
+# rounded up to 512-byte blocks; per part, the two end-of-archive blocks and up to
+# one record (10240 bytes) of padding. Each part's real size is checked against
+# PART_BYTES after tar writes it, so a bound that undercounts fails the seed
+# rather than publishing a layer over the limit. Each list entry starts with
+# `./`, so tar's -T never reads one as an option.
 t=$SECONDS
-tar -cf - -C "$DIR_POSIX" . \
-  | zstd -q -"$SCCACHE_ARCHIVE_ZSTD_LEVEL" -T0 -c \
-  | ( cd "$WORK" && split -b "$PART_BYTES" -d -a 3 - "$SCCACHE_ARCHIVE_PART_PREFIX" )
-pipe=("${PIPESTATUS[@]}")
-sccache_timing seed "tar + zstd + split" "$t"
-if [ "${pipe[*]}" != "0 0 0" ]; then
-  note "::error::sccache-cache SEED FAILED for \`$TAG\` — could not archive $DIR_POSIX (tar | zstd | split exited ${pipe[*]}). Nothing was published; a following 'warm' run would measure another cold build."
+( cd "$DIR_POSIX" && find . -type f -printf '%s\t%p\n' ) > "$WORK/files.tsv"
+find_rc=$?
+if [ "$find_rc" != 0 ]; then
+  sccache_timing seed "list + group" "$t"
+  note "::error::sccache-cache SEED FAILED for \`$TAG\` — could not list $DIR_POSIX (find exited $find_rc). Nothing was published."
   exit 1
 fi
+if [ ! -s "$WORK/files.tsv" ]; then
+  sccache_timing seed "list + group" "$t"
+  echo "seed: $DIR_POSIX holds no file — nothing to publish."
+  exit 0
+fi
+nparts="$(awk -F'\t' -v budget="$PART_BYTES" -v out="$WORK/list." -v big="$WORK/too-big" '
+  { cost = 1536 + int(($1 + 511) / 512) * 512
+    if (cost > budget - 11264) { print $2 > big; toobig = 1; exit }
+    if (n == 0 || used + cost > budget - 11264) {
+      if (n) close(f)
+      f = sprintf("%s%03d", out, n); n++; used = 0
+    }
+    used += cost; print $2 > f }
+  END { if (!toobig) print n }' "$WORK/files.tsv")"
+awk_rc=$?
+sccache_timing seed "list + group" "$t"
+if [ -s "$WORK/too-big" ]; then
+  note "::error::sccache-cache SEED FAILED for \`$TAG\` — $(head -1 "$WORK/too-big") does not fit in one part of $PART_BYTES bytes. Nothing was published."
+  exit 1
+fi
+case "$awk_rc:$nparts" in
+  0:[1-9]*) : ;;
+  *) note "::error::sccache-cache SEED FAILED for \`$TAG\` — could not group $DIR_POSIX into parts (awk exited $awk_rc, '$nparts' parts). Nothing was published."; exit 1 ;;
+esac
 
+# Every tar's status is CHECKED. This script runs without `set -e` (most failures
+# here are deliberately non-fatal), and on Windows a single locked or vanished
+# cache entry — antivirus, or the daemon's own churn — is enough for tar to skip
+# it, exit non-zero, and leave a perfectly pushable archive behind.
 parts=()
-while IFS= read -r f; do parts+=("$f"); done < <(cd "$WORK" && ls -1 | grep -E "^${SCCACHE_ARCHIVE_PART_PREFIX//./\\.}[0-9]{3}\$" | sort)
-if [ "${#parts[@]}" -eq 0 ]; then
-  note "::error::sccache-cache SEED FAILED for \`$TAG\` — the archive produced no part. Nothing was published."
-  exit 1
-fi
-
-# The listing pass is not redundant with the statuses above: it reads back the
-# parts in order, through the same decompression the restore uses, and is what
-# catches an archive that was truncated after the fact.
 t=$SECONDS
-( cd "$WORK" && cat "${parts[@]}" ) | zstd -q -dc | tar -tf - >/dev/null 2>&1
-pipe=("${PIPESTATUS[@]}")
-sccache_timing seed "read-back (zstd -d + tar -t)" "$t"
-if [ "${pipe[*]}" != "0 0 0" ]; then
-  note "::error::sccache-cache SEED FAILED for \`$TAG\` — the archive did not read back cleanly (cat | zstd -d | tar -t exited ${pipe[*]}). Nothing was published."
-  exit 1
-fi
+for ((i = 0; i < nparts; i++)); do
+  idx="$(printf '%03d' "$i")"
+  f="${SCCACHE_ARCHIVE_PART_PREFIX}${idx}"
+  tar -cf "$WORK/$f" -C "$DIR_POSIX" -T "$WORK/list.$idx"
+  tar_rc=$?
+  if [ "$tar_rc" != 0 ]; then
+    sccache_timing seed "tar" "$t"
+    note "::error::sccache-cache SEED FAILED for \`$TAG\` — could not archive $DIR_POSIX into $f (tar -c exited $tar_rc). Nothing was published; a following 'warm' run would measure another cold build."
+    exit 1
+  fi
+  size="$(sccache_bytes "$WORK/$f")"
+  if [ "$size" -gt "$PART_BYTES" ]; then
+    sccache_timing seed "tar" "$t"
+    note "::error::sccache-cache SEED FAILED for \`$TAG\` — $f is $size bytes, over the part size of $PART_BYTES. Nothing was published."
+    exit 1
+  fi
+  parts+=("$f")
+done
+sccache_timing seed "tar" "$t"
 
-# The manifest: index, name and sha256 of each part, in order. The digest is read
-# from stdin so no file-name column (which can carry a mode marker) is parsed.
+# The manifest: the format line, then the index, name and sha256 of each part, in
+# order. The restore recomputes each digest from the part it pulled, which is
+# what proves the bytes are the ones written here. The digest is read from stdin
+# so no file-name column (which can carry a mode marker) is parsed.
 t=$SECONDS
 idx=0
-: > "$WORK/$SCCACHE_ARCHIVE_MANIFEST"
+printf 'format %s\n' "$SCCACHE_ARCHIVE_FORMAT" > "$WORK/$SCCACHE_ARCHIVE_MANIFEST"
 for f in "${parts[@]}"; do
   digest="$(sha256sum < "$WORK/$f" | cut -d' ' -f1)"
   case "$digest" in
@@ -211,12 +241,13 @@ sccache_sizes seed "$( cd "$WORK" && sccache_bytes "${parts[@]}" )" "${#parts[@]
 # passes and each layer's title is the clean basename (same reason as
 # seed-conan-cache.sh). One layer per part, plus the manifest.
 push_files=("$SCCACHE_ARCHIVE_MANIFEST:text/plain")
-for f in "${parts[@]}"; do push_files+=("$f:application/zstd"); done
+for f in "${parts[@]}"; do push_files+=("$f:application/x-tar"); done
 t=$SECONDS
 pushed=no
 ( cd "$WORK" && oras push "$IMAGE:$TAG" \
-    --artifact-type application/vnd.fixpp.sccache.v1 \
+    --artifact-type application/vnd.fixpp.sccache.v2 \
     --annotation "org.opencontainers.image.source=https://github.com/CatalinSerafimescu/fixpp" \
+    --annotation "fixpp.sccache.format=$SCCACHE_ARCHIVE_FORMAT" \
     --annotation "fixpp.preset=$PRESET" \
     --annotation "fixpp.msvc.toolset=$SCCACHE_CACHE_TOOLSET" \
     "${push_files[@]}" ) && pushed=yes

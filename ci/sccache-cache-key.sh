@@ -77,23 +77,37 @@ sccache_cache_key() {
 
 # sccache_archive_names <preset>
 #
-# Sets: SCCACHE_ARCHIVE_PART_PREFIX, SCCACHE_ARCHIVE_MANIFEST, SCCACHE_ARCHIVE_LEGACY.
+# Sets: SCCACHE_ARCHIVE_FORMAT, SCCACHE_ARCHIVE_PART_PREFIX, SCCACHE_ARCHIVE_MANIFEST
+# (the format the seed writes), SCCACHE_ARCHIVE_ZST_PART_PREFIX,
+# SCCACHE_ARCHIVE_ZST_MANIFEST (the 103 format) and SCCACHE_ARCHIVE_LEGACY (the
+# pre-103 single tar), which the restore still reads.
 #
-# 103 (tasks T160) — the archive is zstd-compressed and split into parts, one OCI
-# layer each, so that no layer passes GHCR's per-layer limit. The names live here
-# because the seed and the restore must agree on them, for the same reason the tag
-# does. The parts are `<prefix>000`, `<prefix>001`, …, in order; the manifest lists
-# each part's index, name and sha256, one per line, in that order.
+# The archive is split into parts, one OCI layer each, so that no layer passes
+# GHCR's per-layer limit. The names live here because the seed and the restore
+# must agree on them, for the same reason the tag does. The parts are
+# `<prefix>000`, `<prefix>001`, …; the manifest lists each part's index, name and
+# sha256, one per line, in that order.
 #
-# The new names differ from the legacy single-layer name `sccache-<preset>.tar`, so
-# a restore script from before 103 that pulls a new archive finds no file of the
-# name it reads and takes its "archive was missing" MISS. The restore still reads
-# a legacy archive by that name (format detection), so a tag a pre-103 seed wrote
-# stays a HIT until the first new seed replaces it.
+# #773 — the format the seed writes: each part is a complete, uncompressed tar
+# of a disjoint subset of the cache's files, so each part extracts on its own and
+# nothing is piped. Its manifest's first line is `format <SCCACHE_ARCHIVE_FORMAT>`,
+# so the manifest names the format it describes.
+#
+# 103 (tasks T160) — the format before it: one zstd-compressed tar, split into
+# parts that only make a stream when concatenated in the manifest's order. A leg
+# reads a tag in that format until a seed of the current format replaces it.
+#
+# Each format's names differ from every other format's, and from the pre-103
+# single-layer name `sccache-<preset>.tar`, so a restore script that does not
+# know a format finds no file of a name it reads and takes its "archive was
+# missing" MISS rather than misreading the archive.
 sccache_archive_names() {
   local preset="$1"
-  SCCACHE_ARCHIVE_PART_PREFIX="sccache-${preset}.tar.zst.part-"
-  SCCACHE_ARCHIVE_MANIFEST="sccache-${preset}.tar.zst.manifest"
+  SCCACHE_ARCHIVE_FORMAT="tar-parts-1"
+  SCCACHE_ARCHIVE_PART_PREFIX="sccache-${preset}.tar.part-"
+  SCCACHE_ARCHIVE_MANIFEST="sccache-${preset}.tar.manifest"
+  SCCACHE_ARCHIVE_ZST_PART_PREFIX="sccache-${preset}.tar.zst.part-"
+  SCCACHE_ARCHIVE_ZST_MANIFEST="sccache-${preset}.tar.zst.manifest"
   SCCACHE_ARCHIVE_LEGACY="sccache-${preset}.tar"
 }
 
@@ -142,15 +156,15 @@ sccache_timing() {
 
 # sccache_sizes <seed|restore> <archive-bytes> <parts> <cache-tree-dir>
 #
-# One line, to stderr and the step summary: the archive's compressed bytes (the
-# parts as pulled or pushed) and the cache tree it holds, uncompressed (regular
-# files and the sum of their sizes, one walk). A failed walk is said, not read as 0.
+# One line, to stderr and the step summary: the archive's bytes (the parts as
+# pulled or pushed) and the cache tree it holds (regular files and the sum of
+# their sizes, one walk). A failed walk is said, not read as 0.
 sccache_sizes() {
   local tree t=$SECONDS
   tree="$(set -o pipefail; find "$4" -type f -printf '%s\n' | awk '{ n++; b += $1 } END { printf "%d files, %.0f bytes", n, b }')" \
     || tree="(not measured: the walk of $4 failed)"
   sccache_timing "$1" "tree walk (sizes)" "$t"
-  local line="sccache-cache $1 sizes — archive $2 bytes compressed in $3 part(s); cache tree $tree uncompressed"
+  local line="sccache-cache $1 sizes — archive $2 bytes in $3 part(s); cache tree $tree"
   echo "$line" >&2
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '\n%s\n\n' "$line" >> "$GITHUB_STEP_SUMMARY"; fi
   return 0

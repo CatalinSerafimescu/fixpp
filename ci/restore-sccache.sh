@@ -66,53 +66,93 @@ WORK="$(sccache_archive_workdir)" || WORK=""
 trap 'rm -rf "$WORK" "$STAGE"' EXIT
 rm -rf "$STAGE"
 
-# extract_parts — the 103 format (tasks T160): the manifest's parts, checked
-# against it, decompressed and extracted into STAGE. Prints a MISS reason and
-# returns 1 on any failure; STAGE is then discarded by the caller.
-extract_parts() {
-  local m="$WORK/$SCCACHE_ARCHIVE_MANIFEST" line idx name digest want n=0 t bytes
-  local pat="${SCCACHE_ARCHIVE_PART_PREFIX//./\\.}"
-  local -a parts=()
-  for tool in zstd sha256sum; do
-    command -v "$tool" >/dev/null 2>&1 || { echo "\`$tool\` is not on PATH"; return 1; }
-  done
-  # The manifest comes from the registry: every name must be the fixed pattern at
-  # its own index, in order from 000, which also rules out any path in it.
+# check_manifest <manifest> <part-prefix> <format, or '' for none>: the manifest's
+# parts, each checked against it. Sets PARTS (their paths, in order) and returns 0;
+# prints a MISS reason and returns 1. Every part's sha256 is recomputed from the
+# file pulled and compared with the manifest's, so a part that is corrupt,
+# truncated, missing or out of place is refused before anything is extracted.
+check_manifest() {
+  local m="$1" prefix="$2" format="$3" line idx name digest want n=0 t
+  local pat="${prefix//./\\.}"
+  PARTS=()
+  command -v sha256sum >/dev/null 2>&1 || { echo "\`sha256sum\` is not on PATH"; return 1; }
   t=$SECONDS
-  while IFS= read -r line || [ -n "$line" ]; do
-    if ! printf '%s\n' "$line" | grep -Eq "^[0-9]{3} ${pat}[0-9]{3} [0-9a-f]{64}\$"; then
-      echo "the manifest is malformed at line $((n + 1))"; return 1
+  # One stream: the format line, when the format has one, is read off its front
+  # (#773: a format's manifest opens with the line naming it; the 103 format has
+  # none), then the entries. The manifest comes from the registry: every name must
+  # be the fixed pattern at its own index, in order from 000, which also rules out
+  # any path in it.
+  {
+    if [ -n "$format" ]; then
+      IFS= read -r line || line=""
+      [ "$line" = "format $format" ] || { echo "the manifest's first line is '$line', not 'format $format'"; return 1; }
     fi
-    idx="${line%% *}"; name="${line#* }"; digest="${name#* }"; name="${name%% *}"
-    want="$(printf '%03d' "$n")"
-    if [ "$idx" != "$want" ] || [ "$name" != "${SCCACHE_ARCHIVE_PART_PREFIX}${want}" ]; then
-      echo "the manifest lists $name at index $idx where part $want belongs"; return 1
-    fi
-    if [ ! -f "$WORK/$name" ]; then
-      echo "part $name, listed in the manifest, was not pulled"; return 1
-    fi
-    if [ "$(sha256sum < "$WORK/$name" | cut -d' ' -f1)" != "$digest" ]; then
-      echo "part $name does not match the manifest"; return 1
-    fi
-    parts+=("$WORK/$name"); n=$((n + 1))
-  done < "$m"
+    while IFS= read -r line || [ -n "$line" ]; do
+      if ! printf '%s\n' "$line" | grep -Eq "^[0-9]{3} ${pat}[0-9]{3} [0-9a-f]{64}\$"; then
+        echo "the manifest is malformed at entry $((n + 1))"; return 1
+      fi
+      idx="${line%% *}"; name="${line#* }"; digest="${name#* }"; name="${name%% *}"
+      want="$(printf '%03d' "$n")"
+      if [ "$idx" != "$want" ] || [ "$name" != "${prefix}${want}" ]; then
+        echo "the manifest lists $name at index $idx where part $want belongs"; return 1
+      fi
+      if [ ! -f "$WORK/$name" ]; then
+        echo "part $name, listed in the manifest, was not pulled"; return 1
+      fi
+      if [ "$(sha256sum < "$WORK/$name" | cut -d' ' -f1)" != "$digest" ]; then
+        echo "part $name does not match the manifest"; return 1
+      fi
+      PARTS+=("$WORK/$name"); n=$((n + 1))
+    done
+  } < "$m"
   [ "$n" -gt 0 ] || { echo "the manifest lists no part"; return 1; }
   sccache_timing restore "checksum" "$t"
-  bytes="$(sccache_bytes "${parts[@]}")"
-  t=$SECONDS
-  cat "${parts[@]}" | zstd -q -t
-  local -a pipe=("${PIPESTATUS[@]}")
-  sccache_timing restore "zstd test" "$t"
-  [ "${pipe[*]}" = "0 0" ] || { echo "the parts did not decompress cleanly (cat | zstd -t exited ${pipe[*]})"; return 1; }
+  return 0
+}
+
+# extract_tar_parts — the format the seed writes (#773): each part a complete tar,
+# extracted into STAGE on its own, straight from its file. Prints a MISS reason
+# and returns 1 on any failure; STAGE is then discarded by the caller.
+extract_tar_parts() {
+  local p t bytes rc
+  check_manifest "$WORK/$SCCACHE_ARCHIVE_MANIFEST" "$SCCACHE_ARCHIVE_PART_PREFIX" "$SCCACHE_ARCHIVE_FORMAT" || return 1
+  bytes="$(sccache_bytes "${PARTS[@]}")"
   mkdir -p "$STAGE" || { echo "could not create the staging directory"; return 1; }
   t=$SECONDS
-  cat "${parts[@]}" | zstd -q -dc | tar -xf - -C "$STAGE"
-  pipe=("${PIPESTATUS[@]}")
+  for p in "${PARTS[@]}"; do
+    tar -xf "$p" -C "$STAGE"
+    rc=$?
+    if [ "$rc" != 0 ]; then
+      sccache_timing restore "tar extract" "$t"
+      echo "part ${p##*/} did not extract cleanly (tar -x exited $rc)"; return 1
+    fi
+    # Free each part's space as soon as it is extracted.
+    rm -f "$p"
+  done
+  sccache_timing restore "tar extract" "$t"
+  sccache_sizes restore "$bytes" "${#PARTS[@]}" "$STAGE"
+  return 0
+}
+
+# extract_zst_parts — the 103 format (tasks T160): the parts, checked against the
+# manifest, concatenated in its order, decompressed and extracted into STAGE.
+# #773: no separate `zstd -t` pass before the extraction. The manifest check above
+# has already proved each part's bytes, and every stage of the extraction's
+# pipeline is checked below, so a stream zstd cannot decode still fails here.
+extract_zst_parts() {
+  local t bytes
+  command -v zstd >/dev/null 2>&1 || { echo "\`zstd\` is not on PATH"; return 1; }
+  check_manifest "$WORK/$SCCACHE_ARCHIVE_ZST_MANIFEST" "$SCCACHE_ARCHIVE_ZST_PART_PREFIX" "" || return 1
+  bytes="$(sccache_bytes "${PARTS[@]}")"
+  mkdir -p "$STAGE" || { echo "could not create the staging directory"; return 1; }
+  t=$SECONDS
+  cat "${PARTS[@]}" | zstd -q -dc | tar -xf - -C "$STAGE"
+  local -a pipe=("${PIPESTATUS[@]}")
   sccache_timing restore "decompress + tar extract" "$t"
   [ "${pipe[*]}" = "0 0 0" ] || { echo "the archive did not extract cleanly (cat | zstd -d | tar -x exited ${pipe[*]})"; return 1; }
-  sccache_sizes restore "$bytes" "$n" "$STAGE"
+  sccache_sizes restore "$bytes" "${#PARTS[@]}" "$STAGE"
   # The parts are no longer needed; free their space before the swap.
-  rm -f "${parts[@]}"
+  rm -f "${PARTS[@]}"
   return 0
 }
 
@@ -148,10 +188,15 @@ elif [ "$pulled" != yes ]; then
   note "sccache-cache MISS \`$TAG\` → compiling with an empty cache"
   emit false
 else
-  # Format detection: a manifest is the 103 format; else the legacy single-layer
-  # uncompressed tar a pre-103 seed wrote, read as before; else nothing usable.
+  # Format detection, by the names each format's seed writes (ci/sccache-cache-key.sh,
+  # sccache_archive_names): the #773 manifest; else the 103 manifest; else the
+  # legacy single-layer uncompressed tar a pre-103 seed wrote, read as before;
+  # else nothing usable.
   if [ -f "$WORK/$SCCACHE_ARCHIVE_MANIFEST" ]; then
-    miss_reason="$(extract_parts)" || true
+    miss_reason="$(extract_tar_parts)" || true
+    [ -z "$miss_reason" ] || miss_reason="pulled, but $miss_reason"
+  elif [ -f "$WORK/$SCCACHE_ARCHIVE_ZST_MANIFEST" ]; then
+    miss_reason="$(extract_zst_parts)" || true
     [ -z "$miss_reason" ] || miss_reason="pulled, but $miss_reason"
   elif [ -f "$WORK/$SCCACHE_ARCHIVE_LEGACY" ]; then
     t=$SECONDS

@@ -21,6 +21,10 @@
 > tag holding the old single uncompressed tar. The sections below describe the archive and the
 > cap as they were when measured.
 
+> **Amended for #773.** Each part is now a complete, uncompressed tar of a subset of the cache's
+> files, and the manifest's first line names that format; the restore still reads the 103
+> `.tar.zst` parts and the old single tar.
+
 ## MEASURED — warm run, 2026-08-07 ([31121588649])
 
 | leg | restore | `Build` cold → warm | observed ratio *(not controlled)* | requests | hits | non-cacheable | failures | seed |
