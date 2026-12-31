@@ -968,22 +968,13 @@ TEST(AcceptorFirstFrame105, AcceptorFirstFrameAcceptedLaterFrameRefused_EofAtOnc
 // once with the mock clock still, onLogout fires once and the close returns.
 // 109 (contract C-1.2) answers a MsgSeqNum(34) of 0 with a Logout, so the stimulus is a 0 whose
 // Logout does not fit its buffer: nothing is written and the session records Disconnected.
-// close() closes the transport itself; every other close the session makes goes through
-// spawn_connection_close_, which asks the close_frame_spawn_fails seam once, and is counted there.
-// release_connection_end_ tests the lifecycle too, so onLogout alone would not show a latch that
-// close() left set.
 TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
     Cell c;
     too_low_fit::LongPeer const peer{c.rig};
     std::optional<std::future<fixpp::core::expected_t<void>>> close_fut;
-    int other_closes = 0;
     c.app->on_logout_hook = [&] {
         auto s = c.session();
         if (!s) return;
-        session_test_access::set_close_frame_spawn_fails(*s, [&other_closes] {
-            ++other_closes;
-            return false;
-        });
         close_fut =
             asio::co_spawn(fixpp::test_support::session_executor_of(*s, c.rig.ioc),
                            s->close(fixpp::session::close_mode::terminal), asio::use_future);
@@ -1006,7 +997,6 @@ TEST_P(ConnectionClose105, OnLogoutCallsClose_OneClose) {
     EXPECT_TRUE(active) << "setup";
     EXPECT_TRUE(after.empty()) << "setup: the ending wrote a frame: " << after;
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF at once";
-    EXPECT_EQ(other_closes, 0) << "a close of the transport beside close()'s own";
     EXPECT_TRUE(close_done) << "the close() onLogout started did not return";
     EXPECT_EQ(c.app->logouts, 1) << "onLogout";
 }

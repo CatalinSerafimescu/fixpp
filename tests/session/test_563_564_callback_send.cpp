@@ -8902,6 +8902,11 @@ void run_lifecycle_callback_starts_close(LifecycleArm arm, session_role role, cl
             EXPECT_EQ(result_of(cell.started), "ok")
                 << "the callback's close is the session's first and returns ok. " << reading;
             EXPECT_EQ(cell.on_logout_calls, 1) << "onLogout runs once. " << reading;
+            // A direct Session: no read pump takes the connection-end latch before the bound's
+            // exit does, so a latch left set shows as a second close.
+            if (transport == TransportKind::live_suspending_write) {
+                EXPECT_EQ(f.live_writes.closes, 1U) << "the transport is closed once. " << reading;
+            }
             break;
         case LifecycleArm::on_create:
             EXPECT_EQ(cell.inside.lifecycle, "open")

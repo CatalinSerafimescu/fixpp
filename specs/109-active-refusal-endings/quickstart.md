@@ -33,7 +33,8 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | Cells | New stimulus | Mutant |
 |---|---|---|
 | `CallbackSend.OnLogoutAfterMsgSeqNumZeroStartsClose_*` (renamed for what they now do) | 34 zero with a peer CompID long enough that the ending Logout does not fit. Read the traces first: the leaf enters the ending write, so the bound's coroutine starts | `send_ending_logout_` does not record Disconnected when no wait was armed |
-| `ConnectionClose105.OnLogoutCallsClose_OneClose` | the same; it also counts the transport's closes, since `release_connection_end_` tests the lifecycle too and can hide a latch left set | `close()` does not clear the owed connection end, and `release_connection_end_` without its lifecycle test |
+| the `_LiveWrite` cells of that row | the same; they also read one close of the transport, since a direct Session has no read pump to take the latch first (S3c-R30) | `close()` does not clear the owed connection end, and `release_connection_end_` without its lifecycle test. The mutant needs both halves |
+| `ConnectionClose105.OnLogoutCallsClose_OneClose` | the same | the first row's |
 | `ConnectionClose105Direct.DirectInitiator_EndingThenDriveReconnect_Reconnects` | the same, with `logout_disconnect_timeout_ms` 0, so that no bound is spawned; it also asserts that the transport is still open right before the later send | the refused send does not release the connection end |
 | a NoApplication silent close, new beside the cell that now reads a Logout | the same, no Application | the first row's |
 | `ConnectionClose105.EngineStopRacesEndingClose_OneClose` | the same | the first row's: the stop never begins |
