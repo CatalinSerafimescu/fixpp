@@ -52,13 +52,15 @@ public:
     // The code of fixpp_dict_load_from_xml on the base.
     [[nodiscard]] fixpp_error_t plain() const {
         fixpp_dict_t* out = sentinel();
-        return finish(fixpp_dict_load_from_xml(base_.c_str(), &out), out);
+        fixpp_error_t const code = fixpp_dict_load_from_xml(base_.c_str(), &out);
+        return finish(code, out);
     }
     // The code of fixpp_dict_load_from_xml_with_overlay on both.
     [[nodiscard]] fixpp_error_t with_overlay() const {
         fixpp_dict_t* out = sentinel();
-        return finish(fixpp_dict_load_from_xml_with_overlay(base_.c_str(), overlay_.c_str(), &out),
-                      out);
+        fixpp_error_t const code =
+            fixpp_dict_load_from_xml_with_overlay(base_.c_str(), overlay_.c_str(), &out);
+        return finish(code, out);
     }
     // The text the C++ load behind each call refuses with, or the empty string.
     [[nodiscard]] std::string cpp_plain() const {
