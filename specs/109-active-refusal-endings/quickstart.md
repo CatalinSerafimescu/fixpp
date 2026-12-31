@@ -57,24 +57,33 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-6 | `rejected_seqnum_` not used by the gap deadline | `Unreadable_AtGapDeadline` |
 | M-7 | the advance after the Reject | `Unreadable_AdvancePersistedBeforeReject` |
 | M-8 | FR-017's predicate always true | `Resend_Live`, `NoResend_PossDup` |
-| M-9 | FR-017 read from `is_awaiting_resend()` | `ResentTail_TwoUnreadable_NothingLost`, `TailLive_Kept`, `LogonAbove789` |
-| M-10 | `begin_connection_` does not clear the highest number | `NextConnection_StartsClear` |
+| M-9 | "a resend outstanding" read from `is_awaiting_resend()` | `ResentTail_TwoUnreadable_NothingLost`, `TailLive_Kept`, `LogonAbove789` |
+| M-10 | `begin_connection_` leaves one of E-7's members, each in turn | `NextConnection_StartsClear` |
 | M-11 | an overflowing 34 as 4294967295 | `SeqNumOverflow_TooHigh_GapCloses` |
 | M-12 | the switch ignored; the C setter a no-op | `SwitchOff_KeepsNumber`; `Capi109.Switch_BothSettings` |
 | M-13a | step 8b without its 43 test | `PossDupLogon_SequenceOnly`, at N |
 | M-13b | the possible-duplicate branch without 35=A | `PossDupLogon_SequenceOnly`, below N with redelivery |
-| M-14a | the acceptor's 789 writer removed | `LogonAbove789`, acceptor |
-| M-14b | the initiator's 789 writer removed | `LogonAbove789`, initiator |
+| M-14a | the acceptor's `note_logon_place_` call removed | `LogonAbove789`, acceptor |
+| M-14b | the initiator's call removed | `LogonAbove789`, initiator |
+| M-14c | `note_logon_place_` does not write `last_new_message_` | `LogonAbove789_ThenRequest_Kept` |
 | M-15 | an unknown 112 clears the pending TestRequest | `Refusal109UnknownTestReqId.*` |
 | M-16 | step 2's test for a faulted Logon removed | `FaultedLogon_LogoutWithText` |
 | M-17 | step 10a-iii without its 43 test only | `SeqNumZero_PossDup` |
 | M-18 | the deadline judges the last 34 where the refusal names the first | `TwoSeqNums_DeadlineAndConsumeAgree` |
-| M-19 | the sequence-validation test out of `outstanding` | `LogonAbove789_ValidationOff_Advances` |
-| M-20 | the unasked acknowledgement's writer removed | `UnaskedResetAck_AboveOne_Kept` |
-| M-21 | lost place: condition (i) dropped | `UnreadableGapFill_ThenTwoUnreadable_Kept` |
-| M-22 | lost place: condition (ii) dropped | `OverlappingResends_KeptNotLost` |
-| M-23 | lost place: (ii) judged after the raise, so that every gap sets it | `ResentTail_TwoUnreadable_NothingLost` |
-| M-24 | an unreadable live frame does not raise the highest number | `OverlapPastHighest_KeptNotLost` |
+| M-19 | the sequence-validation test out of E-7's predicate | `LogonAbove789_ValidationOff_Advances` |
+| M-20 | the initiator's call skipped for an unasked 141=Y acknowledgement | `UnaskedResetAck_AboveOne_Kept` |
+| M-21 | W-3 writes nothing | `UnreadableGapFill_ThenTwoUnreadable_Kept`, `RejectedResent_ThenUnreadable_Kept` |
+| M-22 | W-2 loses the place only for a resent frame | `OverlappingResends_KeptNotLost`, `GarbledInOverlap_Kept` |
+| M-23 | W-2 judged after its own write, so that every gap loses the place | `ResentTail_TwoUnreadable_NothingLost` |
+| M-24 | W-5 does not raise the highest number | `OverlapPastHighest_KeptNotLost` (names 17) |
+| M-25 | W-5 writes `not_consumed` | `NewAfterKeptNew_Kept`, `FirstAfterKeptLive_AskedFor` |
+| M-26 | W-2 does not raise the highest number; W-2 does not write `last_new_message_` | `Resend_Live`; `OverlappingResends_KeptNotLost` |
+| M-27 | W-2 loses the place only when `last_new_message_` was not `consumed` | `ResentOpensGap_Kept` |
+| M-28 | W-6 does not raise the highest number | `ResentTail_TwoUnreadable_NothingLost`, `RejectedAboveN_ThenUnreadable_Kept` |
+| M-29 | W-4 never writes `consumed`; W-4 writes it for an unreadable frame too | `SecondGap_ResentAdvances`; `CountedUnreadable_RestoresNoCount` |
+| M-30 | the guard writes nothing for a frame Rejected before Guard (4) | `RejectedAboveN_ThenUnreadable_Kept`, `RejectedResent_ThenUnreadable_Kept` |
+| M-31 | a SequenceReset without 43=Y is new | `OverlappingResends_KeptNotLost` without 43=Y, `SequenceReset_RestoresNoCount` |
+| M-32 | W-1 dropped, so that a faulted frame is new; W-1 writes nothing | `GarbledInOverlap_Kept` and `RejectedAboveN_ThenUnreadable_Kept`, their faulted runs |
 
 ## 6. Test scope
 

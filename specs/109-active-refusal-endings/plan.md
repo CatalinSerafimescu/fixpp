@@ -2,7 +2,7 @@
 
 **Branch**: `109-active-refusal-endings` | **Date**: 2026-12-31 | **Spec**: [spec.md](spec.md)
 
-**Input**: the specification with rulings S3c-R1 to S3c-R11. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
+**Input**: the specification with rulings S3c-R1 to S3c-R15. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
 
 ## Summary
 
@@ -10,7 +10,7 @@
 2. **One absorb** (D1, D6): `send_ending_logout_` tests whether fixpp's own Logout is on the wire. That fixes `close()`'s phase 1 for the new endings and for the too-low, late-OrigSendingTime and gap-deadline ones.
 3. **An unreadable 34 is one more refusal of the validate gate's slow path** (D2): a Reject for reason 4 or 6, with or without a validator, shaped as 108 shapes it.
 4. **The switch** (D4, D10): one function gives the number a Reject consumes; the consume and the gap deadline both use it.
-5. **When the default advances** (D3; FR-017): one predicate over the highest number received, and one bool for a lost place in a resend.
+5. **When the default advances** (D3; FR-017): one predicate over three members (the highest number received, what became of the last new message, a lost place in a resend), and one function that writes them as each frame ends.
 6. **An overflowing 34** (D7) is ordered as NextNumIn + 1, so its gap can close.
 7. **A second Logon never reaches `fromApp`** (D1, D8). **An unknown TestReqID does nothing** (D9), and the "earlier id" window is removed.
 8. **C-ABI 1.22**, BREAKING, with the switch's setter and Python name (D10; FR-018).
@@ -27,7 +27,7 @@
 
 **Scale**: about 30 existing cells move; the tests are the larger half.
 
-No NEEDS CLARIFICATION remains. Rulings S3c-R8 and S3c-R9 accept D1 to D11; S3c-R10 and S3c-R11 the Gate A round 1 corrections ("Gate A" below).
+No NEEDS CLARIFICATION remains. Rulings S3c-R8 and S3c-R9 accept D1 to D11; S3c-R10 the Gate A round 1 corrections; S3c-R15 the advance rule after the model check ("Gate A" below).
 
 ## Constitution Check
 
@@ -37,7 +37,7 @@ No NEEDS CLARIFICATION remains. Rulings S3c-R8 and S3c-R9 accept D1 to D11; S3c-
 | XVI §4, XVII §1, Appendix A | Gate A; analyze | round 1 done (below): session FSM, ABI surface, header-scan parser | owed; plan sign-off delegated by the owner (rulings record) |
 | VI §4, §5 | coverage index before rows land | FIX-TV §6.2.2 and FIX44-V2's missing-34 rule are owed, and §4.5.3's index title is corrected | a task before the B&L rows |
 | VII §3, §7 | TDD; fuzz for parser code | — | RED cells first (quickstart §2); the presence bit's invariant joins `fuzz_session_recovery_admin_parse` |
-| VIII §2, §5 | +5 %; no allocation before `fromApp` | — | D5, D11; the per-frame work is one byte test and one comparison |
+| VIII §2, §5 | +5 %; no allocation before `fromApp` | — | D5, D11; the per-frame work is one byte test, one comparison and E-7's scope guard, which allocates nothing |
 | IX §1, §2 | coverage; sanitizers | — | every branch has a contract cell; targeted ASan, UBSan, TSan |
 | X §1, §4, §7 | versioned C contract | — | one additive symbol; BREAKING declared; freeze and golden updated |
 | XI | strand confinement | — | inline awaits only; every new member is touched on the strand |
@@ -53,10 +53,10 @@ src/session/scan_frame_header.hpp          # msg_seq_num_present replaces the lo
 src/session/session.cpp                    # on_inbound_active_ (2, 4b, 8b, 10a), the refusal-ending sub-arm,
                                            # send_ending_logout_, rejected_seqnum_ and its four callers,
                                            # out_of_sequence_, too_low_logout_, too_high_, unsupported_,
-                                           # the TestReqID routine, the 789 and unasked-reset Logon branches,
+                                           # the TestReqID routine, E-7's scope guard, the two Logon arms' entry to Active,
                                            # resend_gap_deadline_'s raw 34, begin_connection_
 src/session/read_first_frame_bounded.hpp   # the window helpers go (D9)
-include/fixpp/session/session.hpp          # declarations, E-7's two members, the slow kind
+include/fixpp/session/session.hpp          # declarations, E-7's three members, the slow kind
 include/fixpp/session/session_config.hpp   # the switch
 include/fixpp/core/error.hpp               # session_testreqid_mismatch's description
 src/config/scalar_mappers.cpp, src/config/toml_config_loader.cpp
@@ -82,8 +82,8 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 | 3 | `send_ending_logout_`'s absorb, with the `Lo2` and Arm D cells | every later ending relies on it |
 | 4 | The refusal-ending sub-arm: 4b, 10a's Logout and zero; then 8b, step 2 and FR-010 | #752's endings, #754, #781 |
 | 5 | The unreadable Reject, `rejected_seqnum_`, the switch in C++ and TOML | #752 |
-| 6 | FR-017: the predicate, the highest number and its writers, suite `Refusal109AdvanceTable`; then the lost-place bit with its cells and M-21 to M-23 | builds on step 5's `rejected_seqnum_`; two commits |
-| 7 | The overflowing 34 | needs step 6's member for one writer |
+| 6 | FR-017: E-7's three members, the predicate, the scope guard and the Logon writer, with suite `Refusal109AdvanceTable` and its mutants | builds on step 5's `rejected_seqnum_`; one commit, since each part alone loses a message |
+| 7 | The overflowing 34 | step 6's guard uses its helper for W-2's number |
 | 8 | The TestReqID rule and the removals | #753; independent |
 | 9 | FR-018: the C setter, golden, Python, their cells | needs step 5's option; its own commit |
 | 10 | The version entry, clauses, freeze hashes, B&L, catalogue, coverage, brain | last, so that a lane W merge moves only this step |
@@ -100,13 +100,15 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 |---|---|---|
 | `highest_inbound_above_` | FR-017 needs to know whether a resend is still arriving | `is_awaiting_resend()`: loses a message (research D3) |
 | `resend_position_lost_` | an unreadable resent frame may be counted only while its place is known | none: loses a message (research D3, T-1 to T-3) |
+| `last_new_message_`, three values | it tells whether an earlier resend can still be arriving | two members only: L-1 to L-5 lose a message. Two bools without the number ("in-step"): changes S3c-R6's table after every resend |
+| the scope guard | one writer for every way out of the arm | a write at each route: L-3 to L-5 are what a forgotten one costs |
 | `inbound_seqnum_` | several arms read the number again | passing it through each sub-arm: more signatures, same rule |
 
 ## Gate A
 
 | Round | Date | Codex | Opus, after judging | Roots addressed | Reviews (parent repository) |
 |---|---|---|---|---|---|
-| 1 (rewrite 1 of 2) | 2026-12-31 | P1=8 P2=10 P3=2 | P1=2 P2=9 P3=14 | A to E (S3c-R10, S3c-R11) | `research/reviews/codex_109-active-refusal-endings_gate_a_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_adversarial_review.md` |
+| 1 (rewrite 1 of 2) | 2026-12-31 | P1=8 P2=10 P3=2 | P1=2 P2=9 P3=14 | A to E (S3c-R10, S3c-R11; the rule since replaced, S3c-R15) | `research/reviews/codex_109-active-refusal-endings_gate_a_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_adversarial_review.md` |
 
 **Where the adversarial review disagrees with Codex, and the bundle follows it:**
 
@@ -125,8 +127,10 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 
 **Supplied texts changed after a check against the source:**
 
-1. **Root A's two conditions miss one overlap** (research D3, T-3): two unreadable live messages above the opening one, then a live message sent inside the replay. A good message is lost without notice, as in T-2. One more writer closes it: an unreadable live frame met while a resend is outstanding raises the highest number by one (data-model E-7, `OverlapPastHighest_KeptNotLost`, M-24).
-2. **"A second request after a completed first answer also sets the bit"** holds only when that answer stopped short of the highest number: otherwise NextNumIn has passed it. D3 says so.
+1. **Root A's two conditions**, and this rewrite's addition to them (S3c-R12), are replaced: see "After round 1".
+2. **"A second request after a completed first answer also sets the bit"** no longer applies: the bit is set when the last new message was not consumed.
 3. **X-5** said "for every frame type". Steps 4b, 8b and 9 and PossDup stage 1's late-OrigSendingTime ending come before the deadline, so it names them.
 4. **Root D's replacement for a 108 row**: a too-low frame is not consumed either, so it suits only the rows off NextNumIn. At NextNumIn the row takes a late OrigSendingTime (quickstart §4).
 5. **"789 on at both sides"** is kept as the operator's rule (`L-027-1`). The code admits a Logon above NextNumIn on fixpp's own setting alone; without the peer's, the gap waits for the next message.
+
+**After round 1: the advance rule was model-checked and replaced (S3c-R15, owner).** Three losses had been found by hand in one rule, so it was enumerated (`research/findings/s3c-109-advance-rule-model-2026-12-31.md` in the parent repository). The check found five more (L-1 to L-5 in research D3) and none, within its bounds, in the rule now in E-7. **Owed before round 2:** the same check on E-7's table as written, with the cases it decides outside the model's bounds.

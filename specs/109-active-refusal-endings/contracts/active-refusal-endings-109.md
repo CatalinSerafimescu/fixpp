@@ -35,8 +35,8 @@ Suite `Refusal109AdvanceTable`. Every cell reads the live and the stored number,
 | Cell | Situation | N |
 |---|---|---|
 | `NoResend_Live` | no higher number seen, 43 not Y | +1 |
-| `NoResend_PossDup` | the same, 43=Y | kept |
-| `Resend_Live` | a gap open, 43 not Y; the resent N is then processed | kept |
+| `NoResend_PossDup` | the same, 43=Y; and a copy nobody asked for, after a finished resend and before the next new message | kept |
+| `Resend_Live` | a gap open (by an ordinary number, and by an overflowing 34), 43 not Y; the resent N is then processed | kept |
 | `Resend_PossDup` | a gap open, 43=Y | +1 |
 | `ResentTail_TwoUnreadable_NothingLost` | research D3's trace: 15 reaches `fromApp` once, one ResendRequest in all | as traced |
 | `TailLive_Kept` | NextNumIn at the frame that opened the gap, a live unreadable frame, then the resent one processed | kept |
@@ -44,16 +44,27 @@ Suite `Refusal109AdvanceTable`. Every cell reads the live and the stored number,
 | `LogonAbove789_ValidationOff_Advances` | the same with sequence validation off | +1 |
 | `UnaskedResetAck_AboveOne_Kept` | an unasked 141=Y acknowledgement at 34=5, then a live unreadable frame | kept at 1 |
 | `GarbledThenUnreadable_VanishedLost` | N garbled, then a live unreadable frame: the disclosed loss; with the switch false, both are asked for | +1; kept |
-| `NextConnection_StartsClear` | a gap left open, a reconnect whose Logon resets both numbers, then a live unreadable frame at N | +1 |
+| `FirstAfterResend_Advances` | live 13 opens the gap at 10, the resend finishes, live 14 unreadable | +1; live 15 is in sequence |
+| `SecondGap_ResentAdvances` | the same resend finished, live 14 processed, live 16 opens a gap, resent 15 unreadable | +1; resent 16 is processed |
+| `SequenceReset_ThenNew_Advances` | live 16 opens the gap at 10, a Reset-mode SequenceReset to 20, live 20 unreadable | +1; live 21 is in sequence |
+| `NextConnection_StartsClear` | a gap left open, an unreadable live frame kept and the place lost; a reconnect whose Logon resets both numbers, so N is 2; live 2 unreadable, live 4 opens a gap, resent 3 unreadable | +1 each time; resent 4 is processed |
 
-Once the place in a resend is lost (`resend_position_lost_`):
+Where fixpp has lost count, the number is kept (traces: research D3):
 
 | Cell | Situation | Result |
 |---|---|---|
-| `UnreadableGapFill_ThenTwoUnreadable_Kept` | research D3's T-1 | the deadline's Logout names 10; good 11 is never passed |
-| `OverlappingResends_KeptNotLost` | T-2 | it names 12; good 17 is never passed |
+| `UnreadableGapFill_ThenTwoUnreadable_Kept` | T-1; L-5 | the deadline's Logout names 10; 1. Good 11 is never passed |
+| `OverlappingResends_KeptNotLost` | T-2, its GapFill with and without 43=Y | it names 12; good 17 is never passed |
 | `OverlapPastHighest_KeptNotLost` | T-3 | it names 18; good 19 is never passed |
-| `LogonAbove789_ThenRequest_Kept` | a Logon tolerated under 789, a live frame that draws a ResendRequest, then an unreadable resent frame | kept |
+| `GarbledInOverlap_Kept` | L-1; again with resent 1 faulted before its 43 was read, and consumed | 4 reaches `fromApp`; N is 5 |
+| `NewAfterKeptNew_Kept` | L-2 | 4 reaches `fromApp`; N is 5 |
+| `FirstAfterKeptLive_AskedFor` | live 16 opens the gap at 10, live 17 unreadable and kept, 10 to 17 resent; live 18 unreadable; live 19 | 18 is kept, 19 draws a ResendRequest from 18; resent 18 and 19 are processed |
+| `RejectedAboveN_ThenUnreadable_Kept` | L-3; again with live 2 faulted after its 34 | N stays 1; the next readable message draws a ResendRequest from 1 |
+| `RejectedResent_ThenUnreadable_Kept` | L-4 | the deadline's Logout names 1 |
+| `CountedUnreadable_RestoresNoCount` | live 2 opens the gap at 1, live 3 garbled, resent 1 and 2, live 4 unreadable (counted as 3: the disclosed loss), live 5 opens a gap, resent 3 and 4 unreadable | the Logout names 4; good 5 is never passed |
+| `ResentOpensGap_Kept` | nothing missing, a readable 43=Y frame at N + 2, then an unreadable 43=Y one | kept |
+| `SequenceReset_RestoresNoCount` | live 16 opens the gap at 10, a Reset-mode SequenceReset to 20, live 21 opens a gap, resent 20 unreadable | kept at 20 |
+| `LogonAbove789_ThenRequest_Kept` | a Logon at 2 tolerated under 789 with N = 1, live 3 draws a ResendRequest, the proactive resend is processed; the asked-for one repeats 1, unreadable | kept at 3; good 3 is then processed |
 
 ## C-4. Above 32 bits (FR-007; S3c-R5)
 
@@ -80,7 +91,7 @@ With a TestRequest pending the session stays Active and the TestRequest stays pe
 ## C-8. The switch (FR-004, FR-018)
 
 - **C-8.1.** C++ and TOML; default true; a session reads it from its own configuration. Cell `Refusal109.Switch_TomlKey`.
-- **C-8.2 (S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. Its text says that under the default an unreadable live message keeps the expected number "until every message up to the highest number seen has been accounted for", and does not reuse the 1.12 clause's "a resend is outstanding", which ends earlier. Cells `CapiConfigBuilders.*`, and `Capi109.Switch_BothSettings` over a live session.
+- **C-8.2 (S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. Its text says that under the default an unreadable live message keeps the expected number "while a message below the highest number seen is still missing and, once one has been kept, until a live message has been processed", and does not reuse the 1.12 clause's "a resend is outstanding", which ends earlier. Cells `CapiConfigBuilders.*`, and `Capi109.Switch_BothSettings` over a live session.
 - **C-8.3.** Python `session_config_set_advance_on_unreadable_seqnum`. The exact-set import test names it, and one round trip drives it.
 
 ## C-9. C ABI 1.22 (FR-015)
