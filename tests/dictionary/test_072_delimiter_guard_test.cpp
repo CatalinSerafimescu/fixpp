@@ -7,8 +7,11 @@
 // feeds `OffsetTable::group_slices()`'s flat splitter a layout it mis-splits,
 // silently corrupting the outer group's instance boundaries. This is a public
 // API (dialect-XML load) reaching a silent wire-corruption bug, so the loader
-// MUST reject it. The guard is delimiter-only by design (FR-004): a shared
-// parent/child SCALAR member (L-062-3) is NOT load-enforced and must still load.
+// MUST reject it. The guard covers enclosing groups' delimiters only (FR-004): a
+// SCALAR member (L-062-3) that delimits neither group and is shared by parent and
+// child is NOT load-enforced and must still load. The nested
+// group must not hold an enclosing delimiter as any direct member either (fixpp#763 D-7,
+// .specify/650-676-677-loader-guards.md §3); those cells are `LoaderDisposition.D763*`.
 
 #include <gtest/gtest.h>
 
@@ -42,7 +45,8 @@ constexpr std::string_view kCollidingXml =
     R"(<field name='InnerData' required='N'/>)"
     R"(</group></group></message></messages></fix>)";
 
-// The conforming twin: inner group leads with a DISTINCT delimiter (250).
+// The conforming twin: inner group leads with a DISTINCT delimiter (250) and does not
+// hold the outer one.
 constexpr std::string_view kConformingXml =
     R"(<fix type='FIX' major='4' minor='4' servicepack='0'>)"
     R"(<fields>)"
@@ -58,7 +62,6 @@ constexpr std::string_view kConformingXml =
     R"(<field name='SharedDelim' required='N'/>)"  // outer delimiter = 150
     R"(<group name='NoInner' required='N'>)"
     R"(<field name='InnerData' required='N'/>)"  // inner delimiter = 250 != 150 -> loads
-    R"(<field name='SharedDelim' required='N'/>)"
     R"(</group></group></message></messages></fix>)";
 
 // FR-004 asymmetry: outer/inner delimiters are DISJOINT (150 vs 250) but both

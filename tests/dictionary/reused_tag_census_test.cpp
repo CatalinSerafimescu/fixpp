@@ -598,7 +598,6 @@ TEST(NestedGroupDelimiterCensus, NoNestedGroupDelimiterEqualsParentDelimiter) {
             R"(<field name='SharedDelim' required='N'/>)"
             R"(<group name='NoInner' required='N'>)"
             R"(<field name='InnerData' required='N'/>)"  // distinct delimiter 250 → loads
-            R"(<field name='SharedDelim' required='N'/>)"
             R"(</group></group></message></messages></fix>)";
         auto dict = fixpp::dict::XmlLoader{}.load_from_string(kNamesOnly, &mr);
         pugi::xml_document bad_doc;
