@@ -27,6 +27,7 @@
 #include <string>
 #include <string_view>
 #include <typeinfo>
+#include <vector>
 
 #include "fixpp/dict/dictionary.hpp"
 #include "fixpp/dict/error.hpp"
@@ -39,7 +40,6 @@
 namespace {
 
 namespace ov = fixpp::dict::detail::overlay;
-using fixpp::dict::Dictionary;
 using fixpp::dict::orchestra_parse_error;
 using fixpp::dict::xml_parse_error;
 // The element builders of both formats.
@@ -471,21 +471,21 @@ TEST(BaseGraph650Cycle, IsRefusedAndNamed) {
 
 // ══ The loaders ══════════════════════════════════════════════════════════════
 
-using load_fn = Dictionary (*)(std::string const&);
+using load_fn = void (*)(std::string const&);
 
-Dictionary load_xml(std::string const& text) {
-    return fixpp::dict::XmlLoader{}.load_from_string(text, std::pmr::new_delete_resource());
+void load_xml(std::string const& text) {
+    (void)fixpp::dict::XmlLoader{}.load_from_string(text, std::pmr::new_delete_resource());
 }
 
-Dictionary load_orch(std::string const& text) {
-    return fixpp::dict::OrchestraLoader{}.load_from_string(text, std::pmr::new_delete_resource());
+void load_orch(std::string const& text) {
+    (void)fixpp::dict::OrchestraLoader{}.load_from_string(text, std::pmr::new_delete_resource());
 }
 
 // Empty when the load is refused with exactly this type and message; otherwise what it did.
 template <class E>
 std::string load_mismatch(load_fn load, std::string const& text, std::string_view what) {
     try {
-        (void)load(text);
+        load(text);
     } catch (std::exception const& e) {
         if (typeid(e) == typeid(E) && what == e.what()) {
             return {};
@@ -520,7 +520,7 @@ void expect_load_refused_in_child(load_fn load, std::string const& text, std::st
 
 void expect_loads(load_fn load, std::string const& text, std::string_view row) {
     try {
-        (void)load(text);
+        load(text);
     } catch (std::exception const& e) {
         ADD_FAILURE() << row << ": refused: " << e.what();
     }
@@ -787,6 +787,38 @@ TEST(BaseLoad650Sections, TheirStepsOverTheBudget) {
         "dict::xml_parse_error: the base dictionary expands to 6291453 steps, more than the base "
         "expansion budget of 4194304",
         "XML");
+}
+
+// ── The 32-bit widths (.specify/650-676-677-loader-guards.md §2.6) ────────────
+
+// Every tag a field can have, each using one code set of `codes`. The fields have no name, so
+// the code set's texts are all the text the document interns, once per field.
+std::string shared_codeset(std::string const& codes) {
+    std::string fields;
+    for (std::uint32_t tag = 1; tag <= 65535; ++tag) {
+        fields += "<fixr:field id='" + std::to_string(tag) + "' type='Shared'/>";
+    }
+    return std::string{kOrchOpen} + "<fixr:codeSets><fixr:codeSet name='Shared' type='String'>" +
+           codes + "</fixr:codeSet></fixr:codeSets>\n<fixr:fields>" + fields +
+           "</fixr:fields>\n<fixr:messages/>\n" + std::string{kOrchClose};
+}
+
+// The handle's memory is a small buffer with nothing behind it, so a pool of the size this
+// document asks for cannot be had from it.
+void load_orch_bounded(std::string const& text) {
+    std::vector<std::byte> buffer(std::size_t{1024} * 1024);
+    std::pmr::monotonic_buffer_resource mr{buffer.data(), buffer.size(),
+                                           std::pmr::null_memory_resource()};
+    (void)fixpp::dict::OrchestraLoader{}.load_from_string(text, &mr);
+}
+
+TEST(BaseLoad650Widths, ANamePoolPast32Bits) {
+    expect_loads(load_orch_bounded, chain_orch(2, declared::head_first), "a small document fits");
+    expect_load_refused<orchestra_parse_error>(
+        load_orch_bounded, shared_codeset("<fixr:code value='" + std::string(65538, 'v') + "'/>"),
+        "dict::orchestra_parse_error: the dictionary's names and code texts need 4295032830 bytes, "
+        "more than a 32-bit offset can address",
+        "one code text, shared by every field");
 }
 
 // ── The order of the refusals ────────────────────────────────────────────────
