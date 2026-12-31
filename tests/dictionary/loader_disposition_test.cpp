@@ -2885,6 +2885,28 @@ namespace {
                                                                d763_field("X1"))));
 }
 
+// NoP{X1, NoH{Y, NoM{W, Y}, NoN{Z, Y, X1}}}. Two groups offend: NoM(606), which closes first,
+// holds NoH's delimiter; NoN(604), first in key order, holds NoH's and then NoP's.
+[[nodiscard]] std::string d763_two_offenders_groups() {
+    return d763_group(
+        "NoP", d763_field("X1") +
+                   d763_group("NoH", d763_field("Y") +
+                                         d763_group("NoM", d763_field("W") + d763_field("Y")) +
+                                         d763_group("NoN", d763_field("Z") + d763_field("Y") +
+                                                               d763_field("X1"))));
+}
+
+[[nodiscard]] std::string d763_two_offenders_groups_orchestra() {
+    return d763_orch_group(5001, 605, d763_ref("fieldRef", 610) + d763_ref("groupRef", 5002)) +
+           d763_orch_group(5002, 607,
+                           d763_ref("fieldRef", 611) + d763_ref("groupRef", 5003) +
+                               d763_ref("groupRef", 5004)) +
+           d763_orch_group(5003, 606, d763_ref("fieldRef", 612) + d763_ref("fieldRef", 611)) +
+           d763_orch_group(
+               5004, 604,
+               d763_ref("fieldRef", 614) + d763_ref("fieldRef", 611) + d763_ref("fieldRef", 610));
+}
+
 // The 072 guard's conforming dialect before fixpp#763: NoOuter{SharedDelim, NoInner{InnerData,
 // SharedDelim}}.
 constexpr std::string_view kD763OldConformingXml =
@@ -2964,6 +2986,47 @@ TEST(LoaderDisposition, D763TheOutermostAncestorIsReported) {
     expect_delimiter_collision<fixpp::dict::XmlLoader>(
         w2_delim_no_message_xml(d763_both_ancestors_groups()), {member_collision(606, 610, 605)},
         "in the header");
+}
+
+// Of two groups that offend, the one reported is the first in key order, not the first closed, and
+// with its outermost ancestor.
+TEST(LoaderDisposition, D763TheFirstCaptureInKeyOrderIsReported) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        d763_message_xml(d763_two_offenders_groups()), {member_collision(604, 610, 605)},
+        "in a message");
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(d763_two_offenders_groups()), {member_collision(604, 610, 605)},
+        "in the header");
+}
+
+TEST(LoaderDisposition, D763TheFirstCaptureInKeyOrderIsReportedOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        d763_message_orchestra(d763_two_offenders_groups_orchestra()),
+        {member_collision(604, 610, 605)}, "in a message");
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        d763_section_orchestra(d763_two_offenders_groups_orchestra()),
+        {member_collision(604, 610, 605)}, "in 1024");
+}
+
+// A definition clash in the same message is reported before a collision, though the collision comes
+// first both in the document and in key order: NoP{X1, NoN{Y, X1}}, then NoS1{W} and NoS1{Z}.
+TEST(LoaderDisposition, D763ADefinitionClashIsReportedFirst) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        d763_message_xml(d763_parent_groups() + d763_group("NoS1", d763_field("W")) +
+                         d763_group("NoS1", d763_field("Z"))),
+        {"NumInGroup tag 608", "in message 'M'", "(definition clash)"}, "NoS1 twice after NoP");
+}
+
+TEST(LoaderDisposition, D763ADefinitionClashIsReportedFirstOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_orchestra(kW2DelimOrchFields, w2_delim_orch_components(""),
+                     d763_parent_groups_orchestra() +
+                         d763_orch_group(5003, 608, d763_ref("fieldRef", 612)) +
+                         d763_orch_group(5004, 608, d763_ref("fieldRef", 614)),
+                     w2_delim_orch_msg("1", "M",
+                                       d763_ref("groupRef", 5001) + d763_ref("groupRef", 5003) +
+                                           d763_ref("groupRef", 5004))),
+        {"NumInGroup tag 608", "in message 'M'", "(definition clash)"}, "5003 and 5004 after 5001");
 }
 
 // Not collisions, in a message and in the header: an outer group whose own delimiter is the
