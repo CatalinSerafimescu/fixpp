@@ -6459,7 +6459,7 @@ INSTANTIATE_TEST_SUITE_P(Rows, Refusal108PrecedenceOwnLogoutOnWire, ::testing::V
 // answers, each on a Heartbeat at NextNumIn with 43=Y in window B3, ARE written while close()'s
 // Logout is in flight: an absent 122 draws Arm C's Reject 1 naming 122 and the session goes on to
 // close()'s own ending; a 122 later than its 52 draws Arm D's Reject 10 naming 122, and 109
-// (S3c-R3, FR-013) supersedes its Disconnected at the frame: the session goes on to close()'s own
+// (FR-013) supersedes its Disconnected at the frame: the session goes on to close()'s own
 // ending too. The Logout's store call is held after the store has it, so that the store takes the
 // Reject's number.
 TEST(Refusal108, OwnLogoutOnWire_Stage1ConformsControls) {

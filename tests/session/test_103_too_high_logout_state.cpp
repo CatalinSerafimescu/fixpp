@@ -723,7 +723,7 @@ INSTANTIATE_TEST_SUITE_P(BothRoles, TooHighLogoutState103,
 // (sending_time_fatal): refused while phase 1's Logout is in flight, it draws no Reject and records
 // no Disconnected, so phase 1 goes on to LogoutSent and waits; the peer's confirming Logout ends
 // it.
-// 109 (S3c-R3, FR-013) supersedes it for every other frame that is not the peer's Logout (arm_d,
+// 109 (FR-013) supersedes it for every other frame that is not the peer's Logout (arm_d,
 // gap_deadline, too_low): absorbed, with the SendingTime frame's reading. Arm D's Reject 10 is
 // still written (fixpp#758).
 enum class Lo2Frame : std::uint8_t {
