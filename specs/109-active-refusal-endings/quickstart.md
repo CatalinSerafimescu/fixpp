@@ -20,7 +20,7 @@ A grep cannot see every way to build a frame. The backstop is the full `ctest` o
 
 ## 2. RED on the base
 
-Every cell of contract C-1 to C-7 runs on `$B` and fails there for the reason its row gives. **Controls, green on both:** C-2.1 for empty and `X` with a validator, C-4.3, C-7.3, C-7.4 but for the second Logon, C-7.5 for a zero 34 and a too-low frame, and `Refusal109AdvanceTable.NoResend_PossDup` and `Resend_Live` on their number alone, and the kept cells of C-3 on theirs (a validating session keeps it today). On a validating session C-2.4 and C-2.5 already hold for an empty or non-digit 34, so their RED is the session without a validator and `-5`. The switch does not exist on `$B`: cells reach it as 108's 1409 cells reach theirs, through the TOML key or a dependent `requires`.
+Every cell of contract C-1 to C-7 runs on `$B` and fails there for the reason its row gives. **Controls, green on both:** C-2.1 for empty and `X` with a validator, C-4.3, C-7.3, C-7.4 but for the second Logon, C-7.5 for a zero 34 and a too-low frame, C-2.10 but for the unreadable 34, and `Refusal109AdvanceTable.NoResend_PossDup` and `Resend_Live` on their number alone, and the kept cells of C-3 on theirs (a validating session keeps it today). On a validating session C-2.4 and C-2.5 already hold for an empty or non-digit 34, so their RED is the session without a validator and `-5`. The switch does not exist on `$B`: cells reach it as 108's 1409 cells reach theirs, through the TOML key or a dependent `requires`.
 
 ## 3. Re-pinned cells
 
@@ -34,7 +34,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 |---|---|---|
 | `CallbackSend.OnLogoutAfterMsgSeqNumZeroStartsClose_*` (renamed for what they now do) | 34 zero with a peer CompID long enough that the ending Logout does not fit. Read the traces first: the leaf enters the ending write, so the bound's coroutine starts | `send_ending_logout_` does not record Disconnected when no wait was armed |
 | `ConnectionClose105.OnLogoutCallsClose_OneClose` | the same; it also counts the transport's closes, since `release_connection_end_` tests the lifecycle too and can hide a latch left set | `close()` does not clear the owed connection end, and `release_connection_end_` without its lifecycle test |
-| `ConnectionClose105Direct.DirectInitiator_EndingThenDriveReconnect_Reconnects` | the same | the first row's |
+| `ConnectionClose105Direct.DirectInitiator_EndingThenDriveReconnect_Reconnects` | the same, with `logout_disconnect_timeout_ms` 0, so that no bound is spawned; it also asserts that the transport is still open right before the later send | the refused send does not release the connection end |
 | a NoApplication silent close, new beside the cell that now reads a Logout | the same, no Application | the first row's |
 | `ConnectionClose105.EngineStopRacesEndingClose_OneClose` | the same | the first row's: the stop never begins |
 | `ConnectionClose105.InsideClose_EndingDuringItsLogoutStore_NoSecondClose` | the peer's Logout with 34 zero | the latch's lifecycle term deleted (the cell's own guard); and FR-013's Logout exception deleted |
@@ -51,7 +51,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 |---|---|---|
 | M-1 | step 4b after the validate gate | `SeqNumAbsent_LogoutWithText`, validating |
 | M-2 | step 8b after Guard (4) | `SecondLogon_SameLogoutAtAnyNumber` |
-| M-3 | the absorb back to `ending_in_progress_()` | `Refusal109CloseLogoutInFlight.*`, `Lo2` |
+| M-3 | the absorb back to `ending_in_progress_()` | `Refusal109CloseLogoutInFlight.*` but its two `PeerLogoutUnusable_*` cells, `Lo2` |
 | M-4 | the absorb without its Logout exception | `PeerLogoutUnusable_EndsClose` |
 | M-5 | a zero 34 sent through the out-of-sequence arm | `SeqNumZero_TooLowLogout`, validation off |
 | M-6 | `rejected_seqnum_` not used by the gap deadline | `Unreadable_AtGapDeadline` |
@@ -83,12 +83,22 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-29 | W-4 never writes `consumed`; W-4 writes it for an unreadable frame too | `SecondGap_ResentAdvances`; `CountedUnreadable_RestoresNoCount` |
 | M-30 | the guard writes nothing for a frame Rejected before Guard (4) | `RejectedAboveN_ThenUnreadable_Kept`, `RejectedResent_ThenUnreadable_Kept` |
 | M-31 | a SequenceReset without 43=Y is new | `OverlappingResends_KeptNotLost` without 43=Y, `SequenceReset_RestoresNoCount` |
-| M-32 | W-1 dropped, so that a faulted frame is new; W-1 writes nothing | `GarbledInOverlap_Kept` and `RejectedAboveN_ThenUnreadable_Kept`, their faulted runs |
+| M-32 | W-1 dropped, so that a faulted frame is new; W-1 writes nothing; W-1 does not write `resend_position_lost_` | `GarbledInOverlap_Kept` and `RejectedAboveN_ThenUnreadable_Kept`, their faulted runs; `RejectedResent_ThenUnreadable_Kept`, faulted run (2) |
 | M-33 | the guard reads `hdr`'s 34 where the refusal names another | `TwoSeqNums_CountedAsUnreadable` |
 | M-34 | a new unreadable message advances only when `last_new_message_` is `consumed` | `FirstAfterResend_Advances`, `SequenceReset_ThenNew_Advances` |
 | M-35 | W-3 without its Reset-mode test | `ResetBeforeTheAnswer_Kept` (5) |
 | M-36 | `resend_position_lost_` cleared when a new message is consumed | `LostPlace_OutlivesTheNextNew` (7) |
 | M-37 | W-2 raises the highest number only for a new frame | `ResentOpensGap_NewKept` (2) |
+| M-38 | the leaf's refused claim stops a reply too | `PeerLogoutUnusable_BeforePhase1_OneReply` |
+| M-39 | the new classification without its Active test | `LogonReceived_OnlyTheUnreadableReject` |
+| M-40 | the unreadable Reject only in Active | `LogonReceived_OnlyTheUnreadableReject` |
+| M-41 | the guard writes nothing for a frame that starts an ending | `EndingFrame_StillCounts` (2) |
+| M-42a to M-42c | one of D7's three sub-arm reads left as `parse_seqnum`, each in turn | the matching run of `SeqNumOverflow_Logout` |
+| M-43 | W-0 without its "disregarded" test | `GarbledThenUnreadable_VanishedLost` |
+| M-44 | a Rejected zero read as the number 0 | `RejectedAboveN_ThenUnreadable_Kept`, zero run (2) |
+| M-45 | `moved` without its BeginString test | `WrongBeginString_StillMissing` (4) |
+
+W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says.
 
 **M-14a, M-14b and M-20** remove the same write on different routes, and the model has one receiver, so only the real cells tell them apart. Each cell drives its own Logon arm: `LogonAbove789` runs once as acceptor and once as initiator, 789 on, no 141; `UnaskedResetAck_AboveOne_Kept` is an initiator with 789 off. M-14a must turn only the acceptor run RED; M-14b the initiator run and the unasked cell; M-20 only the unasked cell.
 
@@ -105,4 +115,4 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 
 ## 8. Close-out checks
 
-`tools/check_capi_freeze.sh`, `tools/check_capi_reentrancy.sh`, the symbol golden, `tools/check_line_citations.py --range origin/main..HEAD`, `check-comment-claims.py` on added comments. `git grep -nE 'test_request_id_floor_|is_earlier_test_req_id' ` finds nothing outside `specs/`.
+`tools/check_capi_freeze.sh`, `tools/check_capi_reentrancy.sh`, the symbol golden, `tools/check_line_citations.py --range origin/main..HEAD`, `check-comment-claims.py` on added comments. `git grep -nE 'test_request_id_floor_|is_earlier_test_req_id' ` finds nothing outside `specs/` and the historical record in `brain/failure-classes.md`.

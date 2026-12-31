@@ -67,7 +67,7 @@ One bad frame in the tail costs the flag reading an extra ResendRequest and lose
 
 **Why the raise by one stays.** The third value alone prevents the losses. Without the raise, an unreadable live message behind the gap is kept again when its resent copy is unreadable too, and the session ends at the deadline.
 
-**What it still does not catch, and where it does not recover.** The gap deadline acts only when a frame arrives that does not advance, with sequence validation on and a heartbeat interval set.
+**What it still does not catch, and where it does not recover.** The gap deadline acts only when a frame arrives that does not advance, with a gap recorded, sequence validation on and a heartbeat interval set.
 - A message that vanished without a readable number (garbled, or disregarded under 092) directly before an unreadable one in the same stream: the advance uses the vanished number, and fixpp never asks for it. Not possible with the switch off and sequence validation on.
 - A message refused above NextNumIn whose own resent copy is unreadable: it is Rejected with 45=0 and passed over. Every rule that advances on a resent message has this.
 - Two assumptions about the peer (S3c-R16, S3c-R17; the report's section "The engines and the answer's end", by reading). *An answer ends at the last message sent before it began*: true of QuickFIX C++, QuickFIX/J, QuickFIX/Go and fixpp. *A 43=Y message received while a gap is open belongs to that answer*: not so for a new message on which the application set 43=Y (QuickFIX/J, QuickFIX/Go, fixpp's `allow_pos_dup`), nor for a possible duplicate nobody asked for, which SL §4.8.4 allows. Unreadable, such a message is taken for the next resent one. Where either fails, each unreadable 43=Y message can pass over one message without notice. No rule that advances on 43=Y can tell the two apart.
@@ -107,11 +107,11 @@ One bad frame in the tail costs the flag reading an extra ResendRequest and lose
 
 **What the change also reaches.** A too-high Logout's acknowledgement being written holds the same owner, so a too-low frame then is absorbed too, and the acknowledgement's own ending governs.
 
-**Left as it is.** Between `close()`'s start and phase 1 taking the owner, `claim_ending_` refuses other endings, so such a frame ends the session with nothing written (spec Edge Cases). **Rejected.** Widening the absorb to `closing_or_stopped_()`: S3c-R3 names phase 1, and a frame absorbed before any Logout exists would leave nothing to end the session if the close is terminal.
+**Left as it is.** Between `close()`'s start and phase 1 taking the owner, `claim_ending_` refuses the endings fixpp starts, so a frame other than a Logout ends the session with nothing written; the reply to a peer's Logout is still written (X-7; spec Edge Cases). **Rejected.** Widening the absorb to `closing_or_stopped_()`: S3c-R3 names phase 1, and a frame absorbed before any Logout exists would leave nothing to end the session if the close is terminal.
 
 ### D7. An overflowing 34 (FR-007; S3c-R5)
 
-**Decision.** After Guard (4) it stands for NextNumIn + 1, the smallest number above. The recorded gap end is then NextNumIn, which one message closes; if the peer's next number overflows too, a new gap opens. The three sub-arm sites that compare or record the number (F-4) take it from the same helper, `inbound_seqnum_(hdr)`. At NextNumIn 4294967295 the helper returns that number, so the session ends by the existing overflow rule.
+**Decision.** After Guard (4) it stands for NextNumIn + 1, the smallest number above. The recorded gap end is then NextNumIn, which one message closes; if the peer's next number overflows too, a new gap opens. The three sub-arm sites that compare or record the number (F-4) take it from the same helper, `inbound_seqnum_(hdr)`. At NextNumIn 4294967295 the helper returns that number, so the session ends by the existing overflow rule, unless PossDup stage 1 Rejects the frame first.
 
 For a Logout, 103's mark records NextNumIn + 1. It is acknowledged when NextNumIn passes that, or at its bound. A vetoing `fromAdmin`'s Reject quotes NextNumIn + 1 in 45 where a mark was set, a number the peer did not send, and 0 where the Logout was acknowledged at once or at the gap deadline: disclosed, no code. At NextNumIn 4294967294 the mark can end only at its bound.
 
@@ -121,7 +121,7 @@ With sequence validation off nothing is recorded and the frame is handled as any
 
 ### D8. A second Logon with 43=Y (FR-010)
 
-**Decision.** Step 8b lets it pass. Above NextNumIn with no resend outstanding it opens a gap before stage 1, and off NextNumIn past an expired gap the deadline ends the session on it, as on every frame that does not advance. Neither is exempted: a stalled gap must not have a frame type that can never end it. In sequence it is persisted and returns before the `fromApp` dispatch; in `on_inbound_active_out_of_sequence_` the possible-duplicate branch ignores it as it ignores a session message. The 35=A branch of `on_inbound_active_unsupported_` becomes unreachable and goes. `is_admin_msgtype` is not changed: it would send the Logon to `fromAdmin`.
+**Decision.** Step 8b lets it pass. Above NextNumIn while the session's resend flag (`is_awaiting_resend()`, not FR-017's wider reading) is clear it opens a gap before stage 1, and off NextNumIn past an expired gap the deadline ends the session on it, as on every frame that does not advance. Neither is exempted: a stalled gap must not have a frame type that can never end it. In sequence it is persisted and returns before the `fromApp` dispatch; in `on_inbound_active_out_of_sequence_` the possible-duplicate branch ignores it as it ignores a session message. The 35=A branch of `on_inbound_active_unsupported_` becomes unreachable and goes. `is_admin_msgtype` is not changed: it would send the Logon to `fromAdmin`.
 
 ### D9. The unknown TestReqID (FR-011)
 
