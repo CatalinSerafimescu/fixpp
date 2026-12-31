@@ -337,6 +337,24 @@ set_tests_properties(dictionary_100_record_store_oom_test PROPERTIES LABELS "100
 # allocation failure into the record stores whose writers 102 changes.
 set_property(TEST dictionary_100_record_store_oom_test APPEND PROPERTY LABELS 102)
 
+# ── fixpp#650 (.specify/650-676-677-loader-guards.md §5, "Stack fit at 256") ──
+# Standalone: a load that overflows its bounded stack ends the process it runs in. The coverage definition makes the cells skip, as they do under TSan and UBSan.
+add_executable(dictionary_650_stack_fit_test test_650_stack_fit.cpp)
+target_link_libraries(dictionary_650_stack_fit_test PRIVATE
+  fixpp_dictionary
+  pugixml::pugixml
+  GTest::gtest
+  GTest::gtest_main
+)
+target_include_directories(dictionary_650_stack_fit_test PRIVATE
+  "${CMAKE_SOURCE_DIR}/tests"
+  "${CMAKE_SOURCE_DIR}/src/dictionary")
+if(FIXPP_ENABLE_COVERAGE)
+  target_compile_definitions(dictionary_650_stack_fit_test PRIVATE FIXPP_650_COVERAGE_BUILD)
+endif()
+add_test(NAME dictionary_650_stack_fit_test COMMAND dictionary_650_stack_fit_test)
+set_tests_properties(dictionary_650_stack_fit_test PROPERTIES LABELS "650;dictionary")
+
 # ── 098-dialect-overlay: the overlay splice under a failing pugixml allocator ──
 # Standalone, not in the pure bucket: it installs pugixml's process-global
 # allocation hook ([const §VII.8]'s isolation-sensitive carve-out), from its own
