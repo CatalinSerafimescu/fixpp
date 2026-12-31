@@ -2,7 +2,7 @@
 
 **Branch**: `109-active-refusal-endings` | **Date**: 2026-12-31 | **Spec**: [spec.md](spec.md)
 
-**Input**: the specification with rulings S3c-R1 to S3c-R21. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
+**Input**: the specification with rulings S3c-R1 to S3c-R22. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
 
 ## Summary
 
@@ -27,7 +27,7 @@
 
 **Scale**: about 30 existing cells move; the tests are the larger half.
 
-No NEEDS CLARIFICATION remains. Rulings S3c-R8 and S3c-R9 accept D1 to D11; S3c-R10 the Gate A round 1 corrections; S3c-R15 the advance rule after the model check; S3c-R19 to S3c-R21 the round 2 corrections ("Gate A" below).
+No NEEDS CLARIFICATION remains. Rulings S3c-R8 and S3c-R9 accept D1 to D11; S3c-R10 the Gate A round 1 corrections; S3c-R15 the advance rule after the model check; S3c-R19 to S3c-R22 the round 2 corrections ("Gate A" below).
 
 ## Constitution Check
 
@@ -109,7 +109,7 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 | Round | Date | Codex | Opus, after judging | Roots addressed | Reviews (parent repository) |
 |---|---|---|---|---|---|
 | 1 (rewrite 1 of 2) | 2026-12-31 | P1=8 P2=10 P3=2 | P1=2 P2=9 P3=14 | A to E (S3c-R10, S3c-R11; the rule since replaced, S3c-R15 and S3c-R18) | `research/reviews/codex_109-active-refusal-endings_gate_a_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_adversarial_review.md` |
-| 2 (rewrite 2 of 2, complete; round 3 next) | 2026-12-31 | P1=1 P2=5 P3=5 | P1=0 P2=6 P3=10 | Fixes A to D (S3c-R19 to S3c-R21) | `research/reviews/codex_109-active-refusal-endings_gate_a_2_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_2_adversarial_review.md` |
+| 2 (rewrite 2 of 2, complete; round 3 next) | 2026-12-31 | P1=1 P2=5 P3=5 | P1=0 P2=6 P3=10 | Fixes A to D (S3c-R19 to S3c-R22) | `research/reviews/codex_109-active-refusal-endings_gate_a_2_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_2_adversarial_review.md` |
 
 **Round 1: where the adversarial review disagrees with Codex, and the bundle follows it:**
 
@@ -134,9 +134,9 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 4. **Root D's replacement for a 108 row**: a too-low frame is not consumed either, so it suits only the rows off NextNumIn. At NextNumIn the row takes a late OrigSendingTime (quickstart §4).
 5. **"789 on at both sides"** is kept as the operator's rule (`L-027-1`). The code admits a Logon above NextNumIn on fixpp's own setting alone; without the peer's, the gap waits for the next message.
 
-**After round 1: the advance rule was model-checked and replaced (S3c-R15, owner).** Three losses had been found by hand in one rule, so it was enumerated (`research/findings/s3c-109-advance-rule-model-2026-12-31.md` in the parent repository). The check found five more (L-1 to L-5 in research D3) and none, within its bounds, in the rule now in E-7. E-7 was then implemented from its text alone and checked again (the same file, section "The rule as written in the bundle"): it matches the approved rule, and one line changed (W-3, a Reset-mode SequenceReset; S3c-R18). With it the search found no undisclosed loss within its bounds. Still not modelled: a wrong BeginString, an overflowing 34, a failed persist, frames absorbed while fixpp's own Logout is on the wire, LogonReceived.
+**After round 1: the advance rule was model-checked and replaced (S3c-R15, owner).** Three losses had been found by hand in one rule, so it was enumerated (`research/findings/s3c-109-advance-rule-model-2026-12-31.md` in the parent repository). The check found five more (L-1 to L-5 in research D3) and none, within its bounds, in the rule now in E-7. E-7 was then implemented from its text alone and checked again (the same file, section "The rule as written in the bundle"): it matches the approved rule, and one line changed (W-3, a Reset-mode SequenceReset; S3c-R18). With it the search found no undisclosed loss within its bounds. Still not modelled: an overflowing 34, a failed persist, frames absorbed while fixpp's own Logout is on the wire, LogonReceived.
 
-**Round 2: what changed.** Fix A: X-2, X-3 and X-7 corrected, X-9 added. Fix B: LogonReceived Rejects an unreadable 34 and keeps the number (S3c-R20; the owner is told at merge), and E-7 counts a frame refused for its BeginString as not moved (S3c-R21). Fix C: wording. Fix D: cells that did not reach what they name.
+**Round 2: what changed.** Fix A: X-2, X-3 and X-7 corrected, X-9 added. Fix B: LogonReceived Rejects an unreadable 34 and keeps the number (S3c-R20; the owner is told at merge), and E-7 counts a frame refused for its BeginString as not moved (S3c-R21). The model's check of that text found one more line, the lost place after such a refusal (S3c-R22; the same file, "The BeginString line"), and no undisclosed loss with it. Fix C: wording. Fix D: cells that did not reach what they name.
 
 **Round 2: not applied, as the adversarial review judges:**
 

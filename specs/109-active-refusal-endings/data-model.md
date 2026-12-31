@@ -53,7 +53,7 @@ Absorbs when `ending_in_progress_()`, or when MsgType is not 5 and `own_logout_o
 
 Callers: `on_inbound_active_validate_failed_`, `on_inbound_active_sending_time_reject_`, `on_inbound_active_identity_refused_` (its CompID branch), and `resend_gap_deadline_`'s "will not advance" test. `resend_gap_deadline_` takes an optional `raw_34`, by default `hdr.msg_seq_num`; `on_inbound_active_validate_failed_` passes the 34 its refusal names, and uses the same view for the consume and for 45. Each calls it after its last suspension before the consume; `check_inbound` tests the number again under its lock.
 
-## E-7. When an unreadable frame can be the expected one (FR-017; S3c-R15, S3c-R18, S3c-R21)
+## E-7. When an unreadable frame can be the expected one (FR-017; S3c-R15, S3c-R18, S3c-R21, S3c-R22)
 
 Three members of `Session` (proposed names), touched on the strand:
 
@@ -93,6 +93,8 @@ frame_end(f):                               # whatever sub-arm ran
     # disregarded: garbled, or a header fault with no usable 34 before it (092)
     if the session is not Active, or f was disregarded:                     # W-0
         return
+    if f failed the BeginString check:                                      # then the row below as well
+        lost = lost or missed
     if f has a header fault and no 43=Y was read before it:                 # W-1: new or resent
         if not moved:
             lost     = lost or missed
@@ -117,7 +119,7 @@ frame_end(f):                               # whatever sub-arm ran
         last_new = max(last_new, not_consumed)
 ```
 
-**Against the model script** (`receive_step` with `hyb`): `highest` is `hi`, `last_new` is `out` (0, 1, 2), `lost` is `lost`. The script's rule `E-7-resetlost` is this pseudo-code, without the BeginString test in `moved`: the script has no such frame. Two differences from `hyb`: a resent frame that opens a gap raises `highest` here and not there, which only keeps more; and a Reset-mode SequenceReset, which `hyb` does not have. The script also sets `hi` to 0 once `N` has passed it; that changes no decision, because `highest` is read only against `N`. `hyb` clears it when `out` is 0 as well, which can differ only for a peer that does not number its new messages in order; there this version keeps more.
+**Against the model script** (`receive_step` with `hyb`): `highest` is `hi`, `last_new` is `out` (0, 1, 2), `lost` is `lost`. The script's rule `E-7-bslost` is this pseudo-code; its mode letter `b` adds the frame with a wrong BeginString. Two differences from `hyb`: a resent frame that opens a gap raises `highest` here and not there, which only keeps more; and a Reset-mode SequenceReset, which `hyb` does not have. The script also sets `hi` to 0 once `N` has passed it; that changes no decision, because `highest` is read only against `N`. `hyb` clears it when `out` is 0 as well, which can differ only for a peer that does not number its new messages in order; there this version keeps more.
 
 **Where it lives.** `frame_start` and `frame_end` are a scope guard (proposed: `inbound_place_note`) in `on_inbound_active_`, in the manner of `inbound_depth_holder`, built right after `scan_frame_header`. The predicate therefore reads what the frames before this one left. The guard uses the 34 and the MsgType that decided the frame: `hdr`'s, or those its refusal names, which the slow path hands to it (E-6; 092's fault references for a faulted frame). The arm tells the guard that a frame failed the BeginString check. The guard copies the two views, which point into the frame, never a reference to the refusal. When an exception unwinds the arm it may still write; the handler then records Disconnected and `begin_connection_` clears the members, so nothing reads it. The guard is declared after the `inbound_depth_holder`, so it is destroyed before the depth is lowered; a reconnect waits for that depth to reach 0, so the guard never writes into the next connection. `note_logon_place_` (proposed) is called by `on_inbound_not_connected_` and `on_inbound_logon_sent_`: one test for a Logon in sequence (nothing to write), one tolerated under 789 in either role, and an unasked 141=Y acknowledgement above 1.
 
@@ -136,11 +138,11 @@ frame_end(f):                               # whatever sub-arm ran
 | a GapFill at NextNumIn, applied or vetoed | — | nothing |
 | a Reset-mode SequenceReset, whether it moves NextNumIn or not | — | W-3: the place is lost if the last new message was not consumed |
 | a second Logon with 43=Y at NextNumIn; below it | — | nothing; W-3, not moved |
-| 34 absent, a second Logon without 43=Y, a wrong BeginString or CompID, a stale 52, the peer's Logout processed, the gap deadline | written as the pseudo-code says, a wrong BeginString as not moved: an unreadable frame during the wait that follows still reads it | the same |
+| 34 absent, a second Logon without 43=Y, a wrong BeginString or CompID, a stale 52, the peer's Logout processed, the gap deadline | written as the pseudo-code says, a wrong BeginString as not moved and with the place lost if the last new message was not consumed: an unreadable frame during the wait that follows still reads it | the same |
 | a failed persist; NextNumIn at 4294967295 | W-0 | W-0 |
 | absorbed while fixpp's own Logout is on the wire | as its row above | the same |
 
-**Decided here.** Each follows the rule's own argument, on the side that keeps the number. The model has since confirmed 1 to 3 (the report's section "The rule as written in the bundle"); 4 to 7 are not modelled:
+**Decided here.** Each follows the rule's own argument, on the side that keeps the number. The model has since confirmed 1 to 3 and 8 (the report's section "The rule as written in the bundle"); 4 to 7 are not modelled:
 1. *A SequenceReset counts as resent, in both modes and without 43=Y.* A GapFill without 43=Y is still part of an answer; read as a new message it would hide an overlap (T-2). A Reset-mode one that arrives while the last new message is not consumed also loses the place, even when it moves NextNumIn (S3c-R18): it jumps over the numbers fixpp asked for, and the peer can still answer that request. The trace: N=1, live 2 opens the gap, a Reset to 3, live 3 consumed, live 4 garbled, live 5 opens a gap; then the old answer's 1, unreadable, would use up 4, and 4 would be lost.
 2. *Faulted frames whose 43 was not read* (W-1): written as both kinds.
 3. *A resent frame that opens a gap* (W-2) raises the highest number as well, as Guard (4) does in today's design.
@@ -148,6 +150,7 @@ frame_end(f):                               # whatever sub-arm ran
 5. *A vetoed GapFill* counts as consumed: NextNumIn is then behind the peer's number, never ahead.
 6. *A Rejected frame with 34 absent or zero* is treated as unreadable (W-5): its number says nothing about its place.
 7. *A failed ResendRequest write* ends the session or leaves the gap recorded; W-2 reads the record.
+8. *A frame refused for its BeginString* adds one to NextNumIn whatever its number is. So it is not "moved" (S3c-R21), and it loses the place while an answer is still to come (S3c-R22). The trace: N=1, live 2 opens the gap, live 3 has a wrong BeginString and N becomes 2; then resent 1, unreadable during the wait, would use up 2, and good 2 would be lost.
 
 ## E-8. State across the new endings
 

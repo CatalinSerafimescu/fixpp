@@ -72,6 +72,7 @@ Where fixpp has lost count, the number is kept (traces: research D3). In `Garble
 | `ResentOpensGap_NewKept` | N is 1: a readable 43=Y frame at 3, then a new unreadable 4 | kept at 1 |
 | `EndingFrame_StillCounts` | N is 1: a second Logon at 2 draws its Logout, then a live unreadable 3 during the wait | kept at 1, live and stored |
 | `WrongBeginString_StillMissing` | N is 2: a live frame with a wrong BeginString and 34=4 (NextNumIn becomes 3), then a live unreadable 5 during the wait | kept at 3, live and stored |
+| `WrongBeginString_DuringAResend` | N is 1: live 2 opens the gap, live 3 has a wrong BeginString (NextNumIn becomes 2), then resent 1 unreadable during the wait | kept at 2, live and stored |
 
 ## C-4. Above 32 bits (FR-007; S3c-R5)
 

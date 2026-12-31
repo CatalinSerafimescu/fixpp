@@ -97,6 +97,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-43 | W-0 without its "disregarded" test | `GarbledThenUnreadable_VanishedLost` |
 | M-44 | a Rejected zero read as the number 0 | `RejectedAboveN_ThenUnreadable_Kept`, zero run (2) |
 | M-45 | `moved` without its BeginString test | `WrongBeginString_StillMissing` (4) |
+| M-46 | a frame refused for its BeginString does not set `resend_position_lost_` | `WrongBeginString_DuringAResend` (3) |
 
 W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says.
 
