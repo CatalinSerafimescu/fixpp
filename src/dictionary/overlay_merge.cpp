@@ -1149,7 +1149,8 @@ void refuse_base_depth(graph_figures const& base, source_format format) {
     return arm;
 }
 
-struct xml_walk_result : graph_walk, walk_figures {
+struct xml_walk_result : graph_walk {
+    walk_figures figures;
     std::vector<std::pair<std::string, vnode>> messages;  // finalize's sorted order
     vnode header;
     vnode trailer;
@@ -1240,18 +1241,18 @@ struct xml_walk_result : graph_walk, walk_figures {
 
     for (auto const& [mt, m] : r.messages) {
         if (r.header) {
-            r.add_root(visit(r.header));
+            r.figures.add_root(visit(r.header));
         }
-        r.add_root(visit(m));
+        r.figures.add_root(visit(m));
         if (r.trailer) {
-            r.add_root(visit(r.trailer));
+            r.figures.add_root(visit(r.trailer));
         }
     }
     for (vnode const c : r.components) {
-        r.add_root(visit(c));
+        r.figures.add_root(visit(c));
     }
     for (auto const& [tag, g] : r.first_seen_groups) {
-        r.add_root(visit(g));
+        r.figures.add_root(visit(g));
     }
     // The header and trailer on their own, as the section walk expands them with or
     // without a message. A walk apart: in `r` they would change the first-seen groups
@@ -1259,7 +1260,7 @@ struct xml_walk_result : graph_walk, walk_figures {
     graph_walk sections;
     for (vnode const s : {r.header, r.trailer}) {
         if (s) {
-            r.add_section(visit_definition(sections, s, records_of, label));
+            r.figures.add_section(visit_definition(sections, s, records_of, label));
         }
     }
     return r;
@@ -1473,8 +1474,8 @@ std::uint64_t xml_overlay_merge::guard(overlay_trace& trace) {
     // Step 6: the merged-graph walk, then the base's own, then its refusals.
     auto const merged = walk_xml(m.base_root, &m);
     auto const base = walk_xml(m.base_root, nullptr);
-    std::uint64_t const arm =
-        refuse_over_limits(merged.cycle, merged, base, trace, source_format::quickfix_xml);
+    std::uint64_t const arm = refuse_over_limits(merged.cycle, merged.figures, base.figures, trace,
+                                                 source_format::quickfix_xml);
 
     m.check_conflicts(merged, base);  // step 7
     return arm;
@@ -1957,7 +1958,8 @@ void orchestra_overlay_merge::impl::check_caps() const {
 
 namespace {
 
-struct orchestra_walk_result : graph_walk, walk_figures {
+struct orchestra_walk_result : graph_walk {
+    walk_figures figures;
     std::vector<std::pair<std::string, vnode>> messages;  // msgType, structure; sorted
     std::vector<vnode> components;                        // declaration order
 };
@@ -2084,14 +2086,14 @@ struct orchestra_walk_result : graph_walk, walk_figures {
 
     for (auto const& [mt, s] : r.messages) {
         if (s) {
-            r.add_root(visit(s));
+            r.figures.add_root(visit(s));
         }
     }
     for (vnode const c : r.components) {
-        r.add_root(visit(c));
+        r.figures.add_root(visit(c));
     }
     for (auto const& [tag, g] : r.first_seen_groups) {
-        r.add_root(visit(g));
+        r.figures.add_root(visit(g));
     }
     return r;
 }
@@ -2318,8 +2320,8 @@ std::uint64_t orchestra_overlay_merge::guard(overlay_trace& trace) {
     // Step 6: the merged-graph walk, then the base's own, then its refusals.
     auto const merged = walk_orchestra(m.base_root, &m);
     auto const base = walk_orchestra(m.base_root, nullptr);
-    std::uint64_t const arm =
-        refuse_over_limits(merged.cycle, merged, base, trace, source_format::orchestra);
+    std::uint64_t const arm = refuse_over_limits(merged.cycle, merged.figures, base.figures, trace,
+                                                 source_format::orchestra);
 
     m.check_conflicts(merged, base);  // step 7
     return arm;
@@ -2344,12 +2346,12 @@ graph_figures check_base_figures(std::optional<std::string> const& cycle, graph_
 
 graph_figures check_xml_base_graph(pugi::xml_document const& base) {
     auto const w = walk_xml(base.child("fix"), nullptr);
-    return check_base_figures(w.cycle, w, source_format::quickfix_xml);
+    return check_base_figures(w.cycle, w.figures, source_format::quickfix_xml);
 }
 
 graph_figures check_orchestra_base_graph(pugi::xml_document const& base) {
     auto const w = walk_orchestra(base.first_child(), nullptr);
-    return check_base_figures(w.cycle, w, source_format::orchestra);
+    return check_base_figures(w.cycle, w.figures, source_format::orchestra);
 }
 
 void refuse_build(build_count count, build_limits const& limits, source_format format) {
