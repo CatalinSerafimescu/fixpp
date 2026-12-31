@@ -55,6 +55,10 @@
 // whole payload when it has no fault and over the fields before the fault when it has one. The
 // seeds are `seed_108_*`. Its counters are checked at exit, and a zero fails the process.
 //
+// 109-active-refusal-endings (tasks.md T008; data-model E-2): the scan's presence bit for 34 is
+// compared with the same entries and with whether `fault_ref_seq_num` was written. Its counters, a
+// 34 read and none read, are checked at exit, and a zero fails the process.
+//
 // Build: cmake --preset linux-clang-asan -DFIXPP_BUILD_FUZZ=ON
 //   then: build/linux-clang-asan/bin/fuzz_session_recovery_admin_parse
 //         -max_len=512 -runs=10000
@@ -294,11 +298,28 @@ void report_108_arms() {
 
 [[maybe_unused]] const int g_108_report_registered = std::atexit(report_108_arms);
 
+// 109 (data-model E-2; tasks T008): the positive controls, registered as the 101 arm's are. Scans
+// that read a 34, and scans that read none.
+std::uint64_t g_109_seqnum_present = 0;
+std::uint64_t g_109_seqnum_absent = 0;
+
+void report_109_arm() {
+    std::cerr << "[109 fuzz arm] 34 read " << g_109_seqnum_present << ", no 34 read "
+              << g_109_seqnum_absent << "\n";
+    if (g_109_seqnum_present == 0 || g_109_seqnum_absent == 0) {
+        std::cerr << "[109 fuzz arm] a counter read zero\n";
+        std::_Exit(1);
+    }
+}
+
+[[maybe_unused]] const int g_109_report_registered = std::atexit(report_109_arm);
+
 // 108 E-3: `entries` are the fields read before any fault. first_empty_tag is the tag of the first
 // of them whose value is empty, 8, 9, 10 and 34 excepted, and 0 when there is none (tag 0 cannot be
 // told from none). Each presence bit is set exactly when one of them carries its tag.
 void check_empty_and_presence(FrameHeader const& h, std::span<const OffsetTable::entry> entries) {
     std::uint32_t first_empty = 0;
+    bool seen_34 = false;
     bool seen_49 = false;
     bool seen_52 = false;
     bool seen_56 = false;
@@ -308,6 +329,7 @@ void check_empty_and_presence(FrameHeader const& h, std::span<const OffsetTable:
         if (first_empty == 0 && e.length == 0 && !excepted) {
             first_empty = e.tag;
         }
+        seen_34 = seen_34 || e.tag == 34;
         seen_49 = seen_49 || e.tag == 49;
         seen_52 = seen_52 || e.tag == 52;
         seen_56 = seen_56 || e.tag == 56;
@@ -320,6 +342,12 @@ void check_empty_and_presence(FrameHeader const& h, std::span<const OffsetTable:
         h.target_comp_id_present != seen_56 || h.orig_sending_time_present != seen_122) {
         __builtin_trap();  // a presence bit differs from the fields read
     }
+    // 109 E-2: 34's bit, and its invariant with the first-34 record.
+    if (h.msg_seq_num_present != seen_34 ||
+        h.msg_seq_num_present != (h.fault_ref_seq_num.data() != nullptr)) {
+        __builtin_trap();
+    }
+    (seen_34 ? g_109_seqnum_present : g_109_seqnum_absent) += 1U;
     g_108_empty_named += first_empty != 0 ? 1U : 0U;
     g_108_presence_set += (seen_49 || seen_52 || seen_56 || seen_122) ? 1U : 0U;
     g_108_faulted_checked += h.fault != field_fault::none ? 1U : 0U;
