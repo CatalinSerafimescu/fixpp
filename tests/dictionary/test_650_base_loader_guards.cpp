@@ -36,10 +36,12 @@
 #include "fixpp/dict/xml_loader.hpp"
 #include "overlay_merge.hpp"
 #include "reused_tag_census.hpp"
+#include "support/base_limit_docs_650.hpp"
 #include "support/dict_width_fixtures_102.hpp"
 
 namespace {
 
+namespace docs = fixpp::test650;
 namespace ov = fixpp::dict::detail::overlay;
 using fixpp::dict::orchestra_parse_error;
 using fixpp::dict::xml_parse_error;
@@ -70,11 +72,6 @@ std::string orch_doc(parts const& p) {
            "</fixr:fields>\n<fixr:components>" + p.components +
            "</fixr:components>\n<fixr:groups>" + p.groups + "</fixr:groups>\n<fixr:messages>" +
            p.messages + "</fixr:messages>\n" + std::string{kOrchClose};
-}
-
-std::string x_msg(std::string_view msg_type, std::string_view body) {
-    return "<message name='M" + std::string{msg_type} + "' msgtype='" + std::string{msg_type} +
-           "' msgcat='app'>" + std::string{body} + "</message>\n";
 }
 
 // ── The checks, over a document's text ───────────────────────────────────────
@@ -209,36 +206,14 @@ TEST(BaseGraph650Vendored, BothConstantsEqualTheirRecipes) {
 
 // ── The budget ───────────────────────────────────────────────────────────────
 
-// The document of the design note's budget rows (§5): component Big holds `kBig` fields, and one
-// message refers to it many times and adds fields of its own, so the total is
+// `docs::budget_xml` for Orchestra: component Big holds `kBig` fields, and one message refers to
+// it many times and adds fields of its own, so the total is
 //   refs * (1 + kBig) + message fields + kBig (Big on its own),
-// plus, in Orchestra, the one field each of components 1024 and 1025. `extra` more message
-// fields are `extra` more steps.
+// plus the one field each of components 1024 and 1025. `extra` more message fields are
+// `extra` more steps.
 constexpr std::uint32_t kBig = 2047;
 constexpr std::uint32_t kBigField = 10000;
 constexpr std::uint32_t kMessageField = 20000;
-
-std::string budget_xml(std::uint32_t extra) {
-    parts p;
-    std::string big;
-    for (std::uint32_t i = 0; i < kBig; ++i) {
-        std::string const name = "B" + std::to_string(i);
-        big += x_fref(name);
-        p.fields += x_field_def(kBigField + i, name, "STRING");
-    }
-    p.components = x_comp("Big", big);
-    std::string body;
-    for (std::uint32_t i = 0; i < 2047; ++i) {
-        body += x_cref("Big");
-    }
-    for (std::uint32_t i = 0; i < 1 + extra; ++i) {
-        std::string const name = "M" + std::to_string(i);
-        body += x_fref(name);
-        p.fields += x_field_def(kMessageField + i, name, "STRING");
-    }
-    p.messages = x_msg("D", body);
-    return xml_doc(p);
-}
 
 std::string budget_orch(std::uint32_t extra) {
     parts p;
@@ -264,13 +239,13 @@ std::string budget_orch(std::uint32_t extra) {
 
 TEST(BaseGraph650Budget, ATotalEqualToTheBudgetIsAccepted) {
     static_assert(ov::kBaseExpansionBudget == 4194304);
-    expect_figures(run(ov::check_xml_base_graph, budget_xml(0)), 4194304, 0, 2, "XML");
+    expect_figures(run(ov::check_xml_base_graph, docs::budget_xml(0)), 4194304, 0, 2, "XML");
     expect_figures(run(ov::check_orchestra_base_graph, budget_orch(0)), 4194304, 0, 2, "Orchestra");
 }
 
 TEST(BaseGraph650Budget, OneStepMoreIsRefused) {
     expect_refused<xml_parse_error>(
-        ov::check_xml_base_graph, budget_xml(1),
+        ov::check_xml_base_graph, docs::budget_xml(1),
         "dict::xml_parse_error: the base dictionary expands to 4194305 steps, more than the base "
         "expansion budget of 4194304",
         "XML");
@@ -383,7 +358,7 @@ TEST(BaseGraph650Sections, WithNoMessageTheyAreMeasuredOutsideTheTotal) {
 // A message charges both sections, and the group the header holds, to the total as well.
 TEST(BaseGraph650Sections, WithAMessageTheyAreInTheTotalToo) {
     parts p = header_heavy();
-    p.messages = x_msg("D", x_fref("F1"));
+    p.messages = docs::x_msg(x_fref("F1"));
     expect_figures(run(ov::check_xml_base_graph, xml_doc(p)), 15, 8, 3, "one message");
 }
 
@@ -403,11 +378,7 @@ TEST(BaseGraph650Sections, OrchestraHasNoneApart) {
 // stay under the budget.
 parts heavy_sections(std::string_view header_tail = {}) {
     parts p;
-    p.components = x_comp("E0", {});
-    for (int n = 1; n <= 20; ++n) {
-        std::string const prev = "E" + std::to_string(n - 1);
-        p.components += x_comp("E" + std::to_string(n), x_cref(prev) + x_cref(prev));
-    }
+    p.components = docs::doubling_xml("E", 20, {});
     p.fields = section_fields();
     p.header =
         "<header>" + x_cref("E20") + x_cref("E20") + std::string{header_tail} + "</header>\n";
@@ -533,7 +504,7 @@ TEST(BaseLoad650Cycle, AComponentThatRefersToItself) {
     parts x;
     x.fields = x_field_def(1, "F1", "STRING");
     x.components = x_comp("Loop", x_fref("F1") + x_cref("Loop"));
-    x.messages = x_msg("D", x_cref("Loop"));
+    x.messages = docs::x_msg(x_cref("Loop"));
     expect_load_refused_in_child<xml_parse_error>(
         load_xml, xml_doc(x),
         "dict::xml_parse_error: component reference cycle: component Loop -> component Loop",
@@ -554,7 +525,7 @@ TEST(BaseLoad650Cycle, TwoComponentsNoMessageReaches) {
     parts x;
     x.fields = x_field_def(1, "F1", "STRING");
     x.components = x_comp("LoopA", x_cref("LoopB")) + x_comp("LoopB", x_cref("LoopA"));
-    x.messages = x_msg("D", x_fref("F1"));
+    x.messages = docs::x_msg(x_fref("F1"));
     expect_load_refused_in_child<xml_parse_error>(
         load_xml, xml_doc(x),
         "dict::xml_parse_error: component reference cycle: component LoopA -> component LoopB -> "
@@ -599,14 +570,7 @@ TEST(BaseLoad650Cycle, AnOrchestraGroup) {
 // Component D0 holds a declared field and each D(n) refers to D(n-1) twice. With one message
 // that refers to D(links) alone, the total is 9 * 2^links - 2 * links - 6: D(n) costs
 // 3 * 2^n - 2, each D is also a root of its own, and the message adds its reference.
-std::string doubling_xml(int links) {
-    std::string out = x_comp("D0", x_fref("F1"));
-    for (int n = 1; n <= links; ++n) {
-        std::string const prev = "D" + std::to_string(n - 1);
-        out += x_comp("D" + std::to_string(n), x_cref(prev) + x_cref(prev));
-    }
-    return out;
-}
+std::string doubling_xml(int links) { return docs::doubling_xml("D", links, x_fref("F1")); }
 
 constexpr std::uint32_t kDoublingId = 5000;
 
@@ -624,7 +588,7 @@ TEST(BaseLoad650Budget, AnXmlDoublingChain) {
     parts x;
     x.fields = x_field_def(1, "F1", "STRING");
     x.components = doubling_xml(40);
-    x.messages = x_msg("D", x_cref("D40"));
+    x.messages = docs::x_msg(x_cref("D40"));
     expect_load_refused_in_child<xml_parse_error>(
         load_xml, xml_doc(x),
         "dict::xml_parse_error: the base dictionary expands to 9895604649898 steps, more than the "
@@ -652,13 +616,13 @@ TEST(BaseLoad650Budget, ATotalEqualToTheBudgetLoads) {
     GTEST_SKIP() << "a build of the whole budget runs in the plain lanes only";
 #endif
 #endif
-    expect_loads(load_xml, budget_xml(0), "XML");
+    expect_loads(load_xml, docs::budget_xml(0), "XML");
     expect_loads(load_orch, budget_orch(0), "Orchestra");
 }
 
 TEST(BaseLoad650Budget, OneStepMore) {
     expect_load_refused<xml_parse_error>(
-        load_xml, budget_xml(1),
+        load_xml, docs::budget_xml(1),
         "dict::xml_parse_error: the base dictionary expands to 4194305 steps, more than the base "
         "expansion budget of 4194304",
         "XML");
@@ -692,13 +656,6 @@ std::string nest_xml_fields(std::uint32_t levels) {
     return out;
 }
 
-std::string nest_message_xml(std::uint32_t levels) {
-    parts p;
-    p.fields = x_field_def(1, "F1", "STRING") + nest_xml_fields(levels);
-    p.messages = x_msg("D", nest_xml(levels));
-    return xml_doc(p);
-}
-
 // Adds the nest's groups and fields to `p`; `kNestId` is its outermost group.
 void add_nest_orch(parts& p, std::uint32_t levels) {
     for (std::uint32_t i = 0; i < levels; ++i) {
@@ -724,12 +681,12 @@ constexpr std::string_view kOrchDepth257 =
     "expansion depth cap of 256";
 
 TEST(BaseLoad650Depth, AGroupNestAtTheCapLoads) {
-    expect_loads(load_xml, nest_message_xml(255), "XML");
+    expect_loads(load_xml, docs::nest_xml(255), "XML");
     expect_loads(load_orch, nest_message_orch(255), "Orchestra");
 }
 
 TEST(BaseLoad650Depth, AGroupNestOneLevelDeeper) {
-    expect_load_refused<xml_parse_error>(load_xml, nest_message_xml(256), kXmlDepth257, "XML");
+    expect_load_refused<xml_parse_error>(load_xml, docs::nest_xml(256), kXmlDepth257, "XML");
     expect_load_refused<orchestra_parse_error>(load_orch, nest_message_orch(256), kOrchDepth257,
                                                "Orchestra");
 }
@@ -792,18 +749,6 @@ TEST(BaseLoad650Sections, TheirStepsOverTheBudget) {
 
 // ── The 32-bit widths (.specify/650-676-677-loader-guards.md §2.6) ────────────
 
-// Every tag a field can have, each using one code set of `codes`. The fields have no name, so
-// the code set's texts are all the text the document interns, once per field.
-std::string shared_codeset(std::string const& codes) {
-    std::string fields;
-    for (std::uint32_t tag = 1; tag <= 65535; ++tag) {
-        fields += "<fixr:field id='" + std::to_string(tag) + "' type='Shared'/>";
-    }
-    return std::string{kOrchOpen} + "<fixr:codeSets><fixr:codeSet name='Shared' type='String'>" +
-           codes + "</fixr:codeSet></fixr:codeSets>\n<fixr:fields>" + fields +
-           "</fixr:fields>\n<fixr:messages/>\n" + std::string{kOrchClose};
-}
-
 // The handle's memory is a small buffer with nothing behind it, so a pool of the size this
 // document asks for cannot be had from it.
 void load_orch_bounded(std::string const& text) {
@@ -816,7 +761,8 @@ void load_orch_bounded(std::string const& text) {
 TEST(BaseLoad650Widths, ANamePoolPast32Bits) {
     expect_loads(load_orch_bounded, chain_orch(2, declared::head_first), "a small document fits");
     expect_load_refused<orchestra_parse_error>(
-        load_orch_bounded, shared_codeset("<fixr:code value='" + std::string(65538, 'v') + "'/>"),
+        load_orch_bounded,
+        docs::shared_codeset("<fixr:code value='" + std::string(65538, 'v') + "'/>"),
         "dict::orchestra_parse_error: the dictionary's names and code texts need 4295032830 bytes, "
         "more than a 32-bit offset can address",
         "one code text, shared by every field");
@@ -831,7 +777,7 @@ TEST(BaseLoad650Widths, ACodeCountPast32Bits) {
     for (int i = 0; i < 65538; ++i) {
         codes += "<fixr:code/>";
     }
-    expect_load_refused<orchestra_parse_error>(load_orch_bounded, shared_codeset(codes),
+    expect_load_refused<orchestra_parse_error>(load_orch_bounded, docs::shared_codeset(codes),
                                                "dict::orchestra_parse_error: the code sets expand "
                                                "to 4295032830 codes over the fields that "
                                                "use them, more than a 32-bit index can address",
@@ -858,7 +804,7 @@ TEST(BaseLoad650Order, ACycleBeforeTheBudgetAndTheDepth) {
     x.fields = x_field_def(1, "F1", "STRING");
     x.components = x_comp("Loop", x_cref("Loop")) + doubling_xml(20) +
                    chain(257, declared::head_first, chain_x);
-    x.messages = x_msg("D", x_cref("Loop"));
+    x.messages = docs::x_msg(x_cref("Loop"));
     expect_load_refused_in_child<xml_parse_error>(
         load_xml, xml_doc(x),
         "dict::xml_parse_error: component reference cycle: component Loop -> component Loop",
@@ -884,7 +830,7 @@ TEST(BaseLoad650Order, TheBudgetBeforeTheDepthInAMessage) {
     parts x;
     x.fields = x_field_def(1, "F1", "STRING") + nest_xml_fields(256);
     x.components = doubling_xml(19);
-    x.messages = x_msg("D", x_cref("D19") + nest_xml(256));
+    x.messages = docs::x_msg(x_cref("D19") + nest_xml(256));
     expect_load_refused<xml_parse_error>(
         load_xml, xml_doc(x),
         "dict::xml_parse_error: the base dictionary expands to 4751701 steps, more than the base "
@@ -942,7 +888,7 @@ TEST(BaseLoad650Controls, AMissingMessagesBlockIsReportedBeforeACycle) {
 // whose definitions refer to one another by id, the deep elements are annotations.
 TEST(BaseLoad650Controls, ADoctypeAndDeepElementsLoad) {
     constexpr std::uint32_t kLevels = ov::kMaxDepth + 8;
-    expect_loads(load_xml, "<!DOCTYPE fix>\n" + nest_message_xml(kLevels), "XML");
+    expect_loads(load_xml, "<!DOCTYPE fix>\n" + docs::nest_xml(kLevels), "XML");
 
     std::string deep;
     for (std::uint32_t i = 0; i < kLevels; ++i) {

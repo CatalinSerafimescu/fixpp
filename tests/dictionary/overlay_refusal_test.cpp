@@ -42,12 +42,14 @@
 
 #include "overlay_test_support.hpp"
 #include "reused_tag_census.hpp"
+#include "support/base_limit_docs_650.hpp"
 #include "support/dictionary_test_access.hpp"
 #include "support/overlay_side_table_docs_102.hpp"
 #include "support/temp_dir.hpp"
 
 namespace {
 
+namespace docs = fixpp::test650;
 namespace ot = overlay_test;
 namespace ov = fixpp::dict::detail::overlay;
 // The document builders the side-table rows share with the C-ABI cells (102 tasks T013).
@@ -2671,20 +2673,7 @@ constexpr std::string_view kOverlayDepth257 =
     "dict::overlay_limit_error: the overlay makes the expansion 257 levels deep, more than the "
     "expansion depth cap of 256";
 
-// `links` components, each but the first holding the one before twice. The first holds
-// `body`, so an empty body makes a chain that emits nothing.
-std::string doubling_components(std::string_view name, int links, std::string_view body) {
-    std::string const n{name};
-    std::string out = "  <component name='" + n + "0'>\n" + std::string{body} + "  </component>\n";
-    for (int i = 1; i <= links; ++i) {
-        std::string const prev =
-            "   <component name='" + n + std::to_string(i - 1) + "' required='N' />\n";
-        out += "  <component name='" + n + std::to_string(i) + "'>\n" + prev + prev +
-               "  </component>\n";
-    }
-    return out;
-}
-
+// `docs::doubling_xml` for Orchestra, its ids from `first_id`.
 std::string orch_doubling_components(int first_id, std::string_view name, int links,
                                      std::string_view body) {
     std::string const n{name};
@@ -2745,24 +2734,8 @@ std::string orch_limits_base(std::string_view messages, std::string_view compone
            " </fixr:messages>\n</fixr:repository>\n";
 }
 
-// A message that nests `levels` groups in one another, each with a count tag of its own: the
-// message is one level more.
-std::string nest_base(int levels) {
-    std::string open;
-    std::string close;
-    std::string fields = field_def(58, "Leaf", "STRING");
-    for (int i = 0; i < levels; ++i) {
-        std::string const name = "NoNest" + std::to_string(i);
-        open += "<group name='" + name + "' required='N'>\n";
-        close += "</group>\n";
-        fields += field_def(6000 + i, name, "NUMINGROUP");
-    }
-    return std::string{kOpen} +
-           " <messages>\n  <message name='NewOrderSingle' msgtype='D' msgcat='app'>\n" + open +
-           fref("Leaf") + close + "  </message>\n </messages>\n <fields>\n" + fields +
-           " </fields>\n</fix>\n";
-}
-
+// `docs::nest_xml` for Orchestra: a message that nests `levels` groups in one another, each with a
+// count tag of its own, and is itself one level more.
 std::string orch_nest_base(int levels) {
     std::string fields = ofield(8, "BeginString", "String");
     std::string groups;
@@ -2782,7 +2755,7 @@ std::string bomb_base(std::string_view more_components = {}) {
     limits_base b;
     b.messages = "  <message name='NewOrderSingle' msgtype='D' msgcat='app'>\n" +
                  comp_ref("Big40") + "  </message>\n";
-    b.components = std::string{more_components} + doubling_components("Big", 40, fref("Leaf"));
+    b.components = std::string{more_components} + docs::doubling_xml("Big", 40, fref("Leaf"));
     std::string text = xml_limits_base(b);
     // Without its header field and empty trailer the message is the chain alone.
     std::string const sections =
@@ -2807,7 +2780,7 @@ std::string orch_one_field_overlay() {
 
 // An overlay over its own budget on any base, by components that emit nothing.
 std::string heavy_overlay() {
-    return overlay_doc(" <components>\n" + doubling_components("Venue", 22, {}) +
+    return overlay_doc(" <components>\n" + docs::doubling_xml("Venue", 22, {}) +
                        " </components>\n");
 }
 
@@ -2833,7 +2806,7 @@ TEST(OverlayRefusal650Orch, ABaseOverTheBudget) {
 
 TEST(OverlayRefusal650Xml, ABaseOverTheDepthCap) {
     expect_refused_no_origin<xml_parse_error>(
-        probe(nest_base(256), one_field_overlay()),
+        probe(docs::nest_xml(256), one_field_overlay()),
         {"dict::xml_parse_error: the base dictionary expands 257 levels deep, more than the "
          "expansion depth cap of 256"},
         "base over the depth cap");
@@ -2892,7 +2865,7 @@ TEST(OverlayRefusal650Orch, AnOverlayThatReachesTheDepthCapLoads) {
 // The base's component Wide emits nothing and stays under the overlay's budget; two header
 // groups that each refer to it pass that budget.
 std::string wide_component() {
-    return doubling_components("Big", 18, {}) + "  <component name='Wide'>\n" + comp_ref("Big18") +
+    return docs::doubling_xml("Big", 18, {}) + "  <component name='Wide'>\n" + comp_ref("Big18") +
            comp_ref("Big15") + "  </component>\n";
 }
 
@@ -2925,7 +2898,7 @@ TEST(OverlayRefusal650Xml, AnOverlaysHeaderDepthIsHeldToTheCap) {
 TEST(OverlayRefusal650Xml, ABaseWhoseHeaderAndTrailerAreOverTheBudget) {
     std::string const base = xml_limits_base({.header = comp_ref("Big20") + comp_ref("Big20"),
                                               .messages = {},
-                                              .components = doubling_components("Big", 20, {}),
+                                              .components = docs::doubling_xml("Big", 20, {}),
                                               .trailer = comp_ref("Big20")});
     expect_refused_no_origin<xml_parse_error>(
         probe(base, one_field_overlay()),
@@ -2977,7 +2950,7 @@ TEST(OverlayRefusal650Xml, TheFirstMessageOnALargeHeaderIsChargedTheHeader) {
 // ── the order: cycle, base budget, overlay budget, base depth, merged depth ──────
 
 TEST(OverlayRefusal650Xml, TheOverlaysBudgetIsReportedBeforeTheBasesDepth) {
-    auto const p = probe(nest_base(256), heavy_overlay());
+    auto const p = probe(docs::nest_xml(256), heavy_overlay());
     expect_refused<overlay_limit_error>(p, {kOverlayBudget}, "budget before depth");
     expect_origin(p, ov::refusal_origin::budget, "budget before depth");
 }

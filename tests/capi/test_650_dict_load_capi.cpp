@@ -176,15 +176,8 @@ TEST(DictLoadCapi650, AnOverlayThatPassesTheDepthCap) {
 
 // Orchestra: every field shares one code set, so its one text counts once per field.
 TEST(DictLoadCapi650, NamesPast32Bits) {
-    std::string fields;
-    for (std::uint32_t tag = 1; tag <= 65535; ++tag) {
-        fields += "<fixr:field id='" + std::to_string(tag) + "' type='Shared'/>";
-    }
     expect_base_refused(
-        std::string{w::kOrchOpen} + "<fixr:codeSets><fixr:codeSet name='Shared' type='String'>" +
-            "<fixr:code value='" + std::string(65538, 'v') +
-            "'/></fixr:codeSet></fixr:codeSets>\n<fixr:fields>" + fields +
-            "</fixr:fields>\n<fixr:messages/>\n" + std::string{w::kOrchClose},
+        docs::shared_codeset("<fixr:code value='" + std::string(65538, 'v') + "'/>"),
         std::string{w::kOrchOpen} + std::string{w::kOrchClose},
         "dict::orchestra_parse_error: the dictionary's names and code texts need 4295032830 bytes, "
         "more than a 32-bit offset can address");
