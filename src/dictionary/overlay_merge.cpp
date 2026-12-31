@@ -845,12 +845,19 @@ using child_map = std::unordered_map<node_ptr, std::vector<child_rec>>;
 
 enum class colour : std::uint8_t { grey, black };
 
+// What expanding one definition costs: its walk steps, and the levels
+// `expand_field_list` recurses for it, the definition itself included.
+struct expansion {
+    std::uint64_t steps = 0;
+    std::uint32_t depth = 1;
+};
+
 // The part of step 6's walk both formats share: the definitions visited, their
 // child records and post-order memo, the first-seen group of each NumInGroup tag,
 // and the first cycle met.
 struct graph_walk {
-    std::unordered_map<node_ptr, std::uint64_t> memo;  // each definition's walk steps
-    child_map children;                                // per definition visited
+    std::unordered_map<node_ptr, expansion> memo;  // each definition's own figures
+    child_map children;                            // per definition visited
     std::vector<vnode> visit_order;  // definitions in the order the walk first met them
     std::map<std::uint16_t, vnode> first_seen_groups;
     std::optional<std::string> cycle;  // the first cycle met, its definitions named
@@ -862,40 +869,43 @@ struct graph_walk {
 // `label(v)` names a definition in a cycle message. A definition already visited
 // is not walked again, which keeps the order of first encounters.
 template <class RecordsOf, class Label>
-std::uint64_t visit_definition(graph_walk& r, vnode root, RecordsOf const& records_of,
-                               Label const& label) {
+expansion visit_definition(graph_walk& r, vnode root, RecordsOf const& records_of,
+                           Label const& label) {
     if (auto const it = r.memo.find(root.key()); it != r.memo.end()) {
         return it->second;
     }
     struct frame {
         vnode v;
         std::size_t next = 0;
-        std::uint64_t steps = 0;
+        expansion cost;
+        void add_child(expansion child) noexcept {
+            cost.steps = sat_add(cost.steps, child.steps);
+            cost.depth = std::max(cost.depth, child.depth + 1);
+        }
     };
     std::vector<frame> stack;
     auto const open = [&](vnode v) {
         r.colours[v.key()] = colour::grey;
         r.children.emplace(v.key(), records_of(v));
         r.visit_order.push_back(v);
-        stack.push_back({.v = v, .next = 0, .steps = 0});
+        stack.push_back({.v = v, .next = 0, .cost = {}});
     };
     open(root);
     while (!stack.empty()) {
         frame& f = stack.back();
         auto const& kids = r.children.at(f.v.key());
         if (f.next == kids.size()) {
-            std::uint64_t const done = f.steps;
+            expansion const done = f.cost;
             r.memo[f.v.key()] = done;
             r.colours[f.v.key()] = colour::black;
             stack.pop_back();
             if (!stack.empty()) {
-                frame& p = stack.back();
-                p.steps = sat_add(p.steps, done);
+                stack.back().add_child(done);
             }
             continue;
         }
         child_rec const& c = kids[f.next++];
-        f.steps = sat_add(f.steps, 1);
+        f.cost.steps = sat_add(f.cost.steps, 1);
         if (c.k == child_rec::kind::group && c.tag != 0) {
             r.first_seen_groups.emplace(c.tag, c.target);
         }
@@ -923,7 +933,7 @@ std::uint64_t visit_definition(graph_walk& r, vnode root, RecordsOf const& recor
             }
             continue;
         }
-        f.steps = sat_add(f.steps, r.memo.at(c.target.key()));
+        f.add_child(r.memo.at(c.target.key()));
     }
     return r.memo.at(root.key());
 }
@@ -1027,12 +1037,29 @@ void close_upward(child_map const& children, std::unordered_set<node_ptr>& chang
     }
 }
 
-struct xml_walk_result : graph_walk {
+// The figures of one walk. The sections' depth stays apart from the main walk's, so
+// that a limit can be tested on either.
+struct walk_figures {
+    std::uint64_t total = 0;
+    std::uint32_t depth = 0;
+    std::uint64_t sections = 0;
+    std::uint32_t section_depth = 0;
+
+    void add_root(expansion e) noexcept {
+        total = sat_add(total, e.steps);
+        depth = std::max(depth, e.depth);
+    }
+    void add_section(expansion e) noexcept {
+        sections = sat_add(sections, e.steps);
+        section_depth = std::max(section_depth, e.depth);
+    }
+};
+
+struct xml_walk_result : graph_walk, walk_figures {
     std::vector<std::pair<std::string, vnode>> messages;  // finalize's sorted order
     vnode header;
     vnode trailer;
     std::vector<vnode> components;  // declaration order
-    std::uint64_t total = 0;
 };
 
 // Step 6's QuickFIX-XML walk from the root `base_root`: of the merged document when
@@ -1150,23 +1177,30 @@ struct xml_walk_result : graph_walk {
 
     auto const visit = [&](vnode root) { return visit_definition(r, root, records_of, label); };
 
-    std::uint64_t total = 0;
     for (auto const& [mt, m] : r.messages) {
         if (r.header) {
-            total = sat_add(total, visit(r.header));
+            r.add_root(visit(r.header));
         }
-        total = sat_add(total, visit(m));
+        r.add_root(visit(m));
         if (r.trailer) {
-            total = sat_add(total, visit(r.trailer));
+            r.add_root(visit(r.trailer));
         }
     }
     for (vnode const c : r.components) {
-        total = sat_add(total, visit(c));
+        r.add_root(visit(c));
     }
     for (auto const& [tag, g] : r.first_seen_groups) {
-        total = sat_add(total, visit(g));
+        r.add_root(visit(g));
     }
-    r.total = total;
+    // The header and trailer on their own, as the section walk expands them with or
+    // without a message. A walk apart: in `r` they would change the first-seen groups
+    // and step 7's records, and charge steps `expand_field_list` never takes.
+    graph_walk sections;
+    for (vnode const s : {r.header, r.trailer}) {
+        if (s) {
+            r.add_section(visit_definition(sections, s, records_of, label));
+        }
+    }
     return r;
 }
 
@@ -1873,13 +1907,13 @@ void orchestra_overlay_merge::impl::check_caps() const {
 
 namespace {
 
-struct orchestra_walk_result : graph_walk {
+struct orchestra_walk_result : graph_walk, walk_figures {
     std::vector<std::pair<std::string, vnode>> messages;  // msgType, structure; sorted
     std::vector<vnode> components;                        // declaration order
-    std::uint64_t total = 0;
 };
 
-// Step 6's Orchestra walk, as `walk_xml`.
+// Step 6's Orchestra walk, as `walk_xml`. The section figures stay zero: the header
+// and trailer are components 1024 and 1025, and every component is a root here.
 [[nodiscard]] orchestra_walk_result walk_orchestra(pugi::xml_node base_root,
                                                    overlay_view const* overlay) {
     orchestra_walk_result r;
@@ -2030,19 +2064,17 @@ struct orchestra_walk_result : graph_walk {
     };
     auto const visit = [&](vnode root) { return visit_definition(r, root, records_of, label); };
 
-    std::uint64_t total = 0;
     for (auto const& [mt, s] : r.messages) {
         if (s) {
-            total = sat_add(total, visit(s));
+            r.add_root(visit(s));
         }
     }
     for (vnode const c : r.components) {
-        total = sat_add(total, visit(c));
+        r.add_root(visit(c));
     }
     for (auto const& [tag, g] : r.first_seen_groups) {
-        total = sat_add(total, visit(g));
+        r.add_root(visit(g));
     }
-    r.total = total;
     return r;
 }
 
@@ -2288,5 +2320,43 @@ std::uint64_t orchestra_overlay_merge::guard(overlay_trace& trace) {
 }
 
 void orchestra_overlay_merge::splice() { impl_->splice(); }
+
+// ══ The base check (.specify/650-676-677-loader-guards.md §2.1) ══════════════
+
+namespace {
+
+// The refusals of one format's base walk, in the ruled order: cycle, budget, depth.
+template <class ParseError>
+graph_figures check_base_figures(std::optional<std::string> const& cycle, walk_figures const& w,
+                                 std::string const& prefix) {
+    if (cycle) {
+        throw ParseError(prefix + "component reference cycle: " + *cycle);
+    }
+    graph_figures const f{
+        .total = w.total, .sections = w.sections, .depth = std::max(w.depth, w.section_depth)};
+    if (std::uint64_t const steps = std::max(f.total, f.sections); steps > kBaseExpansionBudget) {
+        throw ParseError(prefix + "the base dictionary expands to " + std::to_string(steps) +
+                         " steps, more than the base expansion budget of " +
+                         std::to_string(kBaseExpansionBudget));
+    }
+    if (f.depth > kMaxExpansionDepth) {
+        throw ParseError(prefix + "the base dictionary expands " + std::to_string(f.depth) +
+                         " levels deep, more than the expansion depth cap of " +
+                         std::to_string(kMaxExpansionDepth));
+    }
+    return f;
+}
+
+}  // namespace
+
+graph_figures check_xml_base_graph(pugi::xml_document const& base) {
+    auto const w = walk_xml(base.child("fix"), nullptr);
+    return check_base_figures<xml_parse_error>(w.cycle, w, "dict::xml_parse_error: ");
+}
+
+graph_figures check_orchestra_base_graph(pugi::xml_document const& base) {
+    auto const w = walk_orchestra(base.first_child(), nullptr);
+    return check_base_figures<orchestra_parse_error>(w.cycle, w, "dict::orchestra_parse_error: ");
+}
 
 }  // namespace fixpp::dict::detail::overlay

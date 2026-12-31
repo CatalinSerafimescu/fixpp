@@ -56,6 +56,15 @@ inline constexpr std::size_t kMaxNewCodeSets = 256;
 // equals its result.
 inline constexpr std::uint64_t kExpansionBudget = std::uint64_t{1} << 20U;
 
+// ── The base graph's own limits (.specify/650-676-677-loader-guards.md, which
+// amends 098's "the base path is not hardened"). Fixed; no configuration knob. Each
+// admits its value and refuses its value + 1. Both are recomputed from the vendored
+// bases by the recipe row in tests/dictionary/test_650_base_loader_guards.cpp:
+//   budget: bit_ceil(2 * (largest total + kExpansionBudget));
+//   depth:  bit_ceil(deepest expansion + 1 + 2 * (kMaxNewComponents - 1) + (kMaxDepth - 4)).
+inline constexpr std::uint64_t kBaseExpansionBudget = std::uint64_t{1} << 22U;
+inline constexpr std::uint32_t kMaxExpansionDepth = 256;
+
 // Step 2: the overlay's parse flags. The base is parsed with `load`'s flags.
 inline constexpr unsigned kOverlayParseFlags = pugi::parse_default | pugi::parse_doctype;
 
@@ -80,8 +89,27 @@ void check_overlay_size(std::size_t size);
 void check_no_doctype(pugi::xml_document const& overlay);
 void check_depth(pugi::xml_document const& overlay);
 
+// What step 6's walk measures of a document's expansion. `total` is the build's step
+// count. `sections` is the steps of the QuickFIX-XML header plus trailer, each expanded
+// once, whether or not a message reaches them; it is 0 for Orchestra, where both are
+// components and so inside `total`. `depth` is the deepest chain of definitions, each
+// root counted as level 1, the header and trailer included.
+struct graph_figures {
+    std::uint64_t total = 0;
+    std::uint64_t sections = 0;
+    std::uint32_t depth = 0;
+};
+
+// The base check of each format: walks the document's own graph, with no overlay, and
+// returns its figures. Throws the format's parse error (`xml_parse_error`,
+// `orchestra_parse_error`) for a component reference cycle, then for more than
+// `kBaseExpansionBudget` steps in `total` or in `sections`, then for a depth over
+// `kMaxExpansionDepth`. Iterative; expands nothing.
+[[nodiscard]] graph_figures check_xml_base_graph(pugi::xml_document const& base);
+[[nodiscard]] graph_figures check_orchestra_base_graph(pugi::xml_document const& base);
+
 // Which of the guard stage's limit checks, or the build's counter, refused a load.
-enum class refusal_origin : std::uint8_t { none, budget, counter };
+enum class refusal_origin : std::uint8_t { none, budget, depth, counter };
 
 // The guard stage's step totals. `arm_limit` is the value the build's step counter
 // is armed with: the smaller of the merged total and the base's total plus the

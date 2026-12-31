@@ -228,6 +228,8 @@ add_dictionary_feature_bucket(dictionary_100_tests 100 900 test_100_registration
 set_property(TEST dictionary_100_tests APPEND PROPERTY LABELS 102)
 # 101 T029: W101-15, table_view::tag_defined.
 add_dictionary_feature_bucket(dictionary_101_tests 101 900 test_101_tag_defined.cpp)
+# fixpp#650 (.specify/650-676-677-loader-guards.md §5): the base dictionary's own limits.
+add_dictionary_feature_bucket(dictionary_650_tests 650 900 test_650_base_loader_guards.cpp)
 # 063 T017: the per-collision membership guards. Labels: the ones dictionary_pure_tests carries,
 # so every label selection that reached these cells inside it still does.
 add_dictionary_feature_bucket(dictionary_collision_guards_tests "075;083;091;097;098;099;100" 1650
@@ -727,3 +729,11 @@ set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS w2)
 if(TEST dictionary_group_context_lookup_alloc_gate_test_mallocnesia)
   set_property(TEST dictionary_group_context_lookup_alloc_gate_test_mallocnesia APPEND PROPERTY LABELS w2)
 endif()
+
+# fixpp#650 (.specify/650-676-677-loader-guards.md §5, "Files and targets"): label 650 on each entry
+# of this file whose sources, or the tests/ headers they include, the change edits (re-derive as for
+# 103 above). APPEND, at the end of the file, so it follows every LABELS setter for these entries.
+set_property(TEST dictionary_overlay_tests APPEND PROPERTY LABELS 650)
+set_property(TEST dictionary_overlay_w2_tests APPEND PROPERTY LABELS 650)
+set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS 650)
+set_property(TEST dictionary_overlay_pugi_oom_test APPEND PROPERTY LABELS 650)
