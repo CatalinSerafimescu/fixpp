@@ -18,10 +18,11 @@
 #endif
 #include <process.h>
 #include <windows.h>
+
+#include <cerrno>
 #elif defined(__linux__)
 #include <pthread.h>
 
-#include <cerrno>
 #include <cstring>
 #else
 #error "bounded_stack_thread.hpp: no implementation for this platform"
@@ -33,7 +34,7 @@ namespace detail {
 
 template <class Fn>
 struct bounded_stack_call {
-    Fn& fn;
+    Fn const& fn;
     std::size_t used = 0;
     std::exception_ptr error;
 
@@ -115,7 +116,7 @@ void* bounded_stack_entry(void* arg) {
 // the page). An exception from `fn` is rethrown here. Throws `std::system_error` when the thread
 // cannot be made. Not for a sanitizer build: it writes to the stack below the live frames.
 template <class Fn>
-std::size_t run_with_stack(std::size_t stack_bytes, Fn&& fn) {
+std::size_t run_with_stack(std::size_t stack_bytes, Fn const& fn) {
     detail::bounded_stack_call<Fn> call{.fn = fn, .used = 0, .error = nullptr};
 #if defined(_WIN32)
     auto const thread = reinterpret_cast<HANDLE>(_beginthreadex(
