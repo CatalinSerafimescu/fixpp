@@ -9,6 +9,7 @@
 // 103 (research D4.1, fixpp#577) excepts a ResendRequest and a Logout: a too-high
 // ResendRequest is answered and a too-high Logout sets the pending-Logout mark
 // (tests/session/test_103_too_high_resend_request.cpp, test_103_too_high_logout*.cpp).
+// 109 (FR-008) excepts a Logon: its cell below has its own shape.
 //
 // FIX Session Layer (Nov 2020 errata), §4.8.2: "the application could ignore messages 3
 // through 5 and generate a resend request for messages 2 through 5, or, preferably 2
@@ -160,8 +161,19 @@ TEST_P(SecondTooHighPerType, GapFillWithoutPossDup) {
     });
 }
 
+// 109 (FR-008; contract C-1.4) excepts a Logon without PossDupFlag(43)=Y from D-537-1: at any
+// number it draws a Logout with Text and the wait, and NextNumIn is kept.
 TEST_P(SecondTooHighPerType, Logon) {
-    run_cell(GetParam(), "a Logon", [](Scene const& s, std::uint32_t seq) { return s.logon(seq); });
+    Scene s{Options{.role = GetParam()}};
+    const seqnum_t n = open_gap_with_a_test_request(s);
+    ASSERT_NE(n, 0U);
+    const auto mark = s.sent.size();
+    EXPECT_TRUE(s.feed(s.logon(n + 6)).has_value());
+    ASSERT_EQ(s.sent.size(), mark + 1) << "the Logon drew " << s.written(mark);
+    EXPECT_EQ(field(s.sent[mark], 35), "5");
+    EXPECT_EQ(field(s.sent[mark], 58), "Logon received while logged on");
+    EXPECT_EQ(s.next_in(), n) << "NextNumIn moved at the Logon";
+    fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "the Logon's Logout");
 }
 
 // ── A second too-high ResendRequest, and a second too-high Logout ───────────────────

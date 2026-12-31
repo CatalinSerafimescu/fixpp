@@ -255,9 +255,11 @@ TEST_P(ConnectionClose105, CompIdGuard_Reject9AndIdentityLogoutThenEofAtTheBound
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF at the wait's bound";
 }
 
-// 109 (FR-002, FR-012; contract C-1.2) supersedes the silent ending of a MsgSeqNum(34) of 0: the
-// peer reads the too-low Logout, then EOF once the mock clock passes the wait's bound.
-void seqnum_zero_logout_then_eof_at_the_bound(Cell& c, session_role role) {
+// 109 (FR-012; contract C-1) supersedes the silent ending of the frame `stimulus` makes: the peer
+// reads one Logout with `text`, then EOF once the mock clock passes the wait's bound.
+void logout_then_eof_at_the_bound(Cell& c, session_role role,
+                                  std::function<std::string(Cell&)> const& stimulus,
+                                  std::string_view text, const char* site) {
     auto cfg = c.cfg(role);
     auto const bound = std::chrono::milliseconds{cfg.logout_disconnect_timeout_ms};
     bool const active = c.start_active(std::move(cfg));
@@ -267,12 +269,12 @@ void seqnum_zero_logout_then_eof_at_the_bound(Cell& c, session_role role) {
     fsm_state during_wait = fsm_state::Disconnected;
     if (active) {
         auto const mark = c.rig.peer.received.size();
-        c.rig.peer.send(c.rig.heartbeat(0));
+        c.rig.peer.send(stimulus(c));
         logout =
             c.rig.run_until([&] { return !pr::frames_of_type(c.wire_since(mark), "5").empty(); });
         during_wait = c.rig.state();
         (void)t105::advance_and_drive(*c.rig.clock, c.rig.ioc, bound + 1ms, 256);
-        eof = c.eof_at_once("MsgSeqNumZero");
+        eof = c.eof_at_once(site);
         after = c.wire_since(mark);
     }
     c.rig.stop();
@@ -280,10 +282,16 @@ void seqnum_zero_logout_then_eof_at_the_bound(Cell& c, session_role role) {
     EXPECT_TRUE(logout) << "no ending Logout: " << after;
     auto const logouts = pr::frames_of_type(after, "5");
     ASSERT_EQ(logouts.size(), 1U) << after;
-    EXPECT_EQ(pr::field_value(logouts.front(), "58"),
-              "MsgSeqNum too low, expecting 2 but received 0");
+    EXPECT_EQ(pr::field_value(logouts.front(), "58"), text);
     EXPECT_EQ(during_wait, fsm_state::Active) << "the session did not wait for the peer's Logout";
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF at the wait's bound";
+}
+
+// A MsgSeqNum(34) of 0 (contract C-1.2).
+void seqnum_zero_logout_then_eof_at_the_bound(Cell& c, session_role role) {
+    logout_then_eof_at_the_bound(
+        c, role, [](Cell& x) { return x.rig.heartbeat(0); },
+        "MsgSeqNum too low, expecting 2 but received 0", "MsgSeqNumZero");
 }
 
 TEST_P(ConnectionClose105, MsgSeqNumZero_TooLowLogoutThenEofAtTheBound) {
@@ -291,20 +299,18 @@ TEST_P(ConnectionClose105, MsgSeqNumZero_TooLowLogoutThenEofAtTheBound) {
     seqnum_zero_logout_then_eof_at_the_bound(c, GetParam());
 }
 
-// D-3 of dispose_unparseable_: a faulty Logon in Active (field 3 is 35, 34 read before the
-// malformed tag).
-TEST_P(ConnectionClose105, PumpSilentEnding_D3FaultyLogon_PeerSeesEofAtOnce) {
+// A faulty Logon in Active (field 3 is 35, 34 read before the malformed tag; contract C-1.6).
+TEST_P(ConnectionClose105, FaultyLogon_LogoutThenEofAtTheBound) {
     Cell c;
-    auto const r = run_silent(
-        c, c.cfg(GetParam()), nullptr,
+    logout_then_eof_at_the_bound(
+        c, GetParam(),
         [](Cell& x) {
             return x.rig.msg("A", 2,
                              "98=0\x01"
                              "108=30\x01"
                              "9x9=1\x01");
         },
-        "D3FaultyLogon");
-    expect_silent_eof(r, "D3FaultyLogon");
+        "Logon received while logged on", "FaultyLogon");
 }
 
 // The TestReqID mismatch: a Heartbeat whose 112 is not the pending TestRequest's. The
