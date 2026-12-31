@@ -254,7 +254,7 @@ are read from the structures. An admitted overlay can add a quarter more steps. 
 | Structure | Lifetime, allocator | Bytes | Measured in the shape built to reach it |
 |---|---|---|---|
 | `FieldRef` runs | the handle, the caller's `memory_resource` | 16 per step | 0.12 GiB peak for the whole load |
-| `CapturedDelim` | one message, heap | 80 per group occurrence, plus a copied `full_path` of up to 254 tags | 2.36 to 2.46 GiB peak |
+| `CapturedDelim` | one message, heap | 80 per group occurrence when measured, 88 since fix 2 below (two 16-bit tags and padding), plus a copied `full_path` of up to 254 tags | 2.36 to 2.46 GiB peak |
 | `SectionWalk` projection **values** | section walk, heap | 4 per emission, once per enclosing component **and per path** | **4.19 GB** of a 4.32 GB heap (4.04 GiB peak): 252 header groups that each reach one chain of 254 components. The earlier estimate, 1.6 GB, was low |
 | `SectionWalk` **keys**: `visited_` and `projections_` | section walk, heap | two copies of the path per (definition, path), with the tree nodes | **4.24 GB** of path copies in a 4.89 GB heap (4.82 to 4.87 GiB peak): a header chain about 250 deep, then sibling groups that each reach many empty components |
 
@@ -474,6 +474,8 @@ triage) found no other, but it cannot see one assembled at run time.
   - `spec/feature-catalogue.md`: D-007, D-011 and CA-011, the rows for the two loaders and the C load, gain the new tests (`[const §VI.6]`).
   - `spec/coverage-index.md`: the 072 block's "Amended W2" paragraph on the delimiter check.
   - `spec/behaviors-and-limitations.md`: W2's section intro lists #751 under "Leads filed, not fixed" and #763 under "Residuals filed". Both close here.
+  - `.specify/665-736-group-context.md` (added by W3-R13): dated "superseded by `.specify/650-676-677-loader-guards.md` §4" pointers where it describes
+    the per-path projection cache and the message-side ancestor lookup.
   - `brain/components/wire.md`: the D-667-1 bullet calls #751 "the unconfirmed Data-split lead". `brain/components/c-api.md`: a section for the new C-ABI minor.
 
 ## 7. Controls and benchmarks
@@ -483,7 +485,7 @@ triage) found no other, but it cannot see one assembled at run time.
 - **C ABI: BREAKING, behaviour only.** No symbol, type or code changes. The current minor is 21 (`FIXPP_C_ABI_VERSION_MINOR`). Lane S plans 1.22; whichever merges second takes
   the next number, resolved against the target branch, and re-freezes the headers.
 - **`[const §X.7]` delivery:** BREAKING in the PR description as well as in `dict.h` and the B&L, and the pre-release condition re-checked at merge.
-- **Consumers updated in this PR:** `CapiVersion.CApiVersionIsExactly_1_21_0` and `CapiVersion.CompositeMacroValue` both pin the minor; the Python binding, examples and interop
+- **Consumers updated in this PR:** `CapiVersion.CApiVersionIsExactly_1_21_0` (now `_1_22_0`) and `CapiVersion.CompositeMacroValue` both pin the minor; the Python binding, examples and interop
   harnesses are checked for the new refusals.
   `origin_name` in `tests/dictionary/overlay_test_support.hpp` gains `depth`; `tools/capi_freeze.sha256` is regenerated; `tests/dictionary`, `tests/capi` and
   `tests/config` `CMakeLists.txt` gain the files and labels of §5.
