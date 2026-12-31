@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // tests/capi/test_650_dict_load_capi.cpp — fixpp#650, #676 and #763 at the C surface: the C-ABI
 // 1.22 BREAKING paragraphs of include/fix/c_api/dict.h (.specify/650-676-677-loader-guards.md §5,
-// rows R16, S1 and S2).
+// the C-ABI rows).
 //
 // Each call maps every refusal of a dictionary to one code, so a code alone cannot say which check
 // refused. Each refusal cell therefore also loads the same files in C++ and asserts the check's
@@ -128,7 +128,7 @@ void expect_both_load(std::string_view base, std::string_view overlay) {
 
 }  // namespace
 
-// ── R16: the limits of a base dictionary ─────────────────────────────────────
+// ── The limits of a base dictionary ─────────────────────────────────────
 
 TEST(DictLoadCapi650, AComponentCycle) {
     expect_base_refused(docs::cycle_xml(), kXmlVersionOnly,
@@ -190,7 +190,7 @@ TEST(DictLoadCapi650, NamesPast32Bits) {
         "more than a 32-bit offset can address");
 }
 
-// ── S1, S2: fixpp#763, an enclosing group's delimiter as any member ──────────
+// ── fixpp#763, an enclosing group's delimiter as any member ──────────
 
 namespace {
 

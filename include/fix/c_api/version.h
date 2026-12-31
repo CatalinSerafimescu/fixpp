@@ -458,8 +458,22 @@
  *    a C session runs with it off. dictionaries/FIXT11.xml now declares 1409's 9 and 10.
  *  Migration: no code change. A consumer that read fixpp_session_is_established false as "the
  *  peer's frame ended the session" reads it true until the wait ends, while sends are refused. */
+/*  1.22 (BREAKING, [const §X.7]; fixpp#650, #676, #677, #763): behaviour only. No symbol,
+ *  signature, type, constant or error code changes. The observers, each with a C-ABI 1.22
+ *  paragraph in dict.h: fixpp_dict_load_from_xml and fixpp_dict_load_from_xml_with_overlay.
+ *  - The two loads refuse a dictionary whose definitions reach themselves (the call overflowed
+ *    the stack), whose references expand past a fixed number of steps or a fixed depth, or whose
+ *    names or codes pass a 32-bit offset (it loaded, or used up the stack or the memory). Every
+ *    dictionary fixpp ships loads.
+ *  - The two loads refuse a custom dictionary in which a nested group holds an enclosing group's
+ *    delimiter as any direct member. 1.20 refused it only as the nested group's own delimiter.
+ *  - With an overlay, a base past a limit by itself is FIXPP_ERR_DICT_CONFIG before the overlay's
+ *    own budget is read, and an overlay that makes the expansion too deep, or adds too much to the
+ *    header and trailer of a base that has no message, is FIXPP_ERR_DICT_LIMIT_EXCEEDED.
+ *  Migration: no code change. A custom dictionary the loads now refuse is corrected: no definition
+ *  that reaches itself, and no enclosing group's delimiter among a nested group's members. */
 #define FIXPP_C_ABI_VERSION_MAJOR 1
-#define FIXPP_C_ABI_VERSION_MINOR 21 /* 1.21: inbound refusal reasons; the identity Logout and its wait (108), BREAKING */
+#define FIXPP_C_ABI_VERSION_MINOR 22 /* 1.22: the limits of a dictionary load; an enclosing delimiter as a member, BREAKING */
 #define FIXPP_C_ABI_VERSION_PATCH 0
 
 /** Composite: (MAJOR<<16)|(MINOR<<8)|PATCH — single-integer compatibility check. */
