@@ -32,6 +32,7 @@
 #include <fixpp/session/application.hpp>
 #include <fixpp/session/compid_authorization_policy.hpp>
 #include <fixpp/session/security_profile.hpp>
+#include <fixpp/session/seqnum.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
 #include <fixpp/tls/file_cert_source.hpp>
@@ -40,6 +41,7 @@
 #include <functional>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <memory_resource>
 #include <optional>
@@ -54,7 +56,9 @@
 #include "session/resend_gap_scene.hpp"
 #include "session/test_105_support.hpp"
 #include "support/pump_until_ready.hpp"
+#include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
+#include "support/session_test_access.hpp"
 #include "transport/asio_tls_transport.hpp"
 
 // The friend src/transport/asio_tls_transport.hpp declares, for the write-limit cell's socket
@@ -70,6 +74,9 @@ namespace {
 
 using namespace std::chrono_literals;
 using fixpp::session::fsm_state;
+using fixpp::session::seqnum_manager_test_access;
+using fixpp::session::seqnum_t;
+using fixpp::session::session_test_access;
 using fixpp::session::SessionConfig;
 namespace pr = fixpp::test_support::plain_rig;
 namespace t105 = fixpp::test_support::t105;
@@ -148,17 +155,31 @@ struct TlsEngineCell {
     if (!(cell).build(tweak)) GTEST_SKIP() << "FIXPP_TLS_FIXTURE_DIR not set"; \
     fixpp::test_support::engine_stop_guard stop_guard_ { *(cell).h, (cell).ioc }
 
-// 108 (B106, #738) FR-010 answers a wrong BeginString in Active with a Logout, so the stimulus is a
-// MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a).
+// 109 (contract C-1.2) answers a MsgSeqNum(34) of 0 with a Logout, so the stimulus is a reply leaf
+// that cannot number its frame: the ResendRequest a frame above NextNumIn draws, with NextNumOut at
+// its maximum.
 TEST(TlsClose105, PumpSilentEnding_PeerReceivesCloseNotify) {
     FIXPP_105_TLS_ENGINE_CELL(c, nullptr);
     bool const up = c.start_and_connect() && c.logon();
     bool closed = false;
-    if (up) {
-        c.peer->send(pr::message("FIX.4.2", "0", 0, "INITIATOR", "ACCEPTOR", stamp(*c.clock)));
+    std::string after;
+    // The acceptor answers the Logon before it is Active, so the peer reads that reply first.
+    bool const logon_read =
+        up && fixpp::test_support::pump_until(
+                  c.ioc, [&] { return !pr::frames_of_type(c.peer->received, "A").empty(); }, 5s,
+                  5ms, "TlsClose105.PumpSilentEnding/logon");
+    auto const s = logon_read ? c.h->engine().lookup(c.h->acceptor_id()) : nullptr;
+    if (s) {
+        auto& mgr = session_test_access::seqnum_mgr(*s);
+        seqnum_manager_test_access::set_counters(mgr, mgr.next_inbound_unsafe(),
+                                                 std::numeric_limits<seqnum_t>::max());
+        auto const mark = c.peer->received.size();
+        c.peer->send(c.msg("0", 5));
         closed = c.close_notify_at_once("TlsClose105.PumpSilentEnding");
+        after = c.peer->received.substr(mark);
     }
-    EXPECT_TRUE(up) << "setup";
+    EXPECT_TRUE(up && s) << "setup";
+    EXPECT_TRUE(after.empty()) << "setup: the ending wrote a frame: " << after;
     EXPECT_TRUE(closed) << "no close_notify at once; ending "
                         << t105::peer_ending_name(c.peer ? c.peer->ending()
                                                          : t105::peer_ending::open);
