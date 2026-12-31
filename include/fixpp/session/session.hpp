@@ -2444,6 +2444,9 @@ private:
     // ending_wait_state::identity. It is that arm's claim of the mark (step 0a), whose owed outcome
     // the arm recorded and whose pending receipt it holds: the helper claims nothing, and acts on
     // that record after its Logout as on its own.
+    // 109 (S3c-R3, FR-013; data-model E-5): a frame that is not the peer's Logout is absorbed also
+    // while fixpp's own Logout is on the wire (own_logout_on_the_wire_), close()'s phase 1 among
+    // them: it writes nothing, claims nothing and records no Disconnected.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> send_ending_logout_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
         std::string_view text, std::optional<mark_claim> identity = std::nullopt) noexcept;

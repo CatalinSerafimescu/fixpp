@@ -6243,8 +6243,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
 // 108 (B65) FR-025 and spec D-23 (data-model E-15; contract C-3.7): once fixpp's own Logout is on
 // the wire or about to be, or the session has recorded Disconnected, the frame's number is
 // consumed, and neither its Reject nor its ending follows. D-23 supersedes the ending made here
-// during close()'s phase 1, where send_ending_logout_ (which tests ending_in_progress_()) recorded
-// Disconnected at the frame.
+// during close()'s phase 1, where send_ending_logout_ (which then tested ending_in_progress_()
+// alone) recorded Disconnected at the frame.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sending_time_reject_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -7081,9 +7081,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
     std::string_view text, std::optional<mark_claim> identity) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
-    // W-8: a further ending during an ending in progress is absorbed. 108 (data-model E-6 step 0a's
-    // exit rule): a claim handed in then owes nothing.
-    if (ending_in_progress_()) {
+    // W-8: a further ending during an ending in progress is absorbed. 109 (S3c-R3, FR-013;
+    // data-model E-5) widens it for a frame that is not the peer's Logout: absorbed also while
+    // fixpp's own Logout is on the wire, close()'s phase 1 among them, so that Logout's writer
+    // makes the ending. The peer's Logout is excepted, since close() waits for it. 108 (data-model
+    // E-6 step 0a's exit rule): a claim handed in then owes nothing.
+    if (ending_in_progress_() || (hdr.msg_type != "5" && own_logout_on_the_wire_())) {
         if (identity) {
             drop_owed_claim_unless_in_flight_();
         }
