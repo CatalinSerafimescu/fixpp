@@ -5562,6 +5562,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 co_return fixpp::core::expected_t<void>{};
             }
 
+            // 109 (FR-001; data-model E-1 step 4b): an Active frame without MsgSeqNum(34) that is
+            // not a Logout ends the session with a Logout, ahead of every Reject below and of a
+            // Reset-mode SequenceReset. LogonReceived keeps the answer of the steps below.
+            if (!hdr.msg_seq_num_present && hdr.msg_type != "5" &&
+                fsm_state_ == fsm_state::Active) {
+                slow.k = inbound_slow_t::kind::refusal_ending;
+                slow.refusal = refusal_ending::seqnum_absent;
+                break;
+            }
+
             // ── 041-validation-gate-wiring T014: dictionary-driven validate gate ─
             // Runs after scan_frame_header (hdr.msg_type available for the 35=5 exemption)
             // and BEFORE check_inbound. Erratum fixpp#423: an in-sequence rejected message
@@ -5684,9 +5694,30 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             {
                 const seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
                 if (seq == 0) {
-                    // Cannot parse seq — session-fatal (105: a peer-frame silent ending).
-                    end_session_silently_();
-                    co_return fixpp::core::expected_t<void>{};
+                    // 109 (FR-002, FR-006; data-model E-1 step 10a) supersedes 105's silent ending
+                    // in Active for the peer's Logout whose MsgSeqNum(34) is absent, unreadable or
+                    // 0 (one reply) and for a 0 on another MsgType (the too-low Logout, whatever
+                    // validate_sequence_numbers). A 0 with 43=Y goes on as a possible duplicate
+                    // below NextNumIn.
+                    using fixpp::session::detail::unusable_seqnum;
+                    unusable_seqnum const unusable =
+                        fixpp::session::detail::classify_unusable_seqnum(hdr.msg_seq_num);
+                    bool const active = fsm_state_ == fsm_state::Active;
+                    if (active && hdr.msg_type == "5" && unusable != unusable_seqnum::overflow) {
+                        slow.k = inbound_slow_t::kind::refusal_ending;
+                        slow.refusal = refusal_ending::logout_unusable;
+                        break;
+                    }
+                    if (active && unusable == unusable_seqnum::zero && hdr.poss_dup_flag != "Y") {
+                        slow.k = inbound_slow_t::kind::refusal_ending;
+                        slow.refusal = refusal_ending::seqnum_zero;
+                        break;
+                    }
+                    if (!active || unusable != unusable_seqnum::zero) {
+                        // Session-fatal (105: a peer-frame silent ending).
+                        end_session_silently_();
+                        co_return fixpp::core::expected_t<void>{};
+                    }
                 }
 
                 // 013 T026 FR-009: too-high inbound seqnum → AwaitingResend
@@ -6043,6 +6074,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_slow_(
             return on_inbound_active_identity_refused_(tic, hdr, slow.identity);
         case kind::identity_wait_end:
             return on_inbound_identity_wait_end_(tic, frame, hdr, route);
+        case kind::refusal_ending:
+            return on_inbound_active_refusal_ending_(tic, hdr, slow.refusal);
         case kind::none:
             break;
     }
@@ -8154,6 +8187,37 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
         if (!p_r) co_return std::unexpected(p_r.error());
     }
     co_return fixpp::core::expected_t<void>{};
+}
+
+// 109 (data-model E-4; contract C-1.1, C-1.2, C-1.2b, C-1.3). A MsgSeqNum(34) of 0 is below
+// NextNumIn, so it does not advance it and an expired resend gap answers it first, as it answers a
+// too-low frame. The Text is composed in this frame, which outlives the Logout's await. A pending
+// too-high mark is claimed by send_ending_logout_, not here.
+asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_refusal_ending_(
+    bool tic, fixpp::session::detail::FrameHeader const& hdr, refusal_ending why) noexcept {
+    FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    if (why == refusal_ending::seqnum_zero) {
+        FIXPP_INBOUND_SPLIT_AWAIT(expired, tic, resend_gap_deadline_(tic, hdr));
+        if (expired) {
+            co_return *expired;
+        }
+    }
+    too_low_text_buffer text_buf{};
+    std::string_view text;
+    if (!hdr.msg_seq_num_present) {
+        text = "Received message without MsgSeqNum";
+    } else if (fixpp::session::detail::classify_unusable_seqnum(hdr.msg_seq_num) ==
+               fixpp::session::detail::unusable_seqnum::zero) {
+        text = {text_buf.data(),
+                write_too_low_text(text_buf, seqnum_mgr_.next_inbound_unsafe(), 0)};
+    } else {
+        text = "MsgSeqNum is empty or not a number";
+    }
+    const auto st52 = effective_clock_
+                          ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                          : SendingTimeStamp{};
+    FIXPP_INBOUND_SPLIT_AWAIT(r, tic, send_ending_logout_(tic, hdr, st52.value, text));
+    co_return r;
 }
 
 // 108 (B106, #738) D8 (data-model E-6; contract C-4.1 to C-4.3): the claim, the advance, Reject 9

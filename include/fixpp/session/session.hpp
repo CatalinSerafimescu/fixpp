@@ -1517,6 +1517,10 @@ private:
     // 108 (data-model E-6): which identity check an Active frame failed; a CompID kind is a present
     // value that differs (49 when both differ).
     enum class identity_refusal : std::uint8_t { begin_string, sender_comp_id, target_comp_id };
+    // 109 (data-model E-4): why an Active frame is answered with a Logout and never processed. The
+    // MsgSeqNum(34) is absent; it is 0 without PossDupFlag(43)=Y; or the frame is the peer's Logout
+    // and its MsgSeqNum is absent, unreadable or 0.
+    enum class refusal_ending : std::uint8_t { seqnum_absent, seqnum_zero, logout_unusable };
     // The sub-arm a rarely-taken Active branch selects, with the arm locals it takes by value.
     struct inbound_slow_t {
         enum class kind : std::uint8_t {
@@ -1536,10 +1540,12 @@ private:
             from_app_failed,
             identity_refused,
             identity_wait_end,
+            refusal_ending,
         };
         kind k = kind::none;
         InboundValidation v{};
         identity_refusal identity{};
+        refusal_ending refusal{};
         seqnum_t next_expected = 0;
         seqnum_t seq = 0;
         fixpp::core::error chk_error{};
@@ -1632,6 +1638,12 @@ private:
     // 35=5 frame the reply with no wait. The frame is not processed.
     [[nodiscard]] inbound_result_t on_inbound_active_identity_refused_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept;
+    // 109 (FR-001, FR-002, FR-006, FR-012; data-model E-4; contract C-1): the ending of an Active
+    // frame the arm refuses for its MsgSeqNum(34). NextNumIn is kept, no callback sees the frame,
+    // and the Logout goes through send_ending_logout_: the R-2 wait, or for the peer's Logout the
+    // reply with no wait.
+    [[nodiscard]] inbound_result_t on_inbound_active_refusal_ending_(
+        bool tic, fixpp::session::detail::FrameHeader const& hdr, refusal_ending why) noexcept;
     // 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end"; contract C-4.3): the
     // peer's Logout while the identity Logout's wait is armed ends it. With the identity the
     // session checks (BeginString; CompIDs with check_comp_id on) correct, it is processed as
