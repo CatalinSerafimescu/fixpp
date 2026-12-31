@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fixpp/core/error.hpp>
 #include <fixpp/session/direction.hpp>
 #include <fixpp/session/seqnum.hpp>
 #include <fixpp/session/session.hpp>
@@ -27,8 +28,10 @@
 #include <fixpp/session/session_fsm.hpp>
 #include <fixpp/wire/tag_scan.hpp>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <span>
 #include <string>
 #include <string_view>
@@ -37,6 +40,8 @@
 #include "session/resend_gap_scene.hpp"
 #include "session/scan_frame_header.hpp"
 #include "session/test_105_support.hpp"
+#include "support/session_executor_of.hpp"
+#include "support/session_test_access.hpp"
 
 namespace {
 
@@ -44,6 +49,7 @@ namespace rg = fixpp::test_support::resend_gap;
 namespace t105 = fixpp::test_support::t105;
 using fixpp::session::fsm_state;
 using fixpp::session::seqnum_t;
+using fixpp::session::session_test_access;
 using fixpp::session::detail::FrameHeader;
 
 // ── The rig ───────────────────────────────────────────────────────────────────────────────────
@@ -318,4 +324,165 @@ TEST(SeqNumClass109, LargestNumber_IsUsable) {
     EXPECT_EQ(s.sent.size() - mark, 1U) << s.written(mark);
     EXPECT_EQ(s.next_in(), 2U);
     EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+}
+
+// ── Contract C-7.1 and C-7.2: while close()'s Logout is on the wire (FR-013) ───────────────────
+//
+// close(graceful)'s phase-1 Logout is held in its store call, a frame that draws an ending is fed,
+// and the call is released. The frame writes no Logout and ends nothing; close() writes its one
+// Logout and returns at the peer's Logout, or at logout_disconnect_timeout_ms when none comes. A
+// store call is held after the inner store has it, so that a Reject numbered after the Logout is
+// stored too.
+
+namespace {
+
+// logout_disconnect_timeout_ms of these sessions, close()'s grace in real time. It outlasts every
+// step of a cell that reads close()'s return on the peer's Logout.
+constexpr std::chrono::milliseconds kCloseGrace{10'000};
+// The same for the cell in which the grace is what ends close().
+constexpr std::chrono::milliseconds kShortCloseGrace{2'000};
+
+struct CloseFrame {
+    std::string_view name;
+    // Active at NextNumIn 2 with the frame's own precondition met; false after a failure.
+    bool (*prepare)(rg::Scene& s);
+    std::vector<std::byte> (*make)(rg::Scene const& s, seqnum_t next_in);
+    bool consumed;             // the frame's number is consumed
+    std::string_view rejects;  // the tag its Reject names, or empty: no Reject
+};
+void PrintTo(CloseFrame const& f, std::ostream* os) { *os << f.name; }
+
+bool prepare_active(rg::Scene& s) { return s.open_to_active(); }
+// A gap open and past its deadline. The TestRequest threshold of these sessions is above the
+// deadline, so the liveness loop has nothing to give up on.
+bool prepare_past_gap_deadline(rg::Scene& s) {
+    if (rg::open_gap(s).n == 0U) return false;
+    s.pass(rg::kGapBound);
+    return s.state() == fsm_state::Active && s.resend_outstanding();
+}
+
+constexpr CloseFrame kTooLow{
+    "TooLow", prepare_active,
+    [](rg::Scene const& s, seqnum_t n) { return frame109(s, "0", std::to_string(n - 1)); }, false,
+    ""};
+constexpr CloseFrame kLateOrigSendingTime{
+    "LateOrigSendingTime", prepare_active,
+    [](rg::Scene const& s, seqnum_t n) {
+        return frame109(s, "0", std::to_string(n),
+                        "43=Y\x01"
+                        "122=" +
+                            s.sending_time(std::chrono::seconds{60}) + "\x01");
+    },
+    true, "122"};
+constexpr CloseFrame kPastGapDeadline{"PastGapDeadline", prepare_past_gap_deadline,
+                                      [](rg::Scene const& s, seqnum_t n) {
+                                          return frame109(s, "0",
+                                                          std::to_string(n + rg::kGapWidth + 1));
+                                      },
+                                      false, ""};
+
+// A session whose close(graceful) has its Logout held in the store call.
+struct CloseHeld {
+    GateScene g;
+    std::future<fixpp::core::expected_t<void>> close_fut;
+    std::chrono::steady_clock::time_point began;  // no later than close()'s grace was armed
+
+    explicit CloseHeld(std::chrono::milliseconds grace)
+        : g{rg::Options{.logout_timeout_ms = static_cast<std::uint32_t>(grace.count()),
+                        .test_request_threshold = 4 * std::chrono::milliseconds{rg::kGapBound}}} {}
+
+    [[nodiscard]] bool close_ready() const { return rg::Scene::ready(close_fut); }
+    [[nodiscard]] bool hold() {
+        rg::Scene& s = *g.s;
+        g.st->hold_after_inner = true;
+        g.st->hold_when = [&s](t105::store_call k, seqnum_t) {
+            return k == t105::store_call::store_outbound &&
+                   session_test_access::logout_in_flight(*s.session);
+        };
+        began = std::chrono::steady_clock::now();
+        close_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                   s.session->close(fixpp::session::close_mode::graceful),
+                                   asio::use_future);
+        (void)s.pump_until([this] { return g.st->parked == 1U; }, kShortCloseGrace / 4);
+        g.st->hold_when = nullptr;
+        return g.st->parked == 1U && s.state() == fsm_state::Active;
+    }
+};
+
+class Refusal109CloseLogoutInFlight : public ::testing::TestWithParam<CloseFrame> {};
+
+// Feeds the frame while close()'s Logout is held, reads that it ended nothing, releases the hold
+// and reads that close() has written its one Logout and waits for the peer's.
+void feed_then_release(CloseHeld& c, CloseFrame const& f) {
+    rg::Scene& s = *c.g.s;
+    seqnum_t const n = s.next_in();
+    ASSERT_EQ(c.g.store_in(), n) << "setup: the store's NextNumIn";
+    auto const mark = s.sent.size();
+    ASSERT_TRUE(c.hold()) << "setup: close()'s Logout was not held: " << s.written(mark);
+    ASSERT_EQ(s.sent.size(), mark) << "setup: " << s.written(mark);
+
+    EXPECT_TRUE(s.feed(f.make(s, n)).has_value());
+    EXPECT_EQ(s.state(), fsm_state::Active)
+        << "at the frame the session is " << rg::state_name(s.state());
+    EXPECT_FALSE(c.close_ready()) << "close() returned at the frame";
+    EXPECT_EQ(s.count("5", mark), 0U) << "a Logout at the frame: " << s.written(mark);
+    auto const rejects = s.of_type("3", mark);
+    EXPECT_EQ(rejects.size(), f.rejects.empty() ? 0U : 1U) << s.written(mark);
+    if (!f.rejects.empty() && !rejects.empty()) {
+        EXPECT_EQ(rg::field(rejects.front(), 371), f.rejects);
+    }
+    EXPECT_EQ(s.next_in(), f.consumed ? n + 1 : n) << "NextNumIn";
+    EXPECT_EQ(c.g.store_in(), s.next_in()) << "the store's NextNumIn";
+
+    c.g.st->release_all();
+    (void)s.pump_until([&] { return s.state() != fsm_state::Active; }, kShortCloseGrace / 4);
+    EXPECT_EQ(s.state(), fsm_state::LogoutSent)
+        << "after the release the session is " << rg::state_name(s.state());
+    s.drain();
+    EXPECT_FALSE(c.close_ready()) << "close() returned without the peer's Logout";
+    EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
+}
+
+constexpr CloseFrame kCloseFrames[] = {kTooLow, kLateOrigSendingTime, kPastGapDeadline};
+
+}  // namespace
+
+// [RED-first] C-7.1. On the base the frame records Disconnected and close() returns with no wait.
+TEST_P(Refusal109CloseLogoutInFlight, EndingFrame_Absorbed_PeerLogoutEndsClose) {
+    CloseHeld c{kCloseGrace};
+    rg::Scene& s = *c.g.s;
+    ASSERT_TRUE(GetParam().prepare(s)) << "setup";
+    auto const mark = s.sent.size();
+    ASSERT_NO_FATAL_FAILURE(feed_then_release(c, GetParam()));
+    if (s.state() == fsm_state::LogoutSent) {
+        (void)s.feed(frame109(s, "5", std::to_string(s.next_in())));
+    }
+    // The grace is what else completes close(): the return is read well before it can expire.
+    EXPECT_TRUE(s.pump_until([&] { return c.close_ready(); }, kCloseGrace / 4))
+        << "close() did not return on the peer's Logout";
+    EXPECT_LT(std::chrono::steady_clock::now() - c.began, kCloseGrace) << "the grace may have run";
+    ASSERT_TRUE(c.close_ready());
+    EXPECT_TRUE(c.close_fut.get().has_value());
+    EXPECT_EQ(s.state(), fsm_state::Disconnected);
+    EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
+}
+
+INSTANTIATE_TEST_SUITE_P(Frames, Refusal109CloseLogoutInFlight, ::testing::ValuesIn(kCloseFrames),
+                         [](auto const& info) { return std::string{info.param.name}; });
+
+// [RED-first] C-7.2. No Logout from the peer: close() returns the same code, at its grace and not
+// before.
+TEST(Refusal109CloseGrace, EndingFrame_Absorbed_GraceEndsClose) {
+    CloseHeld c{kShortCloseGrace};
+    rg::Scene& s = *c.g.s;
+    ASSERT_TRUE(kTooLow.prepare(s)) << "setup";
+    auto const mark = s.sent.size();
+    ASSERT_NO_FATAL_FAILURE(feed_then_release(c, kTooLow));
+    ASSERT_TRUE(s.pump_until([&] { return c.close_ready(); }, 2 * kShortCloseGrace))
+        << "close() did not return";
+    EXPECT_GE(std::chrono::steady_clock::now() - c.began, kShortCloseGrace)
+        << "close() did not wait for its grace";
+    EXPECT_TRUE(c.close_fut.get().has_value());
+    EXPECT_EQ(s.state(), fsm_state::Disconnected);
+    EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
 }

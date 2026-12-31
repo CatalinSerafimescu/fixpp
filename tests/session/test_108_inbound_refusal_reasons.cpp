@@ -6458,9 +6458,10 @@ INSTANTIATE_TEST_SUITE_P(Rows, Refusal108PrecedenceOwnLogoutOnWire, ::testing::V
 // [control] tasks.md T115a (class rows 9 and 11, CONFORMS; teeth M-45): stage 1's other two
 // answers, each on a Heartbeat at NextNumIn with 43=Y in window B3, ARE written while close()'s
 // Logout is in flight: an absent 122 draws Arm C's Reject 1 naming 122 and the session goes on to
-// close()'s own ending; a 122 later than its 52 draws Arm D's Reject 10 naming 122, then
-// Disconnected at the frame. The Logout's store call is held after the store has it, so that the
-// store takes the Reject's number.
+// close()'s own ending; a 122 later than its 52 draws Arm D's Reject 10 naming 122, and 109
+// (S3c-R3, FR-013) supersedes its Disconnected at the frame: the session goes on to close()'s own
+// ending too. The Logout's store call is held after the store has it, so that the store takes the
+// Reject's number.
 TEST(Refusal108, OwnLogoutOnWire_Stage1ConformsControls) {
     for (bool const arm_d : {false, true}) {
         SCOPED_TRACE(arm_d ? "Arm D" : "Arm C");
@@ -6474,15 +6475,8 @@ TEST(Refusal108, OwnLogoutOnWire_Stage1ConformsControls) {
         (void)s.feed(pf(s, "0", n, arm_d ? later_122(s) : std::string{"43=Y\x01"}));
         EXPECT_TRUE(only_reject(s, mark, std::to_string(n), 122, "0", arm_d ? 10 : 1, {}));
         EXPECT_EQ(s.next_in(), n + 1) << "NextNumIn";
-        if (!arm_d) {
-            EXPECT_NE(s.state(), fsm_state::Disconnected) << "Disconnected at the frame";
-            w.expect_own_ending(Window::b3, mark);
-            continue;
-        }
-        EXPECT_EQ(s.state(), fsm_state::Disconnected) << "the frame did not end the session";
-        w.st->release_all();
-        EXPECT_TRUE(s.pump_until([&] { return rg::Scene::ready(*w.close_fut); }, kWindowPump))
-            << "close() did not return";
+        EXPECT_NE(s.state(), fsm_state::Disconnected) << "Disconnected at the frame";
+        w.expect_own_ending(Window::b3, mark);
     }
 }
 
