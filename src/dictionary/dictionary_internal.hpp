@@ -304,6 +304,11 @@ struct GroupCtxDelim {
 // `group_ctx_key`, the store, or any query path changes.
 struct CapturedDelim {
     GroupCtxDelim rec;
+    // D-7 (fixpp#763, .specify/650-676-677-loader-guards.md §4): the outermost enclosing occurrence
+    // whose delimiter is a direct member of this one, found by `close_group`: its count tag and
+    // that delimiter. Both 0 when there is none; no field has tag 0.
+    std::uint16_t collision_no_tag = 0;
+    std::uint16_t collision_delimiter = 0;
     std::vector<std::uint16_t> full_path;  // ancestors, outermost first, UNCLAMPED
     // 100: the direct members of the same occurrence (`capture_member_emission`), a
     // run of `DelimCapture::member_pool`, so the capture that survives
@@ -423,16 +428,36 @@ inline ClosedMemberLevel close_member_level(DelimCapture& cap) {
 // member. Returns its delimiter, 0 in that case: never a stored record (C-1.4), and each loader
 // refuses or skips the group under its own policy (083 FR-006 / FR-006a) and exception type
 // (FR-006c).
+//
+// W2 D-686-1 (fixpp#686) and D-7 (fixpp#763): an enclosing occurrence's delimiter among the direct
+// members is a collision the flat instance splitter cannot separate; the occurrence's own delimiter
+// is one of its members, so one test covers it and any other. The enclosing occurrences are the
+// ones still open, and `pending` holds the delimiter of each: an open group has emitted at least
+// the count tag of the group nested in it, before the descent. The path is unclamped, so the test
+// holds past `kMaxGroupContextDepth`. The collision is only noted here; `flush_group_ctx_delims`
+// reports it, after the clashes that take precedence.
 [[nodiscard]] inline std::uint16_t close_group(DelimCapture& cap, std::uint16_t no_tag) {
     std::uint16_t const captured = cap.pending.back();
     ClosedMemberLevel const runs = close_member_level(cap);
     cap.pending.pop_back();
     cap.path.pop_back();
     if (captured != 0) {
-        cap.out.push_back(CapturedDelim{.rec = make_group_ctx_delim(cap.path, no_tag, captured),
-                                        .full_path = cap.path,
-                                        .members = runs.members,
-                                        .required = runs.required});
+        auto const members = std::span<std::uint16_t const>{cap.member_pool}.subspan(
+            runs.members.start, runs.members.count);
+        // Outermost first.
+        auto const hit = std::ranges::find_if(cap.pending, [&](std::uint16_t delimiter) {
+            return std::ranges::find(members, delimiter) != members.end();
+        });
+        bool const collides = hit != cap.pending.end();
+        cap.out.push_back(CapturedDelim{
+            .rec = make_group_ctx_delim(cap.path, no_tag, captured),
+            .collision_no_tag = collides
+                                    ? cap.path[static_cast<std::size_t>(hit - cap.pending.begin())]
+                                    : std::uint16_t{0},
+            .collision_delimiter = collides ? *hit : std::uint16_t{0},
+            .full_path = cap.path,
+            .members = runs.members,
+            .required = runs.required});
     }
     return captured;
 }
@@ -967,38 +992,17 @@ template <class ParseError>
                                    .no_tag = cap.out[i].rec.no_tag};
         }
     }
-    // W2 D-686-1 (fixpp#686; .specify/665-736-group-context.md §4.4): each capture against the
-    // capture of each enclosing occurrence its unclamped `full_path` names, in this message: the
-    // ancestor `full_path[i]` is the capture with that count tag at the path `full_path[0..i)`. An
-    // ancestor's delimiter among the capture's direct members is a collision the flat instance
-    // splitter cannot separate; the capture's own delimiter is one of its members, so one test
-    // covers it and any other (fixpp#763). The lookup is by the unclamped path, so it holds past
-    // `kMaxGroupContextDepth`; after the scan above, the captures at one key share one chain and
-    // one definition, so any match answers for the key.
-    for (auto const& c : cap.out) {
-        std::span<std::uint16_t const> const chain{c.full_path};
-        auto const members = std::span<std::uint16_t const>{cap.member_pool}.subspan(
-            c.members.start, c.members.count);
-        for (std::size_t i = 0; i < chain.size(); ++i) {
-            auto const ancestor_path = chain.first(i);
-            auto const [lo, hi] =
-                std::ranges::equal_range(cap.out, make_group_ctx_delim(ancestor_path, chain[i], 0),
-                                         group_ctx_delim_less, &CapturedDelim::rec);
-            auto const ancestor = std::ranges::find_if(lo, hi, [&](CapturedDelim const& a) {
-                return std::ranges::equal(a.full_path, ancestor_path);
-            });
-            if (ancestor == hi) {
-                continue;
-            }
-            if (std::uint16_t const delimiter = ancestor->rec.delimiter;
-                std::ranges::find(members, delimiter) != members.end()) {
-                return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
-                                       .no_tag = c.rec.no_tag,
-                                       .delimiter = delimiter,
-                                       .ancestor_no_tag = chain[i],
-                                       .ordinary_member = delimiter != c.rec.delimiter};
-            }
-        }
+    // W2 D-686-1 (fixpp#686) and D-7 (fixpp#763): the first capture, in key order, that
+    // `close_group` found holding an enclosing occurrence's delimiter. After the scan above, the
+    // captures at one key share one chain and one definition, so any of them answers for the key.
+    if (auto const c = std::ranges::find_if(
+            cap.out, [](CapturedDelim const& d) { return d.collision_delimiter != 0; });
+        c != cap.out.end()) {
+        return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
+                               .no_tag = c->rec.no_tag,
+                               .delimiter = c->collision_delimiter,
+                               .ancestor_no_tag = c->collision_no_tag,
+                               .ordinary_member = c->collision_delimiter != c->rec.delimiter};
     }
     auto const last = std::ranges::unique(cap.out, same_key).begin();
     cap.out.erase(last, cap.out.end());
