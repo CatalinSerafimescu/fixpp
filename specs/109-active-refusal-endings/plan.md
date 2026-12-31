@@ -2,7 +2,7 @@
 
 **Branch**: `109-active-refusal-endings` | **Date**: 2026-12-31 | **Spec**: [spec.md](spec.md)
 
-**Input**: the specification with rulings S3c-R1 to S3c-R7. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
+**Input**: the specification with rulings S3c-R1 to S3c-R9. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
 
 ## Summary
 
@@ -27,7 +27,7 @@
 
 **Scale**: about 30 existing cells move; the tests are the larger half.
 
-No NEEDS CLARIFICATION remains. S3c-R6's table is ruled; its reading of "a resend is outstanding" is research D3's, reported to the orchestrator.
+No NEEDS CLARIFICATION remains. Rulings S3c-R8 and S3c-R9 accept research D3's reading of "a resend is outstanding" and D1 to D11.
 
 ## Constitution Check
 
@@ -81,10 +81,10 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 | 3 | `send_ending_logout_`'s absorb, with the `Lo2` and Arm D cells | every later ending relies on it |
 | 4 | The refusal-ending sub-arm: 4b, 10a's Logout and zero; then 8b, step 2 and FR-010 | #752's endings, #754, #781 |
 | 5 | The unreadable Reject, `rejected_seqnum_`, the switch in C++ and TOML | #752 |
-| 6 | FR-017: the predicate, the member, suite `Refusal109AdvanceTable` | builds on step 5's `rejected_seqnum_` |
+| 6 | FR-017: the predicate, the member, suite `Refusal109AdvanceTable` | builds on step 5's `rejected_seqnum_`; its own commit |
 | 7 | The overflowing 34 | needs step 6's member for one writer |
 | 8 | The TestReqID rule and the removals | #753; independent |
-| 9 | FR-018: the C setter, golden, Python, their cells | needs step 5's option |
+| 9 | FR-018: the C setter, golden, Python, their cells | needs step 5's option; its own commit |
 | 10 | The version entry, clauses, freeze hashes, B&L, catalogue, coverage, brain | last, so that a lane W merge moves only this step |
 
 ## C ABI and Python

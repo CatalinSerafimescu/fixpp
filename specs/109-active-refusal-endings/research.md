@@ -29,7 +29,7 @@
 
 **Why.** F-8: the deadline, the persist before the Reject, and the withheld Reject are already right there. **Rejected.** A new arm (a second copy of that order).
 
-### D3. When the default advances (FR-017; S3c-R6)
+### D3. When the default advances (FR-017; S3c-R6, S3c-R8)
 
 **Decision.** S3c-R6's table, with "a resend is outstanding" read as *NextNumIn has not passed the highest number received above it on this connection*. One member, `highest_inbound_above_`, is raised at Guard (4) for every frame above NextNumIn with sequence validation on, and in the two Logon arms' 789 tolerance; `begin_connection_` clears it.
 
@@ -51,7 +51,7 @@
 One bad frame in the tail costs the flag reading an extra ResendRequest and loses nothing. Two, from a peer with one repeated defect, lose a good message. F-2's resend has the same shape. The reading chosen also covers a live message sent between two resent ones.
 
 **What it still does not catch.** Each needs two independent faults, or a peer that breaks FIX; none loops within a connection without a bound except where HeartBtInt is 0:
-- A message that vanished without a readable number (garbled, or disregarded under 092) just before an unreadable live one: the advance uses the vanished number, and fixpp never asks for it.
+- A message that vanished without a readable number (garbled, or disregarded under 092) just before an unreadable live one: the advance uses the vanished number, and fixpp never asks for it. Two faults in a row; not possible with the switch off.
 - The same between two resent messages.
 - A peer that resends without 43=Y: its unreadable resent message is kept until the gap deadline ends the session, and again on the next connection. This is the setting `false`'s behaviour.
 - An unreadable GapFill never advances (S3c-R4), so its gap also ends at the deadline, as `L-092-2` says of a faulty one.

@@ -20,7 +20,7 @@ A grep cannot see every way to build a frame. The backstop is the full `ctest` o
 
 ## 2. RED on the base
 
-Every cell of contract C-1 to C-7 runs on `$B` and fails there for the reason its row gives. **Controls, green on both:** C-4.3, C-7.3, C-7.4, C-7.5, and `Refusal109AdvanceTable.NoResend_PossDup` and `Resend_Live` on their number alone (a validating session keeps it today).
+Every cell of contract C-1 to C-7 runs on `$B` and fails there for the reason its row gives. **Controls, green on both:** C-4.3, C-7.3, C-7.4 but for the second Logon, C-7.5 for a zero 34 and a too-low frame, and `Refusal109AdvanceTable.NoResend_PossDup` and `Resend_Live` on their number alone (a validating session keeps it today). On a validating session C-2.4 and C-2.5 already hold for an empty or non-digit 34, so their RED is the session without a validator and `-5`. The switch does not exist on `$B`: cells reach it as 108's 1409 cells reach theirs, through the TOML key or a dependent `requires`.
 
 ## 3. Re-pinned cells
 
@@ -55,11 +55,14 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-6 | `rejected_seqnum_` not used by the gap deadline | `Unreadable_AtGapDeadline` |
 | M-7 | the advance after the Reject | `Unreadable_AdvancePersistedBeforeReject` |
 | M-8 | FR-017's predicate always true | `Resend_Live`, `NoResend_PossDup` |
-| M-9 | FR-017 read from `is_awaiting_resend()` | `ResentTail_TwoUnreadable_NothingLost`, `TailLive_Kept` |
+| M-9 | FR-017 read from `is_awaiting_resend()` | `ResentTail_TwoUnreadable_NothingLost`, `TailLive_Kept`, `LogonAbove789` |
 | M-10 | `begin_connection_` does not clear the member | `NextConnection_StartsClear` |
 | M-11 | an overflowing 34 as 4294967295 | `SeqNumOverflow_TooHigh_GapCloses` |
 | M-12 | the switch ignored; the C setter a no-op | `SwitchOff_KeepsNumber`; `Capi109.Switch_BothSettings` |
 | M-13 | step 8b without its 43 test; the possible-duplicate branch without 35=A | `PossDupLogon_SequenceOnly` |
+| M-14 | the two 789 writers of the member removed | `LogonAbove789` |
+| M-15 | an unknown 112 clears the pending TestRequest | `Refusal109UnknownTestReqId.*` |
+| M-16 | step 2's test for a faulted Logon removed | `FaultedLogon_LogoutWithText` |
 
 ## 6. Test scope
 

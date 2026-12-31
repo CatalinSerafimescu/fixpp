@@ -27,7 +27,7 @@ For every row: one Logout, N kept live and stored, no callback, no reset on the 
 - **C-2.8.** While fixpp's own Logout is on the wire: no Reject; the advance stands. Cell `Refusal109.Unreadable_OwnLogoutOnWire`.
 - **C-2.9.** An advance that passes a pending too-high Logout's number releases its acknowledgement. Cell `Refusal109.Unreadable_WakesMark`.
 
-## C-3. When it advances (FR-017; S3c-R6)
+## C-3. When it advances (FR-017; S3c-R6, S3c-R8)
 
 Suite `Refusal109AdvanceTable`, every cell reading the live and the stored number:
 
@@ -40,6 +40,7 @@ Suite `Refusal109AdvanceTable`, every cell reading the live and the stored numbe
 | `ResentTail_TwoUnreadable_NothingLost` | research D3's trace: 15 reaches `fromApp` once, one ResendRequest in all | as traced |
 | `TailLive_Kept` | NextNumIn at the frame that opened the gap, a live unreadable frame, then the resent one processed | kept |
 | `LogonAbove789` | the Logon tolerated under 789, a live unreadable frame before the peer's resend | kept |
+| `GarbledThenUnreadable_VanishedLost` | N garbled, then a live unreadable frame: the disclosed loss; with the switch false, both are asked for | +1; kept |
 | `NextConnection_StartsClear` | a gap left open, a reconnect whose Logon resets both numbers, then a live unreadable frame at N | +1 |
 
 ## C-4. Above 32 bits (FR-007; S3c-R5)
@@ -61,8 +62,8 @@ With a TestRequest pending the session stays Active and the TestRequest stays pe
 - **C-7.1.** In `close()`'s phase 1, a non-Logout frame of C-1, a too-low frame, a late-OrigSendingTime frame or one past the gap deadline writes no Logout and ends nothing. `close()` writes one Logout, then returns at the peer's Logout or its timeout. Cells `Refusal109CloseLogoutInFlight.*`; `Lo2` in ctest for test_103.
 - **C-7.2.** `close()`'s return code does not change; it can return later than before, never later than its timeout.
 - **C-7.3.** A Logout with an unusable 34 in phase 1 ends the session at once, with nothing more written. Cell `Refusal109CloseLogoutInFlight.PeerLogoutUnusable_EndsClose`.
-- **C-7.4.** During an armed wait the same frames are absorbed, as today.
-- **C-7.5.** After `close()` has begun and before its Logout: the frame ends the session with nothing written, as today.
+- **C-7.4.** During an armed wait the same frames are absorbed, as today, except a second Logon, which is absorbed where it was delivered or drew a ResendRequest.
+- **C-7.5.** After `close()` has begun and before its Logout: the frame ends the session with nothing written, as a too-low frame does today.
 
 ## C-8. The switch (FR-004, FR-018)
 
