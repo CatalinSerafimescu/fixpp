@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain: two open points (OP-1, OP-2) are listed for the orchestrator's ruling, each with a proposed answer the text follows
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -33,4 +33,4 @@
 
 - The spec names session functions, step ids and test cells as evidence and as the test delta, the convention of 105 to 108. FR-004 names the option and FR-013 a helper because rulings S3c-R1 and S3c-R3 do.
 - Every "today" statement is read, not run, at `7ad9389b`.
-- OP-1 and OP-2 must be ruled before `/speckit-plan`; each touches one requirement (FR-005, FR-007).
+- S3c-R4 and S3c-R5 settled the two open points. S3c-R6 (FR-017) and S3c-R7 (FR-018) wait for the owner; each is one requirement that can be changed alone.

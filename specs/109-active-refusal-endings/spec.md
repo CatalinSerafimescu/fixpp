@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: Lane S3c: fixpp#752, #753, #754 (owner, 2026-12-31: ahead of S3b) and #781 (owner, same day: in this lane). The owner's answers and the orchestrator's rulings S3c-R1 to S3c-R3 are in the parent repository's `decisions/speckit/109-active-refusal-endings-owner-rulings.md`; this spec encodes them and does not reopen them. Two points they do not settle are listed under Clarifications → "Open points"; the text that depends on one is marked *(proposed, OP-n)*.
+**Input**: Lane S3c: fixpp#752, #753, #754 (owner, 2026-12-31: ahead of S3b) and #781 (owner, same day: in this lane). The owner's answers and the orchestrator's rulings S3c-R1 to S3c-R3 are in the parent repository's `decisions/speckit/109-active-refusal-endings-owner-rulings.md`; this spec encodes them and does not reopen them. Rulings S3c-R4 to S3c-R7 settle what the first draft left open. S3c-R6 and S3c-R7 wait for the owner; each is one requirement (FR-017, FR-018), so that either can be changed alone.
 
 ## Context & Problem
 
@@ -104,13 +104,13 @@ For a frame with several faults the first row that matches decides. Step ids are
 | 3a | a Logout, while the identity Logout's wait is open | ends the wait (108) | kept | — |
 | 4 | wrong BeginString | 108's Logout | +1 | absorbed |
 | 4b **new** | 34 absent, not a Logout | Logout "Received message without MsgSeqNum", the wait (FR-001) | kept | absorbed |
-| 5a, 5b, 5c | the validate gate, or the first empty value; an absent 49 or 56 | 108's Reject | as 108; with an unreadable 34, the switch (FR-005) | no Reject; the advance stands |
+| 5a, 5b, 5c | the validate gate, or the first empty value; an absent 49 or 56 | 108's Reject | as 108; with an unreadable 34, the switch (FR-005, FR-017) | no Reject; the advance stands |
 | 6, 7 | SendingTime; a wrong CompID | 108's Reject, then Logout | the same | 108's |
 | 8 | a Logout, while a wait armed from Active is open | ends the wait, whatever its 34 (105, 107) | as today | — |
 | 8b **new** | 35=A, 43 not Y | Logout: 141=Y "Resetting sequence numbers while logged on is not supported", else "Logon received while logged on"; the wait (FR-008) | kept | absorbed |
 | 9 | a Reset-mode SequenceReset | applied, whatever its 34 (TC 11) | NewSeqNo | as today |
 | 10a-i **new** | a Logout whose 34 is absent, unreadable or zero | one reply Logout, no wait (FR-006) | kept | in `close()`'s: nothing more written, the session ends at the frame; in the give-up's: absorbed, as today |
-| 10a-ii **new** | 34 unreadable | Reject 4 (empty) or 6, 371=34, 45=0 (FR-003) | the switch (FR-004, FR-005) | no Reject; the advance stands |
+| 10a-ii **new** | 34 unreadable | Reject 4 (empty) or 6, 371=34, 45=0 (FR-003) | the switch (FR-004, FR-005, FR-017) | no Reject; the advance stands |
 | 10a-iii **new** | 34 zero, 43 not Y | the too-low Logout, "... but received 0", the wait, whatever `validate_sequence_numbers` (FR-002) | kept | absorbed |
 | 10a-iv **new** | 34 zero, 43=Y | goes on to step 10c, then below NextNumIn | kept | as any such frame |
 | 10a-v **new** | 34 overflowing | goes on as above NextNumIn (FR-007) | kept | as any such frame |
@@ -126,7 +126,7 @@ For a frame with several faults the first row that matches decides. Step ids are
 | a second Logon above NextNumIn, also during a resend or past the resend gap deadline | ResendRequest; ignored; the deadline's Logout | step 8b's Logout |
 | 34 unreadable, 43=Y, 122 absent or bad | silent end | step 10a-ii's Reject, naming 34 and not 122 |
 | 34 unreadable on a Heartbeat with the pending 112 | silent end | Reject; the TestRequest stays pending |
-| 34 unreadable past the resend gap deadline | silent end, or that deadline's Logout | switch true: the Reject, since the frame advances; false: that deadline's Logout, no Reject |
+| 34 unreadable past the resend gap deadline | silent end, or that deadline's Logout | a frame that advances under FR-005 and FR-017 (43=Y, switch true): the Reject; any other: that deadline's Logout, no Reject |
 | 34 zero with sequence validation off | silent end | the too-low Logout; never delivered |
 
 **Pairs that do not move:** a second Logon with a field the gate or step 5b refuses still draws that Reject, is not consumed and leaves the session up (C++ validates before it judges the Logon). So on a validating session a second Logon with `34=X` draws Reject 6, where a session without a validator ends with step 8b's Logout. A Logout with an unusable 34 and no 49 or 56 keeps 108's Reject 1. A Reset-mode SequenceReset with an unreadable 34 is Rejected by a validating session's gate and applied without a validator.
@@ -137,12 +137,15 @@ For a frame with several faults the first row that matches decides. Step ids are
 
 Answered from the owner's answers, the orchestrator's rulings and the decision rule.
 
-- Q: What does "goes up by one" mean when the number cannot be read? → A: NextNumIn itself advances by exactly one, whatever the frame's real number was, and is persisted before the Reject is written, by the path every in-sequence rejected message takes (FR-005).
+- Q: What does "goes up by one" mean when the number cannot be read? → A: NextNumIn itself advances by exactly one, whatever the frame's real number was, and is persisted before the Reject is written, by the path every in-sequence rejected message takes (FR-005). It does so only when the frame can be the expected message (FR-017).
 - Q: Does it apply when another check's Reject (an empty field, an absent or wrong CompID, SendingTime) answers a frame whose 34 is also unreadable? → A: Yes. SL §4.5.4 increments for every rejected message, and the same frame must not get two treatments by which fault was named first.
-- Q: A frame with 43=Y, or one that arrives during a resend? → A: The same. The owner's answer excepts Logouts only, and TC 14d and 14f except nothing. The cost is stated in "Choosing the setting".
+- Q: A frame with 43=Y, or one that arrives during a resend? → A: FR-017's table (S3c-R6, pending the owner). An unconditional advance loses a message without notice: a live unreadable frame during a resend would move NextNumIn past N, and the resent N, below it and with 43=Y, would be ignored.
+- Q: When is "a resend outstanding"? → A: While NextNumIn has not passed the highest number received above it on this connection. The session's own resend flag is not enough: it clears when NextNumIn reaches the frame that opened the gap, but fixpp asks for everything from N on, so that frame and all after it are resent later. The plan's research D3 has the trace: read with the flag, two unreadable messages in that tail lose a good one between them.
+- Q: Do a SequenceReset (35=4) and a Logon (35=A) with an unreadable 34 advance? → A: No (S3c-R4): 108's S-R27 stands, as QuickFIX C++.
+- Q: A Logout whose 34 overflows? → A: Too high outside a wait (103's bounded recovery and acknowledgement). One that ends an open wait, or arrives in LogoutSent, keeps today's handling: no `fromAdmin`, no reset (S3c-R5).
 - Q: Does the switch cover a zero or an overflowing 34, or a frame with a header fault? → A: No. The first two are numbers, below or above NextNumIn; the third is not read far enough (092's rows stand).
 - Q: Does the validating session change? → A: Yes (S3c-R2). It keeps NextNumIn today for an empty or non-digit 34; with the default it advances. With the switch false it keeps today's number, and only a signed value such as `-5` changes, from a silent end to Reject 6.
-- Q: Where is the switch offered? → A: C++ `SessionConfig` and TOML (S3c-R1). The nearest siblings (`check_comp_id`, `validate_sequence_numbers`, `redeliver_poss_dup`, `session_status_on_too_low_logout`) have no C setter, so it gets none, and a C or Python session runs with the default.
+- Q: Where is the switch offered? → A: C++ `SessionConfig`, TOML (S3c-R1), and a C setter with its Python name (S3c-R7, pending the owner). Its nearest siblings have no C setter, but no C or Python route reaches `SessionConfig` or TOML, and the default changes those sessions.
 - Q: A Logout without 34: step 4b or 10a? → A: Step 10a, with the other unusable values. It then still ends an armed wait at step 8, and 108's CompID answers and absorption still apply to it.
 - Q: Does a Logout with 34 zero and 43=Y get ignored as a duplicate, or answered? → A: Answered. The ruling covers "a Logout with any unusable 34", and today that frame already ends the session.
 - Q: What ends a second Logon with 43=Y and 141=Y? → A: Nothing. 43=Y is read first: SL §4.8.7 allows sequence processing only.
@@ -150,11 +153,6 @@ Answered from the owner's answers, the orchestrator's rulings and the decision r
 - Q: Does a peer that keeps sending Heartbeats with a wrong 112 ever get given up? → A: No, while it keeps talking: every readable frame defers the give-up (105's D-c, SL §4.10 row 14, all three engines). Once it falls silent, the give-up runs as today.
 - Q: Does S3c-R3's helper cover the late-OrigSendingTime and resend-gap-deadline sites? → A: Yes. Both end through `send_ending_logout_`, so both are fixed here and no issue is needed.
 - Q: Is a peer's Logout absorbed during `close()`'s Logout as well? → A: No. It is what `close()` waits for; a Logout with an unusable 34 ends the session there with nothing more written, as today.
-
-### Open points (for the orchestrator's ruling)
-
-- **OP-1. Do a SequenceReset (35=4) and a Logon (35=A) with an unreadable 34 advance?** The owner's Q2 excepts only a Logout; 108's S-R27 says a Reject of these two types never consumes. Proposed: S-R27 stands. C++ does the same for every Reject of these types, a GapFill's own meaning depends on its number, and one rule per type is simpler to state. The cost is one more departure from TC 14d and 14f, already disclosed for S-R27.
-- **OP-2. A Logout whose 34 overflows.** "Too high" and "any unusable 34" could both cover it. Proposed: outside a wait it is a too-high Logout (103's bounded recovery and acknowledgement), as TC 2(b) reads the number; a Logout that ends an open wait, or arrives in LogoutSent, keeps today's handling (no `fromAdmin`, no reset), because 107's class for it is not in this lane.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -178,13 +176,15 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 
 **Why this priority**: the owner's ruling on #752; both answers have a cost the operator must be able to weigh.
 
-**Independent Test**: the same unreadable frame under both settings, set in C++ and through TOML, reading both the live and the stored NextNumIn.
+**Independent Test**: the same unreadable frame under both settings, set in C++, through TOML and through the C setter, reading both the live and the stored NextNumIn.
 
 **Acceptance Scenarios**:
 
-1. **Given** the default, **When** the expected message N arrives with an unreadable 34 and N+1 follows, **Then** N+1 is in sequence, no ResendRequest is written, and a restart from the store expects N+2.
+1. **Given** the default and no resend outstanding, **When** the expected message N arrives with an unreadable 34 and N+1 follows, **Then** N+1 is in sequence, no ResendRequest is written, and a restart from the store expects N+2.
 2. **Given** `advance_on_unreadable_seqnum = false`, **When** the same two frames arrive, **Then** the Reject is the same, N is kept, and N+1 draws a ResendRequest from N.
 3. **Given** either setting, **When** the unreadable frame is a Logout, **Then** User Story 1's scenario 4 applies and the switch does nothing.
+4. **Given** the default and a resend outstanding from N, **When** a live message (43 not Y) arrives unreadable, **Then** it draws its Reject, N is kept, and the resent N is processed. **When** instead the resent N (43=Y) is unreadable, **Then** NextNumIn becomes N+1 and the resend goes on.
+5. **Given** the default and no resend outstanding, **When** an unreadable frame with 43=Y arrives, **Then** it draws its Reject and N is kept.
 
 ### User Story 3 - A second Logon never reaches the application (Priority: P1)
 
@@ -242,10 +242,18 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 - **FR-001** *(row 1)*: In Active, a frame other than a Logout that carries no 34 MUST draw one Logout with Text "Received message without MsgSeqNum", on every session, before validation. NextNumIn is kept and the frame is not processed. Absent MUST be told apart from empty.
 - **FR-002** *(row 3)*: A frame other than a Logout with 34 zero and 43 not Y that reaches step 10a MUST draw the existing too-low Logout with "received 0", whatever `validate_sequence_numbers` says, and MUST NOT reach a callback. With 43=Y it MUST follow the rules of any possible duplicate below NextNumIn. The Logout carries 1409=9 where `session_status_on_too_low_logout` asks for it.
 - **FR-003** *(row 2)*: A frame other than a Logout with an unreadable 34 that no earlier step answers MUST draw Reject 373=4 (empty) or 6 (otherwise) with 371=34, 45=0 and 372, with or without a validator, in Active and LogonReceived. The session stays up and the frame is not processed.
-- **FR-004** *(owner Q2; S3c-R1)*: `SessionConfig::advance_on_unreadable_seqnum`, a bool, default **true**, and the TOML session scalar of the same name, MUST decide whether a message Rejected with an unreadable 34 advances NextNumIn. Neither the name nor its documentation of what it does mentions QuickFIX. There is no C setter.
-- **FR-005** *(owner Q2; S3c-R2)*: With the switch true, any Reject that answers a frame with an unreadable 34 (steps 5a to 7 and 10a-ii) MUST advance NextNumIn by exactly one, persisted before the Reject is written, with the same gap-close, progress and pending-mark effects as any in-sequence advance. With it false NextNumIn MUST be kept. Never for a Logout; never for a SequenceReset or a Logon *(proposed, OP-1)*. The resend gap deadline, which acts on a frame that will not advance, MUST judge an unreadable frame by the same rule. While fixpp's own Logout is on the wire the Reject is withheld and the advance stands (108 FR-025).
+- **FR-004** *(owner Q2; S3c-R1)*: `SessionConfig::advance_on_unreadable_seqnum`, a bool, default **true**, and the TOML session scalar of the same name, MUST decide whether a message Rejected with an unreadable 34 advances NextNumIn. Neither the name nor its documentation of what it does mentions QuickFIX.
+- **FR-005** *(owner Q2; S3c-R2)*: With the switch true, any Reject that answers a frame with an unreadable 34 (steps 5a to 7 and 10a-ii) MUST, where FR-017 allows it, advance NextNumIn by exactly one, persisted before the Reject is written, with the same gap-close, progress and pending-mark effects as any in-sequence advance. With it false NextNumIn MUST be kept. Never for a Logout, a SequenceReset or a Logon (S3c-R4). The resend gap deadline, which acts on a frame that will not advance, MUST judge an unreadable frame by the same rule. While fixpp's own Logout is on the wire the Reject is withheld and the advance stands (108 FR-025).
+- **FR-017** *(S3c-R6, pending the owner)*: FR-005's advance MUST be made only when the unreadable frame can be the expected message:
+
+  | | 43 not Y | 43=Y |
+  |---|---|---|
+  | no resend outstanding | advance | keep: a duplicate |
+  | a resend outstanding | keep: a live message, above the gap | advance: the next resent message |
+
+  A resend is outstanding while NextNumIn has not passed the highest number received above it on this connection, the Logon's included. With sequence validation off none ever is. *If this ruling falls, this requirement, its cells and its one predicate go, and FR-005 is unconditional.*
 - **FR-006** *(row 4)*: A Logout whose 34 is unusable, reaching step 10a, MUST draw exactly one reply Logout, with no wait, no `fromAdmin` and no reset, NextNumIn kept. Text: absent, as FR-001; zero, as FR-002; unreadable, "MsgSeqNum is empty or not a number".
-- **FR-007** *(row 5)*: A frame with an overflowing 34 that reaches step 10a MUST be treated in Active as one above NextNumIn, on every session; for a Logout, *(proposed, OP-2)*.
+- **FR-007** *(row 5)*: A frame with an overflowing 34 that reaches step 10a MUST be treated in Active as one above NextNumIn, on every session, a Logout included. A Logout that ends an open wait (step 8), or arrives in LogoutSent, keeps today's handling (S3c-R5).
 
 **A second Logon**
 
@@ -265,17 +273,19 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 
 **Surfaces**
 
-- **FR-015**: The C ABI MUST take the next minor version (1.22, unless lane W merges first), declared BREAKING, behaviour only: no symbol, signature or code changes (Dependencies).
+- **FR-015**: The C ABI MUST take the next minor version (1.22, unless lane W merges first), declared BREAKING. No existing symbol, signature or code changes; FR-018 adds one symbol (Dependencies).
+- **FR-018** *(S3c-R7, pending the owner)*: The C ABI MUST offer the switch as `fixpp_session_config_set_advance_on_unreadable_seqnum`, in the form of the existing bool setters, and Python MUST expose it under the wrapper's name for it. *If this ruling falls, this requirement and its cells go, FR-015 is behaviour only, and a C or Python session runs with the default.*
 - **FR-016**: `spec/behaviors-and-limitations.md`, the catalogue and the coverage index MUST be updated as "B&L delta" says, and every departure from QuickFIX recorded.
 
 ### Choosing the setting (operator guidance, for B&L and the option's documentation)
 
 | | `true` (default) | `false` |
 |---|---|---|
-| The unreadable frame was the expected one | the session goes on at once; the message is lost unless the peer sends it again under a new number | the next frame opens a gap and fixpp asks for the message again |
-| It was not the expected one (a duplicate, or above a gap) | the count is one too high: the real next message arrives below NextNumIn and draws the too-low Logout, or, with 43=Y, is ignored without notice | nothing is skipped |
-| During a resend | one message still being resent can be skipped; the advance also restarts the gap deadline, can close the gap one message early, and can release a pending Logout's acknowledgement | the gap stays as it was |
-| The peer resends the same bad bytes | no loop | a loop, ended by the resend gap deadline's Logout; with HeartBtInt 0 there is no deadline and no bound |
+| The unreadable frame was the expected message | the session goes on at once; the message is lost unless the peer sends it again under a new number | the next frame opens a gap and fixpp asks for the message again |
+| It was a duplicate, or a live message during a resend | the number is kept; nothing is skipped | the same |
+| Another message vanished just before it (garbled, or skipped by the peer) | the vanished one's number is used up by the unreadable one, and fixpp never asks for it | fixpp asks for both |
+| The peer resends the same bad bytes | each draws one more Reject and is passed over | a loop, ended by the resend gap deadline's Logout and met again on the next connection; with HeartBtInt 0 there is no deadline and no bound |
+| The peer resends without 43=Y (against FIX) | as `false` | the loop above |
 
 Choose `false` when a missed message costs more than an interrupted session.
 
@@ -287,7 +297,7 @@ Choose `false` when a missed message costs more than an interrupted session.
 
 ## B&L, catalogue and coverage delta
 
-**New rows:** B-109-1 (the four classes of 34 and their answers); B-109-2 (the switch, with the table above); B-109-3 (a second Logon); B-109-4 (absorption while fixpp's own Logout is on the wire); B-109-5 (C ABI, BREAKING).
+**New rows:** B-109-1 (the four classes of 34 and their answers); B-109-2 (the switch, with the table above); B-109-3 (a second Logon); B-109-4 (absorption while fixpp's own Logout is on the wire); B-109-5 (C ABI, BREAKING, with the setter).
 
 **Amended rows:** B-010-3 (a duplicate Logon: superseded), L-025-2 (a second Logon "goes to the Reject arm"), B-092-2 (D-3 in Active), B-103-10, B-105-1 (its list of endings that send nothing), B-105-2 (which endings wait), B-537-2 (an unreadable frame now advances, or not, by the switch), B-105-4, B-105-5 and B-537-3 (the never-sent 112), B-107-1 (a Logout with a missing, unparseable or 0 number), B-108-1 (an empty 34 "consumes nothing" and "keeps its silent ending"; "No Application" for 35=A; "Not consumed"), B-108-4, B-423-1; and in the departures tables, 105's "Answering Heartbeat's TestReqID", 107's "MsgSeqNum(34) of 0 or missing", and 108's "A missing, empty, malformed or zero 34", "A Heartbeat with a TestReqID never sent" and "Format checks without a validator" (34 is now checked).
 
@@ -296,7 +306,7 @@ Choose `false` when a missed message costs more than an interrupted session.
 | Case | fixpp | C++ |
 |---|---|---|
 | 34 absent | Logout with Text | no frame, or a silent disconnect |
-| 34 unreadable | Reject 4 or 6; +1 by default | no Reject for most types; number kept |
+| 34 unreadable | Reject 4 or 6; by default +1 where FR-017 allows it | no Reject for most types; number kept |
 | 34 zero | the Logout, then the wait | disconnects at once; processes a ResendRequest or Logout with 0 |
 | a Logout with an unusable 34 | a reply, not processed, no reset | processes 0 (and an absent one without a dictionary) |
 | 34 overflowing | above 32 bits | above 64 bits |
@@ -330,7 +340,7 @@ These lists come from reading; the plan confirms them by running the suites agai
 |---|---|
 | the twelve `CallbackSend.OnLogoutAfterMsgSeqNumZeroStartsClose_*`; `ConnectionClose105.OnLogoutCallsClose_OneClose` and `.EngineStopRacesEndingClose_OneClose` | an ending Logout that does not fit its buffer: `inbound_logout_leaf_` then calls no `toAdmin`, assigns no number and returns success. The frame can stay 34=0; the CompIDs get longer, as in `PumpSilentEnding_TooLowLogoutDoesNotFit_PeerSeesEofAtOnce` |
 | `ConnectionClose105.InsideClose_EndingDuringItsLogoutStore_NoSecondClose` | the peer's **Logout** with 34=0, which FR-013 does not absorb |
-| `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` and `silent_ending_then_reconnect_in_place` | they exercise `end_session_silently_` dropping an owed claim. In Active its one remaining caller is the identity arm when NextNumIn is 4294967295 (a wrong BeginString, the number set through the test seam) |
+| `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` and `silent_ending_then_reconnect_in_place` | an in-sequence Heartbeat with NextNumIn at 4294967295, set through the test seam: Disconnected at the frame, nothing written, and the pending mark not claimed, which is what these cells need. The feed returns `store_seqnum_overflow`; both cells discard the result. The identity arm and the Logout that does not fit both claim the mark first, so neither serves |
 
 **Must stay green:** `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent`, `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_*`, `LogoutWait105.Absorbed_MsgSeqNumZero_*`, the `Lo2` cells for a peer Logout and for SendingTime, 092's disregard cells with `34=abc` before a fault, and the LogonSent and LogoutSent cells of 107.
 
@@ -347,7 +357,7 @@ These lists come from reading; the plan confirms them by running the suites agai
 ## Assumptions
 
 - **Dependencies.** Lane W (W3, loader guards) runs in parallel and shares only the C-ABI version: whichever merges second takes the next number.
-- **C ABI and Python.** Observers: `fixpp_session_is_established`, `_close`, `_send`, `_register_callback`, `_register_send_callback`. Sentences that become false: 1.21's "keeps its silent ending" for an empty 34; 1.18's "one the session never sent on this connection ends it"; the TestReqID clauses of 1.12 and 1.18 in `session.h`. Every C engine installs an Application and has no setter for `validate_sequence_numbers` or `redeliver_poss_dup`, so those routes are not reachable from C. Python wraps the C ABI and gains no name.
+- **C ABI and Python.** Observers: `fixpp_session_is_established`, `_close`, `_send`, `_register_callback`, `_register_send_callback`. Sentences that become false: 1.21's "keeps its silent ending" for an empty 34; 1.18's "one the session never sent on this connection ends it"; the TestReqID clauses of 1.12 and 1.18 in `session.h`. Every C engine installs an Application and has no setter for `validate_sequence_numbers` or `redeliver_poss_dup`, so those routes are not reachable from C. Python wraps the C ABI and gains FR-018's name only.
 - **Constitution Appendix A triggers:** the session FSM, the ABI surface and the header-scan parser. Gate A and Gate B apply.
 - **Informed defaults**, flagged for review: the Texts of FR-006 (unreadable) and FR-008 (no document or C++ wording exists; "Received message without MsgSeqNum" is QuickFIX/J's); 45=0 when no number can be quoted, as a validating session writes today; a faulted Logon gets one Text whatever its 141, which is not read.
 
