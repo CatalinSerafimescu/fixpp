@@ -49,7 +49,7 @@ Suite `Refusal109AdvanceTable`. Every cell reads the live and the stored number,
 | `SequenceReset_ThenNew_Advances` | live 16 opens the gap at 10, a Reset-mode SequenceReset to 20, live 20 unreadable | +1; live 21 is in sequence |
 | `NextConnection_StartsClear` | a gap left open, an unreadable live frame kept and the place lost; a reconnect whose Logon resets both numbers, so N is 2; live 2 unreadable, live 4 opens a gap, resent 3 unreadable | +1 each time; resent 4 is processed |
 
-Where fixpp has lost count, the number is kept (traces: research D3):
+Where fixpp has lost count, the number is kept (traces: research D3). In `GarbledInOverlap_Kept`, `NewAfterKeptNew_Kept`, `FirstAfterKeptLive_AskedFor` and `LogonAbove789_ThenRequest_Kept` NextNumIn ends the same with the defect in, so each MUST assert that the messages its result names reach `fromApp`, once each:
 
 | Cell | Situation | Result |
 |---|---|---|
@@ -58,14 +58,17 @@ Where fixpp has lost count, the number is kept (traces: research D3):
 | `OverlapPastHighest_KeptNotLost` | T-3 | it names 18; good 19 is never passed |
 | `GarbledInOverlap_Kept` | L-1; again with resent 1 faulted before its 43 was read, and consumed | 4 reaches `fromApp`; N is 5 |
 | `NewAfterKeptNew_Kept` | L-2 | 4 reaches `fromApp`; N is 5 |
-| `FirstAfterKeptLive_AskedFor` | live 16 opens the gap at 10, live 17 unreadable and kept, 10 to 17 resent; live 18 unreadable; live 19 | 18 is kept, 19 draws a ResendRequest from 18; resent 18 and 19 are processed |
+| `FirstAfterKeptLive_AskedFor` | live 16 opens the gap at 10, live 17 unreadable and kept, 10 to 17 resent; live 18 unreadable; live 19 | 18 is kept, 19 draws a ResendRequest from 18; resent 18 and 19 reach `fromApp` |
 | `RejectedAboveN_ThenUnreadable_Kept` | L-3; again with live 2 faulted after its 34 | N stays 1; the next readable message draws a ResendRequest from 1 |
 | `RejectedResent_ThenUnreadable_Kept` | L-4 | the deadline's Logout names 1 |
 | `CountedUnreadable_RestoresNoCount` | live 2 opens the gap at 1, live 3 garbled, resent 1 and 2, live 4 unreadable (counted as 3: the disclosed loss), live 5 opens a gap, resent 3 and 4 unreadable | the Logout names 4; good 5 is never passed |
 | `TwoSeqNums_CountedAsUnreadable` | the previous cell on a validating session, live 4 carrying `34=X` and then `34=4` | the same |
 | `ResentOpensGap_Kept` | nothing missing, a readable 43=Y frame at N + 2, then an unreadable 43=Y one | kept |
 | `SequenceReset_RestoresNoCount` | live 16 opens the gap at 10, a Reset-mode SequenceReset to 20, live 21 opens a gap, resent 20 unreadable | kept at 20 |
-| `LogonAbove789_ThenRequest_Kept` | a Logon at 2 tolerated under 789 with N = 1, live 3 draws a ResendRequest, the proactive resend is processed; the asked-for one repeats 1, unreadable | kept at 3; good 3 is then processed |
+| `LogonAbove789_ThenRequest_Kept` | a Logon at 2 tolerated under 789 with N = 1, live 3 draws a ResendRequest, the proactive resend is processed; the asked-for one repeats 1, unreadable | kept at 3; good 3 then reaches `fromApp` |
+| `ResetBeforeTheAnswer_Kept` | N is 1: live 2, a Reset-mode SequenceReset to 3, live 3, live 4 garbled, live 5, resent 1 unreadable | kept at 4 |
+| `LostPlace_OutlivesTheNextNew` | N is 1: live 2, resent 1, live 3, resent 2, live 4, resent 2 to 4, live 5, live 6 garbled, live 7, resent 3 unreadable | kept at 6 |
+| `ResentOpensGap_NewKept` | N is 1: a readable 43=Y frame at 3, then a new unreadable 4 | kept at 1 |
 
 ## C-4. Above 32 bits (FR-007; S3c-R5)
 

@@ -53,7 +53,7 @@ Absorbs when `ending_in_progress_()`, or when MsgType is not 5 and `own_logout_o
 
 Callers: `on_inbound_active_validate_failed_`, `on_inbound_active_sending_time_reject_`, `on_inbound_active_identity_refused_` (its CompID branch), and `resend_gap_deadline_`'s "will not advance" test. `resend_gap_deadline_` takes an optional `raw_34`, by default `hdr.msg_seq_num`; `on_inbound_active_validate_failed_` passes the 34 its refusal names, and uses the same view for the consume and for 45. Each calls it after its last suspension before the consume; `check_inbound` tests the number again under its lock.
 
-## E-7. When an unreadable frame can be the expected one (FR-017; S3c-R15)
+## E-7. When an unreadable frame can be the expected one (FR-017; S3c-R15, S3c-R18)
 
 Three members of `Session` (proposed names), touched on the strand:
 
@@ -104,7 +104,7 @@ frame_end(f):                               # whatever sub-arm ran
         if not resent:
             last_new = max(last_new, not_consumed)
     else if resent:                                                         # W-3
-        if not moved:
+        if not moved or f is a Reset-mode SequenceReset (35=4, 123 not Y):
             lost = lost or missed
     else if moved:                                                          # W-4
         if q is not none:
@@ -117,7 +117,7 @@ frame_end(f):                               # whatever sub-arm ran
         last_new = max(last_new, not_consumed)
 ```
 
-**Against the model script** (`receive_step` with `hyb`): `highest` is `hi`, `last_new` is `out` (0, 1, 2), `lost` is `lost`. The script sets `hi` to 0 once `N` has passed it or `out` is 0; for a peer that numbers its new messages in order the two agree.
+**Against the model script** (`receive_step` with `hyb`): `highest` is `hi`, `last_new` is `out` (0, 1, 2), `lost` is `lost`. The script's rule `E-7-resetlost` is this pseudo-code. Two differences from `hyb`: a resent frame that opens a gap raises `highest` here and not there, which only keeps more; and a Reset-mode SequenceReset, which `hyb` does not have. The script also sets `hi` to 0 once `N` has passed it; that changes no decision, because `highest` is read only against `N`. `hyb` clears it when `out` is 0 as well, which can differ only for a peer that does not number its new messages in order; there this version keeps more.
 
 **Where it lives.** `frame_start` and `frame_end` are a scope guard (proposed: `inbound_place_note`) in `on_inbound_active_`, in the manner of `inbound_depth_holder`, built right after `scan_frame_header`. The predicate therefore reads what the frames before this one left. The guard uses the 34 and the MsgType that decided the frame: `hdr`'s, or those its refusal names, which the slow path hands to it (E-6; 092's fault references for a faulted frame). It is declared after the `inbound_depth_holder`, so it is destroyed before the depth is lowered; a reconnect waits for that depth to reach 0, so the guard never writes into the next connection. `note_logon_place_` (proposed) is called by `on_inbound_not_connected_` and `on_inbound_logon_sent_`: one test for a Logon in sequence (nothing to write), one tolerated under 789 in either role, and an unasked 141=Y acknowledgement above 1.
 
@@ -133,15 +133,15 @@ frame_end(f):                               # whatever sub-arm ran
 | above NextNumIn, no gap open: any type; a ResendRequest is answered first, a Logout may leave a mark; an overflowing 34 | W-2 | W-2, a second Logon with 43=Y included |
 | above NextNumIn, a gap open: ignored, or a ResendRequest or a Logout handled | W-6 | W-3, not moved |
 | below NextNumIn, zero included | the session ends | ignored or redelivered: W-3, not moved |
-| a GapFill at NextNumIn, applied or vetoed; a Reset-mode SequenceReset that moves NextNumIn | — | nothing |
-| a Reset-mode one that does not move it: vetoed, Rejected, or equal | — | W-3, not moved |
+| a GapFill at NextNumIn, applied or vetoed | — | nothing |
+| a Reset-mode SequenceReset, whether it moves NextNumIn or not | — | W-3: the place is lost if the last new message was not consumed |
 | a second Logon with 43=Y at NextNumIn; below it | — | nothing; W-3, not moved |
 | 34 absent, a second Logon without 43=Y, a wrong BeginString or CompID, a stale 52, the peer's Logout processed, the gap deadline | the session is ending: what is written has no reader | the same |
 | a failed persist; NextNumIn at 4294967295 | W-0 | W-0 |
 | absorbed while fixpp's own Logout is on the wire | as its row above; the session is ending | the same |
 
-**Decided here, outside the model's bounds.** Each follows the rule's own argument, on the side that keeps the number:
-1. *A SequenceReset counts as resent, in both modes and without 43=Y.* A GapFill without 43=Y is still part of an answer; read as a new message it would hide an overlap (T-2). A Reset that moves NextNumIn changes nothing until a new message is consumed. The report's note would count it as consumed; that is wrong when the Reset is sent inside a running answer, whose remaining frames still arrive.
+**Decided here.** Each follows the rule's own argument, on the side that keeps the number. The model has since confirmed 1 to 3 (the report's section "The rule as written in the bundle"); 4 to 7 are not modelled:
+1. *A SequenceReset counts as resent, in both modes and without 43=Y.* A GapFill without 43=Y is still part of an answer; read as a new message it would hide an overlap (T-2). A Reset-mode one that arrives while the last new message is not consumed also loses the place, even when it moves NextNumIn (S3c-R18): it jumps over the numbers fixpp asked for, and the peer can still answer that request. The trace: N=1, live 2 opens the gap, a Reset to 3, live 3 consumed, live 4 garbled, live 5 opens a gap; then the old answer's 1, unreadable, would use up 4, and 4 would be lost.
 2. *Faulted frames whose 43 was not read* (W-1): written as both kinds.
 3. *A resent frame that opens a gap* (W-2) raises the highest number as well, as Guard (4) does in today's design.
 4. *An overflowing 34* counts as E-3's number; *a too-high ResendRequest, Logout or 43=Y Logon* is an ordinary row.

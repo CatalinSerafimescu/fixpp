@@ -86,6 +86,11 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-32 | W-1 dropped, so that a faulted frame is new; W-1 writes nothing | `GarbledInOverlap_Kept` and `RejectedAboveN_ThenUnreadable_Kept`, their faulted runs |
 | M-33 | the guard reads `hdr`'s 34 where the refusal names another | `TwoSeqNums_CountedAsUnreadable` |
 | M-34 | a new unreadable message advances only when `last_new_message_` is `consumed` | `FirstAfterResend_Advances`, `SequenceReset_ThenNew_Advances` |
+| M-35 | W-3 without its Reset-mode test | `ResetBeforeTheAnswer_Kept` (5) |
+| M-36 | `resend_position_lost_` cleared when a new message is consumed | `LostPlace_OutlivesTheNextNew` (7) |
+| M-37 | W-2 raises the highest number only for a new frame | `ResentOpensGap_NewKept` (2) |
+
+**M-14a, M-14b and M-20** remove the same write on different routes, and the model has one receiver, so only the real cells tell them apart. Each cell drives its own Logon arm: `LogonAbove789` runs once as acceptor and once as initiator, 789 on, no 141; `UnaskedResetAck_AboveOne_Kept` is an initiator with 789 off. M-14a must turn only the acceptor run RED; M-14b the initiator run and the unasked cell; M-20 only the unasked cell.
 
 ## 6. Test scope
 
