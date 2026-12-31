@@ -72,6 +72,7 @@ allow_pos_dup                = true   # default false
 enable_next_expected_msg_seq_num = true  # default false
 check_comp_id                = false  # default true  (inverted)
 validate_sequence_numbers    = false  # default true  (inverted)
+advance_on_unreadable_seqnum = false  # default true  (inverted)
 validate_inbound_messages    = false  # default false (same — dictionary != nullptr enables it)
 
 # Enum knobs — non-default values

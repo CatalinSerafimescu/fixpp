@@ -2369,10 +2369,10 @@ TEST_P(Refusal108Precedence, Precedence_EmptyValue) {
 INSTANTIATE_TEST_SUITE_P(Rows, Refusal108Precedence, ::testing::ValuesIn(prec_cells()),
                          prec_cell_name);
 
-// [RED-first] tasks.md T046a (contract C-2.4; spec Edge Cases "An empty MsgSeqNum"): a validating
-// session, a Heartbeat with 34=: Reject 4 naming 34 with 45=0; nothing consumed, NextNumIn and
-// its persisted value unchanged; Active. The store reports itself persistent, so an advance would
-// reach it as next_seqnum(inbound, increment).
+// tasks.md T046a (contract C-2.4; spec Edge Cases "An empty MsgSeqNum"): a validating session, a
+// Heartbeat with 34=: Reject 4 naming 34 with 45=0; Active. 109 (FR-005) supersedes C-2.4's
+// "nothing consumed": NextNumIn goes up by one, persisted before the Reject. The store reports
+// itself persistent, so the advance reaches it as next_seqnum(inbound, increment).
 TEST(Refusal108, EmptyMsgSeqNum_Validating_Reason4_45Is0) {
     auto s = prec_active({.recording_store = true});
     ASSERT_TRUE(s);
@@ -2383,18 +2383,22 @@ TEST(Refusal108, EmptyMsgSeqNum_Validating_Reason4_45Is0) {
     auto const r = s->feed(pframe(prec_version(), "0", "", "", s->sending_time()));
     EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
     EXPECT_TRUE(only_reject(*s, mark, "0", 34, "0", 4, kText4));
-    EXPECT_EQ(s->next_in(), n) << "NextNumIn";
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(s->state(), fsm_state::Active);
     using fixpp::test_support::store_op;
     using fixpp::test_support::StoreCall;
-    EXPECT_EQ(s->log->first_after(at,
-                                  [](StoreCall const& c) {
-                                      return c.op == store_op::next_seqnum &&
-                                             c.dir == fixpp::session::direction_t::inbound &&
-                                             c.increment;
-                                  }),
-              nullptr)
-        << "an inbound advance was persisted";
-    EXPECT_EQ(s->state(), fsm_state::Active);
+    auto const* const persist = s->log->first_after(at, [](StoreCall const& c) {
+        return c.op == store_op::next_seqnum && c.dir == fixpp::session::direction_t::inbound &&
+               c.increment;
+    });
+    ASSERT_NE(persist, nullptr) << "the advance was not persisted";
+    EXPECT_TRUE(persist->returned() && !persist->error.has_value()) << "the persist failed";
+    auto const* const reject_store = s->log->first_after(at, [](StoreCall const& c) {
+        return c.op == store_op::store && c.dir == fixpp::session::direction_t::outbound;
+    });
+    ASSERT_NE(reject_store, nullptr) << "the Reject was not stored";
+    EXPECT_LT(persist->called_at, reject_store->called_at)
+        << "the advance must be persisted before the Reject";
 }
 
 // ── Phase 5a (tasks.md T051 to T054a): an empty value on a session without a validator ─────────
@@ -2603,16 +2607,19 @@ TEST(Refusal108, Scan_EmptyLengthAndEmptyData_Reason4) {
     EXPECT_EQ(s->state(), fsm_state::Active);
 }
 
-// [pin] tasks.md T054a (contract C-2.4; F-1): a frame whose only empty field is MsgSeqNum(34), on a
-// session without a validator, keeps row 8's silent ending.
-TEST(Refusal108, EmptyMsgSeqNumOnly_NonValidating_Row8Ending) {
+// tasks.md T054a (contract C-2.4; F-1): a frame whose only empty field is MsgSeqNum(34), on a
+// session without a validator. 109 (FR-003, FR-005) supersedes row 8's silent ending: Reject 4
+// naming 34 with 45=0, NextNumIn up by one, Active.
+TEST(Refusal108, EmptyMsgSeqNumOnly_NonValidating_Reason4) {
     auto s = nv_active();
     ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
     auto const mark = s->sent.size();
     auto const r = s->feed(pframe(prec_version(), "0", "", "", s->sending_time()));
     EXPECT_TRUE(r.has_value());
-    EXPECT_EQ(s->sent.size(), mark) << "the frame drew " << s->written(mark);
-    EXPECT_EQ(s->state(), fsm_state::Disconnected);
+    EXPECT_TRUE(only_reject(*s, mark, "0", 34, "0", 4, kText4));
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(s->state(), fsm_state::Active);
 }
 
 // [pin] tasks.md T054a (contract C-2.4): an empty BeginString(8), BodyLength(9) or CheckSum(10) is
