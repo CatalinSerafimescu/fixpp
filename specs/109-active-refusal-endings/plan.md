@@ -2,7 +2,7 @@
 
 **Branch**: `109-active-refusal-endings` | **Date**: 2026-12-31 | **Spec**: [spec.md](spec.md)
 
-**Input**: the specification with rulings S3c-R1 to S3c-R22. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
+**Input**: the specification with rulings S3c-R1 to S3c-R23. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
 
 ## Summary
 
@@ -109,7 +109,10 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 | Round | Date | Codex | Opus, after judging | Roots addressed | Reviews (parent repository) |
 |---|---|---|---|---|---|
 | 1 (rewrite 1 of 2) | 2026-12-31 | P1=8 P2=10 P3=2 | P1=2 P2=9 P3=14 | A to E (S3c-R10, S3c-R11; the rule since replaced, S3c-R15 and S3c-R18) | `research/reviews/codex_109-active-refusal-endings_gate_a_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_adversarial_review.md` |
-| 2 (rewrite 2 of 2, complete; round 3 next) | 2026-12-31 | P1=1 P2=5 P3=5 | P1=0 P2=6 P3=10 | Fixes A to D (S3c-R19 to S3c-R22) | `research/reviews/codex_109-active-refusal-endings_gate_a_2_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_2_adversarial_review.md` |
+| 2 (rewrite 2 of 2, complete) | 2026-12-31 | P1=1 P2=5 P3=5 | P1=0 P2=6 P3=10 | Fixes A to D (S3c-R19 to S3c-R22) | `research/reviews/codex_109-active-refusal-endings_gate_a_2_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_2_adversarial_review.md` |
+| 3 | 2026-12-31 | P1=0 P2=3 P3=6 | P1=0 P2=2 P3=8 | edits E1 to E28 (S3c-R23) | `research/reviews/codex_109-active-refusal-endings_gate_a_3_review.md`, `research/reviews/opus_109-active-refusal-endings_gate_a_3_adversarial_review.md` |
+
+The owner closed Gate A with "A": the round 3 text is applied as a direct edit, with no round 4.
 
 **Round 1: where the adversarial review disagrees with Codex, and the bundle follows it:**
 

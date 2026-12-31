@@ -20,7 +20,7 @@ A grep cannot see every way to build a frame. The backstop is the full `ctest` o
 
 ## 2. RED on the base
 
-Every cell of contract C-1 to C-7 runs on `$B` and fails there for the reason its row gives. **Controls, green on both:** C-2.1 for empty and `X` with a validator, C-4.3, C-7.3, C-7.4 but for the second Logon, C-7.5 for a zero 34 and a too-low frame, C-2.10 but for the unreadable 34, and `Refusal109AdvanceTable.NoResend_PossDup` and `Resend_Live` on their number alone, and the kept cells of C-3 on theirs (a validating session keeps it today). On a validating session C-2.4 and C-2.5 already hold for an empty or non-digit 34, so their RED is the session without a validator and `-5`. The switch does not exist on `$B`: cells reach it as 108's 1409 cells reach theirs, through the TOML key or a dependent `requires`.
+Every cell of contract C-1 to C-7 runs on `$B` and fails there for the reason its row gives. **Controls, green on both:** C-1.6a, C-2.1 for empty and `X` with a validator, C-4.3, C-7.3, C-7.4 but for the second Logon, C-7.5 for a zero 34 and a too-low frame, C-2.10 but for the unreadable 34, and `Refusal109AdvanceTable.NoResend_PossDup` and `Resend_Live` on their number alone, and the kept cells of C-3 on theirs (a validating session keeps it today). On a validating session C-2.4 and C-2.5 already hold for an empty or non-digit 34, so their RED is the session without a validator and `-5`. The switch does not exist on `$B`: cells reach it as 108's 1409 cells reach theirs, through the TOML key or a dependent `requires`.
 
 ## 3. Re-pinned cells
 
@@ -98,6 +98,9 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-44 | a Rejected zero read as the number 0 | `RejectedAboveN_ThenUnreadable_Kept`, zero run (2) |
 | M-45 | `moved` without its BeginString test | `WrongBeginString_StillMissing` (4) |
 | M-46 | a frame refused for its BeginString does not set `resend_position_lost_` | `WrongBeginString_DuringAResend` (3) |
+| M-47 | step 2's test for a faulted Logon without its number test | `FaultedLogon_UnusableNumber_Disregarded` |
+| M-48 | the slow path's read after the persist removed; that read widened to `closing_or_stopped_()` | `Unreadable_HeldPersist_CloseBegins`, terminal run; graceful run |
+| M-49 | E-4 without its deadline call | `SeqNumZero_AtGapDeadline`, second run |
 
 W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says.
 
