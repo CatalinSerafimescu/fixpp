@@ -129,9 +129,12 @@ class overlay_conflict_error : public xml_parse_error {
 
 // 098-dialect-overlay (research R-6). Thrown by the `load_with_overlay*` entry
 // points when the overlay hits a cap, carries a DOCTYPE, exceeds the expansion
-// budget, or trips the build's step counter (research R-5; 102-dict-width-
-// multichar-type D2 removed the side-table fit): the message names what it hit, and
-// for a numeric cap its value. Same derivation rule as `overlay_conflict_error`.
+// budget, makes the expansion deeper than the depth cap
+// (.specify/650-676-677-loader-guards.md §2.1), or trips one of the build's counters
+// (research R-5; 102-dict-width-multichar-type D2 removed the side-table fit): the message
+// names what it hit, and for a numeric cap its value. A base over its own limits is not the
+// overlay's fault and throws the format's parse error. Same derivation rule as
+// `overlay_conflict_error`.
 class overlay_limit_error : public xml_parse_error {
     using xml_parse_error::xml_parse_error;
 };

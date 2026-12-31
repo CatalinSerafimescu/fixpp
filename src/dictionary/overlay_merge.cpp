@@ -941,10 +941,10 @@ expansion visit_definition(graph_walk& r, vnode root, RecordsOf const& records_o
 // 102-dict-width-multichar-type D2 supersedes 098 R-5 step 6's side-table fit. The
 // side-table starts and counts `finalize` writes are `std::uint32_t` (102 D1), a walk
 // step emits at most one side-table entry, and the overlay path arms the build's step
-// counter at no more than the base's total plus `kExpansionBudget`. So an overlay
-// cannot push a start or a count past what `finalize` stores unless the base's own
-// expansion already nears that width, which B86's absolute budget is to bound
-// (L-102-1 (a)). No fit check replaces this one.
+// counter at no more than the base's total plus `kExpansionBudget`. The base's total is
+// held to `kBaseExpansionBudget`, and the header and trailer of both views to the same two
+// budgets, on `load` too (.specify/650-676-677-loader-guards.md §2.5), so no start or count
+// nears what `finalize` stores (L-102-1 (a), closed). No fit check replaces this one.
 
 // Step 7's level set of definition `root` in a walk's records, memoized per
 // definition; iterative over component edges, a back edge read as a leaf.

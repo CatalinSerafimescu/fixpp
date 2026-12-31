@@ -1503,9 +1503,10 @@ TEST(OverlayRefusalW3Budget, ConstantEqualsTheRecipeOverTheVendoredBases) {
     EXPECT_EQ(ov::kExpansionBudget, recipe);
 }
 
-// The deepest chain the caps and the budget admit on the small base: new components
-// linked one to the next through one new group each, the depth cap's nesting spent in
-// the first. Its length is chosen through the seam's prediction.
+// A long chain on the small base: new components linked one to the next through one new
+// group each, the depth cap's nesting spent in the first. Its length is chosen through the
+// seam's prediction, as the longest of this shape the caps and the budget admit. A chain that
+// also runs through the base's own components can be deeper; `kMaxExpansionDepth` bounds it.
 std::string chain_overlay(std::size_t links) {
     std::string comps = " <components>\n";
     std::string fields = " <fields>\n";
@@ -2623,11 +2624,11 @@ TEST(OverlayRefusalW3OrchOrder, VersionMismatchIsReportedBeforeTheMessageCap) {
 
 // ── the longest chain (Orchestra) ────────────────────────────────────────────
 
-// The deepest chain the caps and the budget admit on the small base: new components
-// linked one to the next through one new group each (VenueK_k = { groupRef
-// VenueGK_k }, VenueGK_k = { numInGroup; componentRef VenueK_{k-1} }). Orchestra has
-// no inline nesting, so the depth cap bounds no part of the chain. Its length is
-// chosen through the seam's prediction.
+// A long chain on the small base: new components linked one to the next through one new
+// group each (VenueK_k = { groupRef VenueGK_k }, VenueGK_k = { numInGroup; componentRef
+// VenueK_{k-1} }). Orchestra has no inline nesting, so the element-depth cap bounds no part of
+// the chain; `kMaxExpansionDepth` does. Its length is chosen through the seam's prediction, as
+// the longest of this shape the caps and the budget admit.
 std::string orch_chain_overlay(std::size_t links) {
     std::string comps = ocomp(3000, "VenueK0", oref("fieldRef", 9102));
     std::string groups;

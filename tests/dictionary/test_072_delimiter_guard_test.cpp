@@ -65,9 +65,10 @@ constexpr std::string_view kConformingXml =
     R"(</group></group></message></messages></fix>)";
 
 // FR-004 asymmetry: outer/inner delimiters are DISJOINT (150 vs 250) but both
-// carry the SAME scalar member SharedScalar(300). The guard enforces the
-// delimiter convention ONLY, so this dialect MUST load (the scalar collision is
-// census-pinned, not load-enforced — L-062-3 / FR-004).
+// carry the SAME scalar member SharedScalar(300), which is neither's delimiter.
+// The guard refuses a shared member only when it is the enclosing group's
+// delimiter, so this dialect MUST load (the scalar collision is census-pinned,
+// not load-enforced — L-062-3 / FR-004).
 constexpr std::string_view kSharedScalarDisjointDelimXml =
     R"(<fix type='FIX' major='4' minor='4' servicepack='0'>)"
     R"(<fields>)"
@@ -128,12 +129,12 @@ TEST(Delimiter072Guard, ConformingDialectLoads) {
     EXPECT_FALSE(dict.messages().empty());
 }
 
-// FR-004 asymmetry: a shared parent/child SCALAR member with DISJOINT delimiters
-// loads successfully — the load guard enforces the delimiter convention ONLY.
+// FR-004 asymmetry: a SCALAR member shared by parent and child loads when it is
+// neither's delimiter.
 TEST(Delimiter072Guard, SharedScalarWithDisjointDelimitersLoads) {
     std::array<std::byte, (1UZ << 20)> buf{};
     auto mr = make_arena(buf);
     auto dict = fixpp::dict::XmlLoader{}.load_from_string(kSharedScalarDisjointDelimXml, &mr);
     EXPECT_FALSE(dict.messages().empty())
-        << "FR-004: a scalar-member collision with disjoint delimiters must NOT be load-rejected";
+        << "FR-004: a shared scalar that is neither group's delimiter must NOT be load-rejected";
 }

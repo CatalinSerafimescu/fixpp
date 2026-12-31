@@ -6,12 +6,15 @@
 // research R-5's guard stage (steps 1 to 7), R-3's splice (step 8) and the
 // Length+Data relation check (step 8a), for a QuickFIX-XML base
 // (`xml_overlay_merge`) and for an Orchestra base (`orchestra_overlay_merge`).
-// Each loader's TU owns its build (step 9) and its step counter; `xml_loader.cpp`
-// owns R-5's read seam channel, declared at the end of this file.
+// Each loader's TU owns its build (step 9) and the build's counters; `xml_loader.cpp`
+// owns R-5's read seam channel, declared at the end of this file. Also the check of a
+// plain `load`'s own document (`check_xml_base_graph`, `check_orchestra_base_graph`;
+// .specify/650-676-677-loader-guards.md §2), which shares the walk.
 //
-// Order of the guard stage (research R-5): byte cap, parse, DOCTYPE, depth, root,
-// entry and reference caps, the merged-graph walk (cycles, expansion budget),
-// conflicts; 102-dict-width-multichar-type D2 removed the walk's side-table fit.
+// Order of the guard stage (research R-5): byte cap, parse, DOCTYPE, element depth, root,
+// entry and reference caps, the merged-graph walk (cycles; the base's own budget, then the
+// overlay's; the base's own expansion depth, then the merged one), conflicts;
+// 102-dict-width-multichar-type D2 removed the walk's side-table fit.
 // Every step is iterative. No step before the walk follows a reference, and the
 // walk runs before the conflict checks, the splice and the build (FR-010).
 
@@ -65,7 +68,8 @@ inline constexpr std::uint64_t kExpansionBudget = std::uint64_t{1} << 20U;
 inline constexpr std::uint64_t kBaseExpansionBudget = std::uint64_t{1} << 22U;
 inline constexpr std::uint32_t kMaxExpansionDepth = 256;
 
-// Step 2: the overlay's parse flags. The base is parsed with `load`'s flags.
+// Step 2: the overlay's parse flags. The base is parsed with `load`'s flags, which keep no
+// DOCTYPE node, so only an overlay's DOCTYPE is refused.
 inline constexpr unsigned kOverlayParseFlags = pugi::parse_default | pugi::parse_doctype;
 
 enum class source_format : std::uint8_t { quickfix_xml, orchestra };

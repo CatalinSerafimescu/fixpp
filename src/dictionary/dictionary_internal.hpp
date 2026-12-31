@@ -1152,7 +1152,8 @@ struct section_emission {
 // walked once per (definition, enclosing path), and a definition already on the
 // current walk is skipped, which ends a cycle. A component met again at a path is replayed
 // from its cached projection instead of walked (W2 D-665-2, R-W2-24 and R-W2-22;
-// .specify/665-736-group-context.md §2.5). Each loader keeps its format's child dispatch.
+// .specify/665-736-group-context.md §2.5; one projection per definition, not per path:
+// .specify/650-676-677-loader-guards.md §4). Each loader keeps its format's child dispatch.
 class SectionWalk {
 public:
     SectionGroupSink sink;

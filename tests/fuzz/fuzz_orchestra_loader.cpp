@@ -69,7 +69,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         // thrown the base, every input carrying an unresolvable group would
         // fall through to the terminal rethrow below and crash the fuzzer.
     } catch (const fixpp::dict::group_delimiter_collision_error&) {
-        // Expected: a nested group's delimiter equals its parent's.
+        // Expected: a nested group holds an enclosing group's delimiter as a member.
     } catch (const fixpp::dict::unknown_version_error&) {
         // Expected: <fixr:repository version=...> is not FIX Latest.
     } catch (const fixpp::dict::xml_oom_error&) {

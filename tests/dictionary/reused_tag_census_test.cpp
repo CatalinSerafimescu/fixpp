@@ -657,7 +657,7 @@ TEST(NestedGroupScalarMemberCensus, NoSharedParentChildScalarMember) {
             R"(</group></group></message></messages></fix>)";
         std::array<std::byte, 1UZ << 20> buf{};
         std::pmr::monotonic_buffer_resource mr{buf.data(), buf.size()};
-        // Delimiters are disjoint (150 vs 250), so this dict LOADS (FR-004
+        // The shared scalar is neither group's delimiter, so this dict LOADS (FR-004
         // asymmetry) — build the Dictionary from it directly.
         auto dict = fixpp::dict::XmlLoader{}.load_from_string(kBad, &mr);
         pugi::xml_document doc;

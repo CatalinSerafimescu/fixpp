@@ -34,9 +34,13 @@ public:
     // Throws: orchestra_parse_error (malformed/unknown-datatype/wrong-root/
     //         dangling-ref; a count tag defined differently at one key, W2
     //         D-665-2), unknown_version_error (root version= not FIX
-    //         Latest), group_delimiter_collision_error (a nested group's
-    //         delimiter equals that of an enclosing group, W2 D-686-1),
-    //         xml_oom_error (PMR bad_alloc, via
+    //         Latest), group_delimiter_collision_error (a nested group holds
+    //         an enclosing group's delimiter as any direct member, W2 D-686-1,
+    //         B-763-1), orchestra_parse_error before anything is expanded for
+    //         a reference cycle, an expansion over the base expansion budget
+    //         or deeper than the depth cap, and names, code texts or a code
+    //         count that pass 32 bits (B-650-1; no cap on the file's size,
+    //         element depth or entries), xml_oom_error (PMR bad_alloc, via
     //         trap_throw_or_throw), and -- 083 T038/FR-006c -- a further
     //         orchestra_parse_error when a group's delimiter cannot be
     //         resolved from its own declaration under the fail-closed
