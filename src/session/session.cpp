@@ -3145,6 +3145,15 @@ using fixpp::session::detail::scan_frame_header;
     return val;
 }
 
+// 109 (data-model E-2): the 34 is empty or not a number. An absent one reads as empty, so the
+// caller tests FrameHeader::msg_seq_num_present too.
+[[nodiscard]] constexpr bool is_unreadable(
+    fixpp::session::detail::unusable_seqnum unusable) noexcept {
+    using fixpp::session::detail::unusable_seqnum;
+    return unusable == unusable_seqnum::unreadable_empty ||
+           unusable == unusable_seqnum::unreadable_format;
+}
+
 // The class of a received Logout (data-model E-8), read from MsgSeqNum(34) and PossDupFlag(43)
 // only: a 34 missing, unparseable or 0 gets neither fromAdmin nor the reset; a 43=Y frame below
 // NextNumIn gets the reset and no fromAdmin; any other frame gets both.
@@ -5719,7 +5728,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     // in Active for the peer's Logout whose MsgSeqNum(34) is absent, unreadable or
                     // 0 (one reply) and for a 0 on another MsgType (the too-low Logout, whatever
                     // validate_sequence_numbers). A 0 with 43=Y goes on as a possible duplicate
-                    // below NextNumIn.
+                    // below NextNumIn. An unreadable one on another MsgType draws Reject 4 or 6
+                    // naming 34 (FR-003), in LogonReceived too, through the validate gate's slow
+                    // path.
                     using fixpp::session::detail::unusable_seqnum;
                     unusable_seqnum const unusable =
                         fixpp::session::detail::classify_unusable_seqnum(hdr.msg_seq_num);
@@ -5732,6 +5743,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     if (active && unusable == unusable_seqnum::zero && hdr.poss_dup_flag != "Y") {
                         slow.k = inbound_slow_t::kind::refusal_ending;
                         slow.refusal = refusal_ending::seqnum_zero;
+                        break;
+                    }
+                    if (hdr.msg_seq_num_present && hdr.msg_type != "5" && is_unreadable(unusable)) {
+                        slow.k = inbound_slow_t::kind::validate_failed;
+                        slow.v = InboundValidation{
+                            .outcome = validate_outcome::reject,
+                            .reject = RejectDecision{
+                                .reason = unusable == unusable_seqnum::unreadable_empty ? 4 : 6,
+                                .ref_tag_id = 34}};
                         break;
                     }
                     if (!active || unusable != unusable_seqnum::zero) {
@@ -6129,6 +6149,30 @@ bool Session::inbound_sending_time_ok_(
     return sending_time_ok;
 }
 
+seqnum_t Session::rejected_seqnum_(std::string_view raw_34,
+                                   fixpp::session::detail::FrameHeader const& hdr) const noexcept {
+    if (seqnum_t const seq = parse_seqnum(raw_34); seq != 0) {
+        return seq;
+    }
+    if (hdr.msg_seq_num_present && hdr.msg_type != "5" &&
+        is_unreadable(fixpp::session::detail::classify_unusable_seqnum(raw_34)) &&
+        cfg_.advance_on_unreadable_seqnum && fsm_state_ == fsm_state::Active &&
+        unreadable_can_be_expected_(hdr)) {
+        return seqnum_mgr_.next_inbound_unsafe();
+    }
+    return 0;
+}
+
+// TEMPORARY, a stand-in: 109's tasks.md T040 replaces this body with data-model E-7's rule.
+bool Session::unreadable_can_be_expected_(
+    fixpp::session::detail::FrameHeader const& hdr) const noexcept {
+    bool const resent = hdr.poss_dup_flag == "Y";
+    if (!cfg_.validate_sequence_numbers) {
+        return !resent;
+    }
+    return resent == reconnect_fsm_.is_awaiting_resend();
+}
+
 // fixpp#537 (`.specify/536-537-538-recovery-liveness.md` §4.3, D-537-5; §4.7): the deadline
 // of an unfilled resend gap. Called where a frame can leave the Active arm without ending
 // the session; the three tests are here and not at the call sites, so that a call site
@@ -6154,7 +6198,7 @@ bool Session::inbound_sending_time_ok_(
 asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_gap_deadline_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr,
     std::span<const std::byte> receipt_frame, inbound_route const* receipt_route,
-    bool receipt_from_admin) noexcept {
+    bool receipt_from_admin, std::optional<std::string_view> raw_34) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // 105 (C-2 W-7): while the wait is armed the deadline does not fire; the wait's own ending
     // is already running.
@@ -6163,10 +6207,11 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_ga
     }
     // 1: the frame will not advance NextNumIn. Every call site runs before the frame's
     // consume, so "advances" is consume_rejected_seqnum_'s rule: at NextNumIn, and not a
-    // Logon or a SequenceReset. A MsgSeqNum(34) that does not parse reads as 0.
+    // Logon or a SequenceReset. 109 (FR-005; data-model E-6): the number is rejected_seqnum_'s,
+    // as at the consume, so an unreadable MsgSeqNum(34) that will advance does not fire here.
     const seqnum_t next_expected = seqnum_mgr_.next_inbound_unsafe();
-    if (parse_seqnum(hdr.msg_seq_num) == next_expected && hdr.msg_type != "A" &&
-        hdr.msg_type != "4") {
+    if (rejected_seqnum_(raw_34.value_or(hdr.msg_seq_num), hdr) == next_expected &&
+        hdr.msg_type != "A" && hdr.msg_type != "4") {
         co_return std::nullopt;
     }
     // 2: a resend is outstanding.
@@ -6253,6 +6298,8 @@ Session::test_req_id_class Session::classify_test_req_id_(
 // refuse_active_frame_ among them), 5b and 5c writes no Reject once fixpp's own Logout is on the
 // wire or about to be. Its other effects stand, unlike the identity arm's absorb: the resend gap
 // deadline's ending, then the frame's number consumed.
+// 109 (FR-003, FR-005; data-model E-6): step 10a-ii's unreadable MsgSeqNum(34) comes here too. One
+// view of the 34, the one the refusal names, is judged by the deadline, consumed and quoted in 45.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_validate_failed_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, InboundValidation v) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -6265,19 +6312,23 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
         co_return co_await close_on_late_parse_failure_();
     }
     if (v.outcome == validate_outcome::reject) {
+        // 099 (data-model E-7): a refuse_active_frame_ refusal names the frame by its third field
+        // and first 34 (101 D5: on every validating session).
+        bool const named = v.reject.names_third_field;
+        std::string_view const rej_34 = named ? hdr.fault_ref_seq_num : hdr.msg_seq_num;
+        std::string_view const rej_type = named ? hdr.fault_ref_msg_type : hdr.msg_type;
         // fixpp#537 (D-537-5): when the gap's deadline fires here, no consume and no Reject.
         {
-            FIXPP_INBOUND_SPLIT_AWAIT(expired, tic, resend_gap_deadline_(tic, hdr));
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                expired, tic,
+                resend_gap_deadline_(tic, hdr, /*receipt_frame=*/{}, /*receipt_route=*/nullptr,
+                                     /*receipt_from_admin=*/true, rej_34));
             if (expired) {
                 co_return *expired;
             }
         }
-        // 099 (data-model E-7): a refuse_active_frame_ refusal names the frame by its third field
-        // and first 34 (101 D5: on every validating session).
-        bool const named = v.reject.names_third_field;
-        const seqnum_t rej_seq = parse_seqnum(named ? hdr.fault_ref_seq_num : hdr.msg_seq_num);
-        std::string_view const rej_type = named ? hdr.fault_ref_msg_type : hdr.msg_type;
-        if (auto c = co_await consume_rejected_seqnum_(rej_seq, rej_type); !c) {
+        if (auto c = co_await consume_rejected_seqnum_(rejected_seqnum_(rej_34, hdr), rej_type);
+            !c) {
             co_return c;
         }
         // FR-025's read after the consume's persist, this arm's own suspension, and the last
@@ -6286,7 +6337,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
         if (own_logout_at_entry || writes_withheld_()) {
             co_return fixpp::core::expected_t<void>{};
         }
-        co_return co_await emit_session_reject_(rej_seq, rej_type, v.reject.reason,
+        co_return co_await emit_session_reject_(parse_seqnum(rej_34), rej_type, v.reject.reason,
                                                 v.reject.ref_tag_id,
                                                 session_reject_reason_text(v.reject.reason));
     }
@@ -6307,8 +6358,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sendin
     // MsgSeqNum, so a reconnect does not ask for it again.
     // FR-025's entry read, kept as on_inbound_active_validate_failed_ keeps it.
     bool const own_logout_at_entry = own_logout_on_the_wire_();
+    // 109 (FR-005): an unreadable one consumes NextNumIn where rejected_seqnum_ allows it.
     const seqnum_t ref_seq = parse_seqnum(hdr.msg_seq_num);
-    if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
+    if (auto c =
+            co_await consume_rejected_seqnum_(rejected_seqnum_(hdr.msg_seq_num, hdr), hdr.msg_type);
+        !c) {
         co_return c;
     }
     // 108 (fixpp#745): with no clock, as after a refused open() (fixpp#762), the stamp is empty.
@@ -8280,7 +8334,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
         // Step 1, a CompID: the frame's number consumed as a Reject consumes it
         // (consume_rejected_seqnum_: at the expected number only, never a SequenceReset's or a
         // Logon's; contract C-4.2). Its overflow has recorded Disconnected: the exit rule, success.
-        if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
+        // 109 (FR-005): an unreadable number consumes NextNumIn where rejected_seqnum_ allows it.
+        if (auto c = co_await consume_rejected_seqnum_(rejected_seqnum_(hdr.msg_seq_num, hdr),
+                                                       hdr.msg_type);
+            !c) {
             drop_owed_claim_unless_in_flight_();
             if (c.error() == fixpp::core::error::store_seqnum_overflow) {
                 co_return fixpp::core::expected_t<void>{};

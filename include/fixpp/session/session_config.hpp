@@ -393,6 +393,17 @@ struct SessionConfig {
     /// session scalar `session_status_on_too_low_logout`.
     bool session_status_on_too_low_logout{false};
 
+    /// 109-active-refusal-endings (FR-004, FR-017; contract C-2, C-8.1; fixpp#752): what an Active
+    /// session does with the expected inbound number when it Rejects a message whose
+    /// MsgSeqNum(34) is empty or not a number. True, the default: the number advances by one,
+    /// persisted before the Reject is written, when the message can be the expected one; an
+    /// unreadable live message keeps it while any message up to and including the highest number
+    /// seen is still to come and, once one has been kept, until a live message has been processed.
+    /// False: the number is kept, so the next message opens a gap and the counterparty is asked to
+    /// send the refused one again. A Logout, a SequenceReset and a Logon never advance it this way.
+    /// TOML: the session scalar `advance_on_unreadable_seqnum`.
+    bool advance_on_unreadable_seqnum{true};
+
     // FR-023 / Clarifications Q3=A — operator-supplied allow-list of
     // {principal → {compid_set}} bindings. Default-constructed = empty
     // allow-list = default-deny (rejects ALL Logons). Operator MUST enumerate

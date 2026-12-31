@@ -1301,6 +1301,19 @@ private:
     //   (fixpp#537; .specify/536-537-538-recovery-liveness.md, D-537-5).
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> consume_rejected_seqnum_(
         seqnum_t seq, std::string_view msg_type) noexcept;
+    // 109 (FR-005; data-model E-6): the number a Reject of this frame consumes, for
+    // consume_rejected_seqnum_ and for the resend gap deadline's "will not advance" test, so that
+    // the two agree: `raw_34` as a number; NextNumIn when it is unreadable and the frame, not a
+    // Logout, may advance it (SessionConfig::advance_on_unreadable_seqnum, Active,
+    // unreadable_can_be_expected_); else 0. `raw_34` is the 34 the refusal names, which is not
+    // always hdr's. A caller reads it after its last suspension before the consume.
+    [[nodiscard]] seqnum_t rejected_seqnum_(
+        std::string_view raw_34, fixpp::session::detail::FrameHeader const& hdr) const noexcept;
+    // 109 (FR-017; data-model E-7): whether a frame with an unreadable 34 can be the message at
+    // NextNumIn. TEMPORARY, a stand-in: 109's tasks.md T040 replaces its body with E-7's rule. It
+    // reads the resend flag alone, so it can pass over a message that is still to come.
+    [[nodiscard]] bool unreadable_can_be_expected_(
+        fixpp::session::detail::FrameHeader const& hdr) const noexcept;
     void close_filled_resend_gap_() noexcept;
 
     // ── 013 FR-035 — SessionEvent ring-buffer (capacity kSessionEventRingCapacity=16) ──
@@ -1668,11 +1681,13 @@ private:
     // fixpp#719; data-model E-4): a caller that passes receipt_route (and the frame) hands the
     // peer's Logout to on_inbound_active_too_low_logout_ past the deadline, with the deadline's
     // Text(58) as its Logout's and receipt_from_admin as its from_admin; with none the deadline's
-    // own ending runs, as before.
+    // own ending runs, as before. 109 (FR-005; data-model E-6): raw_34 is the MsgSeqNum(34) judged,
+    // by default hdr's; a caller whose refusal names another passes that one.
     [[nodiscard]] inbound_continue_t resend_gap_deadline_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr,
         std::span<const std::byte> receipt_frame = {}, inbound_route const* receipt_route = nullptr,
-        bool receipt_from_admin = true) noexcept;
+        bool receipt_from_admin = true,
+        std::optional<std::string_view> raw_34 = std::nullopt) noexcept;
     // fixpp#537 (D-537-6, D-537-8): the in-sequence TestReqID(112) disposition for a
     // Heartbeat that does not advance NextNumIn, by classify_test_req_id_ (105, ruling D-d).
     // False only for a mismatch, and the session is then Disconnected. The caller tests that a
