@@ -503,25 +503,25 @@ None for the owner. Gate A round 1 settled the 60 s and 4 GiB question: they are
 
 ## 9. Implementation phases
 
-**Safety (W3-R7; finding C1 of the analyze report).** No cell that can exhaust memory runs without `ulimit -v`, one cell at a time (§5, Rules). One build or test run at a
+**Safety (W3-R7).** No cell that can exhaust memory runs without `ulimit -v`, one cell at a time (§5, Rules). One build or test run at a
 time, at most `-j5`, while the owner's other project uses the PC. The M rows and all benches wait for the owner's window.
 
-"Finding" ids below are the analyze report's (parent `research/reviews/analyze_650_676_677_loader_guards.md`), not this note's cells.
+The table is the analyze report's (parent `research/reviews/analyze_650_676_677_loader_guards.md`), with its finding ids replaced by this note's sections.
 
-One build tree at a time: `linux-clang-debug` in every phase, the other lanes only in P3 and P8. RED cells are the first commit of each phase, read by filter only (finding C1).
+One build tree at a time: `linux-clang-debug` in every phase, the other lanes only in P3 and P8. RED cells are the first commit of each phase, read by filter only (§5, Rules).
 
 | Phase | RED or new cells first | Change | Targets | Exit check |
 |---|---|---|---|---|
-| **P0** | none | The analyze report's texts go into this note, recorded as W3-R5. No file is created empty: a test binary with no cell passes | none | note diff read against the report |
+| **P0** | none | The analyze report's texts go into this note, recorded as W3-R5. One text differs from the report on purpose: E6, K2's mutants, corrected by W3-R8, because a base is parsed without `parse_doctype` and so has no DOCTYPE node. No file is created empty: a test binary with no cell passes. Each new test file arrives in the phase that writes its first cell | none | note diff read against the report |
 | **P1** factoring, no behaviour change | new API: figures over the vendored bases, recipe row | `walk` without an overlay, depth (D-2), section figures (D-5), `group_tag` memo, the two `check_*_base_graph`, not yet called; the `depth` enumerator and its `origin_name` case | `dictionary_650_tests`, `dictionary_overlay_tests`, `dictionary_overlay_w2_tests`, `dictionary_overlay_w2_empty_tests` | all 098 cells green unchanged; counter equals prediction |
-| **P2** `load` | R1 to R4, R6, R8 to R11, O1, O2; controls R5, R7, K1, K2 | D-1 on `load`, D-3, D-4, D-5's figures in the base check | the P1 set, `dictionary_pure_tests`, `dictionary_100_tests`, `dictionary_orchestra_tests` | all green; the `load` mutants, finding E1's among them |
+| **P2** `load` | R1 to R4, R6, R8 to R11, O1, O2; controls R5, R7, K1, K2 | D-1 on `load`, D-3, D-4, D-5's figures in the base check | the P1 set, `dictionary_pure_tests`, `dictionary_100_tests`, `dictionary_orchestra_tests` | all green; the `load` mutants, the memoized-child one among them |
 | **P3** stack fit | the stack row | the bounded-stack helper | `dictionary_650_stack_fit_test`: Linux debug and ASan, then MSVC debug and release under `.sandbox-lock` | both shapes, both formats, 1 MiB. **If it fails, stop:** frames are shrunk, or the cap goes back to the owner |
 | **P4** overlay guard | R13 to R15, R20, R21, R23, R24, O4; controls R12, R22, O3 | the five tests, setting the `depth` origin, `kCells` | `dictionary_overlay_tests`, `dictionary_650_tests` | green; the overlay mutants |
 | **P5** widths | R18b; new API R19; R18 | D-6, the `assert` | `dictionary_650_tests`, `dictionary_orchestra_tests` | green; two mutants |
 | **P6** D-7 | C1; control C2 | both checks, the canonical form, `make_member`; the two fixtures are re-targeted in the fix commit | `dictionary_pure_tests`, `dictionary_100_tests`, `dictionary_overlay_tests`, `wire_dict_tests` | green; three mutants |
-| **P7** surfaces and records | R16, R17, S1, S2 | `dict.h`, `version.h`, freeze manifest, B&L, catalogue, brain, comments (E4, F1, F2) | `capi_pure_tests`, `config_044_tests` | green; `tools/check_capi_freeze.sh`; line-citation and comment-claims checks |
-| **P8** verification | none | fuzz seeds, `/simplify`, `/speckit-verify` | gcc-release, targeted ASan, UBSan and TSan, coverage, MSVC (finding C8), fuzz 3 × 10 min, pytest, fixture census | verify record |
-| **P9** owner's window | none | none | benches and M rows (finding C6) | +5 % or owner ratification; M figures against §4's triggers |
+| **P7** surfaces and records | R16, R17, S1, S2 | `dict.h`, `version.h`, freeze manifest, B&L, catalogue, brain, comments (§6, §7) | `capi_pure_tests`, `config_044_tests` | green; `tools/check_capi_freeze.sh`; line-citation and comment-claims checks |
+| **P8** verification | none | fuzz seeds, `/simplify`, `/speckit-verify` | gcc-release, targeted ASan, UBSan and TSan, coverage, MSVC (§7), fuzz 3 × 10 min, pytest, fixture census | verify record |
+| **P9** owner's window | none | none | benches (§7) and M rows (§5) | +5 % or owner ratification; M figures against §4's triggers |
 
 - P1 to P6 are in dependency order. P5 and P6 do not depend on each other.
 - The cells written in P7 are RED only against an earlier commit: R16 and R17 against P2's parent, S1 and S2 against P6's. Read them there once.
