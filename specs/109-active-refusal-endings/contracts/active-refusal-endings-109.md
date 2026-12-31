@@ -40,7 +40,7 @@ Suite `Refusal109AdvanceTable`, every cell reading the live and the stored numbe
 | `ResentTail_TwoUnreadable_NothingLost` | research D3's trace: 15 reaches `fromApp` once, one ResendRequest in all | as traced |
 | `TailLive_Kept` | NextNumIn at the frame that opened the gap, a live unreadable frame, then the resent one processed | kept |
 | `LogonAbove789` | the Logon tolerated under 789, a live unreadable frame before the peer's resend | kept |
-| `NextConnection_StartsClear` | a gap left open, a reconnect, then a live unreadable frame at N | +1 |
+| `NextConnection_StartsClear` | a gap left open, a reconnect whose Logon resets both numbers, then a live unreadable frame at N | +1 |
 
 ## C-4. Above 32 bits (FR-007; S3c-R5)
 
@@ -67,7 +67,7 @@ With a TestRequest pending the session stays Active and the TestRequest stays pe
 ## C-8. The switch (FR-004, FR-018)
 
 - **C-8.1.** C++ and TOML; default true; a session reads it from its own configuration. Cell `Refusal109.Switch_TomlKey`.
-- **C-8.2 (pending, S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. Cells `ConfigBuilders.*` in ctest for `config_builders_test`, and `Capi109.Switch_BothSettings` over a live session.
+- **C-8.2 (pending, S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. Cells `CapiConfigBuilders.*`, and `Capi109.Switch_BothSettings` over a live session.
 - **C-8.3 (pending).** Python `session_config_set_advance_on_unreadable_seqnum`. The exact-set import test names it, and one round trip drives it.
 
 ## C-9. C ABI 1.22 (FR-015)
