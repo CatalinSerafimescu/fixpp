@@ -188,7 +188,8 @@ public:
 
     // The guard routine each overlay entry point calls before the splice: research
     // R-5's steps from the DOCTYPE check through the conflict checks, in R-5's order.
-    // Writes the step totals into `trace`, and the origin before a budget refusal.
+    // Writes the step totals into `trace`, and the origin before a refusal of the overlay's
+    // budget or depth. A base at fault is refused with `load`'s error and no origin.
     // Returns the step counter's arm value.
     [[nodiscard]] std::uint64_t guard(overlay_trace& trace);
 

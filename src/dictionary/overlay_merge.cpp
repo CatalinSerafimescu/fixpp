@@ -1053,7 +1053,61 @@ struct walk_figures {
         sections = sat_add(sections, e.steps);
         section_depth = std::max(section_depth, e.depth);
     }
+    [[nodiscard]] std::uint32_t deepest() const noexcept { return std::max(depth, section_depth); }
 };
+
+// ── Step 6's refusals (.specify/650-676-677-loader-guards.md §2.1), which the base check of
+// `load` and the guard stage share. `ParseError` is the format's parse error, `prefix` its
+// message prefix.
+
+template <class ParseError>
+void refuse_cycle(std::optional<std::string> const& cycle, std::string const& prefix) {
+    if (cycle) {
+        throw ParseError(prefix + "component reference cycle: " + *cycle);
+    }
+}
+
+template <class ParseError>
+void refuse_base_budget(walk_figures const& base, std::string const& prefix) {
+    if (std::uint64_t const steps = std::max(base.total, base.sections);
+        steps > kBaseExpansionBudget) {
+        throw ParseError(prefix + "the base dictionary expands to " + std::to_string(steps) +
+                         " steps, more than the base expansion budget of " +
+                         std::to_string(kBaseExpansionBudget));
+    }
+}
+
+template <class ParseError>
+void refuse_base_depth(walk_figures const& base, std::string const& prefix) {
+    if (base.deepest() > kMaxExpansionDepth) {
+        throw ParseError(prefix + "the base dictionary expands " + std::to_string(base.deepest()) +
+                         " levels deep, more than the expansion depth cap of " +
+                         std::to_string(kMaxExpansionDepth));
+    }
+}
+
+// The guard stage's five tests, in the ruled order: the merged graph's cycle, then the
+// budgets, then the depths, and within each limit the base before the overlay. A base at
+// fault, and a cycle, leave the origin `none`: the refusal is the one `load` gives.
+template <class ParseError>
+void refuse_over_limits(std::optional<std::string> const& merged_cycle, walk_figures const& merged,
+                        walk_figures const& base, overlay_trace& trace, std::string const& prefix) {
+    refuse_cycle<ParseError>(merged_cycle, prefix);
+    refuse_base_budget<ParseError>(base, prefix);
+    if (sat_sub(merged.total, base.total) > kExpansionBudget ||
+        sat_sub(merged.sections, base.sections) > kExpansionBudget) {
+        trace.origin = refusal_origin::budget;
+        limit("the overlay adds more expansion steps than the expansion budget of " +
+              std::to_string(kExpansionBudget));
+    }
+    refuse_base_depth<ParseError>(base, prefix);
+    if (merged.deepest() > kMaxExpansionDepth) {
+        trace.origin = refusal_origin::depth;
+        limit("the overlay makes the expansion " + std::to_string(merged.deepest()) +
+              " levels deep, more than the expansion depth cap of " +
+              std::to_string(kMaxExpansionDepth));
+    }
+}
 
 struct xml_walk_result : graph_walk, walk_figures {
     std::vector<std::pair<std::string, vnode>> messages;  // finalize's sorted order
@@ -1417,14 +1471,8 @@ std::uint64_t xml_overlay_merge::guard(overlay_trace& trace) {
     g.merged_total = merged.total;
     g.arm_limit = std::min(merged.total, sat_add(base.total, kExpansionBudget));
     trace.guards = g;
-    if (merged.cycle) {
-        throw xml_parse_error("dict::xml_parse_error: component reference cycle: " + *merged.cycle);
-    }
-    if (sat_sub(merged.total, base.total) > kExpansionBudget) {
-        trace.origin = refusal_origin::budget;
-        limit("the overlay adds more expansion steps than the expansion budget of " +
-              std::to_string(kExpansionBudget));
-    }
+    refuse_over_limits<xml_parse_error>(merged.cycle, merged, base, trace,
+                                        "dict::xml_parse_error: ");
 
     m.check_conflicts(merged, base);  // step 7
     return g.arm_limit;
@@ -2305,15 +2353,8 @@ std::uint64_t orchestra_overlay_merge::guard(overlay_trace& trace) {
     g.merged_total = merged.total;
     g.arm_limit = std::min(merged.total, sat_add(base.total, kExpansionBudget));
     trace.guards = g;
-    if (merged.cycle) {
-        throw orchestra_parse_error("dict::orchestra_parse_error: component reference cycle: " +
-                                    *merged.cycle);
-    }
-    if (sat_sub(merged.total, base.total) > kExpansionBudget) {
-        trace.origin = refusal_origin::budget;
-        limit("the overlay adds more expansion steps than the expansion budget of " +
-              std::to_string(kExpansionBudget));
-    }
+    refuse_over_limits<orchestra_parse_error>(merged.cycle, merged, base, trace,
+                                              "dict::orchestra_parse_error: ");
 
     m.check_conflicts(merged, base);  // step 7
     return g.arm_limit;
@@ -2329,22 +2370,10 @@ namespace {
 template <class ParseError>
 graph_figures check_base_figures(std::optional<std::string> const& cycle, walk_figures const& w,
                                  std::string const& prefix) {
-    if (cycle) {
-        throw ParseError(prefix + "component reference cycle: " + *cycle);
-    }
-    graph_figures const f{
-        .total = w.total, .sections = w.sections, .depth = std::max(w.depth, w.section_depth)};
-    if (std::uint64_t const steps = std::max(f.total, f.sections); steps > kBaseExpansionBudget) {
-        throw ParseError(prefix + "the base dictionary expands to " + std::to_string(steps) +
-                         " steps, more than the base expansion budget of " +
-                         std::to_string(kBaseExpansionBudget));
-    }
-    if (f.depth > kMaxExpansionDepth) {
-        throw ParseError(prefix + "the base dictionary expands " + std::to_string(f.depth) +
-                         " levels deep, more than the expansion depth cap of " +
-                         std::to_string(kMaxExpansionDepth));
-    }
-    return f;
+    refuse_cycle<ParseError>(cycle, prefix);
+    refuse_base_budget<ParseError>(w, prefix);
+    refuse_base_depth<ParseError>(w, prefix);
+    return {.total = w.total, .sections = w.sections, .depth = w.deepest()};
 }
 
 }  // namespace
