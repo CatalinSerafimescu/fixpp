@@ -25,19 +25,19 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 ## Phase 1: Setup and censuses (plan step 1)
 
 - [ ] T001 **(orchestrator)** `/speckit-analyze`, `/speckit-checklist` and its audit on `specs/109-active-refusal-endings/`; blocks T004 onward.
-- [ ] T002 Create `$B` and `$M`, configure `linux-clang-debug` in each, and open the evidence file.
-- [ ] T003 [P] Run the censuses C-1 to C-7 of `quickstart.md` §1, each on its known positive first. Record every hit with the phase that takes it, and every ctest binary that holds one; those binaries join the exit check of that phase. Add `git grep -nE 'sizeof\(.*(Session|FrameHeader)' -- src include tests bench` for size pins.
-- [ ] T004 `tests/session/CMakeLists.txt`, `tests/session/test_109_active_refusal_endings.cpp`: the bucket `session_109_tests`, labels `session;109`, as `session_108_tests` is declared (config_toml, `/bigobj` on MSVC), with the rig and one self-check of the rig: a valid frame is processed and stored. The rig: `resend_gap::Scene` (`tests/session/resend_gap_scene.hpp`) over the GateStore of `tests/session/test_105_support.hpp`, and a frame builder that takes 34 as text or leaves it out. 108's `WindowScene`, `GateScene` and `pframe` are local to its file: copy what is needed, do not move them. GateStore has no flush, so the cells that hold `close()` in its flush (C-2.7's graceful run, C-7.5) use `HookedStore` (`tests/support/hooked_store.hpp`: `flush_until`, and `on_inbound_persist_call` for the held persist). Then C-11: `ValidFrames_SameBytes`, a control, green on `$B` and at every exit check.
-- [ ] T005 On `$B`: every cell the spec's Test delta names exists and passes, the "Must stay green" ones included. A missing name goes to the orchestrator.
+- [X] T002 Create `$B` and `$M`, configure `linux-clang-debug` in each, and open the evidence file.
+- [X] T003 [P] Run the censuses C-1 to C-7 of `quickstart.md` §1, each on its known positive first. Record every hit with the phase that takes it, and every ctest binary that holds one; those binaries join the exit check of that phase. Add `git grep -nE 'sizeof\(.*(Session|FrameHeader)' -- src include tests bench` for size pins.
+- [X] T004 `tests/session/CMakeLists.txt`, `tests/session/test_109_active_refusal_endings.cpp`: the bucket `session_109_tests`, labels `session;109`, as `session_108_tests` is declared (config_toml, `/bigobj` on MSVC), with the rig and one self-check of the rig: a valid frame is processed and stored. The rig: `resend_gap::Scene` (`tests/session/resend_gap_scene.hpp`) over the GateStore of `tests/session/test_105_support.hpp`, and a frame builder that takes 34 as text or leaves it out. 108's `WindowScene`, `GateScene` and `pframe` are local to its file: copy what is needed, do not move them. GateStore has no flush, so the cells that hold `close()` in its flush (C-2.7's graceful run, C-7.5) use `HookedStore` (`tests/support/hooked_store.hpp`: `flush_until`, and `on_inbound_persist_call` for the held persist). Then C-11: `ValidFrames_SameBytes`, a control, green on `$B` and at every exit check.
+- [X] T005 On `$B`: every cell the spec's Test delta names exists and passes, the "Must stay green" ones included. A missing name goes to the orchestrator.
 
 **Exit check**: `^session_109_tests$` green; the census is recorded.
 
 ## Phase 2: Foundational — the presence bit and the class of a 34 (plan step 2; D5; data-model E-2)
 
-- [ ] T006 Cells for E-2 (suite `SeqNumClass109`, *proposed*): the bit for a 34 that is absent, empty, `X`, repeated, and read before a fault; the class for empty, `X`, `-5`, `+5`, `1.0`, `0`, `00`, and the numbers around 4294967295. They name new symbols, so the base cannot be read; their teeth are T009's.
-- [ ] T007 `src/session/scan_frame_header.hpp`: `msg_seq_num_present` replaces the local `seen_34`; `classify_unusable_seqnum`: "`unreadable_empty`, `unreadable_format` (any non-digit byte), `zero` (digits, value 0), `overflow` (digits, value above 4294967295)". No caller yet.
-- [ ] T008 `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`: the invariant "the bit is set exactly when `fault_ref_seq_num` has been written"; build it under `linux-clang-asan` and run the present corpus once.
-- [ ] T009 In `$M`: the bit set for a non-empty 34 only; overflow classed as unreadable. Each must fail a cell of T006.
+- [X] T006 Cells for E-2 (suite `SeqNumClass109`, *proposed*): the bit for a 34 that is absent, empty, `X`, repeated, and read before a fault; the class for empty, `X`, `-5`, `+5`, `1.0`, `0`, `00`, and the numbers around 4294967295. They name new symbols, so the base cannot be read; their teeth are T009's.
+- [X] T007 `src/session/scan_frame_header.hpp`: `msg_seq_num_present` replaces the local `seen_34`; `classify_unusable_seqnum`: "`unreadable_empty`, `unreadable_format` (any non-digit byte), `zero` (digits, value 0), `overflow` (digits, value above 4294967295)". No caller yet.
+- [X] T008 `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`: the invariant "the bit is set exactly when `fault_ref_seq_num` has been written"; build it under `linux-clang-asan` and run the present corpus once.
+- [X] T009 In `$M`: the bit set for a non-empty 34 only; overflow classed as unreadable. Each must fail a cell of T006.
 
 **Exit check**: `^(session_109_tests|session_pure_tests|session_scan_frame_header_overflow)$`.
 
