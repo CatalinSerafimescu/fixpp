@@ -111,7 +111,7 @@ One bad frame in the tail costs the flag reading an extra ResendRequest and lose
 
 ### D7. An overflowing 34 (FR-007; S3c-R5)
 
-**Decision.** After Guard (4) it stands for NextNumIn + 1, the smallest number above. The recorded gap end is then NextNumIn, which one message closes; if the peer's next number overflows too, a new gap opens. The three sub-arm sites that compare or record the number (F-4) take it from the same helper, `inbound_seqnum_(hdr)`. At NextNumIn 4294967295 the helper returns that number, so the session ends by the existing overflow rule, unless PossDup stage 1 Rejects the frame first.
+**Decision.** After Guard (4) it stands for NextNumIn + 1, the smallest number above. The recorded gap end is then NextNumIn, which one message closes; if the peer's next number overflows too, a new gap opens. The three sub-arm sites that compare or record the number (F-4) take it from the same helper, `inbound_seqnum_(hdr)`. At NextNumIn 4294967295 the helper returns that number, so the session ends by the existing overflow rule (Disconnected, `store_seqnum_overflow` returned), unless PossDup stage 1 Rejects the frame first.
 
 For a Logout, 103's mark records NextNumIn + 1. It is acknowledged when NextNumIn passes that, or at its bound. A vetoing `fromAdmin`'s Reject quotes NextNumIn + 1 in 45 where this Logout set the mark, a number the peer did not send, and 0 where the Logout was acknowledged at once or at the gap deadline: disclosed, no code. At NextNumIn 4294967294 the mark can end only at its bound.
 

@@ -10,33 +10,61 @@
 
 ## Requirement Completeness
 
-- [ ] CHK001 Is it stated for each refused frame which of `fromApp`, `fromAdmin`, `toAdmin` and `onLogout` run, and how often? [Completeness, Spec FR-001 to FR-010, Contract C-1, C-2]
-- [ ] CHK002 Is "not processed" for an unreadable 34 defined in terms of callbacks, for session and application messages alike? [Clarity, Spec FR-003, Contract C-2.1]
-- [ ] CHK003 Does the bundle say what event or log record, if any, each new ending and each unreadable Reject leaves for the operator, or that none is added? [Gap, Spec FR-001, FR-003, FR-008]
-- [ ] CHK004 Is the delivery of a Heartbeat with an unknown 112 to `fromAdmin` specified on each of the four routes? [Completeness, Spec FR-011, Contract C-6]
-- [ ] CHK005 Is the behaviour specified for a session with no Application, wherever today's answer depends on it? [Coverage, Spec FR-008, "What fixpp does today" row 7, Contract C-1.4]
+- [x] CHK001 Is it stated for each refused frame which of `fromApp`, `fromAdmin`, `toAdmin` and `onLogout` run, and how often? [Completeness, Spec FR-001 to FR-010, Contract C-1, C-2] — SPEC-FIXED: C-2.1 names the callbacks of an unreadable frame, and C-1 says `toAdmin` once and `onLogout` once on leaving Active (read in `record_state_transition_`)
+- [x] CHK002 Is "not processed" for an unreadable 34 defined in terms of callbacks, for session and application messages alike? [Clarity, Spec FR-003, Contract C-2.1] — SPEC-FIXED: C-2.1 defines "not processed": neither `fromAdmin` nor `fromApp`, whatever the type (`on_inbound_active_validate_failed_` returns ahead of every dispatch)
+- [x] CHK003 Does the bundle say what event or log record, if any, each new ending and each unreadable Reject leaves for the operator, or that none is added? [Gap, Spec FR-001, FR-003, FR-008] — SPEC-FIXED: contract C-1 now says that no ending and no Reject adds an event or a log record, as today's too-low Logout, silent endings and 108's Rejects add none, and names the two existing records that stay
+- [x] CHK004 Is the delivery of a Heartbeat with an unknown 112 to `fromAdmin` specified on each of the four routes? [Completeness, Spec FR-011, Contract C-6] — SPEC-FIXED: C-6 now says that the three routes off NextNumIn reach no `fromAdmin` (read in `on_inbound_active_too_high_` and in the Heartbeat branch of `on_inbound_active_out_of_sequence_`)
+- [x] CHK005 Is the behaviour specified for a session with no Application, wherever today's answer depends on it? [Coverage, Spec FR-008, "What fixpp does today" row 7, Contract C-1.4] — PASS: row 7 gives today's answers with and without one, FR-008 and C-1.4 require the same ending for both, and D8 makes the 43=Y case independent of it
 
 ## Requirement Consistency
 
-- [ ] CHK006 Do FR-008, FR-010 and SC-003 agree that a second Logon reaches no callback on any route, redelivery and sequence validation off included? [Consistency, Spec FR-008, FR-010, SC-003, Contract C-5]
-- [ ] CHK007 Is "MUST NOT reach a callback" for a zero 34 limited to 43 not Y everywhere, given that a possible duplicate may be redelivered? [Consistency, Spec FR-002, "Pairs whose answer moves", Contract C-1.2a]
-- [ ] CHK008 Are "no `fromAdmin` and no reset" for a Logout with an unusable 34 and the reset owed to an earlier Logout told apart wherever both can apply? [Clarity, Spec FR-006, X-1, Edge Cases, Contract C-1]
-- [ ] CHK009 Is the contrast between a Logout with an overflowing 34 (processed) and one with an unusable 34 (not processed) stated with its reason? [Clarity, Spec FR-006, FR-007, Contract C-1.3, C-4.2]
+- [x] CHK006 Do FR-008, FR-010 and SC-003 agree that a second Logon reaches no callback on any route, redelivery and sequence validation off included? [Consistency, Spec FR-008, FR-010, SC-003, Contract C-5] — PASS: FR-008 ("no callback receives it"), FR-010 ("on any route"), SC-003 and C-5 (redelivery named); step 8b runs ahead of the sequence check, so validation off changes nothing
+- [x] CHK007 Is "MUST NOT reach a callback" for a zero 34 limited to 43 not Y everywhere, given that a possible duplicate may be redelivered? [Consistency, Spec FR-002, "Pairs whose answer moves", Contract C-1.2a] — SPEC-FIXED: User Story 1 scenario 3 now says 43 is not Y; FR-002, row 3, the moved pair and C-1.2a already did
+- [x] CHK008 Are "no `fromAdmin` and no reset" for a Logout with an unusable 34 and the reset owed to an earlier Logout told apart wherever both can apply? [Clarity, Spec FR-006, X-1, Edge Cases, Contract C-1] — PASS: Edge Cases ("'No reset' in FR-006 is about the frame itself"), X-1 and C-1 ("no reset on the frame's account")
+- [x] CHK009 Is the contrast between a Logout with an overflowing 34 (processed) and one with an unusable 34 (not processed) stated with its reason? [Clarity, Spec FR-006, FR-007, Contract C-1.3, C-4.2] — SPEC-FIXED: FR-006 now gives the reason: an unusable 34 is no valid number (TV §6.2.2; 107), an overflowing one is a valid number above NextNumIn
 
 ## Vetoes and throws
 
-- [ ] CHK010 Is the RefSeqNum(45) of a vetoed overflowing Logout specified for each way it can be acknowledged, an owed Reject included? [Completeness, Spec "Departures to record", Research D7, Contract C-4.2]
-- [ ] CHK011 Is the outcome of a throwing or refusing `toAdmin` specified for the new Logouts and for the unreadable Reject? [Exception Flow, Spec X-6, X-7]
-- [ ] CHK012 Is it stated how a vetoed message at NextNumIn, a GapFill included, counts for the advance rule? [Completeness, Data-model E-7]
+- [x] CHK010 Is the RefSeqNum(45) of a vetoed overflowing Logout specified for each way it can be acknowledged, an owed Reject included? [Completeness, Spec "Departures to record", Research D7, Contract C-4.2] — PASS: C-4.2 and research D7: NextNumIn + 1 where this Logout set the mark, 0 where acknowledged at once or at the deadline, and an owed Reject quotes its mark's number; the departures table repeats it
+- [x] CHK011 Is the outcome of a throwing or refusing `toAdmin` specified for the new Logouts and for the unreadable Reject? [Exception Flow, Spec X-6, X-7] — PASS: X-6 (a Reject whose `toAdmin` throws ends the session) and X-7 (no Logout written, and C-1 says the session still ends); `toAdmin` returns void, so it cannot refuse
+- [x] CHK012 Is it stated how a vetoed message at NextNumIn, a GapFill included, counts for the advance rule? [Completeness, Data-model E-7] — PASS: E-7's first route row (a veto included) and "Decided here" 5 (a vetoed GapFill counts as consumed)
 
 ## Interaction with the application
 
-- [ ] CHK013 Is it specified that sends are refused during each new wait, while the session still reads as established? [Completeness, Spec FR-012, Contract C-9]
-- [ ] CHK014 Are the requirements defined for a `close()` made from inside a callback that one of the new endings or Rejects triggers? [Coverage, Spec X-7, Contract C-2.7, C-7.5]
-- [ ] CHK015 Is the change in when `close()` returns stated for an application that relied on the early return, with its bound? [Clarity, Research D6, Contract C-7.2, B-109-4]
-- [ ] CHK016 Is the consequence of an application setting 43=Y on its own new messages described for both sides of a fixpp session? [Coverage, Spec "Choosing the setting", B-109-2]
+- [x] CHK013 Is it specified that sends are refused during each new wait, while the session still reads as established? [Completeness, Spec FR-012, Contract C-9] — PASS: FR-012 ("reads established during the wait and refuses sends") and C-9's rows for is_established, send and register_send_callback
+- [x] CHK014 Are the requirements defined for a `close()` made from inside a callback that one of the new endings or Rejects triggers? [Coverage, Spec X-7, Contract C-2.7, C-7.5] — SPEC-FIXED: X-7 now says when the test for a begun `close()` is made, at the ending's claim and before its `toAdmin` (read in `inbound_logout_leaf_`); C-2.7 has the Reject's case
+- [x] CHK015 Is the change in when `close()` returns stated for an application that relied on the early return, with its bound? [Clarity, Research D6, Contract C-7.2, B-109-4] — SPEC-FIXED: the spec's B-109-4 now carries the later return and its bound, which research's Risks said it discloses; D6 and C-7.2 state it
+- [x] CHK016 Is the consequence of an application setting 43=Y on its own new messages described for both sides of a fixpp session? [Coverage, Spec "Choosing the setting", B-109-2] — PASS: "Choosing the setting" names fixpp's own `allow_pos_dup` among the senders and gives the receiver's outcome under both values; B-109-2 adds B-022-1
 
 ## Notes
 
 - Items stay unchecked until the audit; findings are added inline.
 - `/speckit-implement` reads the checkbox state as a gate and must not modify markers.
+
+## Audit Result
+
+| Disposition | Count |
+|---|---|
+| PASS | 8 |
+| SPEC-FIXED | 8 |
+| DD-DECIDED | 0 |
+| WAIVED | 0 |
+| **Total** | 16 |
+
+### SPEC-FIXED items
+- CHK001 — C-2.1 names the callbacks of an unreadable frame, and C-1 says `toAdmin` once and `onLogout` once on leaving Active (read in `record_state_transition_`).
+- CHK002 — C-2.1 defines "not processed": neither `fromAdmin` nor `fromApp`, whatever the type (`on_inbound_active_validate_failed_` returns ahead of every dispatch).
+- CHK003 — contract C-1 now says that no ending and no Reject adds an event or a log record, as today's too-low Logout, silent endings and 108's Rejects add none, and names the two existing records that stay.
+- CHK004 — C-6 now says that the three routes off NextNumIn reach no `fromAdmin` (read in `on_inbound_active_too_high_` and in the Heartbeat branch of `on_inbound_active_out_of_sequence_`).
+- CHK007 — User Story 1 scenario 3 now says 43 is not Y; FR-002, row 3, the moved pair and C-1.2a already did.
+- CHK009 — FR-006 now gives the reason: an unusable 34 is no valid number (TV §6.2.2; 107), an overflowing one is a valid number above NextNumIn.
+- CHK014 — X-7 now says when the test for a begun `close()` is made, at the ending's claim and before its `toAdmin` (read in `inbound_logout_leaf_`); C-2.7 has the Reject's case.
+- CHK015 — the spec's B-109-4 now carries the later return and its bound, which research's Risks said it discloses; D6 and C-7.2 state it.
+
+### DD-DECIDED items
+- none
+
+### WAIVED items
+- none
+
+Anchors spot-verified: the spec cites no `.specify/` design-doc anchor (no `[2x §y]`, no Authority-anchor field), as 108's did; the authority is the parent record `decisions/speckit/109-active-refusal-endings-owner-rulings.md`, and every S3c-R number the bundle cites resolves there. FIX clauses resolved by page footer in the local PDFs: FIX-SL (with Errata, November 2020) §4.4.2 p25, §4.5.3 and §4.5.4 p27, §4.5.5 p28, §4.6.4 p32, §4.8.1 p33, §4.8.2 p34, §4.8.3 p35, §4.8.4 p36, §4.8.5 p37, §4.8.7 and §4.8.8 p39; FIX-TC (June 2020) 2(b) and 2(c) p8, 2(e) p9, 11 p14, 14b, 14d and 14f p15; FIX-TV (v1.0, June 2020) §6.2.2 p15. FIX-SL §4.10 row 14 p43; FIX 4.4 Vol. 2's missing-MsgSeqNum rule p28 (PDF page index). Source read at the base `7ad9389b`; tasks.md's PARENT findings and 108's contract C-1 read where cited.

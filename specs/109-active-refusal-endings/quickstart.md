@@ -12,7 +12,7 @@ In this table `\|` is Markdown's escape: type a plain `|`.
 | C-2 | `git grep -nE 'msg_seq_num\)' -- src/session/session.cpp` | a frame past Guard (4) that can overflow | `acknowledge_peer_logout_`'s read through `hdr->` |
 | C-3 | `git grep -n 'consume_rejected_seqnum_(' -- src/session/session.cpp` | a frame whose 34 can be unreadable | `on_inbound_active_validate_failed_` |
 | C-4 | `git grep -nE 'heartbeat\(0\|logout\(0\)\|(raw\|message\|frame\|msg\|pf)\([^;]*"[0-9A-Za-z]", 0\|34=0\|[Mm]sg_?[Ss]eq_?[Nn]um_?([Zz]ero\|[Ii]nvalid)\|kInvalidSeqs' -- tests` | an unusable 34 used as a stimulus | the `raw("0", 0` of `test_105_connection_close.cpp`, and the `pr::message` of `TlsClose105.PumpSilentEnding_PeerReceivesCloseNotify` |
-| C-5 | `git grep -nE 'TestReqId.*(Mismatch\|Other\|Unknown)\|earlier' -- tests` | a 112 never sent | `HeartbeatKnobOff105.MismatchedTestReqId_EndsAndCloses` |
+| C-5 | `git grep -nE '(Mismatch\|Other\|Unknown).*TestReqId\|TestReqId.*(Mismatch\|Other\|Unknown)\|earlier' -- tests` | a 112 never sent | `HeartbeatKnobOff105.MismatchedTestReqId_EndsAndCloses` |
 | C-6 | `git grep -nE 'DupLogon\|FaultyLogon\|\.input = "Logon' -- tests` | a second Logon in Active | `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`, and the `Logon 1137=9` row of `test_099_active_refusals.cpp` |
 | C-7 | `git grep -nE 'hold_store_of\|hold_when' -- tests/session` | a non-Logout ending fed while another Logout is in flight | `Lo2` (its `arm_d` row) |
 
@@ -107,7 +107,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-49 | E-4 without its deadline call | `SeqNumZero_AtGapDeadline`, second run |
 | M-50 | the leaf writes an ending Logout that fixpp starts although `claim_ending_` refused it | `EndingFrame_BeforePhase1_NoLogout` |
 
-W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says.
+W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says. Nor has the cap on W-5's raise (the model checked it, and a wrap would only keep more numbers), nor W-0's test that the session is Active (once it is not, nothing reads the members before `begin_connection_` clears them), nor `note_logon_place_`'s own test (without it the first gap could lose the place, which only keeps more numbers).
 
 **M-14a, M-14b and M-20** remove the same write on different routes, and the model has one receiver, so only the real cells tell them apart. Each cell drives its own Logon arm: `LogonAbove789` runs once as acceptor and once as initiator, 789 on, no 141; `UnaskedResetAck_AboveOne_Kept` is an initiator with 789 off. M-14a must turn only the acceptor run RED; M-14b the initiator run and the unasked cell; M-20 only the unasked cell.
 

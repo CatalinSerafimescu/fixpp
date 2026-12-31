@@ -121,7 +121,7 @@ frame_end(f):                               # whatever sub-arm ran
 
 **Against the model script** (`receive_step` with `hyb`): `highest` is `hi`, `last_new` is `out` (0, 1, 2), `lost` is `lost`. The script's rule `E-7-bslost` is this pseudo-code; its mode letter `b` adds the frame with a wrong BeginString. Two differences from `hyb`: a resent frame that opens a gap raises `highest` here and not there, which only keeps more; and a Reset-mode SequenceReset, which `hyb` does not have. The script also sets `hi` to 0 once `N` has passed it; that changes no decision, because `highest` is read only against `N`. `hyb` clears it when `out` is 0 as well, which can differ only for a peer that does not number its new messages in order; there this version keeps more.
 
-**Where it lives.** `frame_start` and `frame_end` are a scope guard (proposed: `inbound_place_note`) in `on_inbound_active_`, in the manner of `inbound_depth_holder`, built right after `scan_frame_header`. The predicate therefore reads what the frames before this one left. The guard uses the 34 and the MsgType that decided the frame: `hdr`'s, or those its refusal names, which the slow path hands to it (E-6; 092's fault references for a faulted frame). The arm tells the guard that a frame failed the BeginString check. The guard copies the two views, which point into the frame, never a reference to the refusal. When an exception unwinds the arm it may still write; the handler then records Disconnected and `begin_connection_` clears the members, so nothing reads it. The guard is declared after the `inbound_depth_holder`, so it is destroyed before the depth is lowered; a reconnect waits for that depth to reach 0, so the guard never writes into the next connection. `note_logon_place_` (proposed) is called by `on_inbound_not_connected_` and `on_inbound_logon_sent_`: one test for a Logon in sequence (nothing to write), one tolerated under 789 in either role, and an unasked 141=Y acknowledgement above 1.
+**Where it lives.** `frame_start` and `frame_end` are a scope guard (proposed: `inbound_place_note`) in `on_inbound_active_`, in the manner of `inbound_depth_holder`, built right after `scan_frame_header`. The predicate therefore reads what the frames before this one left. The guard uses the 34 and the MsgType that decided the frame: `hdr`'s, or those its refusal names, which the slow path hands to it (E-6; 092's fault references for a faulted frame). Its 43 is always `hdr`'s, the last one read, before a fault included, as stage 1 reads it. The arm tells the guard that a frame failed the BeginString check. The guard copies the two views, which point into the frame, never a reference to the refusal. When an exception unwinds the arm it may still write; the handler then records Disconnected and `begin_connection_` clears the members, so nothing reads it. The guard is declared after the `inbound_depth_holder`, so it is destroyed before the depth is lowered; a reconnect waits for that depth to reach 0, so the guard never writes into the next connection. `note_logon_place_` (proposed) is called by `on_inbound_not_connected_` and `on_inbound_logon_sent_`: one test for a Logon in sequence (nothing to write), one tolerated under 789 in either role, and an unasked 141=Y acknowledgement above 1.
 
 **Every route in Active:**
 
@@ -142,6 +142,8 @@ frame_end(f):                               # whatever sub-arm ran
 | a failed persist; NextNumIn at 4294967295 | W-0 | W-0 |
 | absorbed while fixpp's own Logout is on the wire | as its row above | the same |
 
+With sequence validation off a frame whose number is not 0 and is off NextNumIn opens no gap and does not end the session for its number: W-6, or W-3 not moved, and nothing reads the members then; 34 zero without 43=Y still draws its Logout (step 10a-iii) and is W-5. Every other way out that leaves the session not Active (a callback that throws, a late parse failure) is W-0.
+
 **Decided here.** Each follows the rule's own argument, on the side that keeps the number. The model has since confirmed 1 to 3 and 8 (the report's section "The rule as written in the bundle"); 4 to 7 are not modelled:
 1. *A SequenceReset counts as resent, in both modes and without 43=Y.* A GapFill without 43=Y is still part of an answer; read as a new message it would hide an overlap (T-2). A Reset-mode one that arrives while the last new message is not consumed also loses the place, even when it moves NextNumIn (S3c-R18): it jumps over the numbers fixpp asked for, and the peer can still answer that request. The trace: N=1, live 2 opens the gap, a Reset to 3, live 3 consumed, live 4 garbled, live 5 opens a gap; then the old answer's 1, unreadable, would use up 4, and 4 would be lost.
 2. *Faulted frames whose 43 was not read* (W-1): written as both kinds.
@@ -156,14 +158,18 @@ frame_end(f):                               # whatever sub-arm ran
 
 | | NextNumIn | Outbound number | Pending too-high mark | FSM |
 |---|---|---|---|---|
-| E-4 ending, written, no mark | kept | +1 | none | Active, the wait; Disconnected at once for a Logout |
+| E-4 ending, written, no mark | kept | +1 | none | Active, the wait; Disconnected at once for a Logout, or where X-9 arms no wait (a timeout of 0, no clock) |
 | E-4 ending, written, a mark pending (X-1) | kept, unless the owed reset runs | +1, the owed Reject after it, or the owed reset | claimed; its owed outcome runs | Disconnected at once |
 | E-4 ending, not written (X-7, X-9) | kept | kept, or +1 when it was numbered and then not transmitted (X-9) | claimed; what it is owed runs only once the Logout has a number | Disconnected |
 | E-4 ending, absorbed | kept | kept | untouched | unchanged |
 | Unreadable Reject, advancing | +1, persisted first | +1 | its bound is woken if passed | Active |
 | Unreadable Reject, kept | kept | +1 | untouched | Active |
+| Unreadable, the Reject withheld (C-2.7, C-2.8) or not fitting (X-6) | as one of the two rows above; kept at step 7 (X-4) | kept | as that row | unchanged |
+| Unreadable, the Reject not numbered, its `toAdmin` throwing, or its store or write failing (X-6) | as one of those two rows | kept when not numbered, else +1 | as that row | Disconnected |
 | Unreadable, persist fails | live +1, stored kept | kept | untouched | Disconnected, `store_io_failure` or `store_cancelled` |
 | Unreadable, NextNumIn at its maximum | kept | kept | untouched | Disconnected, `store_seqnum_overflow`; success from step 7 |
+
+At steps 6 and 7 108's Logout follows the Reject, and past the gap deadline that deadline's Logout is written in its place (C-2.6): for the outbound number, the mark and the FSM each is an ending as in the first three rows.
 
 "+1" is one added to the live number and, on a persistent store, one to the stored number (X-3).
 
