@@ -25,14 +25,17 @@
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
 #include <fixpp/session/session_fsm.hpp>
+#include <fixpp/wire/tag_scan.hpp>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "session/resend_gap_scene.hpp"
+#include "session/scan_frame_header.hpp"
 #include "session/test_105_support.hpp"
 
 namespace {
@@ -41,6 +44,7 @@ namespace rg = fixpp::test_support::resend_gap;
 namespace t105 = fixpp::test_support::t105;
 using fixpp::session::fsm_state;
 using fixpp::session::seqnum_t;
+using fixpp::session::detail::FrameHeader;
 
 // ── The rig ───────────────────────────────────────────────────────────────────────────────────
 
@@ -171,4 +175,147 @@ TEST(Refusal109, ValidFrames_SameBytes) {
     std::vector<std::string> got;
     for (std::size_t i = mark; i < s.sent.size(); ++i) got.push_back(bar(s.sent[i]));
     EXPECT_EQ(got, want);
+}
+
+// ── The presence bit and the class of a 34 (data-model E-2) ────────────────────────────────────
+//
+// These cells name symbols 109 adds, so the base cannot be read: there the bit reads as nullopt and
+// the class as kNoClass, and the cells fail.
+
+namespace {
+
+// `text` with every '|' as SOH, bar's reverse.
+std::string soh(std::string_view text) {
+    std::string out{text};
+    std::ranges::replace(out, '|', '\x01');
+    return out;
+}
+
+template <class H>
+std::optional<bool> presence_bit(H const& h) {
+    if constexpr (requires { h.msg_seq_num_present; }) {
+        return h.msg_seq_num_present;
+    } else {
+        return std::nullopt;
+    }
+}
+
+// A 34's text whose type argument puts classify_unusable_seqnum's namespace in reach of
+// argument-dependent lookup.
+template <class H>
+struct raw_34 {
+    std::string_view text;
+    // NOLINTNEXTLINE(google-explicit-constructor)
+    operator std::string_view() const noexcept { return text; }
+};
+
+constexpr std::string_view kNoClass = "no classify_unusable_seqnum";
+
+template <class Raw>
+std::string_view class_name(Raw raw) {
+    if constexpr (requires { classify_unusable_seqnum(raw); }) {
+        using C = decltype(classify_unusable_seqnum(raw));
+        switch (classify_unusable_seqnum(raw)) {
+            case C::unreadable_empty:
+                return "unreadable_empty";
+            case C::unreadable_format:
+                return "unreadable_format";
+            case C::zero:
+                return "zero";
+            case C::overflow:
+                return "overflow";
+        }
+        return "?";
+    } else {
+        return kNoClass;
+    }
+}
+
+}  // namespace
+
+// The bit is set exactly when the scan has read a 34, whatever its value, before any fault; that is
+// when fault_ref_seq_num, the first 34, has been written.
+TEST(SeqNumClass109, PresenceBit_SetWhenA34WasRead) {
+    using fixpp::wire::field_fault;
+    struct Row {
+        std::string_view name;
+        std::string_view frame;
+        bool present;
+        std::string_view first;
+        field_fault fault;
+    };
+    Row const rows[] = {
+        {"absent", "8=FIX.4.2|9=0|35=0|49=TW|10=000|", false, "", field_fault::none},
+        {"empty", "8=FIX.4.2|9=0|35=0|34=|49=TW|10=000|", true, "", field_fault::none},
+        {"X", "8=FIX.4.2|9=0|35=0|34=X|49=TW|10=000|", true, "X", field_fault::none},
+        {"7", "8=FIX.4.2|9=0|35=0|34=7|49=TW|10=000|", true, "7", field_fault::none},
+        {"repeated, the first empty", "8=FIX.4.2|9=0|35=0|34=|34=7|10=000|", true, "",
+         field_fault::none},
+        {"repeated, the last empty", "8=FIX.4.2|9=0|35=0|34=7|34=|10=000|", true, "7",
+         field_fault::none},
+        {"empty, then a fault", "8=FIX.4.2|9=0|35=0|34=|4x=TW|10=000|", true, "",
+         field_fault::malformed_tag},
+        {"7, then a fault", "8=FIX.4.2|9=0|35=0|34=7|4x=TW|10=000|", true, "7",
+         field_fault::malformed_tag},
+        {"a fault, then 7", "8=FIX.4.2|9=0|35=0|4x=TW|34=7|10=000|", false, "",
+         field_fault::malformed_tag},
+    };
+    for (Row const& r : rows) {
+        SCOPED_TRACE(r.name);
+        std::string const frame = soh(r.frame);
+        FrameHeader const h = fixpp::session::detail::scan_frame_header(
+            std::as_bytes(std::span{frame.data(), frame.size()}));
+        EXPECT_EQ(presence_bit(h), std::optional<bool>{r.present});
+        EXPECT_EQ(h.fault_ref_seq_num.data() != nullptr, r.present) << "fault_ref_seq_num";
+        EXPECT_EQ(h.fault_ref_seq_num, r.first);
+        EXPECT_EQ(h.fault, r.fault);
+    }
+}
+
+TEST(SeqNumClass109, UnusableClass_ByText) {
+    struct Row {
+        std::string_view text;
+        std::string_view want;
+    };
+    Row const rows[] = {
+        {"", "unreadable_empty"},
+        {"X", "unreadable_format"},
+        {"-5", "unreadable_format"},
+        {"+5", "unreadable_format"},
+        {"1.0", "unreadable_format"},
+        {"5X", "unreadable_format"},
+        {"0X", "unreadable_format"},
+        // Any non-digit byte, also after digits whose value is above the limit.
+        {"4294967296X", "unreadable_format"},
+        {"0", "zero"},
+        {"00", "zero"},
+        {"000000000000000000000000", "zero"},
+        {"4294967296", "overflow"},
+        {"4294967297", "overflow"},
+        {"4294967300", "overflow"},
+        {"5000000000", "overflow"},
+        {"0004294967296", "overflow"},
+        // Above 64 bits.
+        {"99999999999999999999999999", "overflow"},
+    };
+    for (Row const& r : rows) {
+        SCOPED_TRACE(r.text);
+        EXPECT_EQ(class_name(raw_34<FrameHeader>{r.text}), r.want);
+    }
+}
+
+// [control] The other side of the overflow boundary: 4294967295 is a number, so it has no class.
+// The session reads it as above NextNumIn, stays Active and asks from NextNumIn.
+TEST(SeqNumClass109, LargestNumber_IsUsable) {
+    GateScene g;
+    rg::Scene& s = *g.s;
+    ASSERT_TRUE(s.open_to_active()) << "setup";
+    auto const mark = s.sent.size();
+    (void)s.feed(frame109(s, "0", "4294967295"));
+    auto const requests = s.of_type("2", mark);
+    ASSERT_EQ(requests.size(), 1U) << s.written(mark);
+    EXPECT_EQ(rg::field(requests.front(), 7), "2");
+    EXPECT_EQ(s.sent.size() - mark, 1U) << s.written(mark);
+    EXPECT_EQ(s.next_in(), 2U);
+    EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
 }
