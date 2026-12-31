@@ -141,7 +141,7 @@ TEST(Refusal109Rig, ValidFrame_ProcessedAndStored) {
 
 // ── Contract C-11: only valid frames ──────────────────────────────────────────────────────────
 //
-// [control: green on the base and at every exit check] A TestRequest; the silence that draws
+// [control] A TestRequest; the silence that draws
 // fixpp's Heartbeat and its TestRequest, answered; a message that opens a gap, then the resent
 // ones; a Logout at NextNumIn. Every frame fixpp writes after its Logon equals its literal, whole:
 // the literals are FIX.4.2 text with '|' for SOH, not read from the session.
