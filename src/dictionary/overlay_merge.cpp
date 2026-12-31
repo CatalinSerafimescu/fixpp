@@ -414,7 +414,32 @@ void check_pair_relation(length_pair_relation const& base, length_pair_relation 
 
 // ── The merge ────────────────────────────────────────────────────────────────
 
-struct xml_overlay_merge::impl {
+namespace {
+
+// What an overlay adds to the base's own graph, as the classifier found it. Step 6's
+// walks take it by pointer: with it they read the virtual merged document, without it
+// the base alone (.specify/650-676-677-loader-guards.md §2.1).
+struct overlay_view {
+    // base node → the overlay elements merged into it, in overlay order
+    std::unordered_map<node_ptr, std::vector<pugi::xml_node>> merged_into;
+    // matched overlay element → its element children the splice appends, in order
+    std::unordered_map<node_ptr, std::vector<pugi::xml_node>> appended;
+    // overlay root containers the base lacks (created by the splice), by name
+    std::map<std::string, pugi::xml_node, std::less<>> created;
+
+    [[nodiscard]] std::vector<pugi::xml_node> const& appended_of(pugi::xml_node o) const {
+        static std::vector<pugi::xml_node> const kNone;
+        auto const it = appended.find(key_of(o));
+        return it == appended.end() ? kNone : it->second;
+    }
+};
+
+struct xml_walk_result;
+struct orchestra_walk_result;
+
+}  // namespace
+
+struct xml_overlay_merge::impl : overlay_view {
     // A reference member: impl lives inside a merge that deletes copy and move and must
     // not outlive the overlay document it reads.
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
@@ -422,15 +447,9 @@ struct xml_overlay_merge::impl {
     pugi::xml_node base_root;
     pugi::xml_node overlay_root;
 
-    // ---- the classifier's output ----
+    // ---- the classifier's output, beside `overlay_view` ----
     // overlay element → the base node it is merged into
     std::unordered_map<node_ptr, pugi::xml_node> match_of;
-    // base node → the overlay elements merged into it, in overlay order
-    std::unordered_map<node_ptr, std::vector<pugi::xml_node>> merged_into;
-    // matched overlay element → its element children the splice appends, in order
-    std::unordered_map<node_ptr, std::vector<pugi::xml_node>> appended;
-    // overlay root containers the base lacks (created by the splice), by name
-    std::map<std::string, pugi::xml_node, std::less<>> created;
     // a lookup that hit a duplicated base key, or an overlay key repeated in one
     // overlay container: refused at step 7, in this order
     std::vector<std::string> deferred_conflicts;
@@ -460,21 +479,11 @@ struct xml_overlay_merge::impl {
         merged_into[key_of(b)].push_back(o);
     }
 
-    [[nodiscard]] std::vector<pugi::xml_node> const& appended_of(pugi::xml_node o) const {
-        static std::vector<pugi::xml_node> const kNone;
-        auto const it = appended.find(key_of(o));
-        return it == appended.end() ? kNone : it->second;
-    }
-
     // ---- step 5 ----
     void check_caps() const;
 
-    // ---- step 6 ----
-    struct walk_result;
-    [[nodiscard]] walk_result walk(bool merged) const;
-
     // ---- step 7 ----
-    void check_conflicts(walk_result const& merged, walk_result const& base) const;
+    void check_conflicts(xml_walk_result const& merged, xml_walk_result const& base) const;
 
     // ---- step 8 ----
     void splice();
@@ -841,7 +850,7 @@ enum class colour : std::uint8_t { grey, black };
 // and the first cycle met.
 struct graph_walk {
     std::unordered_map<node_ptr, std::uint64_t> memo;  // each definition's walk steps
-    child_map children;              // per definition visited
+    child_map children;                                // per definition visited
     std::vector<vnode> visit_order;  // definitions in the order the walk first met them
     std::map<std::uint16_t, vnode> first_seen_groups;
     std::optional<std::string> cycle;  // the first cycle met, its definitions named
@@ -1018,9 +1027,7 @@ void close_upward(child_map const& children, std::unordered_set<node_ptr>& chang
     }
 }
 
-}  // namespace
-
-struct xml_overlay_merge::impl::walk_result : graph_walk {
+struct xml_walk_result : graph_walk {
     std::vector<std::pair<std::string, vnode>> messages;  // finalize's sorted order
     vnode header;
     vnode trailer;
@@ -1028,16 +1035,18 @@ struct xml_overlay_merge::impl::walk_result : graph_walk {
     std::uint64_t total = 0;
 };
 
-xml_overlay_merge::impl::walk_result xml_overlay_merge::impl::walk(bool merged) const {
-    walk_result r;
+// Step 6's QuickFIX-XML walk from the root `base_root`: of the merged document when
+// `overlay` is given, of the base alone when it is null.
+[[nodiscard]] xml_walk_result walk_xml(pugi::xml_node base_root, overlay_view const* overlay) {
+    xml_walk_result r;
 
     // The merged view of a base root container (or the created one).
     auto const container = [&](char const* name) -> vnode {
         if (pugi::xml_node const b = base_root.child(name)) {
             return vnode{.base = b, .fresh = {}};
         }
-        if (merged) {
-            if (auto const it = created.find(name); it != created.end()) {
+        if (overlay != nullptr) {
+            if (auto const it = overlay->created.find(name); it != overlay->created.end()) {
                 return vnode{.base = {}, .fresh = it->second};
             }
         }
@@ -1049,12 +1058,13 @@ xml_overlay_merge::impl::walk_result xml_overlay_merge::impl::walk(bool merged) 
             for (pugi::xml_node c = v.base.first_child(); c; c = c.next_sibling()) {
                 fn(vnode{.base = c, .fresh = {}});
             }
-            if (!merged) {
+            if (overlay == nullptr) {
                 return;
             }
-            if (auto const it = merged_into.find(key_of(v.base)); it != merged_into.end()) {
+            if (auto const it = overlay->merged_into.find(key_of(v.base));
+                it != overlay->merged_into.end()) {
                 for (pugi::xml_node const o : it->second) {
-                    for (pugi::xml_node const c : appended_of(o)) {
+                    for (pugi::xml_node const c : overlay->appended_of(o)) {
                         fn(vnode{.base = {}, .fresh = c});
                     }
                 }
@@ -1160,10 +1170,12 @@ xml_overlay_merge::impl::walk_result xml_overlay_merge::impl::walk(bool merged) 
     return r;
 }
 
+}  // namespace
+
 // ---- step 7 -----------------------------------------------------------------
 
-void xml_overlay_merge::impl::check_conflicts(walk_result const& merged,
-                                              walk_result const& base) const {
+void xml_overlay_merge::impl::check_conflicts(xml_walk_result const& merged,
+                                              xml_walk_result const& base) const {
     // Vocabulary: `required` is Y, N or absent on every overlay element.
     {
         std::vector<pugi::xml_node> stack{overlay_root};
@@ -1364,8 +1376,8 @@ std::uint64_t xml_overlay_merge::guard(overlay_trace& trace) {
     m.check_caps();  // step 5
 
     // Step 6: the merged-graph walk, then the base's own, then its refusals.
-    auto const merged = m.walk(/*merged=*/true);
-    auto const base = m.walk(/*merged=*/false);
+    auto const merged = walk_xml(m.base_root, &m);
+    auto const base = walk_xml(m.base_root, nullptr);
     guard_outcome g;
     g.base_total = base.total;
     g.merged_total = merged.total;
@@ -1547,18 +1559,15 @@ constexpr std::string_view kOrchContainers[] = {"fixr:codeSets", "fixr:fields", 
 
 }  // namespace
 
-struct orchestra_overlay_merge::impl {
+struct orchestra_overlay_merge::impl : overlay_view {
     // A reference member, as in xml_overlay_merge::impl.
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
     pugi::xml_document const& overlay_doc;
     pugi::xml_node base_root;
     pugi::xml_node overlay_root;
 
-    // ---- the classifier's output ----
+    // ---- the classifier's output, beside `overlay_view` ----
     std::unordered_map<node_ptr, pugi::xml_node> match_of;
-    std::unordered_map<node_ptr, std::vector<pugi::xml_node>> merged_into;
-    std::unordered_map<node_ptr, std::vector<pugi::xml_node>> appended;
-    std::map<std::string, pugi::xml_node, std::less<>> created;
     std::vector<std::string> deferred_conflicts;
     std::vector<std::pair<pugi::xml_node, pugi::xml_node>> matched_codesets;
     std::vector<std::pair<pugi::xml_node, pugi::xml_node>> matched_codes;
@@ -1586,12 +1595,6 @@ struct orchestra_overlay_merge::impl {
         merged_into[key_of(b)].push_back(o);
     }
 
-    [[nodiscard]] std::vector<pugi::xml_node> const& appended_of(pugi::xml_node o) const {
-        static std::vector<pugi::xml_node> const kNone;
-        auto const it = appended.find(key_of(o));
-        return it == appended.end() ? kNone : it->second;
-    }
-
     void note_new(std::string_view container, pugi::xml_node c);
     void check_root() const;
     void classify();
@@ -1600,10 +1603,8 @@ struct orchestra_overlay_merge::impl {
     void classify_message(pugi::xml_node o, pugi::xml_node b);
     void check_caps() const;
 
-    struct walk_result;
-    [[nodiscard]] walk_result walk(bool merged) const;
-
-    void check_conflicts(walk_result const& merged, walk_result const& base) const;
+    void check_conflicts(orchestra_walk_result const& merged,
+                         orchestra_walk_result const& base) const;
     void splice();
 };
 
@@ -1870,21 +1871,25 @@ void orchestra_overlay_merge::impl::check_caps() const {
 
 // ---- step 6 -----------------------------------------------------------------
 
-struct orchestra_overlay_merge::impl::walk_result : graph_walk {
+namespace {
+
+struct orchestra_walk_result : graph_walk {
     std::vector<std::pair<std::string, vnode>> messages;  // msgType, structure; sorted
     std::vector<vnode> components;                        // declaration order
     std::uint64_t total = 0;
 };
 
-orchestra_overlay_merge::impl::walk_result orchestra_overlay_merge::impl::walk(bool merged) const {
-    walk_result r;
+// Step 6's Orchestra walk, as `walk_xml`.
+[[nodiscard]] orchestra_walk_result walk_orchestra(pugi::xml_node base_root,
+                                                   overlay_view const* overlay) {
+    orchestra_walk_result r;
 
     auto const container = [&](char const* name) -> vnode {
         if (pugi::xml_node const b = base_root.child(name)) {
             return vnode{.base = b, .fresh = {}};
         }
-        if (merged) {
-            if (auto const it = created.find(name); it != created.end()) {
+        if (overlay != nullptr) {
+            if (auto const it = overlay->created.find(name); it != overlay->created.end()) {
                 return vnode{.base = {}, .fresh = it->second};
             }
         }
@@ -1896,12 +1901,13 @@ orchestra_overlay_merge::impl::walk_result orchestra_overlay_merge::impl::walk(b
             for (pugi::xml_node c = v.base.first_child(); c; c = c.next_sibling()) {
                 fn(vnode{.base = c, .fresh = {}});
             }
-            if (!merged) {
+            if (overlay == nullptr) {
                 return;
             }
-            if (auto const it = merged_into.find(key_of(v.base)); it != merged_into.end()) {
+            if (auto const it = overlay->merged_into.find(key_of(v.base));
+                it != overlay->merged_into.end()) {
                 for (pugi::xml_node const o : it->second) {
-                    for (pugi::xml_node const c : appended_of(o)) {
+                    for (pugi::xml_node const c : overlay->appended_of(o)) {
                         fn(vnode{.base = {}, .fresh = c});
                     }
                 }
@@ -1966,17 +1972,20 @@ orchestra_overlay_merge::impl::walk_result orchestra_overlay_merge::impl::walk(b
 
     // A group definition's NumInGroup tag: its first `fixr:numInGroup`'s id, when
     // that names a declared field; 0 otherwise (the loader refuses such a group
-    // when it is referenced).
+    // when it is referenced). Remembered per definition, since `first_child_named`
+    // reads every child: a rescan at each reference would be quadratic in the file.
+    std::unordered_map<node_ptr, std::uint16_t> group_tags;
     auto const group_tag = [&](vnode g) -> std::uint16_t {
-        vnode const nig = first_child_named(g, "fixr:numInGroup");
-        if (!nig) {
-            return 0;
+        auto const [it, inserted] = group_tags.try_emplace(g.key(), std::uint16_t{0});
+        if (inserted) {
+            vnode const nig = first_child_named(g, "fixr:numInGroup");
+            std::uint16_t id = 0;
+            if (nig && try_parse_uint16(nig.node().attribute("id").as_string(""), id) &&
+                declared.contains(id)) {
+                it->second = id;
+            }
         }
-        std::uint16_t id = 0;
-        return try_parse_uint16(nig.node().attribute("id").as_string(""), id) &&
-                       declared.contains(id)
-                   ? id
-                   : 0;
+        return it->second;
     };
     auto const records_of = [&](vnode v) {
         std::vector<child_rec> out;
@@ -2037,10 +2046,12 @@ orchestra_overlay_merge::impl::walk_result orchestra_overlay_merge::impl::walk(b
     return r;
 }
 
+}  // namespace
+
 // ---- step 7 -----------------------------------------------------------------
 
-void orchestra_overlay_merge::impl::check_conflicts(walk_result const& merged,
-                                                    walk_result const& base) const {
+void orchestra_overlay_merge::impl::check_conflicts(orchestra_walk_result const& merged,
+                                                    orchestra_walk_result const& base) const {
     // Vocabulary: `presence` is required, optional or absent on every overlay element.
     {
         std::vector<pugi::xml_node> stack{overlay_root};
@@ -2255,8 +2266,8 @@ std::uint64_t orchestra_overlay_merge::guard(overlay_trace& trace) {
     m.check_caps();  // step 5
 
     // Step 6: the merged-graph walk, then the base's own, then its refusals.
-    auto const merged = m.walk(/*merged=*/true);
-    auto const base = m.walk(/*merged=*/false);
+    auto const merged = walk_orchestra(m.base_root, &m);
+    auto const base = walk_orchestra(m.base_root, nullptr);
     guard_outcome g;
     g.base_total = base.total;
     g.merged_total = merged.total;
