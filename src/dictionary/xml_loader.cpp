@@ -248,12 +248,13 @@ struct MessageDef {
 
 class LoaderState {
 public:
-    // 098-dialect-overlay (research R-5, the step counter): `step_limit` arms the
-    // expansion step counter; the `load` path passes none, so it is never armed there.
+    // 098-dialect-overlay (research R-5, the step counter), amended by
+    // .specify/650-676-677-loader-guards.md §2.3: `limits` arms the build's counters on
+    // every path; its defaults are `load`'s.
     explicit LoaderState(std::pmr::memory_resource* mr,
                          unresolved_group_policy policy = unresolved_group_policy::fail_closed,
-                         std::optional<std::uint64_t> step_limit = std::nullopt) noexcept
-        : mr_(mr), unresolved_policy_(policy), step_limit_(step_limit) {}
+                         detail::overlay::build_limits limits = {}) noexcept
+        : mr_(mr), unresolved_policy_(policy), limits_(limits) {}
 
     void parse_document(pugi::xml_document const& doc);
 
@@ -348,9 +349,10 @@ private:
     unresolved_group_policy unresolved_policy_ = unresolved_group_policy::fail_closed;
 
     // 098 (research R-5): the expansion step counter, incremented by
-    // `expand_field_list` once per child node; refuses only when armed.
+    // `expand_field_list` once per child node, and the levels it is at now.
     std::uint64_t steps_ = 0;
-    std::optional<std::uint64_t> step_limit_;
+    std::uint32_t depth_ = 0;
+    detail::overlay::build_limits limits_;
 
     pugi::xml_node header_node_;
     pugi::xml_node trailer_node_;
@@ -564,15 +566,16 @@ void LoaderState::expand_field_list(pugi::xml_node const& parent, std::vector<Fi
                                     std::uint32_t enclosing_component_index,
                                     detail::DelimCapture* delim_cap, bool in_group,
                                     bool component_required, bool group_scope_component_required) {
+    if (++depth_ > limits_.depth) {
+        detail::overlay::refuse_build(detail::overlay::build_count::depth, limits_,
+                                      detail::overlay::source_format::quickfix_xml);
+    }
     for (auto const& child : parent.children()) {
-        // 098 (research R-5): one step per child node, the unit the overlay path's
-        // pre-walk predicts. Armed only on that path; there, a count past the limit
-        // means the pre-walk's model of this expansion is wrong.
+        // 098 (research R-5): one step per child node, the unit the pre-walk predicts.
         ++steps_;
-        if (step_limit_.has_value() && steps_ > *step_limit_) {
-            throw overlay_limit_error(
-                "dict::overlay_limit_error: expansion step count exceeded the pre-walk "
-                "prediction (internal model drift)");
+        if (steps_ > limits_.steps) {
+            detail::overlay::refuse_build(detail::overlay::build_count::steps, limits_,
+                                          detail::overlay::source_format::quickfix_xml);
         }
         std::string_view const tag_name{child.name()};
         if (tag_name == "field") {
@@ -761,6 +764,7 @@ void LoaderState::expand_field_list(pugi::xml_node const& parent, std::vector<Fi
         }
         // Ignore unknown child elements (forwards-compat).
     }
+    --depth_;  // a throw ends the load, so only the return needs it
 }
 // NOLINTEND(misc-no-recursion,bugprone-easily-swappable-parameters)
 
@@ -1017,6 +1021,10 @@ void LoaderState::collect_header_tags(detail::dict_metadata_handle& h) const {
 // resolve adds nothing, as in `collect_header_tags`. Header before trailer, declaration
 // order; the sink keeps the first record at a key.
 //
+// The walk holds its own depth to `limits_.depth`, a level per definition entered, as
+// `expand_field_list` counts them: with no message it is the only recursion that enters the
+// header and trailer (.specify/650-676-677-loader-guards.md §2.4).
+//
 // W2 D-665-2 (fixpp#665; .specify/665-736-group-context.md §2.5): each emission carries its
 // own `required="Y"` bit, and a component or group reference passes its own to
 // `SectionWalk::component` / `SectionWalk::group`, which hold the scope, replay (R-W2-24,
@@ -1035,8 +1043,13 @@ std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
     auto const required = [](pugi::xml_node const& n) {
         return std::string_view{n.attribute("required").as_string("N")} == "Y";
     };
+    std::uint32_t depth = 0;
     auto walk = [&](auto& self, pugi::xml_node const& node,
                     std::vector<detail::section_emission>* level) -> void {
+        if (++depth > limits_.depth) {
+            detail::overlay::refuse_build(detail::overlay::build_count::section_depth, limits_,
+                                          detail::overlay::source_format::quickfix_xml);
+        }
         for (auto const& child : node.children()) {
             std::string_view const kind{child.name()};
             if (kind == "field") {
@@ -1063,6 +1076,7 @@ std::optional<detail::group_ctx_clash> LoaderState::collect_section_groups(
                         });
             }
         }
+        --depth;
     };
     if (header_node_ != nullptr) {
         walk(walk, header_node_, nullptr);
@@ -1520,13 +1534,14 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
 // becomes `dict::xml_oom_error` (AC-L9 / research.md D-3).
 // ----------------------------------------------------------------------------
 
-// 098 (research R-5): `step_limit` arms the step counter (the overlay path only),
-// and `steps_out` receives the counter's final value whether the build returns or
-// throws.
+// `limits` arms the build's counters. A plain load also checks the document's own graph,
+// after `parse_document`'s refusals and before anything is expanded; an overlay load runs
+// the guard stage instead (.specify/650-676-677-loader-guards.md §2.1). 098 (research R-5):
+// `steps_out` receives the step counter's final value whether the build returns or throws.
 [[nodiscard]] detail::dict_metadata_handle_ptr build_handle_from_doc(
     pugi::xml_document const& doc, std::pmr::memory_resource* mr, unresolved_group_policy policy,
-    std::optional<std::uint64_t> step_limit = std::nullopt, std::uint64_t* steps_out = nullptr) {
-    LoaderState st{mr, policy, step_limit};
+    detail::overlay::build_limits limits = {}, std::uint64_t* steps_out = nullptr) {
+    LoaderState st{mr, policy, limits};
     struct report_steps {
         LoaderState const& st;
         std::uint64_t* out;
@@ -1542,6 +1557,9 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         }
     } const report{st, steps_out};
     st.parse_document(doc);
+    if (!limits.overlay) {
+        (void)detail::overlay::check_xml_base_graph(doc);
+    }
     return st.finalize();
 }
 
@@ -1597,9 +1615,11 @@ void parse_base_file(pugi::xml_document& doc, std::filesystem::path const& path)
     merge.splice();                                                           // step 8
     ov::check_pair_relation(base_pairs, ov::xml_length_pair_relation(base));  // step 8a
     try {
-        return build_handle_from_doc(base, mr, policy, arm, &trace.counter);  // step 9
+        ov::build_limits const limits{
+            .steps = arm, .depth = ov::kMaxExpansionDepth, .overlay = true};
+        return build_handle_from_doc(base, mr, policy, limits, &trace.counter);  // step 9
     } catch (overlay_limit_error const&) {
-        trace.origin = ov::refusal_origin::counter;  // the only limit the build raises
+        trace.origin = ov::refusal_origin::counter;  // raised by the build's counters
         throw;
     }
 }

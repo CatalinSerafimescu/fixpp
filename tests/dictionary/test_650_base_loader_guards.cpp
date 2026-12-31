@@ -773,10 +773,11 @@ TEST(BaseLoad650Sections, AVeryDeepHeader) {
         "XML");
 }
 
-TEST(BaseLoad650Sections, AHeaderNestAtTheCapLoads) {
+TEST(BaseLoad650Sections, ANestAtTheCapInEachLoads) {
     parts p;
     p.fields = x_field_def(1, "F1", "STRING") + nest_xml_fields(255);
     p.header = "<header>" + nest_xml(255) + "</header>\n";
+    p.trailer = "<trailer>" + nest_xml(255) + "</trailer>\n";
     expect_loads(load_xml, xml_doc(p), "XML");
 }
 

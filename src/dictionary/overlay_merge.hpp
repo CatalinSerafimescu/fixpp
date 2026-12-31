@@ -108,6 +108,23 @@ struct graph_figures {
 [[nodiscard]] graph_figures check_xml_base_graph(pugi::xml_document const& base);
 [[nodiscard]] graph_figures check_orchestra_base_graph(pugi::xml_document const& base);
 
+// The limits a build's own counters hold; every load is armed. `load` uses the defaults.
+// An overlay load passes the guard stage's arm value as `steps` and sets `overlay`, which
+// makes a refusal `overlay_limit_error` instead of the format's parse error.
+struct build_limits {
+    std::uint64_t steps = kBaseExpansionBudget;
+    std::uint32_t depth = kMaxExpansionDepth;
+    bool overlay = false;
+};
+
+// The counts a build holds to its `build_limits`: the child nodes `expand_field_list` has
+// met, the levels it is at, and the levels the QuickFIX-XML section walk is at.
+enum class build_count : std::uint8_t { steps, depth, section_depth };
+
+// Refuses a build that passed a limit, with the type `limits.overlay` and `format` select. A
+// function of its own to keep the text's temporaries out of the recursions' stack frames.
+[[noreturn]] void refuse_build(build_count count, build_limits const& limits, source_format format);
+
 // Which of the guard stage's limit checks, or the build's counter, refused a load.
 enum class refusal_origin : std::uint8_t { none, budget, depth, counter };
 

@@ -2359,4 +2359,31 @@ graph_figures check_orchestra_base_graph(pugi::xml_document const& base) {
     return check_base_figures<orchestra_parse_error>(w.cycle, w, "dict::orchestra_parse_error: ");
 }
 
+void refuse_build(build_count count, build_limits const& limits, source_format format) {
+    std::string what;
+    switch (count) {
+        case build_count::steps:
+            if (limits.overlay) {
+                limit(
+                    "expansion step count exceeded the pre-walk prediction (internal model drift)");
+            }
+            what = "expansion step count passed its limit of " + std::to_string(limits.steps);
+            break;
+        case build_count::depth:
+            what = "expansion depth passed its cap of " + std::to_string(limits.depth);
+            break;
+        case build_count::section_depth:
+            what = "section walk depth passed its cap of " + std::to_string(limits.depth);
+            break;
+    }
+    what += " during the build (internal model drift)";
+    if (limits.overlay) {
+        limit(what);
+    }
+    if (format == source_format::orchestra) {
+        throw orchestra_parse_error("dict::orchestra_parse_error: " + what);
+    }
+    throw xml_parse_error("dict::xml_parse_error: " + what);
+}
+
 }  // namespace fixpp::dict::detail::overlay
