@@ -29,9 +29,9 @@
 
 **Why.** F-8: the deadline, the persist before the Reject, and the withheld Reject are already right there. **Rejected.** A new arm (a second copy of that order).
 
-### D3. When the default advances (FR-017; S3c-R6, S3c-R8, S3c-R11)
+### D3. When the default advances (FR-017; S3c-R6, S3c-R8, S3c-R15)
 
-**Decision.** S3c-R6's table, with "a resend is outstanding" read as *NextNumIn has not passed the highest number received above it on this connection*. A 43=Y frame advances only while fixpp also knows its place in the resend. Two members: `highest_inbound_above_` and `resend_position_lost_` (data-model E-7 has the writers).
+**Decision: the model report's "in-step+table".** S3c-R6's table, with "a resend is outstanding" read as *NextNumIn has not passed the highest number received above it on this connection*, and two cases that keep the number because fixpp has lost count. Three members: `highest_inbound_above_`, `last_new_message_` (consumed; not consumed; not consumed, with an unreadable one kept since the last consumed one) and `resend_position_lost_`. One function, run as each Active frame ends, writes all three (data-model E-7).
 
 **Why not the existing flag.** By F-1 the resent tail falls in the "no resend, 43=Y" cell. Traced on the source, with N = 10, live 13 opening the gap, and 14 and 16 unreadable each time they are sent:
 
@@ -48,38 +48,36 @@
 
 One bad frame in the tail costs the flag reading an extra ResendRequest and loses nothing. Two, from a peer with one repeated defect, lose a good message. F-2's resend has the same shape. The reading chosen also covers a live message sent between two resent ones.
 
-**Why the place must be known (Gate A round 1, Root A).** With one answer in flight, frames arrive in number order, so the true number of an unreadable resent frame is NextNumIn or higher. It is higher only if an earlier resent frame did not advance NextNumIn. Three traces lose a good message when the highest number alone decides; all need one repeated defect, not two faults:
+**Why it holds.** New messages arrive in number order. If the last one was consumed, everything an earlier answer still had to bring is behind NextNumIn, so the next gap starts one fresh answer. In one answer whose every frame was consumed, the next resent frame is NextNumIn. Either step fails only when a message vanished directly before the unreadable one.
 
-| Trace | Frames | Highest number alone | With the lost-place bit |
-|---|---|---|---|
-| T-1, one answer (the review's N-4) | N=10, highest 17; resent GapFill 10 to 11 unreadable (kept, S3c-R4); good 11 ignored above N; 12 and 13 unreadable | N reaches 12; good 11 is below it and never asked for | set at good 11; 12 and 13 kept; the deadline's Logout names 10 |
-| T-2, two answers (P1-1) | N=10, live 16; resent GapFill 10 to 12 clears the flag (fixpp#786); live 17 opens a second gap; both answers carry 12 unreadable | the second 12 counts as 17; good 17 is ignored | set at live 17; 12 kept; the Logout names 12 |
-| T-3, two answers past the highest number (found in this rewrite) | N=10, live 16, then live 17 and 18 unreadable; resent 10 to 16, 17 unreadable (N=17, above the highest: kept); live 19 sent inside the replay opens a second gap; both answers carry 17 and 18 unreadable | N reaches 20; good 19 is ignored | **not set** by the review's two conditions, since 17 is above 16 at the second gap |
+**Evidence.** The parent repository's `research/findings/s3c-109-advance-rule-model-2026-12-31.md`: an exhaustive simulation of the rule against every order of events within its bounds, with the script. "in-step+table" lost nothing undisclosed there; every simpler rule that keeps S3c-R6's table did. The traces, each a cell of contract C-3:
 
-T-3 is why an unreadable live frame, met while a resend is outstanding, raises the highest number by one: its number is above it. The highest is then 18, 17 advances as part of the known resend, live 19 finds N=18 not past 18 and sets the bit, and 18 is kept. It also saves the extra request for a tail of unreadable live messages from a peer that does not interleave. T-2 and T-3 need a peer that sends live messages inside its answer; none of QuickFIX C++, QuickFIX/Go or fixpp does, and QuickFIX/J appears able to (the review's reading, not run).
-
-**The rules compared:**
-
-| Rule for an unreadable 43=Y frame | Loses silently | Cost |
+| Trace | Frames, in short (N is NextNumIn at the start) | Lost by an earlier version |
 |---|---|---|
-| advance while a resend is outstanding | T-1, T-2, T-3 and the residual below | one member |
-| suppress the second ResendRequest | T-1; and the live message that would have asked | changes 537 |
-| always keep | the residual | every message unreadable on resend ends the session, on each connection |
-| advance only after an accepted resent frame | T-2 | one member |
-| **advance, but keep once the place is lost** | the residual only | the first rule plus one bool |
+| T-1 (N-4 of the review) | N=10; resent GapFill 10 unreadable, 11 good, 12 and 13 unreadable | 11: highest number alone |
+| T-2 (P1-1) | N=10, live 16; resent GapFill 10 to 12; live 17 opens a second gap; 12 unreadable in both answers | 17: highest number alone |
+| T-3 | N=10, live 16, unreadable live 17 and 18; live 19 sent inside the replay; 17 and 18 unreadable again | 19: that plus the review's two conditions |
+| L-1 | N=1, live 2, live 3 garbled; resent 1 and 2; live 4 opens a second gap; first answer's 3 good, second answer's 3 unreadable | 4: S3c-R12's rule |
+| L-2 | N=1, live 2, live 3 garbled, live 4 unreadable; resent 1 to 3; live 5 unreadable, then resent 4 | 4: S3c-R12's rule |
+| L-3 | N=1, live 2 Rejected for another field, live 3 unreadable | 1: S3c-R12's rule |
+| L-4 | N=1, live 3; resent 1 garbled, 2 Rejected for another field, 3 unreadable | 1: S3c-R12's rule |
+| L-5 | N=1, live 2 and 3; resent GapFill 1, then 2 and 3, all unreadable | 2: S3c-R12's rule |
 
-**Why the bit lasts for the connection.** The second answer can still be arriving after NextNumIn passes the highest number, so a value worked out again at the next gap could read "no overlap" too early. It errs towards keeping: a peer that ignores 789 (`L-027-1`), or a first answer that stops short of the highest number, sets it too. The gap deadline then ends the session with a Logout that names NextNumIn; with HeartBtInt 0 nothing does.
+**Why the lost place lasts for the connection.** The second answer can still be arriving after NextNumIn passes the highest number. It errs towards keeping: a peer that ignores 789 (`L-027-1`) sets it at the first gap after a Logon above NextNumIn. The gap deadline then ends the session with a Logout that names NextNumIn; with HeartBtInt 0 nothing does.
+
+**Why the raise by one stays.** The third value alone prevents the losses. Without the raise, two unreadable live messages in the tail of one resend are both kept when they are resent, and the session ends at the deadline.
 
 **What it still does not catch, and where it does not recover.** The gap deadline acts only when a frame arrives that does not advance, with sequence validation on and a heartbeat interval set.
-- A message that vanished without a readable number (garbled, or disregarded under 092) just before an unreadable live one: the advance uses the vanished number, and fixpp never asks for it. Two faults in a row; not possible with the switch off and sequence validation on.
-- The same between two resent messages, when the unreadable frame follows the vanished one with no readable resent frame between them.
+- A message that vanished without a readable number (garbled, or disregarded under 092) directly before an unreadable one in the same stream: the advance uses the vanished number, and fixpp never asks for it. Not possible with the switch off and sequence validation on.
+- A message refused above NextNumIn whose own resent copy is unreadable: it is Rejected with 45=0 and passed over. Every rule that advances on a resent message has this.
+- A peer whose answer also picks up messages sent while it runs: the argument above assumes that an answer ends at the last number sent when it starts, as fixpp's own replay does. The other engines' behaviour here is not established.
 - One stray high number, such as 34=4000000000, reads as a resend outstanding until the next connection, so every live unreadable frame is kept. The safe direction; the recorded gap end has the same problem today.
 - A peer that resends without 43=Y: its unreadable resent message is kept until the gap deadline ends the session, as with the setting `false`.
 - An unreadable GapFill never advances (S3c-R4), so its gap ends at the deadline, as `L-092-2` says of a faulty one.
 - With sequence validation off no resend is ever outstanding, so only 43 decides: a 43=Y frame is kept.
 - After any ending that keeps NextNumIn the peer's next Logon can be refused (fixpp#785).
 
-**Rejected.** `is_awaiting_resend()` alone (the trace). Moving the flag's end to S (it drives the gap deadline and the too-high branch: 537's behaviour, out of scope). Recording numbers from frames an earlier check Rejects (no ResendRequest is sent for them, so a 43=Y frame would wrongly count as asked for). Treating a garble as "something is missing" (it would close the first residual; the frame may as well have been a duplicate, and it needs a second condition on every advance).
+**Rejected.** `is_awaiting_resend()` alone (the first trace). "in-step", two bools without the number: it keeps the first unreadable new message after every resend and ends more sessions. The rules built on the second ResendRequest, on exactly one request, or on never counting a resent message: each loses messages in the model, or ends far more sessions. Moving the flag's end to S (it drives the gap deadline and the too-high branch: 537's behaviour, out of scope). Treating a garble as "something is missing" (the frame may as well have been a duplicate). A write at each route instead of one at the end: a frame can leave the arm in many places, and L-3 to L-5 are what a forgotten one costs.
 
 ### D4. The advance itself (FR-005)
 
@@ -97,7 +95,7 @@ T-3 is why an unreadable live frame, met while a resend is outstanding, raises t
 
 **Decision.** `FrameHeader::msg_seq_num_present` replaces the scan's local `seen_34` (F-7). Step 4b reads it. `classify_unusable_seqnum(raw)` runs only when `parse_seqnum` returned 0. `parse_seqnum` is unchanged: it also reads other tags.
 
-**Cost.** In the scan, one store moves from a local to the header, for frames that carry a 34. The member takes tail padding beside 108's four presence bits, read from the member order; the scan bench confirms it. In the Active arm: one byte test (4b) and one MsgType comparison (8b) per frame. Everything else is behind `parse_seqnum` returning 0.
+**Cost.** In the scan, one store moves from a local to the header, for frames that carry a 34. The member takes tail padding beside 108's four presence bits, read from the member order; the scan bench confirms it. In the Active arm: one byte test (4b), one MsgType comparison (8b) and E-7's scope guard (two values recorded, then a few comparisons and at most three plain writes) per frame. The guard lives in `on_inbound_active_`'s coroutine frame, which grows by its size; 544's allocation gate must stay green. Everything else is behind `parse_seqnum` returning 0.
 
 **Rejected.** Testing the view's `data()` for null (true today by construction, and silent if the scan ever gives an empty view an address). A class enum filled in by the scan (work on every frame for a rare case).
 

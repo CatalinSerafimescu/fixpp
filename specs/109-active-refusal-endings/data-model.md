@@ -51,21 +51,60 @@ Absorbs when `ending_in_progress_()`, or when MsgType is not 5 and `own_logout_o
 | unreadable, not a Logout, the switch true, and E-7 | NextNumIn |
 | anything else | 0 |
 
-Callers: `on_inbound_active_validate_failed_`, `on_inbound_active_sending_time_reject_`, `on_inbound_active_identity_refused_` (its CompID branch), and `resend_gap_deadline_`'s "will not advance" test. `resend_gap_deadline_` takes an optional `raw_34`, by default `hdr.msg_seq_num`; `on_inbound_active_validate_failed_` passes the 34 its refusal names, and uses the same view for the consume and for 45. Each calls it after its last suspension before the consume; `check_inbound` tests the number again under its lock. The three Reject sites consume through one wrapper, which also makes E-7's "raised by one".
+Callers: `on_inbound_active_validate_failed_`, `on_inbound_active_sending_time_reject_`, `on_inbound_active_identity_refused_` (its CompID branch), and `resend_gap_deadline_`'s "will not advance" test. `resend_gap_deadline_` takes an optional `raw_34`, by default `hdr.msg_seq_num`; `on_inbound_active_validate_failed_` passes the 34 its refusal names, and uses the same view for the consume and for 45. Each calls it after its last suspension before the consume; `check_inbound` tests the number again under its lock.
 
-## E-7. `unreadable_can_be_expected_(hdr)` (FR-017)
+## E-7. When an unreadable frame can be the expected one (FR-017; S3c-R15)
 
-Let `outstanding` = `cfg_.validate_sequence_numbers && NextNumIn <= highest_inbound_above_`. 43 not Y: `!outstanding`. 43=Y: `outstanding && !resend_position_lost_`. Const; both members (proposed names) are `Session`'s, touched on the strand.
+Three members of `Session` (proposed names), touched on the strand:
 
-| Event | `highest_inbound_above_` (a `seqnum_t`, 0 at start) | `resend_position_lost_` (a bool, false at start) |
+| Member | Values | Start |
 |---|---|---|
-| `begin_connection_` | 0 | false |
-| Guard (4), sequence validation on, E-3's number above NextNumIn, before the `is_awaiting_resend()` test | raised to it, **after** the bit is judged | set when (i) the frame carries 43=Y, or (ii) it selects `too_high` and NextNumIn <= `highest_inbound_above_` |
-| the 789 tolerance of `on_inbound_not_connected_` and `on_inbound_logon_sent_` | raised to the Logon's number | — |
-| `on_inbound_logon_sent_`'s unasked 141=Y acknowledgement, 34 above 1 | raised to it | — |
-| a Reject of an unreadable frame with 43 not Y, not a Logout, 35=4 or 35=A, while `outstanding`, at the consume | raised by one, not past 4294967295 | — |
+| `highest_inbound_above_` | a `seqnum_t` | 0 |
+| `last_new_message_` | `consumed`; `not_consumed`; `unreadable_kept` (not consumed, and an unreadable one was kept since the last consumed one) | `consumed` |
+| `resend_position_lost_` | bool | false |
 
-Nothing else lowers the first or clears the second within a connection. "Raised by one" is this bundle's addition to S3c-R11's conditions (research D3, T-3).
+**The predicate**, `unreadable_can_be_expected_(hdr)`, const. With `validate_sequence_numbers` off: 43 not Y. Otherwise, 43 not Y: NextNumIn above `highest_inbound_above_`, and `last_new_message_` not `unreadable_kept`. 43=Y: NextNumIn not above it, and `resend_position_lost_` false.
+
+**One writer in Active.** A scope guard (proposed: `inbound_place_note`) in `on_inbound_active_`, in the manner of `inbound_depth_holder`, built right after `scan_frame_header`. It records NextNumIn and `is_awaiting_resend()`; when the frame's handling ends, whichever sub-arm ran, it applies the first row that matches. The predicate therefore reads what the frames before this one left. "Moved": NextNumIn differs from the recorded value. "Resent": 43=Y, or a SequenceReset whatever its 43 and its mode. "New": any other. "Raise to its number" uses E-3's number, never lowers, and does nothing for a number not above it.
+
+| # | The frame | `highest_inbound_above_` | `last_new_message_` | `resend_position_lost_` |
+|---|---|---|---|---|
+| W-0 | the session is no longer Active; or the frame was disregarded (garbled, or faulted with no usable 34) | — | — | — |
+| W-1 | faulted, and no 43=Y was read before the fault (new or resent: unknown) | not moved: raise to its number | not moved: `not_consumed`, unless already `unreadable_kept` | not moved: set if `last_new_message_` was not `consumed` |
+| W-2 | it opened a gap | raise to its number | new: as W-1 | set if it is resent, or `last_new_message_` was not `consumed` |
+| W-3 | resent | — | — | not moved: set if `last_new_message_` is not `consumed` |
+| W-4 | new, moved | — | `consumed`; unchanged when its 34 was unreadable | — |
+| W-5 | new, not moved, 34 unreadable | NextNumIn at or below it: +1, not past 4294967295; else NextNumIn | `unreadable_kept` | — |
+| W-6 | new, not moved | raise to its number | as W-1 | — |
+
+**Two writers outside it.** `begin_connection_` sets all three to their start values. `note_logon_place_(n)` (proposed), called by `on_inbound_not_connected_` and `on_inbound_logon_sent_` right before each records Active, after every reset and commit, with the Logon's 34: when `n` is not below NextNumIn, the Logon was not consumed, so `highest_inbound_above_` = `n` and `last_new_message_` = `not_consumed`. That one test covers a Logon in sequence (nothing to write), one tolerated under 789 in either role, and an unasked 141=Y acknowledgement above 1.
+
+**Every route in Active:**
+
+| Route | New | Resent |
+|---|---|---|
+| processed at NextNumIn, a `fromApp` or `fromAdmin` veto included | W-4 | W-3, moved: nothing |
+| Rejected at steps 5a to 5c, at stage 1 or by 092's rows, at NextNumIn | W-4 (092: W-1, moved: nothing) | nothing |
+| the same off NextNumIn; a Logon or a GapFill at any number (S3c-R4) | W-6 (092: W-1) | W-3, not moved |
+| unreadable, counted | W-4, unchanged | nothing |
+| unreadable, kept, a Logon the gate Rejects included | W-5 | W-3, not moved |
+| above NextNumIn, no gap open: any type; a ResendRequest is answered first, a Logout may leave a mark; an overflowing 34 | W-2 | W-2, a second Logon with 43=Y included |
+| above NextNumIn, a gap open: ignored, or a ResendRequest or a Logout handled | W-6 | W-3, not moved |
+| below NextNumIn, zero included | the session ends | ignored or redelivered: W-3, not moved |
+| a GapFill at NextNumIn, applied or vetoed; a Reset-mode SequenceReset that moves NextNumIn | — | nothing |
+| a Reset-mode one that does not move it: vetoed, Rejected, or equal | — | W-3, not moved |
+| a second Logon with 43=Y at NextNumIn; below it | — | nothing; W-3, not moved |
+| 34 absent, a second Logon without 43=Y, a wrong BeginString or CompID, a stale 52, the peer's Logout processed, the gap deadline | the session is ending: what is written has no reader | the same |
+| a failed persist; NextNumIn at 4294967295 | W-0 | W-0 |
+| absorbed while fixpp's own Logout is on the wire | as its row above; the session is ending | the same |
+
+**Decided here, outside the model's bounds.** Each follows the rule's own argument, on the side that keeps the number:
+1. *A SequenceReset counts as resent, in both modes and without 43=Y.* A GapFill without 43=Y is still part of an answer; read as a new message it would hide an overlap (T-2). A Reset that moves NextNumIn changes nothing until a new message is consumed. The report's note would count it as consumed; that is wrong when the Reset is sent inside a running answer, whose remaining frames still arrive.
+2. *Faulted frames whose 43 was not read* (W-1): written as both kinds.
+3. *A resent frame that opens a gap* (W-2) raises the highest number as well, as Guard (4) does in today's design.
+4. *An overflowing 34* counts as E-3's number; *a too-high ResendRequest, Logout or 43=Y Logon* is an ordinary row.
+5. *A vetoed GapFill* counts as consumed: NextNumIn is then behind the peer's number, never ahead.
+6. *A failed ResendRequest write* ends the session or leaves the gap recorded; W-2 reads the record.
 
 ## E-8. State across the new endings
 
