@@ -9,9 +9,9 @@ In this table `\|` is Markdown's escape: type a plain `|`.
 | # | Recipe | Read for | Known positive |
 |---|---|---|---|
 | C-1 | `git grep -nE 'send_ending_logout_\(\|end_session_silently_\(' -- src` | each caller, against data-model E-4 and E-5 | the identity arm |
-| C-2 | `git grep -n 'parse_seqnum(hdr.msg_seq_num)' -- src/session/session.cpp` | a frame past Guard (4) that can overflow | the too-high Logout's call in `on_inbound_active_out_of_sequence_` |
+| C-2 | `git grep -nE 'msg_seq_num\)' -- src/session/session.cpp` | a frame past Guard (4) that can overflow | `acknowledge_peer_logout_`'s read through `hdr->` |
 | C-3 | `git grep -n 'consume_rejected_seqnum_(' -- src/session/session.cpp` | a frame whose 34 can be unreadable | `on_inbound_active_validate_failed_` |
-| C-4 | `git grep -nE 'heartbeat\(0\|34=0\|MsgSeqNumZero' -- tests` | 34 zero used as a stimulus | `ConnectionClose105.OnLogoutCallsClose_OneClose` |
+| C-4 | `git grep -nE 'heartbeat\(0\|raw\("[^"]+", 0\|34=0\|MsgSeqNumZero\|MsgSeqNumInvalid\|kInvalidSeqs' -- tests` | an unusable 34 used as a stimulus | the `raw("0", 0` of `test_105_connection_close.cpp` |
 | C-5 | `git grep -nE 'TestReqId.*(Mismatch\|Other\|Unknown)\|earlier' -- tests` | a 112 never sent | `HeartbeatKnobOff105.MismatchedTestReqId_EndsAndCloses` |
 | C-6 | `git grep -nE 'DupLogon\|FaultyLogon' -- tests` | a second Logon in Active | `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp` |
 | C-7 | `git grep -nE 'hold_store_of\|hold_when' -- tests/session` | a non-Logout ending fed while another Logout is in flight | `Lo2` (its `arm_d` row) |
@@ -20,7 +20,7 @@ A grep cannot see every way to build a frame. The backstop is the full `ctest` o
 
 ## 2. RED on the base
 
-Every cell of contract C-1 to C-7 runs on `$B` and fails there for the reason its row gives. **Controls, green on both:** C-4.3, C-7.3, C-7.4 but for the second Logon, C-7.5 for a zero 34 and a too-low frame, and `Refusal109AdvanceTable.NoResend_PossDup` and `Resend_Live` on their number alone (a validating session keeps it today). On a validating session C-2.4 and C-2.5 already hold for an empty or non-digit 34, so their RED is the session without a validator and `-5`. The switch does not exist on `$B`: cells reach it as 108's 1409 cells reach theirs, through the TOML key or a dependent `requires`.
+Every cell of contract C-1 to C-7 runs on `$B` and fails there for the reason its row gives. **Controls, green on both:** C-2.1 for empty and `X` with a validator, C-4.3, C-7.3, C-7.4 but for the second Logon, C-7.5 for a zero 34 and a too-low frame, and `Refusal109AdvanceTable.NoResend_PossDup` and `Resend_Live` on their number alone, and the kept cells of C-3 on theirs (a validating session keeps it today). On a validating session C-2.4 and C-2.5 already hold for an empty or non-digit 34, so their RED is the session without a validator and `-5`. The switch does not exist on `$B`: cells reach it as 108's 1409 cells reach theirs, through the TOML key or a dependent `requires`.
 
 ## 3. Re-pinned cells
 
@@ -33,15 +33,17 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | Cells | New stimulus | Mutant |
 |---|---|---|
 | `CallbackSend.OnLogoutAfterMsgSeqNumZeroStartsClose_*` (renamed for what they now do) | 34 zero with a peer CompID long enough that the ending Logout does not fit. Read the traces first: the leaf enters the ending write, so the bound's coroutine starts | `send_ending_logout_` does not record Disconnected when no wait was armed |
-| `ConnectionClose105.OnLogoutCallsClose_OneClose` | the same | `close()` does not clear the owed connection end |
+| `ConnectionClose105.OnLogoutCallsClose_OneClose` | the same; it also counts the transport's closes, since `release_connection_end_` tests the lifecycle too and can hide a latch left set | `close()` does not clear the owed connection end, and `release_connection_end_` without its lifecycle test |
+| `ConnectionClose105Direct.DirectInitiator_EndingThenDriveReconnect_Reconnects` | the same | the first row's |
+| a NoApplication silent close, new beside the cell that now reads a Logout | the same, no Application | the first row's |
 | `ConnectionClose105.EngineStopRacesEndingClose_OneClose` | the same | the first row's: the stop never begins |
 | `ConnectionClose105.InsideClose_EndingDuringItsLogoutStore_NoSecondClose` | the peer's Logout with 34 zero | the latch's lifecycle term deleted (the cell's own guard); and FR-013's Logout exception deleted |
 | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` | an in-sequence Heartbeat with NextNumIn set to 4294967295 through `seqnum_manager_test_access`. The store is not touched, so its expected numbers stand | the overflow ending runs the received-Logout reset when a mark is pending |
 | `…SilentEndingWhilePending_{Unvetoed,Vetoed}_ReconnectInPlace_…` | the same | a claim that moved no mark reports the old mark's veto (vetoed arm) |
 
-**Deleted, with the reason in the commit:** the three `LogoutWait105.Absorbed_TestReqIdMismatch…` cells. Nothing is left to absorb; the windows of `Refusal109Order` cover absorption by frames that still end a session. The "earlier id" seam and fuzz checks go with their helpers.
+**Deleted, with the reason in the commit:** the three `LogoutWait105.Absorbed_TestReqIdMismatch…` cells. Nothing is left to absorb; the windows of `Refusal109Order` cover absorption by frames that still end a session. The "earlier id" seam checks go with their helpers, and the fuzz harness's whole 105 arm: reference, counter and `atexit` report.
 
-**Re-run under their 108 mutants:** the thirteen test_108 rows with an unknown 112 as second fault. A row that stays green under its mutant takes a second Logon as its second fault instead.
+**Re-run under their 108 mutants:** the thirteen test_108 rows with an unknown 112 as second fault. A row that stays green under its mutant takes another second fault that keeps what it reads: at NextNumIn, where the row reads "consumed", PossDup with a 122 later than its 52 (row E6a's shape), or the row is removed as that shape's duplicate; off NextNumIn, a too-low frame. Not a Logon, which is never consumed.
 
 ## 5. Mutants of the new code
 
@@ -56,18 +58,28 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-7 | the advance after the Reject | `Unreadable_AdvancePersistedBeforeReject` |
 | M-8 | FR-017's predicate always true | `Resend_Live`, `NoResend_PossDup` |
 | M-9 | FR-017 read from `is_awaiting_resend()` | `ResentTail_TwoUnreadable_NothingLost`, `TailLive_Kept`, `LogonAbove789` |
-| M-10 | `begin_connection_` does not clear the member | `NextConnection_StartsClear` |
+| M-10 | `begin_connection_` does not clear the highest number | `NextConnection_StartsClear` |
 | M-11 | an overflowing 34 as 4294967295 | `SeqNumOverflow_TooHigh_GapCloses` |
 | M-12 | the switch ignored; the C setter a no-op | `SwitchOff_KeepsNumber`; `Capi109.Switch_BothSettings` |
-| M-13 | step 8b without its 43 test; the possible-duplicate branch without 35=A | `PossDupLogon_SequenceOnly` |
-| M-14 | the two 789 writers of the member removed | `LogonAbove789` |
+| M-13a | step 8b without its 43 test | `PossDupLogon_SequenceOnly`, at N |
+| M-13b | the possible-duplicate branch without 35=A | `PossDupLogon_SequenceOnly`, below N with redelivery |
+| M-14a | the acceptor's 789 writer removed | `LogonAbove789`, acceptor |
+| M-14b | the initiator's 789 writer removed | `LogonAbove789`, initiator |
 | M-15 | an unknown 112 clears the pending TestRequest | `Refusal109UnknownTestReqId.*` |
 | M-16 | step 2's test for a faulted Logon removed | `FaultedLogon_LogoutWithText` |
+| M-17 | step 10a-iii without its 43 test only | `SeqNumZero_PossDup` |
+| M-18 | the deadline judges the last 34 where the refusal names the first | `TwoSeqNums_DeadlineAndConsumeAgree` |
+| M-19 | the sequence-validation test out of `outstanding` | `LogonAbove789_ValidationOff_Advances` |
+| M-20 | the unasked acknowledgement's writer removed | `UnaskedResetAck_AboveOne_Kept` |
+| M-21 | lost place: condition (i) dropped | `UnreadableGapFill_ThenTwoUnreadable_Kept` |
+| M-22 | lost place: condition (ii) dropped | `OverlappingResends_KeptNotLost` |
+| M-23 | lost place: (ii) judged after the raise, so that every gap sets it | `ResentTail_TwoUnreadable_NothingLost` |
+| M-24 | an unreadable live frame does not raise the highest number | `OverlapPastHighest_KeptNotLost` |
 
 ## 6. Test scope
 
 - **Targeted, per lane**: `ctest -L 109`, `-L 108`, `-L 107`, `-L 105` in debug; the binaries of §3 and §4; the `capi` and `config` binaries. Sanitizers: the 109 bucket and the touched binaries only; TSan repeats the `CloseLogoutInFlight` cells 50 times by binary.
-- **Fuzz**: `fuzz_session_recovery_admin_parse`, 10 minutes under `linux-clang-asan`, with seeds for each class of 34.
+- **Fuzz**: `fuzz_session_recovery_admin_parse`, 10 minutes under `linux-clang-asan`, with seeds for each class of 34 and the 105 arm gone.
 - **MSVC**, before the first labelled push: the touched targets with `-k 0`, under the sandbox lock.
 - **One full `ctest`** on `linux-clang-debug`, last. Every buildless Tier 1 step and the whole pytest suite, the wheel's import test included.
 
