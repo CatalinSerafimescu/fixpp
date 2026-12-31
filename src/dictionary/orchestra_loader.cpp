@@ -1063,12 +1063,8 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     // which is stable only once the pool never reallocates past this point.
     //
     // The codes are counted too, for the 32-bit `EnumRun::start`. A code set is expanded once
-    // per field that uses it, so its own sum is taken once and added per field.
-    struct codeset_size {
-        std::size_t bytes = 0;
-        std::size_t codes = 0;
-    };
-    std::unordered_map<std::string_view, codeset_size> codeset_sizes;
+    // per field that uses it, so the sum of its texts is taken once and added per field.
+    std::unordered_map<std::string_view, std::size_t> codeset_bytes;
     std::size_t pool_estimate = 0;
     std::size_t code_count = 0;
     for (auto const& md : messages_) {
@@ -1081,16 +1077,15 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         auto const& info = fields_by_tag_.at(tag);
         pool_estimate += info.name.size();
         if (info.has_enum) {
-            auto const [it, fresh] = codeset_sizes.try_emplace(info.enum_codeset_name);
+            auto const& cs = codesets_by_name_.at(info.enum_codeset_name);
+            auto const [it, fresh] = codeset_bytes.try_emplace(info.enum_codeset_name);
             if (fresh) {
-                auto const& cs = codesets_by_name_.at(info.enum_codeset_name);
-                it->second.codes = cs.codes.size();
                 for (auto const& code : cs.codes) {
-                    it->second.bytes += code.value.size() + code.name.size();
+                    it->second += code.value.size() + code.name.size();
                 }
             }
-            pool_estimate += it->second.bytes;
-            code_count += it->second.codes;
+            pool_estimate += it->second;
+            code_count += cs.codes.size();
         }
     }
     if (!detail::fits_u32(pool_estimate)) {
@@ -1522,8 +1517,7 @@ void parse_base_file(pugi::xml_document& doc, std::filesystem::path const& path)
     ov::check_pair_relation(base_pairs, OrchestraLoaderState{mr}.pair_relation_of(
                                             base, ov::collision_mode::record));  // step 8a
     try {
-        ov::build_limits const limits{
-            .steps = arm, .depth = ov::kMaxExpansionDepth, .overlay = true};
+        ov::build_limits const limits{.steps = arm, .overlay = true};
         return build_handle_from_doc(base, mr, policy, limits, &trace.counter);  // step 9
     } catch (overlay_limit_error const&) {
         trace.origin = ov::refusal_origin::counter;  // raised by the build's counters

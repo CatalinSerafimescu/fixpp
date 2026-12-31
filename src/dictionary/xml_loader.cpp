@@ -1622,8 +1622,7 @@ void parse_base_file(pugi::xml_document& doc, std::filesystem::path const& path)
     merge.splice();                                                           // step 8
     ov::check_pair_relation(base_pairs, ov::xml_length_pair_relation(base));  // step 8a
     try {
-        ov::build_limits const limits{
-            .steps = arm, .depth = ov::kMaxExpansionDepth, .overlay = true};
+        ov::build_limits const limits{.steps = arm, .overlay = true};
         return build_handle_from_doc(base, mr, policy, limits, &trace.counter);  // step 9
     } catch (overlay_limit_error const&) {
         trace.origin = ov::refusal_origin::counter;  // raised by the build's counters

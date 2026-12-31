@@ -1045,7 +1045,7 @@ public:
     // `members`: emission order, so the delimiter is the first emission at the group's level.
     // `required`: sorted and unique.
     void record(std::span<std::uint16_t const> path, std::uint16_t no_tag,
-                std::vector<std::uint16_t> members, std::vector<std::uint16_t> required) {
+                std::vector<std::uint16_t> members, std::span<std::uint16_t const> required) {
         if (members.empty()) {
             return;
         }
@@ -1065,10 +1065,8 @@ public:
             }
             return;
         }
-        out_.push_back({.key = key,
-                        .members = std::move(members),
-                        .required = std::move(required),
-                        .canonical = std::move(canonical)});
+        out_.push_back(
+            {.key = key, .members = std::move(members), .canonical = std::move(canonical)});
     }
 
     // A definition clash at a section key whose count tag is `no_tag`; the first is kept.
@@ -1104,7 +1102,7 @@ public:
             }
         }
         for (auto const& r : out_) {
-            h.add_section_group_record(r.key, r.members, r.required);
+            h.add_section_group_record(r.key, r.members, r.canonical.required);
         }
         return std::nullopt;
     }
@@ -1118,10 +1116,10 @@ private:
     };
     struct kept_record {
         GroupCtxDelim key;
-        std::vector<std::uint16_t> members;
-        std::vector<std::uint16_t> required;
+        std::vector<std::uint16_t> members;  // emission order
         // Built once, when the record is kept: a repeat is compared against it, and `flush`
-        // searches its sorted members, so neither copies nor sorts the kept record again.
+        // searches its sorted members and stores its required set, so neither copies nor sorts
+        // the kept record again.
         canonical_group_def canonical;
     };
     // Orders unclamped chains, and finds one by a span without building a vector.

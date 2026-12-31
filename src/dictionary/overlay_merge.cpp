@@ -71,6 +71,11 @@ using node_ptr = pugi::xml_node_struct*;
     return std::string{n.attribute(a).as_string("")};
 }
 
+// The same as a view of the document's own text, valid while the document is.
+[[nodiscard]] std::string_view attr_view(pugi::xml_node n, char const* a) noexcept {
+    return n.attribute(a).as_string("");
+}
+
 [[nodiscard]] std::uint64_t sat_add(std::uint64_t a, std::uint64_t b) noexcept {
     return a > std::numeric_limits<std::uint64_t>::max() - b
                ? std::numeric_limits<std::uint64_t>::max()
@@ -87,6 +92,14 @@ using node_ptr = pugi::xml_node_struct*;
 
 [[noreturn]] void limit(std::string const& what) {
     throw overlay_limit_error("dict::overlay_limit_error: " + what);
+}
+
+// The format's parse error, after its own message prefix.
+[[noreturn]] void parse_fault(source_format format, std::string const& what) {
+    if (format == source_format::orchestra) {
+        throw orchestra_parse_error("dict::orchestra_parse_error: " + what);
+    }
+    throw xml_parse_error("dict::xml_parse_error: " + what);
 }
 
 [[nodiscard]] bool is_ref_kind(std::string_view k) noexcept {
@@ -282,11 +295,7 @@ void throw_on_parse_failure(pugi::xml_parse_result const& result, source_format 
     if (result.status == pugi::status_out_of_memory) {
         throw xml_oom_error{};
     }
-    if (format == source_format::orchestra) {
-        throw orchestra_parse_error(std::string{"dict::orchestra_parse_error: "} +
-                                    result.description());
-    }
-    throw xml_parse_error(std::string{"dict::xml_parse_error: "} + result.description());
+    parse_fault(format, result.description());
 }
 
 // ── Step 1 ───────────────────────────────────────────────────────────────────
@@ -300,11 +309,7 @@ void check_overlay_size(std::size_t size) {
 
 std::string read_overlay_file(std::filesystem::path const& path, source_format format) {
     auto const fail = [&](std::string const& what) {
-        std::string const m = what + " overlay " + path.string();
-        if (format == source_format::orchestra) {
-            throw orchestra_parse_error("dict::orchestra_parse_error: " + m);
-        }
-        throw xml_parse_error("dict::xml_parse_error: " + m);
+        parse_fault(format, what + " overlay " + path.string());
     };
     std::ifstream in(path, std::ios::binary);
     if (!in) {
@@ -797,6 +802,50 @@ struct child_rec {
     vnode target;           // group: the group node; component: its definition, if resolved
 };
 
+// The root container `name` of the walk's document: the base's own, or the one `overlay`
+// creates. `overlay` is null for a walk of the base alone.
+[[nodiscard]] vnode container_of(pugi::xml_node base_root, overlay_view const* overlay,
+                                 char const* name) {
+    if (pugi::xml_node const b = base_root.child(name)) {
+        return vnode{.base = b, .fresh = {}};
+    }
+    if (overlay != nullptr) {
+        if (auto const it = overlay->created.find(name); it != overlay->created.end()) {
+            return vnode{.base = {}, .fresh = it->second};
+        }
+    }
+    return {};
+}
+
+// Calls `fn` on each child of `v`, in the order `expand_field_list` visits them. `keep` says
+// which element children of an appended node the splice copies; a base node's children and what
+// the overlay appends to it are all visited.
+template <class Keep, class Fn>
+void for_each_child(vnode v, overlay_view const* overlay, Keep const& keep, Fn const& fn) {
+    if (v.base) {
+        for (pugi::xml_node c = v.base.first_child(); c; c = c.next_sibling()) {
+            fn(vnode{.base = c, .fresh = {}});
+        }
+        if (overlay == nullptr) {
+            return;
+        }
+        if (auto const it = overlay->merged_into.find(key_of(v.base));
+            it != overlay->merged_into.end()) {
+            for (pugi::xml_node const o : it->second) {
+                for (pugi::xml_node const c : overlay->appended_of(o)) {
+                    fn(vnode{.base = {}, .fresh = c});
+                }
+            }
+        }
+        return;
+    }
+    for (pugi::xml_node c = v.fresh.first_child(); c; c = c.next_sibling()) {
+        if (c.type() == pugi::node_element && keep(c)) {
+            fn(vnode{.base = {}, .fresh = c});
+        }
+    }
+}
+
 // The tags a definition emits at its own level, sorted by tag, each counted to at
 // most two.
 using level_set = std::vector<std::pair<std::uint16_t, std::uint8_t>>;
@@ -843,8 +892,6 @@ void level_coalesce(level_set& s) {
 
 using child_map = std::unordered_map<node_ptr, std::vector<child_rec>>;
 
-enum class colour : std::uint8_t { grey, black };
-
 // What expanding one definition costs: its walk steps, and the levels
 // `expand_field_list` recurses for it, the definition itself included.
 struct expansion {
@@ -856,15 +903,16 @@ struct expansion {
 // child records and post-order memo, the first-seen group of each NumInGroup tag,
 // and the first cycle met.
 struct graph_walk {
-    std::unordered_map<node_ptr, expansion> memo;  // each definition's own figures
-    child_map children;                            // per definition visited
+    std::unordered_map<node_ptr, expansion> memo;  // each finished definition's own figures
+    child_map children;                            // per definition met
     std::vector<vnode> visit_order;  // definitions in the order the walk first met them
     std::map<std::uint16_t, vnode> first_seen_groups;
     std::optional<std::string> cycle;  // the first cycle met, its definitions named
-    std::unordered_map<node_ptr, colour> colours;
 };
 
-// Iterative depth-first walk from `root` with three colours and a post-order memo.
+// Iterative depth-first walk from `root` with a post-order memo. A definition is unmet while it
+// has no entry in `children`, on the stack while it has one there and none in `memo`, and
+// finished once it is in `memo`.
 // `records_of(v)` gives a definition's children as the build visits them, and
 // `label(v)` names a definition in a cycle message. A definition already visited
 // is not walked again, which keeps the order of first encounters.
@@ -876,6 +924,7 @@ expansion visit_definition(graph_walk& r, vnode root, RecordsOf const& records_o
     }
     struct frame {
         vnode v;
+        std::vector<child_rec> const* kids = nullptr;  // in `r.children`: elements do not move
         std::size_t next = 0;
         expansion cost;
         void add_child(expansion child) noexcept {
@@ -885,26 +934,23 @@ expansion visit_definition(graph_walk& r, vnode root, RecordsOf const& records_o
     };
     std::vector<frame> stack;
     auto const open = [&](vnode v) {
-        r.colours[v.key()] = colour::grey;
-        r.children.emplace(v.key(), records_of(v));
+        auto const it = r.children.emplace(v.key(), records_of(v)).first;
         r.visit_order.push_back(v);
-        stack.push_back({.v = v, .next = 0, .cost = {}});
+        stack.push_back({.v = v, .kids = &it->second, .next = 0, .cost = {}});
     };
     open(root);
     while (!stack.empty()) {
         frame& f = stack.back();
-        auto const& kids = r.children.at(f.v.key());
-        if (f.next == kids.size()) {
+        if (f.next == f.kids->size()) {
             expansion const done = f.cost;
-            r.memo[f.v.key()] = done;
-            r.colours[f.v.key()] = colour::black;
+            r.memo.emplace(f.v.key(), done);
             stack.pop_back();
             if (!stack.empty()) {
                 stack.back().add_child(done);
             }
             continue;
         }
-        child_rec const& c = kids[f.next++];
+        child_rec const& c = (*f.kids)[f.next++];
         f.cost.steps = sat_add(f.cost.steps, 1);
         if (c.k == child_rec::kind::group && c.tag != 0) {
             r.first_seen_groups.emplace(c.tag, c.target);
@@ -912,28 +958,27 @@ expansion visit_definition(graph_walk& r, vnode root, RecordsOf const& records_o
         if (!c.target) {
             continue;
         }
-        auto const col = r.colours.find(c.target.key());
-        if (col == r.colours.end()) {
+        if (auto const it = r.memo.find(c.target.key()); it != r.memo.end()) {
+            f.add_child(it->second);
+            continue;
+        }
+        if (!r.children.contains(c.target.key())) {
             open(c.target);
             continue;
         }
-        if (col->second == colour::grey) {
-            // A back edge: record the cycle, and treat the edge as a leaf so the
-            // walk still ends and the memo is complete.
-            if (!r.cycle) {
-                std::string s;
-                bool on = false;
-                for (frame const& g : stack) {
-                    on = on || g.v.key() == c.target.key();
-                    if (on) {
-                        s += label(g.v) + " -> ";
-                    }
+        // Met and not finished, so on the stack: a back edge. Record the cycle, and treat the
+        // edge as a leaf so the walk still ends and the memo is complete.
+        if (!r.cycle) {
+            std::string s;
+            bool on = false;
+            for (frame const& g : stack) {
+                on = on || g.v.key() == c.target.key();
+                if (on) {
+                    s += label(g.v) + " -> ";
                 }
-                r.cycle = s + label(c.target);
             }
-            continue;
+            r.cycle = s + label(c.target);
         }
-        f.add_child(r.memo.at(c.target.key()));
     }
     return r.memo.at(root.key());
 }
@@ -1037,76 +1082,71 @@ void close_upward(child_map const& children, std::unordered_set<node_ptr>& chang
     }
 }
 
-// The figures of one walk. The sections' depth stays apart from the main walk's, so
-// that a limit can be tested on either.
-struct walk_figures {
-    std::uint64_t total = 0;
-    std::uint32_t depth = 0;
-    std::uint64_t sections = 0;
-    std::uint32_t section_depth = 0;
-
+// The figures of one walk, and what each root adds to them.
+struct walk_figures : graph_figures {
     void add_root(expansion e) noexcept {
         total = sat_add(total, e.steps);
         depth = std::max(depth, e.depth);
     }
     void add_section(expansion e) noexcept {
         sections = sat_add(sections, e.steps);
-        section_depth = std::max(section_depth, e.depth);
+        depth = std::max(depth, e.depth);
     }
-    [[nodiscard]] std::uint32_t deepest() const noexcept { return std::max(depth, section_depth); }
 };
 
 // ── Step 6's refusals (.specify/650-676-677-loader-guards.md §2.1), which the base check of
-// `load` and the guard stage share. `ParseError` is the format's parse error, `prefix` its
-// message prefix.
+// `load` and the guard stage share.
 
-template <class ParseError>
-void refuse_cycle(std::optional<std::string> const& cycle, std::string const& prefix) {
+void refuse_cycle(std::optional<std::string> const& cycle, source_format format) {
     if (cycle) {
-        throw ParseError(prefix + "component reference cycle: " + *cycle);
+        parse_fault(format, "component reference cycle: " + *cycle);
     }
 }
 
-template <class ParseError>
-void refuse_base_budget(walk_figures const& base, std::string const& prefix) {
+void refuse_base_budget(graph_figures const& base, source_format format) {
     if (std::uint64_t const steps = std::max(base.total, base.sections);
         steps > kBaseExpansionBudget) {
-        throw ParseError(prefix + "the base dictionary expands to " + std::to_string(steps) +
-                         " steps, more than the base expansion budget of " +
-                         std::to_string(kBaseExpansionBudget));
+        parse_fault(format, "the base dictionary expands to " + std::to_string(steps) +
+                                " steps, more than the base expansion budget of " +
+                                std::to_string(kBaseExpansionBudget));
     }
 }
 
-template <class ParseError>
-void refuse_base_depth(walk_figures const& base, std::string const& prefix) {
-    if (base.deepest() > kMaxExpansionDepth) {
-        throw ParseError(prefix + "the base dictionary expands " + std::to_string(base.deepest()) +
-                         " levels deep, more than the expansion depth cap of " +
-                         std::to_string(kMaxExpansionDepth));
+void refuse_base_depth(graph_figures const& base, source_format format) {
+    if (base.depth > kMaxExpansionDepth) {
+        parse_fault(format, "the base dictionary expands " + std::to_string(base.depth) +
+                                " levels deep, more than the expansion depth cap of " +
+                                std::to_string(kMaxExpansionDepth));
     }
 }
 
 // The guard stage's five tests, in the ruled order: the merged graph's cycle, then the
 // budgets, then the depths, and within each limit the base before the overlay. A base at
-// fault, and a cycle, leave the origin `none`: the refusal is the one `load` gives.
-template <class ParseError>
-void refuse_over_limits(std::optional<std::string> const& merged_cycle, walk_figures const& merged,
-                        walk_figures const& base, overlay_trace& trace, std::string const& prefix) {
-    refuse_cycle<ParseError>(merged_cycle, prefix);
-    refuse_base_budget<ParseError>(base, prefix);
+// fault, and a cycle, leave the origin `none`: the refusal is the one `load` gives. The step
+// totals are in `trace` before the first test. Returns the arm value.
+[[nodiscard]] std::uint64_t refuse_over_limits(std::optional<std::string> const& merged_cycle,
+                                               graph_figures const& merged,
+                                               graph_figures const& base, overlay_trace& trace,
+                                               source_format format) {
+    std::uint64_t const arm = std::min(merged.total, sat_add(base.total, kExpansionBudget));
+    trace.guards =
+        guard_outcome{.base_total = base.total, .merged_total = merged.total, .arm_limit = arm};
+    refuse_cycle(merged_cycle, format);
+    refuse_base_budget(base, format);
     if (sat_sub(merged.total, base.total) > kExpansionBudget ||
         sat_sub(merged.sections, base.sections) > kExpansionBudget) {
         trace.origin = refusal_origin::budget;
         limit("the overlay adds more expansion steps than the expansion budget of " +
               std::to_string(kExpansionBudget));
     }
-    refuse_base_depth<ParseError>(base, prefix);
-    if (merged.deepest() > kMaxExpansionDepth) {
+    refuse_base_depth(base, format);
+    if (merged.depth > kMaxExpansionDepth) {
         trace.origin = refusal_origin::depth;
-        limit("the overlay makes the expansion " + std::to_string(merged.deepest()) +
+        limit("the overlay makes the expansion " + std::to_string(merged.depth) +
               " levels deep, more than the expansion depth cap of " +
               std::to_string(kMaxExpansionDepth));
     }
+    return arm;
 }
 
 struct xml_walk_result : graph_walk, walk_figures {
@@ -1121,48 +1161,15 @@ struct xml_walk_result : graph_walk, walk_figures {
 [[nodiscard]] xml_walk_result walk_xml(pugi::xml_node base_root, overlay_view const* overlay) {
     xml_walk_result r;
 
-    // The merged view of a base root container (or the created one).
-    auto const container = [&](char const* name) -> vnode {
-        if (pugi::xml_node const b = base_root.child(name)) {
-            return vnode{.base = b, .fresh = {}};
-        }
-        if (overlay != nullptr) {
-            if (auto const it = overlay->created.find(name); it != overlay->created.end()) {
-                return vnode{.base = {}, .fresh = it->second};
-            }
-        }
-        return {};
-    };
-    // A virtual node's children, in the order `expand_field_list` visits them.
+    auto const container = [&](char const* name) { return container_of(base_root, overlay, name); };
     auto const children_of = [&](vnode v, auto&& fn) {
-        if (v.base) {
-            for (pugi::xml_node c = v.base.first_child(); c; c = c.next_sibling()) {
-                fn(vnode{.base = c, .fresh = {}});
-            }
-            if (overlay == nullptr) {
-                return;
-            }
-            if (auto const it = overlay->merged_into.find(key_of(v.base));
-                it != overlay->merged_into.end()) {
-                for (pugi::xml_node const o : it->second) {
-                    for (pugi::xml_node const c : overlay->appended_of(o)) {
-                        fn(vnode{.base = {}, .fresh = c});
-                    }
-                }
-            }
-            return;
-        }
-        for (pugi::xml_node c = v.fresh.first_child(); c; c = c.next_sibling()) {
-            if (c.type() == pugi::node_element) {
-                fn(vnode{.base = {}, .fresh = c});
-            }
-        }
+        for_each_child(v, overlay, [](pugi::xml_node) noexcept { return true; }, fn);
     };
 
     // Field names to tags, the first `<field>` of a name winning (the loader's
     // `by_name_.emplace`); component names to definitions, the first winning.
-    std::unordered_map<std::string, std::uint16_t> tag_by_name;
-    std::unordered_map<std::string, vnode> component_by_name;
+    std::unordered_map<std::string_view, std::uint16_t> tag_by_name;
+    std::unordered_map<std::string_view, vnode> component_by_name;
     if (vnode const fields = container("fields")) {
         children_of(fields, [&](vnode f) {
             pugi::xml_node const n = f.node();
@@ -1170,7 +1177,7 @@ struct xml_walk_result : graph_walk, walk_figures {
                 return;
             }
             if (auto const tag = parse_field_number(n.attribute("number").as_string(""))) {
-                tag_by_name.emplace(attr_of(n, "name"), *tag);
+                tag_by_name.emplace(attr_view(n, "name"), *tag);
             }
         });
     }
@@ -1181,7 +1188,7 @@ struct xml_walk_result : graph_walk, walk_figures {
                 return;
             }
             r.components.push_back(c);
-            component_by_name.emplace(attr_of(n, "name"), c);
+            component_by_name.emplace(attr_view(n, "name"), c);
         });
     }
     if (vnode const msgs = container("messages")) {
@@ -1207,7 +1214,7 @@ struct xml_walk_result : graph_walk, walk_figures {
             child_rec rec;
             std::string_view const k = n.type() == pugi::node_element ? name_of(n) : "";
             if (k == "field" || k == "group") {
-                auto const it = tag_by_name.find(attr_of(n, "name"));
+                auto const it = tag_by_name.find(attr_view(n, "name"));
                 rec.k = k == "field" ? child_rec::kind::field : child_rec::kind::group;
                 rec.tag = it == tag_by_name.end() ? 0 : it->second;
                 if (k == "group" && rec.tag != 0) {
@@ -1215,7 +1222,7 @@ struct xml_walk_result : graph_walk, walk_figures {
                 }
             } else if (k == "component") {
                 rec.k = child_rec::kind::component;
-                if (auto const it = component_by_name.find(attr_of(n, "name"));
+                if (auto const it = component_by_name.find(attr_view(n, "name"));
                     it != component_by_name.end()) {
                     rec.target = it->second;
                 }
@@ -1466,16 +1473,11 @@ std::uint64_t xml_overlay_merge::guard(overlay_trace& trace) {
     // Step 6: the merged-graph walk, then the base's own, then its refusals.
     auto const merged = walk_xml(m.base_root, &m);
     auto const base = walk_xml(m.base_root, nullptr);
-    guard_outcome g;
-    g.base_total = base.total;
-    g.merged_total = merged.total;
-    g.arm_limit = std::min(merged.total, sat_add(base.total, kExpansionBudget));
-    trace.guards = g;
-    refuse_over_limits<xml_parse_error>(merged.cycle, merged, base, trace,
-                                        "dict::xml_parse_error: ");
+    std::uint64_t const arm =
+        refuse_over_limits(merged.cycle, merged, base, trace, source_format::quickfix_xml);
 
     m.check_conflicts(merged, base);  // step 7
-    return g.arm_limit;
+    return arm;
 }
 
 void xml_overlay_merge::splice() { impl_->splice(); }
@@ -1966,41 +1968,9 @@ struct orchestra_walk_result : graph_walk, walk_figures {
                                                    overlay_view const* overlay) {
     orchestra_walk_result r;
 
-    auto const container = [&](char const* name) -> vnode {
-        if (pugi::xml_node const b = base_root.child(name)) {
-            return vnode{.base = b, .fresh = {}};
-        }
-        if (overlay != nullptr) {
-            if (auto const it = overlay->created.find(name); it != overlay->created.end()) {
-                return vnode{.base = {}, .fresh = it->second};
-            }
-        }
-        return {};
-    };
-    // A virtual node's children, in the order `expand_field_list` visits them.
+    auto const container = [&](char const* name) { return container_of(base_root, overlay, name); };
     auto const children_of = [&](vnode v, auto&& fn) {
-        if (v.base) {
-            for (pugi::xml_node c = v.base.first_child(); c; c = c.next_sibling()) {
-                fn(vnode{.base = c, .fresh = {}});
-            }
-            if (overlay == nullptr) {
-                return;
-            }
-            if (auto const it = overlay->merged_into.find(key_of(v.base));
-                it != overlay->merged_into.end()) {
-                for (pugi::xml_node const o : it->second) {
-                    for (pugi::xml_node const c : overlay->appended_of(o)) {
-                        fn(vnode{.base = {}, .fresh = c});
-                    }
-                }
-            }
-            return;
-        }
-        for (pugi::xml_node c = v.fresh.first_child(); c; c = c.next_sibling()) {
-            if (c.type() == pugi::node_element && !orch_dropped(c)) {
-                fn(vnode{.base = {}, .fresh = c});
-            }
-        }
+        for_each_child(v, overlay, [](pugi::xml_node c) noexcept { return !orch_dropped(c); }, fn);
     };
     auto const first_child_named = [&](vnode v, std::string_view name) -> vnode {
         vnode out;
@@ -2348,16 +2318,11 @@ std::uint64_t orchestra_overlay_merge::guard(overlay_trace& trace) {
     // Step 6: the merged-graph walk, then the base's own, then its refusals.
     auto const merged = walk_orchestra(m.base_root, &m);
     auto const base = walk_orchestra(m.base_root, nullptr);
-    guard_outcome g;
-    g.base_total = base.total;
-    g.merged_total = merged.total;
-    g.arm_limit = std::min(merged.total, sat_add(base.total, kExpansionBudget));
-    trace.guards = g;
-    refuse_over_limits<orchestra_parse_error>(merged.cycle, merged, base, trace,
-                                              "dict::orchestra_parse_error: ");
+    std::uint64_t const arm =
+        refuse_over_limits(merged.cycle, merged, base, trace, source_format::orchestra);
 
     m.check_conflicts(merged, base);  // step 7
-    return g.arm_limit;
+    return arm;
 }
 
 void orchestra_overlay_merge::splice() { impl_->splice(); }
@@ -2367,25 +2332,24 @@ void orchestra_overlay_merge::splice() { impl_->splice(); }
 namespace {
 
 // The refusals of one format's base walk, in the ruled order: cycle, budget, depth.
-template <class ParseError>
-graph_figures check_base_figures(std::optional<std::string> const& cycle, walk_figures const& w,
-                                 std::string const& prefix) {
-    refuse_cycle<ParseError>(cycle, prefix);
-    refuse_base_budget<ParseError>(w, prefix);
-    refuse_base_depth<ParseError>(w, prefix);
-    return {.total = w.total, .sections = w.sections, .depth = w.deepest()};
+graph_figures check_base_figures(std::optional<std::string> const& cycle, graph_figures const& f,
+                                 source_format format) {
+    refuse_cycle(cycle, format);
+    refuse_base_budget(f, format);
+    refuse_base_depth(f, format);
+    return f;
 }
 
 }  // namespace
 
 graph_figures check_xml_base_graph(pugi::xml_document const& base) {
     auto const w = walk_xml(base.child("fix"), nullptr);
-    return check_base_figures<xml_parse_error>(w.cycle, w, "dict::xml_parse_error: ");
+    return check_base_figures(w.cycle, w, source_format::quickfix_xml);
 }
 
 graph_figures check_orchestra_base_graph(pugi::xml_document const& base) {
     auto const w = walk_orchestra(base.first_child(), nullptr);
-    return check_base_figures<orchestra_parse_error>(w.cycle, w, "dict::orchestra_parse_error: ");
+    return check_base_figures(w.cycle, w, source_format::orchestra);
 }
 
 void refuse_build(build_count count, build_limits const& limits, source_format format) {
@@ -2409,10 +2373,7 @@ void refuse_build(build_count count, build_limits const& limits, source_format f
     if (limits.overlay) {
         limit(what);
     }
-    if (format == source_format::orchestra) {
-        throw orchestra_parse_error("dict::orchestra_parse_error: " + what);
-    }
-    throw xml_parse_error("dict::xml_parse_error: " + what);
+    parse_fault(format, what);
 }
 
 }  // namespace fixpp::dict::detail::overlay
