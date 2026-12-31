@@ -2655,6 +2655,371 @@ TEST(OverlayRefusalW3OrchBudget, LongestChainLoadsAtThePrediction) {
                                     "Orchestra longest chain");
 }
 
+// ══ The base's own limits, and the depth (fixpp#650) ══════════════════════════════
+// .specify/650-676-677-loader-guards.md §2.1: a base at fault is refused with the error
+// `load` gives it, and no limit origin; an overlay that takes a good base past a limit is
+// refused as the overlay's. Each refusal row matches the whole message.
+//
+// ⚠️ On a tree without the base budget test, the two `ABaseOverTheBudget` rows exhaust memory:
+// run each alone, under `ulimit -v`.
+
+constexpr std::string_view kOverlayBudget =
+    "dict::overlay_limit_error: the overlay adds more expansion steps than the expansion budget "
+    "of 1048576";
+constexpr std::string_view kOverlayDepth257 =
+    "dict::overlay_limit_error: the overlay makes the expansion 257 levels deep, more than the "
+    "expansion depth cap of 256";
+
+// `links` components, each but the first holding the one before twice. The first holds
+// `body`, so an empty body makes a chain that emits nothing.
+std::string doubling_components(std::string_view name, int links, std::string_view body) {
+    std::string const n{name};
+    std::string out = "  <component name='" + n + "0'>\n" + std::string{body} + "  </component>\n";
+    for (int i = 1; i <= links; ++i) {
+        std::string const prev =
+            "   <component name='" + n + std::to_string(i - 1) + "' required='N' />\n";
+        out += "  <component name='" + n + std::to_string(i) + "'>\n" + prev + prev +
+               "  </component>\n";
+    }
+    return out;
+}
+
+std::string orch_doubling_components(int first_id, std::string_view name, int links,
+                                     std::string_view body) {
+    std::string const n{name};
+    std::string out = ocomp(first_id, n + "0", body);
+    for (int i = 1; i <= links; ++i) {
+        std::string const prev = oref("componentRef", first_id + i - 1);
+        out += ocomp(first_id + i, n + std::to_string(i), prev + prev);
+    }
+    return out;
+}
+
+std::string comp_ref(std::string_view name) {
+    return "   <component name='" + std::string{name} + "' required='N' />\n";
+}
+
+// `levels` components, Link0 the head, each holding the next and the last one a field.
+std::string link_chain(int levels) {
+    std::string out;
+    for (int i = 0; i < levels; ++i) {
+        out += "  <component name='Link" + std::to_string(i) + "'>\n" +
+               (i + 1 < levels ? comp_ref("Link" + std::to_string(i + 1)) : fref("Leaf")) +
+               "  </component>\n";
+    }
+    return out;
+}
+
+constexpr int kLinkId = 3000;
+
+std::string orch_link_chain(int levels) {
+    std::string out;
+    for (int i = 0; i < levels; ++i) {
+        out += ocomp(kLinkId + i, "Link" + std::to_string(i),
+                     i + 1 < levels ? oref("componentRef", kLinkId + i + 1) : oref("fieldRef", 8));
+    }
+    return out;
+}
+
+// A base whose header, messages and components are the row's; `header` is the element's body.
+struct limits_base {
+    std::string header;
+    std::string messages;
+    std::string components;
+    std::string trailer;
+};
+
+std::string xml_limits_base(limits_base const& b) {
+    return std::string{kOpen} + " <header>\n" + fref("BeginString") + b.header +
+           " </header>\n <trailer>\n" + b.trailer + " </trailer>\n <messages>\n" + b.messages +
+           " </messages>\n <components>\n" + b.components + " </components>\n <fields>\n" +
+           field_def(8, "BeginString", "STRING") + field_def(58, "Leaf", "STRING") +
+           field_def(700, "NoBase", "NUMINGROUP") + field_def(701, "BaseMember", "STRING") +
+           " </fields>\n</fix>\n";
+}
+
+std::string orch_limits_base(std::string_view messages, std::string_view components) {
+    return std::string{kOrchOpen} + ofields(ofield(8, "BeginString", "String")) +
+           ocomps(components) + " <fixr:messages>\n" + std::string{messages} +
+           " </fixr:messages>\n</fixr:repository>\n";
+}
+
+// A message that nests `levels` groups in one another, each with a count tag of its own: the
+// message is one level more.
+std::string nest_base(int levels) {
+    std::string open;
+    std::string close;
+    std::string fields = field_def(58, "Leaf", "STRING");
+    for (int i = 0; i < levels; ++i) {
+        std::string const name = "NoNest" + std::to_string(i);
+        open += "<group name='" + name + "' required='N'>\n";
+        close += "</group>\n";
+        fields += field_def(6000 + i, name, "NUMINGROUP");
+    }
+    return std::string{kOpen} +
+           " <messages>\n  <message name='NewOrderSingle' msgtype='D' msgcat='app'>\n" + open +
+           fref("Leaf") + close + "  </message>\n </messages>\n <fields>\n" + fields +
+           " </fields>\n</fix>\n";
+}
+
+std::string orch_nest_base(int levels) {
+    std::string fields = ofield(8, "BeginString", "String");
+    std::string groups;
+    for (int i = 0; i < levels; ++i) {
+        std::string const n = std::to_string(i);
+        fields += ofield(6000 + i, "NoNest" + n, "NumInGroup");
+        groups += ogroup(kLinkId + i, "Nest" + n, 6000 + i,
+                         i + 1 < levels ? oref("groupRef", kLinkId + i + 1) : oref("fieldRef", 8));
+    }
+    return std::string{kOrchOpen} + ofields(fields) + ogroups(groups) + " <fixr:messages>\n" +
+           omsg(14, "NewOrderSingle", "D", oref("groupRef", kLinkId)) +
+           " </fixr:messages>\n</fixr:repository>\n";
+}
+
+// A base far over the budget: one message that refers to the last of a doubling chain.
+std::string bomb_base(std::string_view more_components = {}) {
+    limits_base b;
+    b.messages = "  <message name='NewOrderSingle' msgtype='D' msgcat='app'>\n" +
+                 comp_ref("Big40") + "  </message>\n";
+    b.components = std::string{more_components} + doubling_components("Big", 40, fref("Leaf"));
+    std::string text = xml_limits_base(b);
+    // Without its header field and empty trailer the message is the chain alone.
+    std::string const sections =
+        " <header>\n" + fref("BeginString") + " </header>\n <trailer>\n </trailer>\n";
+    return text.erase(text.find(sections), sections.size());
+}
+
+std::string orch_bomb_base(std::string_view more_components = {}) {
+    return orch_limits_base(omsg(14, "NewOrderSingle", "D", oref("componentRef", 5040)),
+                            std::string{more_components} +
+                                orch_doubling_components(5000, "Big", 40, oref("fieldRef", 8)));
+}
+
+// An overlay that touches nothing the base has.
+std::string one_field_overlay() {
+    return overlay_doc(" <fields>\n" + field_def(9001, "VenueX", "STRING") + " </fields>\n");
+}
+
+std::string orch_one_field_overlay() {
+    return orch_overlay(ofields(ofield(9001, "VenueX", "String")));
+}
+
+// An overlay over its own budget on any base, by components that emit nothing.
+std::string heavy_overlay() {
+    return overlay_doc(" <components>\n" + doubling_components("Venue", 22, {}) +
+                       " </components>\n");
+}
+
+std::string orch_heavy_overlay() {
+    return orch_overlay(ocomps(orch_doubling_components(9000, "Venue", 22, {})));
+}
+
+TEST(OverlayRefusal650Xml, ABaseOverTheBudget) {
+    expect_refused_no_origin<xml_parse_error>(
+        probe(bomb_base(), one_field_overlay()),
+        {"dict::xml_parse_error: the base dictionary expands to 9895604649898 steps, more than "
+         "the base expansion budget of 4194304"},
+        "base over the budget");
+}
+
+TEST(OverlayRefusal650Orch, ABaseOverTheBudget) {
+    expect_refused_no_origin<orchestra_parse_error>(
+        oprobe(orch_bomb_base(), orch_one_field_overlay()),
+        {"dict::orchestra_parse_error: the base dictionary expands to 9895604649898 steps, more "
+         "than the base expansion budget of 4194304"},
+        "Orchestra base over the budget");
+}
+
+TEST(OverlayRefusal650Xml, ABaseOverTheDepthCap) {
+    expect_refused_no_origin<xml_parse_error>(
+        probe(nest_base(256), one_field_overlay()),
+        {"dict::xml_parse_error: the base dictionary expands 257 levels deep, more than the "
+         "expansion depth cap of 256"},
+        "base over the depth cap");
+}
+
+TEST(OverlayRefusal650Orch, ABaseOverTheDepthCap) {
+    expect_refused_no_origin<orchestra_parse_error>(
+        oprobe(orch_nest_base(256), orch_one_field_overlay()),
+        {"dict::orchestra_parse_error: the base dictionary expands 257 levels deep, more than the "
+         "expansion depth cap of 256"},
+        "Orchestra base over the depth cap");
+}
+
+// The overlay's new component refers to the head of the base's chain; nothing refers to it.
+std::string one_level_overlay() {
+    return overlay_doc(" <components>\n  <component name='VenueTop'>\n" + comp_ref("Link0") +
+                       "  </component>\n </components>\n");
+}
+
+std::string orch_one_level_overlay() {
+    return orch_overlay(ocomps(ocomp(9000, "VenueTop", oref("componentRef", kLinkId))));
+}
+
+TEST(OverlayRefusal650Xml, AnOverlayThatPassesTheDepthCap) {
+    auto const p =
+        probe(xml_limits_base(
+                  {.header = {}, .messages = {}, .components = link_chain(256), .trailer = {}}),
+              one_level_overlay());
+    expect_refused<overlay_limit_error>(p, {kOverlayDepth257}, "overlay over the depth cap");
+    expect_origin(p, ov::refusal_origin::depth, "overlay over the depth cap");
+}
+
+TEST(OverlayRefusal650Orch, AnOverlayThatPassesTheDepthCap) {
+    auto const p = oprobe(orch_limits_base({}, orch_link_chain(256)), orch_one_level_overlay());
+    expect_refused<overlay_limit_error>(p, {kOverlayDepth257}, "Orchestra overlay over the cap");
+    expect_origin(p, ov::refusal_origin::depth, "Orchestra overlay over the cap");
+}
+
+TEST(OverlayRefusal650Xml, AnOverlayThatReachesTheDepthCapLoads) {
+    ot::expect_loaded_at_prediction(
+        probe(xml_limits_base(
+                  {.header = {}, .messages = {}, .components = link_chain(255), .trailer = {}}),
+              one_level_overlay()),
+        "overlay at the depth cap");
+}
+
+TEST(OverlayRefusal650Orch, AnOverlayThatReachesTheDepthCapLoads) {
+    ot::expect_loaded_at_prediction(
+        oprobe(orch_limits_base({}, orch_link_chain(255)), orch_one_level_overlay()),
+        "Orchestra overlay at the depth cap");
+}
+
+// The header and trailer of a document with no message, which only the section walk expands.
+// QuickFIX XML only: Orchestra's are components, so its main walk holds them.
+
+// The base's component Wide emits nothing and stays under the overlay's budget; two header
+// groups that each refer to it pass that budget.
+std::string wide_component() {
+    return doubling_components("Big", 18, {}) + "  <component name='Wide'>\n" + comp_ref("Big18") +
+           comp_ref("Big15") + "  </component>\n";
+}
+
+TEST(OverlayRefusal650Xml, AnOverlaysHeaderStepsAreHeldToItsBudget) {
+    auto const group = [](std::string const& n) {
+        return "   <group name='NoVenueH" + n + "' required='N'>\n" + fref("VenueH" + n) +
+               comp_ref("Wide") + "   </group>\n";
+    };
+    auto const p =
+        probe(xml_limits_base(
+                  {.header = {}, .messages = {}, .components = wide_component(), .trailer = {}}),
+              overlay_doc(" <header>\n" + group("1") + group("2") + " </header>\n <fields>\n" +
+                          field_def(9101, "NoVenueH1", "NUMINGROUP") +
+                          field_def(9102, "NoVenueH2", "NUMINGROUP") +
+                          field_def(9201, "VenueH1", "STRING") +
+                          field_def(9202, "VenueH2", "STRING") + " </fields>\n"));
+    expect_refused<overlay_limit_error>(p, {kOverlayBudget}, "header steps");
+    expect_origin(p, ov::refusal_origin::budget, "header steps");
+}
+
+TEST(OverlayRefusal650Xml, AnOverlaysHeaderDepthIsHeldToTheCap) {
+    auto const p =
+        probe(xml_limits_base(
+                  {.header = {}, .messages = {}, .components = link_chain(256), .trailer = {}}),
+              overlay_doc(" <header>\n" + comp_ref("Link0") + " </header>\n"));
+    expect_refused<overlay_limit_error>(p, {kOverlayDepth257}, "header depth");
+    expect_origin(p, ov::refusal_origin::depth, "header depth");
+}
+
+TEST(OverlayRefusal650Xml, ABaseWhoseHeaderAndTrailerAreOverTheBudget) {
+    std::string const base = xml_limits_base({.header = comp_ref("Big20") + comp_ref("Big20"),
+                                              .messages = {},
+                                              .components = doubling_components("Big", 20, {}),
+                                              .trailer = comp_ref("Big20")});
+    expect_refused_no_origin<xml_parse_error>(
+        probe(base, one_field_overlay()),
+        {"dict::xml_parse_error: the base dictionary expands to 6291454 steps, more than the base "
+         "expansion budget of 4194304"},
+        "base header and trailer over the budget");
+}
+
+TEST(OverlayRefusal650Xml, ABaseWhoseHeaderIsOverTheDepthCap) {
+    std::string const base = xml_limits_base({.header = comp_ref("Link0"),
+                                              .messages = {},
+                                              .components = link_chain(256),
+                                              .trailer = {}});
+    expect_refused_no_origin<xml_parse_error>(
+        probe(base, one_field_overlay()),
+        {"dict::xml_parse_error: the base dictionary expands 257 levels deep, more than the "
+         "expansion depth cap of 256"},
+        "base header over the depth cap");
+}
+
+// The header's own figures must change neither the main walk's total nor the records the
+// conflict checks read, which the next two rows hold.
+
+TEST(OverlayRefusal650Xml, AHeaderGroupTheOverlayExtendsWithARepeatedTagLoads) {
+    auto const p = probe(
+        xml_limits_base({.header = "   <group name='NoBase' required='N'>\n" + fref("BaseMember") +
+                                   "   </group>\n",
+                         .messages = {},
+                         .components = {},
+                         .trailer = {}}),
+        overlay_doc(" <header>\n   <group name='NoBase' required='N'>\n" + comp_ref("VenueAgain") +
+                    "   </group>\n </header>\n <components>\n  <component name='VenueAgain'>\n" +
+                    fref("BaseMember") + "  </component>\n </components>\n"));
+    ot::expect_loaded_at_prediction(p, "header group with a repeated tag");
+}
+
+TEST(OverlayRefusal650Xml, TheFirstMessageOnALargeHeaderIsChargedTheHeader) {
+    auto const p = probe(xml_limits_base({.header = comp_ref("Wide") + comp_ref("Wide"),
+                                          .messages = {},
+                                          .components = wide_component(),
+                                          .trailer = {}}),
+                         overlay_doc(" <messages>\n  <message name='VenueFirst' msgtype='U1' "
+                                     "msgcat='app'>\n" +
+                                     fref("Leaf") + "  </message>\n </messages>\n"));
+    expect_refused<overlay_limit_error>(p, {kOverlayBudget}, "first message");
+    expect_origin(p, ov::refusal_origin::budget, "first message");
+}
+
+// ── the order: cycle, base budget, overlay budget, base depth, merged depth ──────
+
+TEST(OverlayRefusal650Xml, TheOverlaysBudgetIsReportedBeforeTheBasesDepth) {
+    auto const p = probe(nest_base(256), heavy_overlay());
+    expect_refused<overlay_limit_error>(p, {kOverlayBudget}, "budget before depth");
+    expect_origin(p, ov::refusal_origin::budget, "budget before depth");
+}
+
+TEST(OverlayRefusal650Orch, TheOverlaysBudgetIsReportedBeforeTheBasesDepth) {
+    auto const p = oprobe(orch_nest_base(256), orch_heavy_overlay());
+    expect_refused<overlay_limit_error>(p, {kOverlayBudget}, "Orchestra budget before depth");
+    expect_origin(p, ov::refusal_origin::budget, "Orchestra budget before depth");
+}
+
+TEST(OverlayRefusal650Xml, TheBasesBudgetIsReportedBeforeTheOverlays) {
+    expect_refused_no_origin<xml_parse_error>(
+        probe(bomb_base(), heavy_overlay()),
+        {"dict::xml_parse_error: the base dictionary expands to 9895604649898 steps, more than "
+         "the base expansion budget of 4194304"},
+        "base budget before the overlay's");
+}
+
+TEST(OverlayRefusal650Orch, TheBasesBudgetIsReportedBeforeTheOverlays) {
+    expect_refused_no_origin<orchestra_parse_error>(
+        oprobe(orch_bomb_base(), orch_heavy_overlay()),
+        {"dict::orchestra_parse_error: the base dictionary expands to 9895604649898 steps, more "
+         "than the base expansion budget of 4194304"},
+        "Orchestra base budget before the overlay's");
+}
+
+TEST(OverlayRefusal650Xml, ACycleIsReportedBeforeTheBasesBudget) {
+    expect_refused_no_origin<xml_parse_error>(
+        probe(bomb_base("  <component name='Loop'>\n" + comp_ref("Loop") + "  </component>\n"),
+              one_field_overlay()),
+        {"dict::xml_parse_error: component reference cycle: component Loop -> component Loop"},
+        "cycle before budget");
+}
+
+TEST(OverlayRefusal650Orch, ACycleIsReportedBeforeTheBasesBudget) {
+    expect_refused_no_origin<orchestra_parse_error>(
+        oprobe(orch_bomb_base(ocomp(2900, "Loop", oref("componentRef", 2900))),
+               orch_one_field_overlay()),
+        {"dict::orchestra_parse_error: component reference cycle: component 2900 Loop -> component "
+         "2900 Loop"},
+        "Orchestra cycle before budget");
+}
+
 // ── W-9's status-mapping rows (research R-5 step 2) ──────────────────────────
 //
 // The one status mapping both parses of an overlay call use (`throw_on_parse_failure`),
@@ -2763,7 +3128,8 @@ constexpr cell na(std::string_view reason) {
 }
 
 // One entry per refusal kind of contracts W-3 (each R-4 bullet, the level, repeated-key,
-// Length+Data and R-5 kinds).
+// Length+Data and R-5 kinds), and per kind of .specify/650-676-677-loader-guards.md §2.1 on this
+// path.
 constexpr kind kCells[] = {
     {.name = "identifying attribute changed",
      .xml = row("OverlayRefusalW3Xml.IdentifyingAttributeChangedFieldType "
@@ -3077,6 +3443,44 @@ constexpr kind kCells[] = {
     {.name = "longest chain",
      .xml = row("OverlayRefusalW3XmlBudget.LongestChainLoadsAtThePrediction"),
      .orchestra = row("OverlayRefusalW3OrchBudget.LongestChainLoadsAtThePrediction")},
+    {.name = "base over its own budget",
+     .xml = row("OverlayRefusal650Xml.ABaseOverTheBudget"),
+     .orchestra = row("OverlayRefusal650Orch.ABaseOverTheBudget")},
+    {.name = "base over the depth cap",
+     .xml = row("OverlayRefusal650Xml.ABaseOverTheDepthCap"),
+     .orchestra = row("OverlayRefusal650Orch.ABaseOverTheDepthCap")},
+    {.name = "expansion depth the overlay causes",
+     .xml = row("OverlayRefusal650Xml.AnOverlayThatPassesTheDepthCap "
+                "OverlayRefusal650Xml.AnOverlayThatReachesTheDepthCapLoads"),
+     .orchestra = row("OverlayRefusal650Orch.AnOverlayThatPassesTheDepthCap "
+                      "OverlayRefusal650Orch.AnOverlayThatReachesTheDepthCapLoads")},
+    {.name = "header steps the overlay adds with no message",
+     .xml = row("OverlayRefusal650Xml.AnOverlaysHeaderStepsAreHeldToItsBudget"),
+     .orchestra = na("Orchestra's header and trailer are components, inside its total and depth")},
+    {.name = "header depth the overlay causes with no message",
+     .xml = row("OverlayRefusal650Xml.AnOverlaysHeaderDepthIsHeldToTheCap"),
+     .orchestra = na("Orchestra's header and trailer are components, inside its total and depth")},
+    {.name = "base header and trailer over the budget with no message",
+     .xml = row("OverlayRefusal650Xml.ABaseWhoseHeaderAndTrailerAreOverTheBudget"),
+     .orchestra = na("Orchestra's header and trailer are components, inside its total and depth")},
+    {.name = "base header over the depth cap with no message",
+     .xml = row("OverlayRefusal650Xml.ABaseWhoseHeaderIsOverTheDepthCap"),
+     .orchestra = na("Orchestra's header and trailer are components, inside its total and depth")},
+    {.name = "header measured outside the conflict records",
+     .xml = row("OverlayRefusal650Xml.AHeaderGroupTheOverlayExtendsWithARepeatedTagLoads"),
+     .orchestra = na("Orchestra's header and trailer are components, inside its total and depth")},
+    {.name = "header charged once the overlay adds a message",
+     .xml = row("OverlayRefusal650Xml.TheFirstMessageOnALargeHeaderIsChargedTheHeader"),
+     .orchestra = na("Orchestra's header and trailer are components, inside its total and depth")},
+    {.name = "guard order: overlay budget before the base's depth",
+     .xml = row("OverlayRefusal650Xml.TheOverlaysBudgetIsReportedBeforeTheBasesDepth"),
+     .orchestra = row("OverlayRefusal650Orch.TheOverlaysBudgetIsReportedBeforeTheBasesDepth")},
+    {.name = "guard order: base budget before the overlay's",
+     .xml = row("OverlayRefusal650Xml.TheBasesBudgetIsReportedBeforeTheOverlays"),
+     .orchestra = row("OverlayRefusal650Orch.TheBasesBudgetIsReportedBeforeTheOverlays")},
+    {.name = "guard order: cycle before the base's budget",
+     .xml = row("OverlayRefusal650Xml.ACycleIsReportedBeforeTheBasesBudget"),
+     .orchestra = row("OverlayRefusal650Orch.ACycleIsReportedBeforeTheBasesBudget")},
 };
 
 TEST(CellTable, HoldsEveryKindForEveryFormat) {
