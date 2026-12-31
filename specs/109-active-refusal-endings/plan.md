@@ -2,7 +2,7 @@
 
 **Branch**: `109-active-refusal-endings` | **Date**: 2026-12-31 | **Spec**: [spec.md](spec.md)
 
-**Input**: the specification with rulings S3c-R1 to S3c-R15. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
+**Input**: the specification with rulings S3c-R1 to S3c-R16. **Base**: `origin/main` `7ad9389b`, where the source was read; nothing was built or run. Decisions D1 to D11: [research.md](research.md). Entities: [data-model.md](data-model.md). Observable rules: [the contract](contracts/active-refusal-endings-109.md). Validation: [quickstart.md](quickstart.md). Issues: fixpp#752, #753, #754, #781.
 
 ## Summary
 
@@ -133,4 +133,4 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 4. **Root D's replacement for a 108 row**: a too-low frame is not consumed either, so it suits only the rows off NextNumIn. At NextNumIn the row takes a late OrigSendingTime (quickstart §4).
 5. **"789 on at both sides"** is kept as the operator's rule (`L-027-1`). The code admits a Logon above NextNumIn on fixpp's own setting alone; without the peer's, the gap waits for the next message.
 
-**After round 1: the advance rule was model-checked and replaced (S3c-R15, owner).** Three losses had been found by hand in one rule, so it was enumerated (`research/findings/s3c-109-advance-rule-model-2026-12-31.md` in the parent repository). The check found five more (L-1 to L-5 in research D3) and none, within its bounds, in the rule now in E-7. **Owed before round 2:** the same check on E-7's table as written, with the cases it decides outside the model's bounds.
+**After round 1: the advance rule was model-checked and replaced (S3c-R15, owner).** Three losses had been found by hand in one rule, so it was enumerated (`research/findings/s3c-109-advance-rule-model-2026-12-31.md` in the parent repository). The check found five more (L-1 to L-5 in research D3) and none, within its bounds, in the rule now in E-7. **Owed before round 2:** the same check on E-7's pseudo-code as written, with the cases it decides outside the model's bounds.

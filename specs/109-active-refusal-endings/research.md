@@ -29,7 +29,7 @@
 
 **Why.** F-8: the deadline, the persist before the Reject, and the withheld Reject are already right there. **Rejected.** A new arm (a second copy of that order).
 
-### D3. When the default advances (FR-017; S3c-R6, S3c-R8, S3c-R15)
+### D3. When the default advances (FR-017; S3c-R6, S3c-R8, S3c-R15, S3c-R16)
 
 **Decision: the model report's "in-step+table".** S3c-R6's table, with "a resend is outstanding" read as *NextNumIn has not passed the highest number received above it on this connection*, and two cases that keep the number because fixpp has lost count. Three members: `highest_inbound_above_`, `last_new_message_` (consumed; not consumed; not consumed, with an unreadable one kept since the last consumed one) and `resend_position_lost_`. One function, run as each Active frame ends, writes all three (data-model E-7).
 
@@ -70,7 +70,7 @@ One bad frame in the tail costs the flag reading an extra ResendRequest and lose
 **What it still does not catch, and where it does not recover.** The gap deadline acts only when a frame arrives that does not advance, with sequence validation on and a heartbeat interval set.
 - A message that vanished without a readable number (garbled, or disregarded under 092) directly before an unreadable one in the same stream: the advance uses the vanished number, and fixpp never asks for it. Not possible with the switch off and sequence validation on.
 - A message refused above NextNumIn whose own resent copy is unreadable: it is Rejected with 45=0 and passed over. Every rule that advances on a resent message has this.
-- A peer whose answer also picks up messages sent while it runs: the argument above assumes that an answer ends at the last number sent when it starts, as fixpp's own replay does. The other engines' behaviour here is not established.
+- Two assumptions about the peer (S3c-R16; the report's section "The engines and the answer's end", by reading). *An answer ends at the last message sent before it began*: true of QuickFIX C++, QuickFIX/J, QuickFIX/Go and fixpp. *A 43=Y message received while a gap is open belongs to that answer*: not so for a new message on which the application set 43=Y (QuickFIX/J, QuickFIX/Go, fixpp's `allow_pos_dup`), nor for a possible duplicate nobody asked for, which SL §4.8.4 allows. Unreadable, such a message is taken for the next resent one. Where either fails, each unreadable 43=Y message can pass over one message without notice. No rule that advances on 43=Y can tell the two apart.
 - One stray high number, such as 34=4000000000, reads as a resend outstanding until the next connection, so every live unreadable frame is kept. The safe direction; the recorded gap end has the same problem today.
 - A peer that resends without 43=Y: its unreadable resent message is kept until the gap deadline ends the session, as with the setting `false`.
 - An unreadable GapFill never advances (S3c-R4), so its gap ends at the deadline, as `L-092-2` says of a faulty one.
