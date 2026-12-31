@@ -34,9 +34,10 @@ No NEEDS CLARIFICATION remains. Rulings S3c-R8 and S3c-R9 accept D1 to D11; S3c-
 | Article | Requirement | Before research | After design |
 |---|---|---|---|
 | XVI §3 | clarify before plan | PASS: spec, Session 2026-12-31 | — |
-| XVI §4, XVII §1, Appendix A | Gate A; analyze | rounds 1 and 2 done (below): session FSM, ABI surface, header-scan parser | owed; plan sign-off delegated by the owner (rulings record) |
+| XVI §4, XVII §1, Appendix A | Gate A; analyze | Gate A: three rounds, closed by the owner (S3c-R23; below): session FSM, ABI surface, header-scan parser | `/speckit-analyze` is T001; plan sign-off delegated by the owner (rulings record) |
 | VI §4, §5 | coverage index before rows land | FIX-TV §6.2.2 and FIX44-V2's missing-34 rule are owed, and §4.5.3's index title is corrected | a task before the B&L rows |
 | VII §3, §7 | TDD; fuzz for parser code | — | RED cells first (quickstart §2); the presence bit's invariant joins `fuzz_session_recovery_admin_parse` |
+| VII §8 | select tests by label | — | the exit checks of Phases 3 to 9 select the feature buckets by label; a binary without a label of its own (`session_563_564_callback_send`, the toggles, the `config`, `capi` and `error` buckets) is selected by name, recorded here as the exception |
 | VIII §2, §5 | +5 %; no allocation before `fromApp` | — | D5, D11; the per-frame work is one byte test, one comparison and E-7's scope guard, which allocates nothing |
 | IX §1, §2 | coverage; sanitizers | — | every branch has a contract cell; targeted ASan, UBSan, TSan |
 | X §1, §4, §7 | versioned C contract | — | one additive symbol; BREAKING declared; freeze and golden updated |

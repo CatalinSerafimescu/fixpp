@@ -4,7 +4,7 @@ description: "Task list for 109-active-refusal-endings"
 
 # Tasks: Active-state refusal endings
 
-**Input**: `specs/109-active-refusal-endings/` (spec, plan, research, data-model, contract, quickstart), Gate A closed at `3c1e582f`. Rulings: PARENT `decisions/speckit/109-active-refusal-endings-owner-rulings.md`, S3c-R1 to S3c-R23. **Base**: `7ad9389b`. Phases follow plan.md's "Order of work"; plan step 4 is split in two and a verification phase is added.
+**Input**: `specs/109-active-refusal-endings/` (spec, plan, research, data-model, contract, quickstart), Gate A closed at `3c1e582f`. Rulings: PARENT `decisions/speckit/109-active-refusal-endings-owner-rulings.md`, S3c-R1 to S3c-R25. **Base**: `7ad9389b`. Phases follow plan.md's "Order of work"; plan step 1's cells are written in the phase whose code they judge, so Phase 1 holds only the setup and the censuses; plan step 4 is split in two and a verification phase is added.
 
 A task gives the file, the condition and the recipe; what a cell asserts is in the contract row it names, what a mutant does is in quickstart §5. The bundle is not edited by an implementer: a defect found in it goes to the orchestrator, and the task stops.
 
@@ -17,7 +17,7 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - **Order inside a phase.** Cells and re-pins first, committed; base reading; code; green reading; mutants; whole binaries. A re-pin is committed before the code that moves it.
 - **RED** is a failing assertion for the reason the task names, in `$B` with the test files overlaid after a successful reconfigure. A compile error, crash, hang or a run of 0 tests is not RED. A cell expected RED that is green on the base stops the task. A cell that needs the switch reaches it as quickstart §2 says.
 - **A mutant** is applied in `$M` at the phase's head and rebuilt (check the binary is fresh). It counts when the cells quickstart §5 names fail by an assertion and the unmutated run passes. A surviving mutant stops the phase.
-- **Exit check.** `ctest --test-dir $T/build/linux-clang-debug --no-tests=error -R '<regex>'` with the regex each phase gives, over whole binaries, unfiltered. Readings go to PARENT `decisions/speckit/109-active-refusal-endings-evidence.md`: command, commit, counts, failing assertion.
+- **Exit check.** `ctest --test-dir $T/build/linux-clang-debug --no-tests=error -R '<regex>'` with the regex each phase gives, over whole binaries, unfiltered. Readings go to PARENT `decisions/speckit/109-active-refusal-endings-evidence.md`: command, commit, counts, failing assertion. In Phases 3 to 9 also `ctest --test-dir $T/build/linux-clang-debug --no-tests=error -L '^(104|105|106|107|108|109)$'`, which adds, among others, the seam binaries and `session_104_tests`. Build every binary the labels select first: an unbuilt one fails as "Not Run".
 - **Cells** are in `tests/session/test_109_active_refusal_endings.cpp` (ctest `session_109_tests`) unless a task names another file. "Order rows" are cells of `Refusal109Order`, with C-10's window dimension.
 - **Not to be edited in any phase**: `parse_seqnum`, `consume_rejected_seqnum_`, `is_admin_msgtype`, `inbound_logout_leaf_` and `claim_ending_` (outside a mutant), store formats, dictionaries, and the cells the spec lists under "Must stay green". No line numbers or counts in comments.
 - **When `origin/main` moves**: the orchestrator merges it at once, `$B` is re-created at the new merge base, and the census of T003 is repeated.
@@ -27,7 +27,7 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - [ ] T001 **(orchestrator)** `/speckit-analyze`, `/speckit-checklist` and its audit on `specs/109-active-refusal-endings/`; blocks T004 onward.
 - [ ] T002 Create `$B` and `$M`, configure `linux-clang-debug` in each, and open the evidence file.
 - [ ] T003 [P] Run the censuses C-1 to C-7 of `quickstart.md` §1, each on its known positive first. Record every hit with the phase that takes it, and every ctest binary that holds one; those binaries join the exit check of that phase. Add `git grep -nE 'sizeof\(.*(Session|FrameHeader)' -- src include tests bench` for size pins.
-- [ ] T004 `tests/session/CMakeLists.txt`, `tests/session/test_109_active_refusal_endings.cpp`: the bucket `session_109_tests`, labels `session;109`, as `session_108_tests` is declared (config_toml, `/bigobj` on MSVC), with the rig and one self-check of the rig: a valid frame is processed and stored.
+- [ ] T004 `tests/session/CMakeLists.txt`, `tests/session/test_109_active_refusal_endings.cpp`: the bucket `session_109_tests`, labels `session;109`, as `session_108_tests` is declared (config_toml, `/bigobj` on MSVC), with the rig and one self-check of the rig: a valid frame is processed and stored. The rig: `resend_gap::Scene` (`tests/session/resend_gap_scene.hpp`) over the GateStore of `tests/session/test_105_support.hpp`, and a frame builder that takes 34 as text or leaves it out. 108's `WindowScene`, `GateScene` and `pframe` are local to its file: copy what is needed, do not move them. Then C-11: `ValidFrames_SameBytes`, a control, green on `$B` and at every exit check.
 - [ ] T005 On `$B`: every cell the spec's Test delta names exists and passes, the "Must stay green" ones included. A missing name goes to the orchestrator.
 
 **Exit check**: `^session_109_tests$` green; the census is recorded.
@@ -36,10 +36,10 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 - [ ] T006 Cells for E-2 (suite `SeqNumClass109`, *proposed*): the bit for a 34 that is absent, empty, `X`, repeated, and read before a fault; the class for empty, `X`, `-5`, `+5`, `1.0`, `0`, `00`, and the numbers around 4294967295. They name new symbols, so the base cannot be read; their teeth are T009's.
 - [ ] T007 `src/session/scan_frame_header.hpp`: `msg_seq_num_present` replaces the local `seen_34`; `classify_unusable_seqnum`: "`unreadable_empty`, `unreadable_format` (any non-digit byte), `zero` (digits, value 0), `overflow` (digits, value above 4294967295)". No caller yet.
-- [ ] T008 [P] `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`: the invariant "the bit is set exactly when `fault_ref_seq_num` has been written"; build it under `linux-clang-asan` and run the present corpus once.
+- [ ] T008 `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`: the invariant "the bit is set exactly when `fault_ref_seq_num` has been written"; build it under `linux-clang-asan` and run the present corpus once.
 - [ ] T009 In `$M`: the bit set for a non-empty 34 only; overflow classed as unreadable. Each must fail a cell of T006.
 
-**Exit check**: `^(session_109_tests|session_pure_tests)$`.
+**Exit check**: `^(session_109_tests|session_pure_tests|session_scan_frame_header_overflow)$`.
 
 ## Phase 3: User Story 5 — `close()`'s Logout is not cut short (plan step 3; FR-013; D1, D6; E-5)
 
@@ -47,8 +47,8 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 - [ ] T010 [US5] C-7.1 and C-7.2: suite `Refusal109CloseLogoutInFlight`, one cell for each ending that exists today (too-low, late OrigSendingTime, past the gap deadline). RED on the base: Disconnected at the frame, `close()` returns without the peer's Logout.
 - [ ] T011 [US5] Re-pin `Lo2` for `ArmD`, `GapDeadline` and `TooLowFrame`, both roles, in `tests/session/test_103_too_high_logout_state.cpp`, and the Arm D half of `Refusal108.OwnLogoutOnWire_Stage1ConformsControls` in `tests/session/test_108_inbound_refusal_reasons.cpp` (readings: quickstart §3).
-- [ ] T012 [US5] `src/session/session.cpp`: `send_ending_logout_` absorbs as E-5 says. Nothing else in the helper changes.
-- [ ] T013 [US5] Mutant M-3.
+- [ ] T012 [US5] `src/session/session.cpp`, `include/fixpp/session/session.hpp`: `send_ending_logout_` absorbs as E-5 says, and the comment at its declaration says so. Nothing else in the helper changes.
+- [ ] T013 [US5] Mutant M-3. Then re-run two of 108's mutants (`specs/108-inbound-refusal-reasons/quickstart.md` §4): M-42's third arm, and M-44 on `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed/PostPersistBeginString`. Both are expected to survive now (quickstart §4); record them as superseded by M-3. Any other arm of the two that survives stops the phase.
 
 **Exit check**: `^(session_(103|105|106|107|108|109)_tests)$`.
 
@@ -56,13 +56,13 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 **Independent test**: each form on an Active session, with and without a validator; the wire, the state and both numbers.
 
-- [ ] T014 [US1] Re-target the legacy cells of quickstart §4 that use 34=0 to reach a silent ending: `tests/session/test_563_564_callback_send.cpp`, `tests/session/test_105_connection_close.cpp` (with the new NoApplication silent close), `tests/session/test_107_too_low_peer_logout.cpp`. Each is green on `$B` with its new stimulus, committed before any code of this phase. On the base a 34 zero still ends silently before the new route is reached, so that reading proves only that the cell's own checks hold; its §4 mutant is read in T020, after T019.
+- [ ] T014 [US1] Re-target the legacy cells of quickstart §4 that use 34=0 to reach a silent ending: `tests/session/test_563_564_callback_send.cpp`, `tests/session/test_105_connection_close.cpp` (with the new NoApplication silent close), `tests/session/test_105_tls_close.cpp`, `tests/session/test_107_too_low_peer_logout.cpp`; `CallbackGuard.OnLogoutEnteredInsideToAppDies` is in the first file. Each is green on `$B` with its new stimulus, committed before any code of this phase. On the base a 34 zero still ends silently before the new route is reached, so that reading proves only that the cell's own checks hold; its §4 mutant is read in T020, after T019.
 - [ ] T015 [US1] Re-pin the #752 cells this phase moves: `ConnectionClose105.PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce` and its NoApplication sibling; the D3 row of `Parity107.MsgSeqNumInvalid_SameReadingOnEveryRoute` (`test_107_too_low_peer_logout.cpp`); `ValidationCompatToggles.Seq_KnobOff_SeqZeroStillFatal` (`tests/session/test_validation_compat_toggles.cpp`).
 - [ ] T016 [US1] C-1.1 to C-1.3 with C-1.2a and C-1.2b: `SeqNumAbsent_LogoutWithText`, `SeqNumZero_TooLowLogout`, `SeqNumZero_AtGapDeadline`, `SeqNumZero_PossDup`, `LogoutUnusableSeqNum_OneReply`, `EndingClaimsMark`. RED on the base: a silent end, or Reject 1 for an absent 34 on a validating session. FR-012's wait is read here.
-- [ ] T017 [US1] C-7.3 and C-7.5: `PeerLogoutUnusable_EndsClose` (control), `PeerLogoutUnusable_BeforePhase1_OneReply` (RED: nothing written), and C-7.5's frame that is not a Logout (control: 34 zero, and too-low; the contract gives it no name). Add 34 absent and 34 zero as frames to `Refusal109CloseLogoutInFlight` (RED).
+- [ ] T017 [US1] C-7.3 and C-7.5: `PeerLogoutUnusable_EndsClose` (control), `PeerLogoutUnusable_BeforePhase1_OneReply` (RED: nothing written), and `EndingFrame_BeforePhase1_NoLogout` (control: 34 zero, and too-low). Add 34 absent and 34 zero as frames to `Refusal109CloseLogoutInFlight` (RED).
 - [ ] T018 [US1] Order rows, moved: 34 absent with a fault of steps 5a to 7; 34 absent on a Reset-mode SequenceReset; a second Logon with 34 absent; 34 zero with sequence validation off. Not moved: a Logout with an unusable 34 and no 49 or 56.
 - [ ] T019 [US1] `src/session/session.cpp`, `include/fixpp/session/session.hpp`: step 4b, step 10a for a Logout and for zero, and the sub-arm of E-4 with its deadline call, awaited through the split macros. Active only. An unreadable 34 on another type, and an overflowing one, keep today's ending until Phases 6 and 8.
-- [ ] T020 [US1] Mutants M-1, M-4, M-5, M-17, M-38, M-49, and the mutant of each row of quickstart §4 for the cells of T014.
+- [ ] T020 [US1] Mutants M-1, M-4, M-5, M-17, M-38, M-49, M-50, and the mutant of each row of quickstart §4 for the cells of T014.
 
 **Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*)$`.
 
@@ -70,15 +70,15 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 **Independent test**: a second Logon at, above and below NextNumIn, with and without an Application, with 141=Y, with 43=Y, and faulted.
 
-- [ ] T021 [US3] Re-pin #754: `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`, `Refusal108.DupLogonNoApplication_Reason99` and the `DupLogonNoApplication` site, whose TerminalClose instance goes (`test_108_inbound_refusal_reasons.cpp`); `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (`tests/session/fsm_matrix_witness_test.cpp`). Read `FixppPair_NoRejectOfOwnReject`'s 99 kind and re-pin it only if it uses a second Logon.
+- [ ] T021 [US3] Re-pin #754: `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`, `Refusal108.DupLogonNoApplication_Reason99` and the `DupLogonNoApplication` site, whose TerminalClose instance goes (`test_108_inbound_refusal_reasons.cpp`); `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive` (`tests/session/fsm_matrix_witness_test.cpp`). Read `FixppPair_NoRejectOfOwnReject`'s 99 kind and re-pin it only if it uses a second Logon. In `tests/session/test_099_active_refusals.cpp` (`kActiveRows`) and `tests/session/test_099_validation_off.cpp` (`kActiveOff`), every `Logon …` row that expects `- | stays | c | app=1 adm=0` expects `Logout | wait | k | app=0 adm=0`; the rows and `.l` overrides that expect a Reject stay.
 - [ ] T022 [US3] Re-pin #781: `ConnectionClose105.PumpSilentEnding_D3FaultyLogon_PeerSeesEofAtOnce` (`test_105_connection_close.cpp`); `Anchor_D3_Active_FaultyLogon_SilentDisconnect` and the two `D3_Active_FaultyLogon_*` cells (`tests/session/unparseable_frame_disposition_test.cpp`). The LogonReceived one stays.
 - [ ] T023 [US3] C-1.4 to C-1.6a: `SecondLogon_SameLogoutAtAnyNumber`, `SecondLogonReset_NotSupported`, `FaultedLogon_LogoutWithText` (RED: `fromApp`, Reject 99, a ResendRequest, the too-low Logout, or a silent end, by number and kind); `FaultedLogon_UnusableNumber_Disregarded` (control).
 - [ ] T024 [US3] C-5: `PossDupLogon_SequenceOnly`, its runs above N included. RED at N, and below N with redelivery: `fromApp` is called.
-- [ ] T025 [US3] Order rows, moved: a second Logon above NextNumIn, during a resend and past the gap deadline, with C-7.4's armed wait as its window. Not moved: a second Logon with a field the gate or step 5b refuses, `34=X` with and without a validator included. Add the second Logon and the faulted Logon as frames to `Refusal109CloseLogoutInFlight`.
+- [ ] T025 [US3] Order rows, moved: a second Logon above NextNumIn, during a resend and past the gap deadline, with C-7.4's armed wait as its window. Not moved: a second Logon with a field the gate or step 5b refuses, `34=X` on a validating session included. The same Logon without a validator is moved: a silent end on the base, now step 8b's Logout. Add the second Logon and the faulted Logon as frames to `Refusal109CloseLogoutInFlight`.
 - [ ] T026 [US3] `src/session/session.cpp`: step 8b, step 2's test ahead of `dispose_unparseable_`, D8's two exits for 43=Y, and the 35=A branch of `on_inbound_active_unsupported_` removed. Correct the comments that state the old rule (`git grep -nE 'dup(licate)?[- ]?Logon|second Logon|D-3' -- src include`).
 - [ ] T027 [US3] Mutants M-2, M-13a, M-13b, M-16, M-47.
 
-**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*)$`.
+**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_099_establishment_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*)$`.
 
 ## Phase 6: User Stories 1 and 2 — the unreadable Reject, and the switch (plan step 5; FR-003, FR-004, FR-005; D2, D4, D10; E-6)
 
@@ -89,12 +89,12 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - [ ] T030 [US2] C-2.2, C-2.3, C-2.5, C-2.7, C-2.8, on a persistent store: `Unreadable_AdvancePersistedBeforeReject`, `Unreadable_OtherChecksReject_SameAdvance`, `SwitchOff_KeepsNumber`, `Unreadable_PersistFails`, `Unreadable_AtMaximum`, `Unreadable_HeldPersist_CloseBegins`, `Unreadable_OwnLogoutOnWire`. RED: N kept, or a silent end.
 - [ ] T031 [US2] C-2.6: `Unreadable_AtGapDeadline`, `TwoSeqNums_DeadlineAndConsumeAgree`. RED: the frame that will advance draws the deadline's Logout, or a silent end.
 - [ ] T032 [US1] Order rows, moved: 34 unreadable with 43=Y and a bad 122; on a Heartbeat with the pending 112; past the gap deadline. Not moved: a Reset-mode SequenceReset with an unreadable 34, by validator and by value. Then read the whole suite against the spec's two lists of pairs: every row and sentence has a cell (FR-014, SC-005).
-- [ ] T033 [P] [US2] C-8.1: `Switch_TomlKey`; the key in `tests/config/fixtures/happy_full.toml` with `tests/config/test_load_happy_path.cpp`, and in the "no QuickFIX key" list of `tests/config/test_quickfix_parity_table.cpp`.
+- [ ] T033 [US2] C-8.1: `Switch_TomlKey`; the key in `tests/config/fixtures/happy_full.toml` with `tests/config/test_load_happy_path.cpp`, and in the "no QuickFIX key" list of `tests/config/test_quickfix_parity_table.cpp`.
 - [ ] T034 [US2] `include/fixpp/session/session_config.hpp`, `src/config/scalar_mappers.cpp`, `src/config/toml_config_loader.cpp`: `advance_on_unreadable_seqnum`, "bool, true". FR-004 rules its documentation.
 - [ ] T035 [US1] `src/session/session.cpp`, `include/fixpp/session/session.hpp`: Guard (4) sends an unreadable 34 to the validate gate's slow path, in Active and LogonReceived; `rejected_seqnum_` with its four callers; `resend_gap_deadline_`'s `raw_34`. E-7's predicate does not exist yet: `unreadable_can_be_expected_` lands as a **stand-in**, 43 not Y when `is_awaiting_resend()` is false, 43=Y when it is true, and 43 not Y with sequence validation off. It loses messages (M-9), so the branch is not pushed between this phase and the next.
 - [ ] T036 [US2] Mutants M-6, M-7, M-12 (the switch ignored; its C half is T055), M-18, M-40, M-48.
 
-**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*|config_04[45]_tests|session_validation_gate_config)$`.
+**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_099_establishment_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*|config_04[45]_tests|session_validation_gate_config)$`.
 
 ## Phase 7: User Story 2 — when the default advances (plan step 6; FR-017; D3; E-7)
 
@@ -109,7 +109,7 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - [ ] T042 [US2] Mutants M-21 to M-34.
 - [ ] T043 [US2] Mutants M-35, M-36, M-37, M-41, M-43, M-44, M-45, M-46.
 
-**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*|config_04[45]_tests|session_validation_gate_config|.*alloc_guard.*)$` (the allocation gate included).
+**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_099_establishment_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*|config_04[45]_tests|session_validation_gate_config|.*alloc_guard.*)$` (the allocation gate included).
 
 ## Phase 8: User Story 1 — a 34 above 32 bits (plan step 7; FR-007; D7; E-3)
 
@@ -131,14 +131,14 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - [ ] T052 [US4] `src/session/session.cpp`, `include/fixpp/session/session.hpp`, `src/session/read_first_frame_bounded.hpp`: D9 and E-9's removals; `include/fixpp/core/error.hpp`: the description of `session_testreqid_mismatch`, whose slot stays. In the same commit, since it calls the removed helper, the whole 105 arm of `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`: reference, counter and `atexit` report.
 - [ ] T053 [US4] Mutant M-15. Then re-run the test_108 rows the Test delta lists (a mismatched 112 as second fault) under their 108 mutants (`specs/108-inbound-refusal-reasons/quickstart.md` §4). A row that no longer fails is re-targeted or removed as quickstart §4 says.
 
-**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*|config_04[45]_tests|session_validation_gate_config|.*alloc_guard.*|session_105_seam_tests|capi_recovery_liveness|error_.*_completeness)$`; the fuzz target builds.
+**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_099_establishment_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*|config_04[45]_tests|session_validation_gate_config|.*alloc_guard.*|session_105_seam_tests|capi_recovery_liveness|error_.*_completeness)$`; the fuzz target builds.
 
 ## Phase 10: User Story 2 — the switch in C and Python, and the C view of the rest (plan step 9; FR-018)
 
-- [ ] T054 [US2] Cells. `tests/capi/config_builders_test.cpp`: the setter, both values and a null handle (C-8.2). A new live test under `tests/capi/` with its entry in `tests/capi/CMakeLists.txt` (ctest `capi_109_tests`, *proposed*): `Capi109.Switch_BothSettings`, and C-9's four: a second Logon (callback not invoked, the peer reads the Logout), an unreadable 34, an unknown 112, a `close` with a late frame. The four are read on `$B`, RED; the setter's cells need the new symbol. `bindings/python/tests/wheel/test_import_surface.py` and one round trip in `bindings/python/tests/test_roundtrip.py` (C-8.3).
+- [ ] T054 [US2] Cells. `tests/capi/config_builders_test.cpp`: the setter, both values and a null handle (C-8.2). A new live test under `tests/capi/` with its entry in `tests/capi/CMakeLists.txt` (ctest `capi_109_tests`, *proposed*): `Capi109.Switch_BothSettings`, and C-9's four: a second Logon (callback not invoked, the peer reads the Logout), an unreadable 34, an unknown 112, a `close` with a late frame. The four are read on `$B`, RED; the setter's cells need the new symbol. `bindings/python/tests/wheel/test_import_surface.py` and one round trip, under the same test name, in `bindings/python/tests/test_roundtrip.py` and in its twin `bindings/python/tests/wheel/test_roundtrip.py` (C-8.3; `ci/assert-wheel-test-parity.py` fails on a one-sided test).
 - [ ] T055 [US2] `src/capi/config.cpp`, `include/fix/c_api/session.h` (C-8.2's text, reentrancy class "single-thread"), `tests/abi/golden/fixpp_capi_symbols.txt`, the setters' row of the GIL table in `bindings/python/fixpp.i`. Mutant M-12, the C setter a no-op.
 
-**Exit check**: `^(capi_pure_tests|capi_109_tests|capi_recovery_liveness)$`, `tools/check_capi_reentrancy.sh`, and the two Python files under pytest with the module rebuilt. `tools/check_capi_freeze.sh` stays red until T057.
+**Exit check**: `^(capi_pure_tests|capi_109_tests|capi_recovery_liveness)$`, `tools/check_capi_reentrancy.sh`, `ci/assert-wheel-test-parity.py`, and the three Python files under pytest with the module rebuilt. `tools/check_capi_freeze.sh` stays red until T057.
 
 ## Phase 11: Polish, part 1 — records (plan step 10; FR-015, FR-016)
 
@@ -152,6 +152,8 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 **Exit check**: T061's scripts, and `^capi_pure_tests$`.
 
 ## Phase 12: Polish, part 2 — verification and close-out
+
+- [ ] T061a **(orchestrator)** `/simplify` over the implementation diff (constitution XVI §7: before `/speckit-verify`), ahead of every other task of this phase. The orchestrator triages; the implementer applies the in-scope simplifications. Then Phase 9's exit check again, and the mutants of every function that changed.
 
 - [ ] T062 [P] `tests/fuzz/corpus/session_recovery_admin_parse/`: one seed for each class of 34, in Active frames and before a fault; then the fuzz run of quickstart §6.
 - [ ] T063 The lanes of quickstart §6, targeted: ASan, UBSan and TSan over `session_109_tests` and the binaries the branch touched (TSan repeats the `CloseLogoutInFlight` cells as §6 says); `linux-gcc-release` over the same; clang-tidy and cppcheck on the changed sources; coverage of the added lines.
@@ -167,8 +169,8 @@ After these: the PR, with the notes owed to the owner at merge (S3c-R20), `/gate
 
 ## Dependencies
 
-- Phases run in order, one implementer at a time: `session.cpp` and the 109 test file are in nearly all of them. 1 and 2 block everything; 3 blocks 4 and 5; 6 blocks 7, and 7 blocks 8; 9 needs only 3; 10 needs 6 and, for its four live cells, 5 and 9; 11 and 12 come last.
-- Inside a phase only the `[P]` tasks may run beside another (T003 with T002; T008 with T006; T033 with T029 to T032; T058 and T060 with T057; T062 with T063's builds queued; T069 with T068).
+- Phases run in order, one implementer at a time: `session.cpp` and the 109 test file are in nearly all of them. 1 and 2 block everything; 3 blocks 4 and 5; 4 blocks 5, which uses its sub-arm; 6 blocks 7, and 7 blocks 8; 9 needs only 3; 10 needs 6 and, for its four live cells, 5 and 9; 11 and 12 come last.
+- Inside a phase only the `[P]` tasks may run beside another (T003 with T002; T058 and T060 with T057; T062 with T063's builds queued; T069 with T068).
 - **First useful increment**: Phases 1 to 5 (US5, US3 and the endings of US1). It is not pushed alone: the feature is one PR.
 
 ## Coverage
@@ -193,7 +195,7 @@ One owner each; "+" names tasks that add a part.
 | SC-004 | T030, + T038, T039 |
 | SC-005 | T032, + T020, T027, T036, T048 |
 | SC-006 | T010, + T017, T025 |
-| SC-007 | T067 for the output (existing cells, unedited), + T065 for the cost |
+| SC-007 | T004 and T067 for the output (C-11's whole frames; existing cells, unedited), + T065 for the cost |
 
 | Contract | Task | Contract | Task |
 |---|---|---|---|
@@ -206,11 +208,12 @@ One owner each; "+" names tasks that add a part.
 | C-3 | T038, T039, T046 | C-7.4 | T025 |
 | C-8.1 | T033 | C-8.2, C-8.3 | T054 |
 | C-9 | T057, its cells T054 | C-10 | T018, T025, T032 |
+| C-11 | T004 | | |
 
 | Mutants | Task |
 |---|---|
 | M-3 | T013 |
-| M-1, M-4, M-5, M-17, M-38, M-49 | T020 |
+| M-1, M-4, M-5, M-17, M-38, M-49, M-50 | T020 |
 | M-2, M-13a, M-13b, M-16, M-47 | T027 |
 | M-6, M-7, M-12 (switch), M-18, M-40, M-48 | T036 |
 | M-8 to M-10, M-14a to M-14c, M-19, M-20 | T041 |

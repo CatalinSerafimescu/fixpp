@@ -96,7 +96,7 @@ With a TestRequest pending the session stays Active and the TestRequest stays pe
 - **C-7.2.** `close()`'s return code does not change; it can return later than before. Its Logout exchange is bounded by `logout_disconnect_timeout_ms`; the teardown after it is as today.
 - **C-7.3.** A Logout with an unusable 34 in phase 1 ends the session at once, with nothing more written. Cell `Refusal109CloseLogoutInFlight.PeerLogoutUnusable_EndsClose`.
 - **C-7.4.** During an armed wait the same frames are absorbed, as today, except a second Logon, which is absorbed where it was delivered or drew a ResendRequest.
-- **C-7.5.** After `close()` has begun and before its Logout: a frame other than a Logout that would draw an ending ends the session with no Logout written, as a too-low frame does today. A Reject is still written there (C-2.7). A Logout with an unusable 34 draws its one reply, and `close()` then writes none. Cell `Refusal109CloseLogoutInFlight.PeerLogoutUnusable_BeforePhase1_OneReply` (`close()` held in its flush): one Logout, one outbound number, N kept, no `fromAdmin`, no reset.
+- **C-7.5.** After `close()` has begun and before its Logout: a frame other than a Logout that would draw an ending ends the session with no Logout written, as a too-low frame does today. A Reject is still written there (C-2.7). A Logout with an unusable 34 draws its one reply, and `close()` then writes none. Cell `Refusal109CloseLogoutInFlight.PeerLogoutUnusable_BeforePhase1_OneReply` (`close()` held in its flush): one Logout, one outbound number, N kept, no `fromAdmin`, no reset. Cell for the first sentence: `Refusal109CloseLogoutInFlight.EndingFrame_BeforePhase1_NoLogout` (the same hold; 34 zero and a too-low frame): Disconnected at the frame, no Logout written, N kept.
 
 ## C-8. The switch (FR-004, FR-018)
 
@@ -121,3 +121,7 @@ Sentences of 1.10, 1.12, 1.18 and 1.21 that become false are amended in place wi
 ## C-10. Precedence
 
 One suite, `Refusal109Order`, with a cell for each row of the spec's "Pairs whose answer moves" and each sentence of "Pairs that do not move", both where the answer can differ, plus a window dimension (none; an armed wait; `close()`'s phase 1) for every row whose last column differs.
+
+## C-11. Only valid frames (SC-007)
+
+Cell `Refusal109.ValidFrames_SameBytes`, a control: on the mock clock, a TestRequest, a Heartbeat that answers fixpp's TestRequest, a message that opens a gap, the resent messages, and a Logout at NextNumIn. Every frame fixpp writes after its Logon equals a literal, whole.

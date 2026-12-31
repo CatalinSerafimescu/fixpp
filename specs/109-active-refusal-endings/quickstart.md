@@ -11,12 +11,12 @@ In this table `\|` is Markdown's escape: type a plain `|`.
 | C-1 | `git grep -nE 'send_ending_logout_\(\|end_session_silently_\(' -- src` | each caller, against data-model E-4 and E-5 | the identity arm |
 | C-2 | `git grep -nE 'msg_seq_num\)' -- src/session/session.cpp` | a frame past Guard (4) that can overflow | `acknowledge_peer_logout_`'s read through `hdr->` |
 | C-3 | `git grep -n 'consume_rejected_seqnum_(' -- src/session/session.cpp` | a frame whose 34 can be unreadable | `on_inbound_active_validate_failed_` |
-| C-4 | `git grep -nE 'heartbeat\(0\|raw\("[^"]+", 0\|34=0\|MsgSeqNumZero\|MsgSeqNumInvalid\|kInvalidSeqs' -- tests` | an unusable 34 used as a stimulus | the `raw("0", 0` of `test_105_connection_close.cpp` |
+| C-4 | `git grep -nE 'heartbeat\(0\|logout\(0\)\|(raw\|message\|frame\|msg\|pf)\([^;]*"[0-9A-Za-z]", 0\|34=0\|[Mm]sg_?[Ss]eq_?[Nn]um_?([Zz]ero\|[Ii]nvalid)\|kInvalidSeqs' -- tests` | an unusable 34 used as a stimulus | the `raw("0", 0` of `test_105_connection_close.cpp`, and the `pr::message` of `TlsClose105.PumpSilentEnding_PeerReceivesCloseNotify` |
 | C-5 | `git grep -nE 'TestReqId.*(Mismatch\|Other\|Unknown)\|earlier' -- tests` | a 112 never sent | `HeartbeatKnobOff105.MismatchedTestReqId_EndsAndCloses` |
-| C-6 | `git grep -nE 'DupLogon\|FaultyLogon' -- tests` | a second Logon in Active | `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp` |
+| C-6 | `git grep -nE 'DupLogon\|FaultyLogon\|\.input = "Logon' -- tests` | a second Logon in Active | `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`, and the `Logon 1137=9` row of `test_099_active_refusals.cpp` |
 | C-7 | `git grep -nE 'hold_store_of\|hold_when' -- tests/session` | a non-Logout ending fed while another Logout is in flight | `Lo2` (its `arm_d` row) |
 
-A grep cannot see every way to build a frame. The backstop is the full `ctest` of §5 with the code in place: each failure is read and named in tasks.
+A grep cannot see every way to build a frame. The backstop is the full `ctest` of §6 with the code in place: each failure is read and named in tasks.
 
 ## 2. RED on the base
 
@@ -37,6 +37,8 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | `ConnectionClose105Direct.DirectInitiator_EndingThenDriveReconnect_Reconnects` | the same, with `logout_disconnect_timeout_ms` 0, so that no bound is spawned; it also asserts that the transport is still open right before the later send | the refused send does not release the connection end |
 | a NoApplication silent close, new beside the cell that now reads a Logout | the same, no Application | the first row's |
 | `ConnectionClose105.EngineStopRacesEndingClose_OneClose` | the same | the first row's: the stop never begins |
+| `TlsClose105.PumpSilentEnding_PeerReceivesCloseNotify` | a Heartbeat at 5 with NextNumOut set to 4294967295 through `seqnum_manager_test_access`, as `ConnectionClose105.PumpSilentEnding_ReplyLeafAssignFails_PeerSeesEofAtOnce` | `record_state_transition_` does not call `owe_connection_end_()` on the edge into Disconnected |
+| `CallbackGuard.OnLogoutEnteredInsideToAppDies` (`FedFrame::msg_seq_num_zero` renamed for what it now is) | the same application frame at NextNumIn, with NextNumIn set to 4294967295 before the send whose `toApp` feeds it; read in a build with assertions | the lifecycle guard's assertion removed at `record_state_transition_`'s `onLogout` site |
 | `ConnectionClose105.InsideClose_EndingDuringItsLogoutStore_NoSecondClose` | the peer's Logout with 34 zero | the latch's lifecycle term deleted (the cell's own guard); and FR-013's Logout exception deleted |
 | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` | an in-sequence Heartbeat with NextNumIn set to 4294967295 through `seqnum_manager_test_access`. The store is not touched, so its expected numbers stand | the overflow ending runs the received-Logout reset when a mark is pending |
 | `…SilentEndingWhilePending_{Unvetoed,Vetoed}_ReconnectInPlace_…` | the same | a claim that moved no mark reports the old mark's veto (vetoed arm) |
@@ -45,13 +47,15 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 
 **Re-run under their 108 mutants:** the thirteen test_108 rows with an unknown 112 as second fault. A row that stays green under its mutant takes another second fault that keeps what it reads: at NextNumIn, where the row reads "consumed", PossDup with a 122 later than its 52 (row E6a's shape), or the row is removed as that shape's duplicate; off NextNumIn, a too-low frame. Not a Logon, which is never consumed.
 
+**Superseded by M-3:** 108's M-42 (third arm) and M-44 (the wrong-BeginString instance) were killed by the Disconnected that `send_ending_logout_` recorded while `close()`'s Logout was being written. E-5 absorbs there, so both now survive; T013 records it.
+
 ## 5. Mutants of the new code
 
 | # | Mutant | Must turn RED |
 |---|---|---|
 | M-1 | step 4b after the validate gate | `SeqNumAbsent_LogoutWithText`, validating |
 | M-2 | step 8b after Guard (4) | `SecondLogon_SameLogoutAtAnyNumber` |
-| M-3 | the absorb back to `ending_in_progress_()` | `Refusal109CloseLogoutInFlight.*` but its two `PeerLogoutUnusable_*` cells, `Lo2` |
+| M-3 | the absorb back to `ending_in_progress_()` | `Refusal109CloseLogoutInFlight.*` but its two `PeerLogoutUnusable_*` cells and `EndingFrame_BeforePhase1_NoLogout`, `Lo2` |
 | M-4 | the absorb without its Logout exception | `PeerLogoutUnusable_EndsClose` |
 | M-5 | a zero 34 sent through the out-of-sequence arm | `SeqNumZero_TooLowLogout`, validation off |
 | M-6 | `rejected_seqnum_` not used by the gap deadline | `Unreadable_AtGapDeadline` |
@@ -101,6 +105,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-47 | step 2's test for a faulted Logon without its number test | `FaultedLogon_UnusableNumber_Disregarded` |
 | M-48 | the slow path's read after the persist removed; that read widened to `closing_or_stopped_()` | `Unreadable_HeldPersist_CloseBegins`, terminal run; graceful run |
 | M-49 | E-4 without its deadline call | `SeqNumZero_AtGapDeadline`, second run |
+| M-50 | the leaf writes an ending Logout that fixpp starts although `claim_ending_` refused it | `EndingFrame_BeforePhase1_NoLogout` |
 
 W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says.
 

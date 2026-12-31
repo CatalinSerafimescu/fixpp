@@ -115,7 +115,7 @@ For a frame with several faults the first row that matches decides. Step ids are
 | 8 | a Logout, while a wait armed from Active is open | ends the wait, whatever its 34 (105, 107) | as today | — |
 | 8b **new** | 35=A, 43 not Y | Logout: 141=Y "Resetting sequence numbers while logged on is not supported", else "Logon received while logged on"; the wait (FR-008) | kept | absorbed |
 | 9 | a Reset-mode SequenceReset | 108's steps 9a to 9b, whatever its 34 (TC 11) | 108's | as today |
-| 10a-i **new** | a Logout whose 34 is absent, unreadable or zero | one reply Logout, no wait (FR-006) | kept | in `close()`'s: nothing more written, the session ends at the frame; in the give-up's: absorbed, as today |
+| 10a-i **new** | a Logout whose 34 is absent, unreadable or zero | one reply Logout, no wait (FR-006) | kept | in `close()`'s: nothing more written, the session ends at the frame; in the give-up's: absorbed, or with a timeout of 0 the session ends at the frame, both as today |
 | 10a-ii **new** | 34 unreadable | Reject 4 (empty) or 6, 371=34, 45=0 (FR-003) | the switch (FR-004, FR-005, FR-017) | no Reject; the advance stands |
 | 10a-iii **new** | 34 zero, 43 not Y | the too-low Logout, "... but received 0", the wait, whatever `validate_sequence_numbers` (FR-002) | kept | absorbed |
 | 10a-iv **new** | 34 zero, 43=Y | goes on to step 10c, then below NextNumIn | kept | as any such frame |
@@ -368,7 +368,7 @@ These lists come from reading; the plan confirms them by running the suites agai
 
 - #752: `Refusal108.EmptyMsgSeqNumOnly_NonValidating_Row8Ending`, `Refusal108.EmptyMsgSeqNum_Validating_Reason4_45Is0` (it now advances), `ConnectionClose105.PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce` and its NoApplication sibling (whose silent close is kept in a cell where the Logout does not fit), `Parity107.MsgSeqNumInvalid_SameReadingOnEveryRoute`'s D3 row (one reply, and still no event, `fromAdmin` or reset), `ValidationCompatToggles.Seq_KnobOff_SeqZeroStillFatal` (still ends, now with a Logout).
 - #753: the twelve cells of the findings' section 5.1.
-- #754: `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`, `Refusal108.DupLogonNoApplication_Reason99`, `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive`, and test_108's `DupLogonNoApplication` site: its TerminalClose instance is removed, since step 8b makes no inbound persist, and its other windows read "absorbed, N kept".
+- #754: `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`, `Refusal108.DupLogonNoApplication_Reason99`, `FsmMatrixWitness.Active_InboundDupLogon_SessionReject_StaysActive`, and test_108's `DupLogonNoApplication` site: its TerminalClose instance is removed, since step 8b makes no inbound persist, and its other windows read "absorbed, N kept". Also the rows of `W4ActiveRefusals` (`test_099_active_refusals.cpp`) and `W6ActiveOff` (`test_099_validation_off.cpp`) that deliver a second Logon today (`app=1`).
 - #781: `ConnectionClose105.PumpSilentEnding_D3FaultyLogon_PeerSeesEofAtOnce` and, in `UnparseableFrameDisposition`, `Anchor_D3_Active_FaultyLogon_SilentDisconnect` and the two `D3_Active_FaultyLogon_*` cells (the LogonReceived one stays).
 - S3c-R3: the `Lo2` cells of test_103 for `ArmD`, `GapDeadline` and `TooLowFrame`, both roles, and the Arm D half of `Refusal108.OwnLogoutOnWire_Stage1ConformsControls`. They pin today's Disconnected at the frame, so today's behaviour here is tested, not inferred.
 
@@ -380,6 +380,8 @@ These lists come from reading; the plan confirms them by running the suites agai
 |---|---|
 | the twelve `CallbackSend.OnLogoutAfterMsgSeqNumZeroStartsClose_*`; `ConnectionClose105.OnLogoutCallsClose_OneClose` and `.EngineStopRacesEndingClose_OneClose`; `ConnectionClose105Direct.DirectInitiator_EndingThenDriveReconnect_Reconnects` | an ending Logout that does not fit its buffer: `inbound_logout_leaf_` then calls no `toAdmin`, assigns no number and returns success. The frame can stay 34=0; the CompIDs get longer, as in `PumpSilentEnding_TooLowLogoutDoesNotFit_PeerSeesEofAtOnce`. The last cell also sets `logout_disconnect_timeout_ms` to 0, so that no bound is spawned |
 | `ConnectionClose105.InsideClose_EndingDuringItsLogoutStore_NoSecondClose` | the peer's **Logout** with 34=0, which FR-013 does not absorb |
+| `TlsClose105.PumpSilentEnding_PeerReceivesCloseNotify` | a Heartbeat above NextNumIn with NextNumOut at 4294967295: its ResendRequest cannot be numbered, so the session ends with nothing written |
+| `CallbackGuard.OnLogoutEnteredInsideToAppDies` | an in-sequence frame with NextNumIn at 4294967295, set through the test seam: Disconnected with no parse and no `toAdmin` |
 | `TooHighLogout107.SilentEndingWhilePending_NoOwedResetLater` and `silent_ending_then_reconnect_in_place` | an in-sequence Heartbeat with NextNumIn at 4294967295, set through the test seam: Disconnected at the frame, nothing written, and the pending mark not claimed, which is what these cells need. The feed returns `store_seqnum_overflow`; both cells discard the result. The identity arm and the Logout that does not fit both claim the mark first, so neither serves |
 
 **Must stay green:** `Armed107.MsgSeqNumZero_KnobOn_NoReset_NoEvent`, `LogoutWait105Direct.PeerLogoutMsgSeqNumZero_*`, `LogoutWait105.Absorbed_MsgSeqNumZero_*`, the `Lo2` cells for a peer Logout and for SendingTime, 092's disregard cells with `34=abc` before a fault, and the LogonSent and LogoutSent cells of 107.
@@ -388,7 +390,7 @@ These lists come from reading; the plan confirms them by running the suites agai
 
 - **SC-001**: For every row of "What fixpp does today, and what it must do", a test reads the required answer on the wire, and the same test fails on the tree before this feature.
 - **SC-002**: No frame in rows 1 to 9 ends an Active session without a Logout, except under X-6 to X-9, on a failed persist, or on a late parse failure (`B-092-6`).
-- **SC-003**: No route delivers a second Logon to an application callback, in C++, C or Python.
+- **SC-003**: No route delivers a second Logon to an application callback, in C++ or C. Python receives only what the C callback is given, so the C cell covers it.
 - **SC-004**: Under both settings of the switch, an advance adds exactly one to the live NextNumIn and, on a persistent store, to the stored one; they are equal after it if they were equal before (X-3).
 - **SC-005**: Every pair of the Precedence section has a test, and removing or moving a new step makes at least one fail.
 - **SC-006**: A graceful close that meets any frame of FR-013 writes exactly one Logout, and its Logout exchange completes on the peer's Logout or its own grace.
