@@ -6540,6 +6540,14 @@ TEST(Parity107, Stage1Refused_SameReadingOnEveryRoute) {
 
 // ── MsgSeqNumInvalid (rows C6, D3; A2, A3 and A7, claim-ok: a ruling id: ruling R13) ───────
 
+// The Text(58) of the reply to a Logout with that MsgSeqNum(34) at NextNumIn 5 (109, contract
+// C-1.3).
+[[nodiscard]] std::string_view invalid_seq_text(std::string_view field) {
+    if (field.empty()) return "Received message without MsgSeqNum";
+    return field == "0" ? "MsgSeqNum too low, expecting 5 but received 0"
+                        : "MsgSeqNum is empty or not a number";
+}
+
 [[nodiscard]] std::vector<PRow> invalid_seq_rows(session_role role, bool knob,
                                                  std::string_view field) {
     std::vector<PRow> rows;
@@ -6557,9 +6565,12 @@ TEST(Parity107, Stage1Refused_SameReadingOnEveryRoute) {
         auto const o = run_engine_at_five(
             [&](Engine107& c) { return parity_cfg(c, role, knob, true); }, accept,
             [f](Engine107& c) { return engine_logout_seq_field(c, f); }, "Parity107SeqZero");
+        // 109 (FR-006) supersedes the silent ending: one reply Logout, still with no event, no
+        // fromAdmin and no reset.
         rows.push_back(prow_of("D3", o, 0U, 0,
-                               ended_with_event(o, 0) && o.run.got.W == t107::written::none,
-                               "the silent ending: EOF at once, nothing written, no event"));
+                               ended_with_event(o, 0) && o.run.got.W == t107::written::text &&
+                                   o.run.got.text == invalid_seq_text(field),
+                               "the reply Logout with its Text: EOF at once, no event"));
     }
     {
         auto const o = run_logout_sent(role, knob, accept, invalid_seq_logout(f));

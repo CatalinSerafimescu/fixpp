@@ -255,12 +255,40 @@ TEST_P(ConnectionClose105, CompIdGuard_Reject9AndIdentityLogoutThenEofAtTheBound
     EXPECT_TRUE(eof) << "the peer's read did not end in EOF at the wait's bound";
 }
 
-TEST_P(ConnectionClose105, PumpSilentEnding_MsgSeqNumZero_PeerSeesEofAtOnce) {
+// 109 (FR-002, FR-012; contract C-1.2) supersedes the silent ending of a MsgSeqNum(34) of 0: the
+// peer reads the too-low Logout, then EOF once the mock clock passes the wait's bound.
+void seqnum_zero_logout_then_eof_at_the_bound(Cell& c, session_role role) {
+    auto cfg = c.cfg(role);
+    auto const bound = std::chrono::milliseconds{cfg.logout_disconnect_timeout_ms};
+    bool const active = c.start_active(std::move(cfg));
+    bool logout = false;
+    bool eof = false;
+    std::string after;
+    fsm_state during_wait = fsm_state::Disconnected;
+    if (active) {
+        auto const mark = c.rig.peer.received.size();
+        c.rig.peer.send(c.rig.heartbeat(0));
+        logout =
+            c.rig.run_until([&] { return !pr::frames_of_type(c.wire_since(mark), "5").empty(); });
+        during_wait = c.rig.state();
+        (void)t105::advance_and_drive(*c.rig.clock, c.rig.ioc, bound + 1ms, 256);
+        eof = c.eof_at_once("MsgSeqNumZero");
+        after = c.wire_since(mark);
+    }
+    c.rig.stop();
+    EXPECT_TRUE(active) << "setup, the session did not reach Active";
+    EXPECT_TRUE(logout) << "no ending Logout: " << after;
+    auto const logouts = pr::frames_of_type(after, "5");
+    ASSERT_EQ(logouts.size(), 1U) << after;
+    EXPECT_EQ(pr::field_value(logouts.front(), "58"),
+              "MsgSeqNum too low, expecting 2 but received 0");
+    EXPECT_EQ(during_wait, fsm_state::Active) << "the session did not wait for the peer's Logout";
+    EXPECT_TRUE(eof) << "the peer's read did not end in EOF at the wait's bound";
+}
+
+TEST_P(ConnectionClose105, MsgSeqNumZero_TooLowLogoutThenEofAtTheBound) {
     Cell c;
-    auto const r = run_silent(
-        c, c.cfg(GetParam()), nullptr, [](Cell& x) { return x.rig.heartbeat(0); },
-        "ConnectionClose105::PumpSilentEnding_MsgSeqNumZero");
-    expect_silent_eof(r, "MsgSeqNumZero");
+    seqnum_zero_logout_then_eof_at_the_bound(c, GetParam());
 }
 
 // D-3 of dispose_unparseable_: a faulty Logon in Active (field 3 is 35, 34 read before the
@@ -412,7 +440,8 @@ TEST_P(ConnectionClose105, PumpSilentEnding_TooLowLogoutDoesNotFit_PeerSeesEofAt
     expect_silent_eof(r, "TooLowLogoutDoesNotFit");
 }
 
-// N-4: the same ending on a session with no application attached. 109 (contract C-1.2) answers a
+// N-4: the same ending on a session with no application attached (EngineConfig::application null).
+// 109 (contract C-1.2) answers a
 // MsgSeqNum(34) of 0 with a Logout, so the stimulus is a 0 whose Logout does not fit its buffer.
 TEST_P(ConnectionClose105, PumpSilentEnding_NoApplication_LogoutDoesNotFit_PeerSeesEofAtOnce) {
     Cell c{/*with_application=*/false};
@@ -430,14 +459,11 @@ TEST_P(ConnectionClose105, PumpSilentEnding_NoApplication_LogoutDoesNotFit_PeerS
     expect_silent_eof(r, "NoApplicationLogoutDoesNotFit");
 }
 
-// N-4: a session with no application attached (EngineConfig::application null) closes too.
-// 108 (B106, #738) FR-010 answers a wrong BeginString in Active with a Logout, so the stimulus is a
-// MsgSeqNum(34) of 0, a silent ending 108 keeps (data-model E-1 step 10a).
-TEST_P(ConnectionClose105, PumpSilentEnding_NoApplication_PeerSeesEofAtOnce) {
+// N-4: a session with no application attached (EngineConfig::application null) closes too, at the
+// bound of its ending Logout's wait.
+TEST_P(ConnectionClose105, MsgSeqNumZero_NoApplication_TooLowLogoutThenEofAtTheBound) {
     Cell c{/*with_application=*/false};
-    auto const r = run_silent(
-        c, c.cfg(GetParam()), nullptr, [](Cell& x) { return x.rig.heartbeat(0); }, "NoApplication");
-    expect_silent_eof(r, "NoApplication");
+    seqnum_zero_logout_then_eof_at_the_bound(c, GetParam());
 }
 
 // ════════════════════════════════════════════════════════════════════════════════════════
