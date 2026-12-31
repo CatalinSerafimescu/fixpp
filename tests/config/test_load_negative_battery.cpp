@@ -38,6 +38,8 @@
 #include <filesystem>
 #include <fixpp/config/load_diagnostic.hpp>
 #include <fixpp/config/toml_config_loader.hpp>
+#include <fstream>
+#include <ios>
 #include <set>
 #include <string>
 #include <string_view>
@@ -46,6 +48,8 @@
 
 // On Windows, route CRT abort()/assert() to stderr instead of a modal dialog so
 // the "...NoTerminate" gates below fail fast instead of hanging headless CI.
+#include "../support/base_limit_docs_650.hpp"
+#include "../support/temp_dir.hpp"
 #include "../support/toml_106_bundle.hpp"
 #include "../support/win_crt_no_dialog.hpp"
 
@@ -438,6 +442,46 @@ TEST(LoadNegativeBattery, T018_MalformedDictionaryXmlNoTerminate) {
     EXPECT_TRUE(has_diag(result.error(), RC::invalid_or_contradictory_selector, "dictionary.path"))
         << "expected invalid_or_contradictory_selector at \"dictionary.path\" "
            "(XmlLoader::load throw routed through trap_throw_to_expected, D-3)";
+}
+
+// ── invalid_or_contradictory_selector: a base dictionary over a load limit ───
+//
+// fixpp#650 (.specify/650-676-677-loader-guards.md §5, the TOML row): dictionary.path names a
+// dictionary that expands to one step more than the base expansion budget. The control is the
+// same configuration over a dictionary the loader admits.
+TEST(LoadNegativeBattery, F650_DictionaryPathOverTheExpansionBudget) {
+    std::filesystem::path const dir = fixpp::test_support::unique_temp_dir("config_650");
+    auto const load_with = [&](const std::string& dictionary) {
+        std::ofstream(dir / "dict.xml", std::ios::binary | std::ios::trunc) << dictionary;
+        // Literal strings, so that a Windows path is not escape-parsed.
+        std::ofstream(dir / "engine.toml", std::ios::trunc)
+            << "[clock]\nkind = 'system'\n[store]\nkind = 'memory'\n[cert_source]\nkind = 'file'\n"
+            << "cert_file = '" << neg_fixture("leaf_ecdsa_p256.pem").string() << "'\n"
+            << "key_file = '" << neg_fixture("leaf_ecdsa_p256.key").string() << "'\n"
+            << "ca_file = '" << neg_fixture("ca.pem").string() << "'\n"
+            << "[dictionary]\nkind = 'path'\npath = 'dict.xml'\n"
+            << "[[session]]\nsender_comp_id = 'CLIENT1'\ntarget_comp_id = 'SERVER1'\n"
+            << "begin_string = 'FIX.4.4'\nrole = 'initiator'\n"
+            << "[session.transport]\nkind = 'tls'\nhost = 'fix.example.com'\nport = 4321\n"
+            << "[session.security_profile]\nkind = 'mtls_ca'\n";
+        return load(dir / "engine.toml");
+    };
+
+    auto const refused = load_with(fixpp::test650::budget_xml(1));
+    EXPECT_FALSE(refused.has_value());
+    if (!refused.has_value()) {
+        ASSERT_EQ(refused.error().size(), 1U);
+        auto const& d = refused.error().front();
+        EXPECT_EQ(d.reason, fixpp::config::reason_class::invalid_or_contradictory_selector);
+        EXPECT_EQ(d.key_path, "dictionary.path");
+        EXPECT_NE(d.message.find("the base dictionary expands to 4194305 steps, more than the base "
+                                 "expansion budget of 4194304"),
+                  std::string::npos)
+            << d.message;
+    }
+
+    EXPECT_TRUE(load_with(fixpp::test650::nest_xml(1)).has_value());
+    (void)fixpp::test_support::try_remove_temp_dir(dir);
 }
 
 // ── parse_error via toml++ internal assert — NO terminate (T039) ─────────────

@@ -196,3 +196,5 @@ set_property(TEST config_099_toml_live_test APPEND PROPERTY LABELS 103)
 # TomlHandshake106 refusal cells in test_load_negative_battery.cpp. APPEND, at the end of the
 # file, so it follows every LABELS setter for this entry.
 set_property(TEST config_044_tests APPEND PROPERTY LABELS 106)
+# fixpp#650 (.specify/650-676-677-loader-guards.md §5, the TOML row): label 650, appended as above.
+set_property(TEST config_044_tests APPEND PROPERTY LABELS 650)
