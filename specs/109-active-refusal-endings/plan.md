@@ -10,10 +10,10 @@
 2. **One absorb** (D1, D6): `send_ending_logout_` tests whether fixpp's own Logout is on the wire. That fixes `close()`'s phase 1 for the new endings and for the too-low, late-OrigSendingTime and gap-deadline ones.
 3. **An unreadable 34 is one more refusal of the validate gate's slow path** (D2): Reject 4 or 6, on every session.
 4. **The switch** (D4, D10): one function gives the number a Reject consumes; the consume and the gap deadline both use it.
-5. **When the default advances** (D3; FR-017, *pending the owner*): one predicate and one member.
+5. **When the default advances** (D3; FR-017): one predicate and one member.
 6. **An overflowing 34** (D7) is ordered as NextNumIn + 1, so its gap can close.
 7. **A second Logon never reaches `fromApp`** (D1, D8). **An unknown TestReqID does nothing** (D9), and the "earlier id" window is removed.
-8. **C-ABI 1.22**, BREAKING, with the switch's setter and Python name (D10; FR-018, *pending the owner*).
+8. **C-ABI 1.22**, BREAKING, with the switch's setter and Python name (D10; FR-018).
 
 ## Technical Context
 
@@ -27,7 +27,7 @@
 
 **Scale**: about 30 existing cells move; the tests are the larger half.
 
-No NEEDS CLARIFICATION remains. FR-017 and FR-018 are planned as proposed and wait for the owner.
+No NEEDS CLARIFICATION remains. S3c-R6's table is ruled; its reading of "a resend is outstanding" is research D3's, reported to the orchestrator.
 
 ## Constitution Check
 
@@ -81,13 +81,11 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 | 3 | `send_ending_logout_`'s absorb, with the `Lo2` and Arm D cells | every later ending relies on it |
 | 4 | The refusal-ending sub-arm: 4b, 10a's Logout and zero; then 8b, step 2 and FR-010 | #752's endings, #754, #781 |
 | 5 | The unreadable Reject, `rejected_seqnum_`, the switch in C++ and TOML | #752 |
-| 6 | **FR-017 alone**: the predicate, the member, suite `Refusal109AdvanceTable` | one commit, removable |
+| 6 | FR-017: the predicate, the member, suite `Refusal109AdvanceTable` | builds on step 5's `rejected_seqnum_` |
 | 7 | The overflowing 34 | needs step 6's member for one writer |
 | 8 | The TestReqID rule and the removals | #753; independent |
-| 9 | **FR-018 alone**: the C setter, golden, Python, their cells | one commit, removable |
+| 9 | FR-018: the C setter, golden, Python, their cells | needs step 5's option |
 | 10 | The version entry, clauses, freeze hashes, B&L, catalogue, coverage, brain | last, so that a lane W merge moves only this step |
-
-If the owner refuses S3c-R6, step 6 is dropped, and spec FR-017, contract C-3, C-2.6's condition and data-model E-7 go with it. If S3c-R7 is refused, step 9, FR-018 and C-8.2, C-8.3 go, and step 10 says "behaviour only".
 
 ## C ABI and Python
 

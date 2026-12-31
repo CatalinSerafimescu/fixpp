@@ -33,4 +33,4 @@
 
 - The spec names session functions, step ids and test cells as evidence and as the test delta, the convention of 105 to 108. FR-004 names the option and FR-013 a helper because rulings S3c-R1 and S3c-R3 do.
 - Every "today" statement is read, not run, at `7ad9389b`.
-- S3c-R4 and S3c-R5 settled the two open points. S3c-R6 (FR-017) and S3c-R7 (FR-018) wait for the owner; each is one requirement that can be changed alone.
+- S3c-R4 and S3c-R5 settled the two open points. The owner approved S3c-R6 (FR-017) and S3c-R7 (FR-018) on 2026-12-31. The reading of "a resend is outstanding" in FR-017 is the spec's, reported to the orchestrator.

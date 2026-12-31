@@ -51,7 +51,7 @@ Absorbs when `ending_in_progress_()`, or when MsgType is not 5 and `own_logout_o
 
 Callers: `on_inbound_active_validate_failed_` (with the first 34 where the refusal names the third field), `on_inbound_active_sending_time_reject_`, `on_inbound_active_identity_refused_` (its CompID branch), and `resend_gap_deadline_`'s "will not advance" test. Each calls it after its last suspension before the consume; `check_inbound` tests the number again under its lock.
 
-## E-7. `unreadable_can_be_expected_(hdr)` — FR-017 alone (S3c-R6, pending)
+## E-7. `unreadable_can_be_expected_(hdr)` (FR-017; S3c-R6)
 
 True when (43 is Y) equals (NextNumIn <= `highest_inbound_above_`). `highest_inbound_above_` (proposed; a `seqnum_t` of `Session`, 0 at start):
 
@@ -61,8 +61,7 @@ True when (43 is Y) equals (NextNumIn <= `highest_inbound_above_`). `highest_inb
 | Guard (4), sequence validation on, E-3's number above NextNumIn, before the `is_awaiting_resend()` test | raised to it |
 | the 789 tolerance of `on_inbound_not_connected_` and `on_inbound_logon_sent_` | raised to the Logon's number |
 
-Nothing lowers it within a connection: once NextNumIn passes it, it has no effect. **To put the unconditional form back:** delete this function, the member and its three writers; E-6's row loses "and E-7".
-
+Nothing lowers it within a connection: once NextNumIn passes it, it has no effect.
 ## E-8. State across the new endings
 
 | | NextNumIn | Outbound number | Pending too-high mark | FSM |
@@ -84,5 +83,5 @@ Nothing lowers it within a connection: once NextNumIn passes it, it has no effec
 |---|---|---|
 | C++ | `SessionConfig::advance_on_unreadable_seqnum` | bool, true |
 | TOML, session scalar | `advance_on_unreadable_seqnum` | boolean, true |
-| C (FR-018, pending) | `fixpp_session_config_set_advance_on_unreadable_seqnum(cfg, bool)` | not called: true |
-| Python (FR-018, pending) | `session_config_set_advance_on_unreadable_seqnum` | as C |
+| C (FR-018) | `fixpp_session_config_set_advance_on_unreadable_seqnum(cfg, bool)` | not called: true |
+| Python (FR-018) | `session_config_set_advance_on_unreadable_seqnum` | as C |

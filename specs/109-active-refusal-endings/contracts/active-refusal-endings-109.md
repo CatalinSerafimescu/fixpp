@@ -27,7 +27,7 @@ For every row: one Logout, N kept live and stored, no callback, no reset on the 
 - **C-2.8.** While fixpp's own Logout is on the wire: no Reject; the advance stands. Cell `Refusal109.Unreadable_OwnLogoutOnWire`.
 - **C-2.9.** An advance that passes a pending too-high Logout's number releases its acknowledgement. Cell `Refusal109.Unreadable_WakesMark`.
 
-## C-3. When it advances (FR-017 alone; S3c-R6, pending)
+## C-3. When it advances (FR-017; S3c-R6)
 
 Suite `Refusal109AdvanceTable`, every cell reading the live and the stored number:
 
@@ -67,8 +67,8 @@ With a TestRequest pending the session stays Active and the TestRequest stays pe
 ## C-8. The switch (FR-004, FR-018)
 
 - **C-8.1.** C++ and TOML; default true; a session reads it from its own configuration. Cell `Refusal109.Switch_TomlKey`.
-- **C-8.2 (pending, S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. Cells `CapiConfigBuilders.*`, and `Capi109.Switch_BothSettings` over a live session.
-- **C-8.3 (pending).** Python `session_config_set_advance_on_unreadable_seqnum`. The exact-set import test names it, and one round trip drives it.
+- **C-8.2 (S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. Cells `CapiConfigBuilders.*`, and `Capi109.Switch_BothSettings` over a live session.
+- **C-8.3.** Python `session_config_set_advance_on_unreadable_seqnum`. The exact-set import test names it, and one round trip drives it.
 
 ## C-9. C ABI 1.22 (FR-015)
 

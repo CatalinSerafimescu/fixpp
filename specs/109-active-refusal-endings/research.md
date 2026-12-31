@@ -29,9 +29,11 @@
 
 **Why.** F-8: the deadline, the persist before the Reject, and the withheld Reject are already right there. **Rejected.** A new arm (a second copy of that order).
 
-### D3. When the default advances (FR-017; S3c-R6, pending the owner)
+### D3. When the default advances (FR-017; S3c-R6)
 
 **Decision.** S3c-R6's table, with "a resend is outstanding" read as *NextNumIn has not passed the highest number received above it on this connection*. One member, `highest_inbound_above_`, is raised at Guard (4) for every frame above NextNumIn with sequence validation on, and in the two Logon arms' 789 tolerance; `begin_connection_` clears it.
+
+**Why one predicate.** It is the simplest form: the table is one comparison of two booleans.
 
 **Why not the existing flag.** By F-1 the resent tail falls in the "no resend, 43=Y" cell. Traced on the source, with N = 10, live 13 opening the gap, and 14 and 16 unreadable each time they are sent:
 
@@ -105,7 +107,7 @@ For a Logout, 103's mark records NextNumIn + 1. It is acknowledged when NextNumI
 
 **Rejected.** Keeping the window helpers with one shared outcome (code that decides nothing).
 
-### D10. The switch's surfaces (FR-004, FR-018; S3c-R1, S3c-R7, the second pending the owner)
+### D10. The switch's surfaces (FR-004, FR-018; S3c-R1, S3c-R7)
 
 **Decision.** `SessionConfig::advance_on_unreadable_seqnum{true}` beside `session_status_on_too_low_logout`; the TOML scalar in `scalar_mappers.cpp` and `toml_config_loader.cpp`'s key list; `test_quickfix_parity_table.cpp`'s "no QuickFIX key" list. The C setter `fixpp_session_config_set_advance_on_unreadable_seqnum(cfg, bool)` copies `fixpp_session_config_set_reset_on_logon`: a null handle is refused, nothing else can fail. SWIG wraps it as `session_config_set_advance_on_unreadable_seqnum` with no new rule.
 
