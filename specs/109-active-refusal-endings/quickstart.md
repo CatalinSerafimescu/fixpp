@@ -45,7 +45,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 
 **Deleted, with the reason in the commit:** the three `LogoutWait105.Absorbed_TestReqIdMismatch…` cells. Nothing is left to absorb; the windows of `Refusal109Order` cover absorption by frames that still end a session. The "earlier id" seam checks go with their helpers, and the fuzz harness's whole 105 arm: reference, counter and `atexit` report.
 
-**Re-run under their 108 mutants:** the thirteen test_108 rows with an unknown 112 as second fault. A row that stays green under its mutant takes another second fault that keeps what it reads: at NextNumIn, where the row reads "consumed", PossDup with a 122 later than its 52 (row E6a's shape), or the row is removed as that shape's duplicate; off NextNumIn, a too-low frame. Not a Logon, which is never consumed.
+**Re-run under their 108 mutants:** the thirteen test_108 rows with an unknown 112 as second fault. A row that stays green under its mutant takes another second fault that keeps what it reads: at NextNumIn, where the row reads "consumed", PossDup with a 122 later than its 52 (row E6a's shape), or the row is removed as that shape's duplicate; off NextNumIn, a too-low frame. Not a Logon, which is never consumed. In window B3 a too-low frame is absorbed as well, so there the row stays as it is where the same pair outside that window exists and its 108 mutant turns it RED; a row with no such twin gets one (S3c-R29).
 
 **Superseded by M-3:** 108's M-42 (third arm) and M-44 (the wrong-BeginString instance) were killed by the Disconnected that `send_ending_logout_` recorded while `close()`'s Logout was being written. E-5 absorbs there, so both now survive; T013 records it.
 
