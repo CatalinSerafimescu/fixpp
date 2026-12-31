@@ -1,15 +1,15 @@
 # fixpp#650, #676, #677, #763 — load-time guards for the base dictionary: cycle, expansion budget, expansion depth, 32-bit widths, ancestor-delimiter members (lane W3, PR 1)
 
-> **Status: v1.1. Gate A approved 2026-12-31 on v1.0 (three rounds; the last finding closed by a direct edit the owner approved, no round 4).
-> Nothing is implemented yet.** v1.1 applies the issue-mode `/analyze` report (W3-R5, text E6 corrected by W3-R8): names, texts, cells and records only, and one public static factory that D-7
+> **Status: v1.2. Gate A approved 2026-12-31 on v1.0 (three rounds; the last finding closed by a direct edit the owner approved, no round 4).
+> v1.2 replaces §4's inferred figures with the measured ones and its two named fixes with two smaller ones (W3-R12); no decision, limit, order, exception type or text changes.** v1.1 applies the issue-mode `/analyze` report (W3-R5, text E6 corrected by W3-R8): names, texts, cells and records only, and one public static factory that D-7
 > already implied. No decision, limit, order or exception type changes, so no new Gate A round was run. Issue-mode design note, branch
 > `dict-650-676-677-loader-guards`, cut from `origin/main` at `7ad9389b`. Code is cited by name, as the line-citation gate (#310) requires;
 > every claim was read at that commit.
 > *Read* = read in source. *Ran* = executed, with the evidence named. *Inferred* = my conclusion, not executed.
-> No build, test or benchmark was run for this note.
+> No build, test or benchmark was run for v1.0 and v1.1. v1.2's figures are from the early M rows (parent `decisions/speckit/650-676-677-loader-guards-evidence.md`, "M rows, early").
 >
 > Owner rulings applied: 2026-11-02 on #650 (parent `research/reviews/ruling_B86_base_loader_guards.md`), 2026-12-31 on #763 (yes, refuse at load),
-> and the orchestrator's W3-R2 to W3-R8 (parent `decisions/speckit/pr-w3-dictionary-guards-owner-rulings.md`).
+> and the orchestrator's W3-R2 to W3-R12 (parent `decisions/speckit/pr-w3-dictionary-guards-owner-rulings.md`).
 
 ## 1. Scope and the settled ruling
 
@@ -216,7 +216,8 @@ A pre-walk cell matches "the base dictionary expands"; a counter cell matches "i
   (its `is_boundary`). W2's check compares a nested group's *delimiter* with its ancestors' (`flush_group_ctx_delims`, `SectionGroupSink::flush`).
   A nested **ordinary member** equal to an ancestor's delimiter loads and splits wrongly.
 - **Decision.** Widen both checks from "delimiter" to "any direct member". A group's delimiter is one of its members, so one test covers both.
-  - Message side: the capture already carries its members (`CapturedDelim::members`). Each capture's members are scanned once per ancestor; §4's time row grows by that product.
+  - Message side: `close_group` tests the closing occurrence's direct members against `DelimCapture::pending` and keeps what it finds with the capture (§4, fix 2).
+    Each occurrence's members are scanned once per open ancestor.
   - Section side: each kept record of `SectionGroupSink` also holds its canonical form (`make_canonical_group_def`), built once when the record is kept. `record`
     compares a repeat against that form, and `chains_` stores the index of the kept record instead of a delimiter. `flush` looks each ancestor's delimiter up in
     the canonical members by binary search. The members written to the dictionary are still the record's own, in emission order. The form lives only as
@@ -247,31 +248,37 @@ A pre-walk cell matches "the base dictionary expands"; a counter cell matches "i
 
 ## 4. Memory and time at the budget
 
-Derived from the structures, for a 64-bit release build at 2^22 steps and 256 frames. All of it is inferred until §5's M rows run. An admitted overlay
-can add a quarter more steps.
+*Measured* (ran, Release, QuickFIX XML, 2^22 steps, depth 256, before the two fixes below; the evidence file has every row and the method). The bytes per item
+are read from the structures. An admitted overlay can add a quarter more steps. Orchestra was not measured.
 
-| Structure | Lifetime, allocator | Bytes | Order of magnitude |
+| Structure | Lifetime, allocator | Bytes | Measured in the shape built to reach it |
 |---|---|---|---|
-| `FieldRef` runs | the handle, the caller's `memory_resource` | 16 per step | 64 MiB |
-| `CapturedDelim` | one message, heap | 80 per group occurrence, plus a copied `full_path` of up to 254 tags | 2.4 GiB, up to 0.5 GiB more while the vector grows |
-| `SectionWalk` projection **values** | section walk, heap | 4 per emission, once per enclosing component | about 1.6 GB in the worst shape I could construct |
-| `SectionWalk` **keys**: `visited_` and `projections_` | section walk, heap | two copies of the path per (definition, path), about 1.2 KB with the tree nodes | **about 5 GB**: a 250-deep header chain, then thousands of sibling groups that each reference a component of empty components |
+| `FieldRef` runs | the handle, the caller's `memory_resource` | 16 per step | 0.12 GiB peak for the whole load |
+| `CapturedDelim` | one message, heap | 80 per group occurrence, plus a copied `full_path` of up to 254 tags | 2.36 to 2.46 GiB peak |
+| `SectionWalk` projection **values** | section walk, heap | 4 per emission, once per enclosing component **and per path** | **4.19 GB** of a 4.32 GB heap (4.04 GiB peak): 252 header groups that each reach one chain of 254 components. The earlier estimate, 1.6 GB, was low |
+| `SectionWalk` **keys**: `visited_` and `projections_` | section walk, heap | two copies of the path per (definition, path), with the tree nodes | **4.24 GB** of path copies in a 4.89 GB heap (4.82 to 4.87 GiB peak): a header chain about 250 deep, then sibling groups that each reach many empty components |
 
-- The peak is the larger of the message row and the section rows, so about **5 GB**, for an input built to reach it. FIX50SP2's chains are at
-  most 18 frames.
+- The largest peak is **4.9 GiB**, for an input built to reach it. The two largest bundled dictionaries load in about 0.1 s and under 0.06 GiB; their chains are at most 18 frames.
 - Everything but the handle is ordinary heap, so a bounded `mr` does not limit it.
-- **Time.** `flush_group_ctx_delims` looks up every ancestor of every occurrence by binary search. At both caps that is on the order of
-  10^9 searches: minutes, not seconds.
+- **Time.** `flush_group_ctx_delims` looks up every ancestor of every occurrence by binary search, about 10^9 searches at both caps: 68 s and 111 s, of which that lookup is
+  89 % and 94 % (sampled). The many-paths header takes 46 to 68 s, about half of it insertions into the two maps.
 
 **Does a cap follow? No.** The ruling asks for a load that is bounded and diagnosed, not fast, and the host chose the input. The constants stay as ruled.
 
-**Triggers for investigation, not limits.** A Release load at the budget over 60 s or 4 GiB is looked into. On the figures above both are expected
-to fire. The fix that applies, built only if the measurement confirms the shape:
+**Triggers for investigation, not limits.** A Release load at the budget over 60 s or 4 GiB is looked into. Five of the seven shapes passed one. v1.1 named two fixes, a link to the enclosing
+occurrence instead of a copied `full_path`, and interned section paths. **Neither is built** (W3-R12): the second leaves the projection values, and both are larger than needed. Built instead:
 
-- message row, memory and time: store a link to the enclosing occurrence instead of a copied `full_path`. Ids are given when a group opens, so
-  they survive the sort. The clamp check must still compare the complete tag chains, never the ids, and ancestors must still be tested outermost first, so that the
-  same inputs are refused with the same text. (De-duplicating by key before the ancestor loop does not help an input whose contexts all differ.)
-- section keys: intern each path once and key both caches by its id.
+1. **`projections_` is keyed by the definition alone.** A component's projection is its emissions at one level, each with its bit relative to the component's own interior. The enclosing
+   path enters it only through `on_walk`, that is through a cycle, and every cycle is refused before `finalize`. The nested groups a component holds are still recorded per path, because
+   `visited_` keeps its (definition, path) key. The projection a component has at a section's own level (`level` null) is empty and is **not stored**: that level never replays, and an
+   empty entry would answer for the same component inside a group. The stored values are then at most what each component expands to on its own, which `total` counts: 4 bytes per step.
+2. **The ancestor test runs when the group closes,** in `close_group`, against `DelimCapture::pending`. That vector is parallel to `path` and holds the delimiter of every open enclosing occurrence. It
+   is never 0 there: an ancestor emitted at least the nested group's own count tag before the descent, and no field has tag 0. The outermost ancestor whose delimiter is a direct
+   member is kept with the capture (its count tag and that delimiter, or none). `flush_group_ctx_delims` reports it where the lookup reported: after the clamp and definition scan, first
+   capture in sorted order. Past that scan, captures at one key share one chain and one definition, so the enclosing occurrence and the capture the lookup found hold the same delimiter. The same
+   inputs are refused with the same type and text. `full_path` stays, for the clamp test. The section sink's check (§3) is unchanged.
+
+Whatever time or memory remains for an input built to the limits is accepted if it is under or near the triggers (W3-R12).
 
 ## 5. Test plan
 
@@ -391,7 +398,7 @@ its coverage profile.
 | base section depth removed from the overlay's test 4 only | R24 reads `overlay_limit_error`, C 201: RED by exact type |
 | `guard` returns an arm value one lower | every overlay cell that asserts a successful load, in both formats, is refused as `overlay_limit_error` with origin `counter`: RED |
 | `visit_definition` adds no depth for an already memoized child | R9 at 257, head declared last: refused by the counter, so its fragment goes RED |
-| D-7's check removed from `flush_group_ctx_delims` only | C1's message cells load: RED |
+| D-7's check removed from the message side only (`close_group` keeps only what the group's own delimiter hits) | C1's message cells load: RED |
 | each check tests the direct parent only | C1's grandparent-only variants load: RED |
 | the base check moved before `parse_document` | K1 RED |
 | test 1 moved after test 2 | O1 RED |
@@ -414,7 +421,7 @@ formats; in Orchestra the nest hangs from component 1024.
 
 **M rows (Release, needs the owner's window first).** Peak RSS and wall time for a load at the budget, in five shapes: flat, deep paths in one message, the
 nested component chain in the header, the many-paths header of §4's last row, and one large header group followed by 100,000 small repeats of it. Stop any shape at
-10 minutes and record that. Read against §4's triggers.
+10 minutes and record that. Read against §4's triggers. Run early, on the owner's go (evidence, "M rows, early"), and again after §4's two fixes.
 Driver: a scratch program outside the repository that writes one shape, loads it once and exits, run under `/usr/bin/time -v` with `timeout 600`. One shape per
 process, so that peak RSS is that shape's own.
 
@@ -550,7 +557,7 @@ Round 2:
 - *An exact-boundary control and a displaced-group cell for the first message (its 1).* No limit is crossed and no test changes; R20 covers the condition.
 - *The canonical form as a fallback, built only if a measurement fires (3).* It is in the design instead, because D-7 needs it too (§3).
 - *A mutant for Orchestra's section depth counter (4).* That counter is gone (§2.4).
-- *A diagnostic control with several offending ancestors (5).* Needed only if §4's link fallback is built.
+- *A diagnostic control with several offending ancestors (5).* Needed only if §4's link fallback is built. (v1.2: §4's fix 2 replaces that fallback, and the control is added with it: `LoaderDisposition.D763TheFirstCaptureInKeyOrderIsReported*`.)
 
 **Disclosed, confirmed in round 2.** With a message present, the section part of test 3 can fire alone in one contrived case (inferred): the overlay introduces a smaller
 first-seen definition of a large group, so `total` drops by that group's standalone expansion while the header grows by more than the overlay budget. 098 admits that overlay
