@@ -65,7 +65,7 @@ Let `outstanding` = `cfg_.validate_sequence_numbers && NextNumIn <= highest_inbo
 | `on_inbound_logon_sent_`'s unasked 141=Y acknowledgement, 34 above 1 | raised to it | — |
 | a Reject of an unreadable frame with 43 not Y, not a Logout, 35=4 or 35=A, while `outstanding`, at the consume | raised by one, not past 4294967295 | — |
 
-Nothing else lowers the first or clears the second within a connection. Taking the bit out leaves the 43=Y line as `outstanding`, this table without its last column, and no other change.
+Nothing else lowers the first or clears the second within a connection. "Raised by one" is this bundle's addition to S3c-R11's conditions (research D3, T-3).
 
 ## E-8. State across the new endings
 

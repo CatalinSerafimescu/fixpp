@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: Lane S3c: fixpp#752, #753, #754 (owner, 2026-12-31: ahead of S3b) and #781 (owner, same day: in this lane). The owner's answers and the orchestrator's rulings S3c-R1 to S3c-R3 are in the parent repository's `decisions/speckit/109-active-refusal-endings-owner-rulings.md`; this spec encodes them and does not reopen them. Rulings S3c-R4 to S3c-R11 settle what the first draft and Gate A left open; the owner approved S3c-R6 (FR-017) and S3c-R7 (FR-018) on 2026-12-31.
+**Input**: Lane S3c: fixpp#752, #753, #754 (owner, 2026-12-31: ahead of S3b) and #781 (owner, same day: in this lane). The owner's answers and the orchestrator's rulings S3c-R1 to S3c-R3 are in the parent repository's `decisions/speckit/109-active-refusal-endings-owner-rulings.md`; this spec encodes them and does not reopen them. Rulings S3c-R4 to S3c-R11 settle what the first draft and Gate A left open; the owner approved S3c-R6 and S3c-R11 (FR-017) and S3c-R7 (FR-018) on 2026-12-31.
 
 ## Context & Problem
 
@@ -265,7 +265,7 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 - **FR-003** *(row 2)*: A frame other than a Logout with an unreadable 34 that no earlier step answers MUST draw a Reject for reason 4 (empty) or 6 (otherwise), naming tag 34, with 45=0, written as 108 shapes every session Reject (X-6), with or without a validator, in Active and LogonReceived. The session stays up and the frame is not processed.
 - **FR-004** *(owner Q2; S3c-R1)*: `SessionConfig::advance_on_unreadable_seqnum`, a bool, default **true**, and the TOML session scalar of the same name, MUST decide whether a message Rejected with an unreadable 34 advances NextNumIn. Neither the name nor its documentation of what it does mentions QuickFIX.
 - **FR-005** *(owner Q2; S3c-R2)*: With the switch true, any Reject that answers a frame with an unreadable 34 (steps 5a to 7 and 10a-ii) MUST, where FR-017 allows it, advance NextNumIn by exactly one, persisted before the Reject is written, with the same gap-close, progress and pending-mark effects as any in-sequence advance. With it false NextNumIn MUST be kept. Never for a Logout, a SequenceReset or a Logon (S3c-R4). The resend gap deadline, which acts on a frame that will not advance, MUST judge an unreadable frame by the same rule and on the same 34 (steps 5a to 5c and 10a-ii; X-4). While fixpp's own Logout is on the wire the Reject is withheld and the advance stands, for steps 5a to 6 and 10a-ii (108 FR-025; X-4).
-- **FR-017** *(S3c-R6, owner 2026-12-31; S3c-R8; S3c-R11, owner's answer pending)*: FR-005's advance MUST be made only when the unreadable frame can be the expected message:
+- **FR-017** *(S3c-R6, owner 2026-12-31; S3c-R8; S3c-R11, owner 2026-12-31)*: FR-005's advance MUST be made only when the unreadable frame can be the expected message:
 
   | | 43 not Y | 43=Y |
   |---|---|---|
@@ -313,7 +313,7 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 
 Choose `false` when a missed message costs more than an interrupted session that may need a manual reset, or turn 789 on at both sides.
 
-**Until fixpp#785 is fixed, a session that ends with its number kept may not log on again before a reset, unless 789 is on at both sides.** This holds for `false`, for the gap deadline's Logout, and for the endings of FR-001, FR-002, FR-008 and FR-009, as it does today for every ending that keeps NextNumIn.
+**Until fixpp#785 is fixed, a session that ends with its number kept may not log on again before a reset, unless 789 is on at both sides.** This holds for `false`, for the gap deadline's Logout, and for the endings of FR-001, FR-002, FR-008 and FR-009, as it does today for every ending that keeps NextNumIn. fixpp#785 is planned as the next feature after this one; it is not part of it.
 
 ### Key Entities
 
@@ -396,7 +396,7 @@ These lists come from reading; the plan confirms them by running the suites agai
 - **#755**: the Logout's exemptions from validation, the empty value and SendingTime. It waits for the decision on #741 and #743.
 - **S-032**: accepting an in-session 141=Y.
 - **#757, #760**: establishment (a Logon with an unusable 34 before Active) and LogonReceived's silent endings.
-- **#785**: a Logon above NextNumIn is refused without a word when 789 is off.
+- **#785**: a Logon above NextNumIn is refused without a word when 789 is off. Planned next.
 - **#786**: a GapFill that fills part of a gap ends the recovery, which is one way two resends come to overlap.
 - **#758**: the older writers that still write a Reject while fixpp's own Logout is on the wire, Arm D's Reject among them.
 - An absent 112, which keeps answering (owner, 2026-11-20); the liveness give-up's timing.
