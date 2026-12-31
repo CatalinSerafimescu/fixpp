@@ -1645,9 +1645,9 @@ private:
     // 35=5 frame the reply with no wait. The frame is not processed.
     [[nodiscard]] inbound_result_t on_inbound_active_identity_refused_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept;
-    // 109 (FR-001, FR-002, FR-006, FR-008, FR-009, FR-012; data-model E-4; contract C-1): the ending
-    // of an Active frame the arm refuses for its MsgSeqNum(34) or as a second Logon, faulty or not.
-    // NextNumIn is kept, no callback sees the frame, and the Logout goes through
+    // 109 (FR-001, FR-002, FR-006, FR-008, FR-009, FR-012; data-model E-4; contract C-1): the
+    // ending of an Active frame the arm refuses for its MsgSeqNum(34) or as a second Logon, faulty
+    // or not. NextNumIn is kept, no callback sees the frame, and the Logout goes through
     // send_ending_logout_: the R-2 wait, or for the peer's Logout the reply with no wait.
     [[nodiscard]] inbound_result_t on_inbound_active_refusal_ending_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, refusal_ending why) noexcept;

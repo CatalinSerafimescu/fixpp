@@ -5954,8 +5954,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     break;
                 }
 
-                // 109 (FR-010; research D8): a Logon with 43=Y at NextNumIn (step 8b took any
-                // other): consumed and persisted, and it reaches no callback.
+                // 109 (FR-010; research D8): only a Logon with 43=Y gets here, since step 8b
+                // answers every other one: consumed and persisted, and it reaches no callback.
                 if (hdr.msg_type == "A") {
                     co_return co_await persist_inbound_advance_();
                 }
