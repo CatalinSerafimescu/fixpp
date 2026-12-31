@@ -169,9 +169,11 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_dict_load_from_xml(const char*     path,
  *
  *  BREAKING (C-ABI 1.22, [const §X.7]; fixpp#650, #676, #677, #763): what
  *  fixpp_dict_load_from_xml's C-ABI 1.22 note names is refused here too. A base past either
- *  limit by itself returns FIXPP_ERR_DICT_CONFIG, whatever the overlay adds, also where an
- *  overlay past its own budget returned FIXPP_ERR_DICT_LIMIT_EXCEEDED. An overlay that makes
- *  the expansion pass the depth limit returns FIXPP_ERR_DICT_LIMIT_EXCEEDED, and the budget
+ *  limit by itself returns FIXPP_ERR_DICT_CONFIG. Its number of steps is tested before the
+ *  overlay's own budget, so an overlay past that budget over such a base returns
+ *  FIXPP_ERR_DICT_CONFIG where it returned FIXPP_ERR_DICT_LIMIT_EXCEEDED; its depth is tested
+ *  after that budget. An overlay that makes the expansion pass the depth limit
+ *  returns FIXPP_ERR_DICT_LIMIT_EXCEEDED, and the budget
  *  for what an overlay adds now also covers what it adds to the header and trailer of a base
  *  that has no message. Names or codes past a 32-bit offset, and a nested group that holds an
  *  enclosing group's delimiter, return FIXPP_ERR_DICT_CONFIG whichever document brings them.

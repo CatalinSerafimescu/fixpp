@@ -467,9 +467,10 @@
  *    dictionary fixpp ships loads.
  *  - The two loads refuse a custom dictionary in which a nested group holds an enclosing group's
  *    delimiter as any direct member. 1.20 refused it only as the nested group's own delimiter.
- *  - With an overlay, a base past a limit by itself is FIXPP_ERR_DICT_CONFIG before the overlay's
- *    own budget is read, and an overlay that makes the expansion too deep, or adds too much to the
- *    header and trailer of a base that has no message, is FIXPP_ERR_DICT_LIMIT_EXCEEDED.
+ *  - With an overlay, a base past a limit by itself is FIXPP_ERR_DICT_CONFIG: its number of steps
+ *    is tested before the overlay's own budget, its depth after it. An overlay that makes the
+ *    expansion too deep, or adds too much to the header and trailer of a base that has no message,
+ *    is FIXPP_ERR_DICT_LIMIT_EXCEEDED.
  *  Migration: no code change. A custom dictionary the loads now refuse is corrected: no definition
  *  that reaches itself, and no enclosing group's delimiter among a nested group's members. */
 #define FIXPP_C_ABI_VERSION_MAJOR 1
