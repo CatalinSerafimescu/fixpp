@@ -1266,30 +1266,33 @@ private:
                     greq ? std::move(intrinsic) : std::vector<std::uint16_t>{});
     }
 
-    // After the walk of the component `def` entered at `path` appended `level`'s emissions from
-    // index `from` on, each bit relative to the component's own interior, caches that range as the
-    // component's projection at `path`. `level` is null only at a section's own level, where the
-    // projection is empty.
+    // After the walk of the component `def` appended `level`'s emissions from index `from` on, each
+    // bit relative to the component's own interior, caches that range as the component's
+    // projection. The first walk caches it for every later path: only `on_path_` could make two
+    // walks of one definition emit differently, on a cycle, and both loaders refuse every cycle
+    // before their `finalize` (.specify/650-676-677-loader-guards.md §4). `level` is null only at a
+    // section's own level, which nothing replays; an empty projection stored there would answer
+    // for the same component inside a group, so none is stored.
     void cache_projection(void const* def, std::vector<section_emission> const* level,
                           std::size_t from) {
-        std::vector<section_emission> projection;
-        if (level != nullptr) {
-            projection.assign(level->begin() + static_cast<std::ptrdiff_t>(from), level->end());
+        if (level == nullptr) {
+            return;
         }
-        projections_.emplace(std::pair{def, path}, std::move(projection));
+        if (auto const [it, fresh] = projections_.try_emplace(def); fresh) {
+            it->second.assign(level->begin() + static_cast<std::ptrdiff_t>(from), level->end());
+        }
     }
 
     // A component `def` that `enter_definition` answered "visited" at `path`: appends its cached
     // projection to `level`, each bit ANDed with `own` (the reference's own required= / presence),
     // and walks nothing. A tag's required bit at record time is then the OR over its emissions at
-    // the level. The projection is cached when the walk that entered `def` at `path` returns, and
-    // "visited" at that path is answered only after that return, so the lookup's end check is the
-    // map's guard.
+    // the level. The projection is cached when a walk of `def` at a level returns, and "visited" at
+    // `path` is answered only after such a return, so the lookup's end check is the map's guard.
     void replay(void const* def, std::vector<section_emission>* level, bool own) const {
         if (level == nullptr) {
             return;
         }
-        auto const it = projections_.find({def, path});
+        auto const it = projections_.find(def);
         if (it == projections_.end()) {
             return;
         }
@@ -1315,9 +1318,8 @@ private:
     // reference's `greq`. A definition with an empty intrinsic set has no entry: every reference to
     // it gives the empty required set, so no two can differ.
     std::map<std::pair<void const*, std::vector<std::uint16_t>>, bool> group_refs_;
-    // Per component definition walked at a path: the emissions its walk appended to the level.
-    std::map<std::pair<void const*, std::vector<std::uint16_t>>, std::vector<section_emission>>
-        projections_;
+    // Per component definition walked at a group's level: the emissions its walk appended there.
+    std::map<void const*, std::vector<section_emission>> projections_;
 };
 
 // FR-023 / C-3.4 completeness sweep over every message. Returns the FIRST

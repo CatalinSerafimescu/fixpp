@@ -2422,6 +2422,39 @@ TEST(LoaderDisposition, W2SectionComponentTwiceBothOptionalRequiredSetEmptyOrche
     EXPECT_TRUE(rec->required.empty()) << "611 is required only inside an optional component";
 }
 
+// fixpp#650 (.specify/650-676-677-loader-guards.md §4): 6e's fixtures with the component also at
+// the header's own level, before the group. That walk belongs to no group and emits into none, so
+// it must not answer for the replay inside the group.
+TEST(LoaderDisposition, W2SectionComponentAtTheSectionLevelThenTwiceInAGroupRequiredSet) {
+    std::string text = w2_replay_component_twice_xml(true);
+    std::string const group = "<group name='NoT' required='Y'>";
+    auto const at = text.find(group);
+    ASSERT_NE(at, std::string::npos) << "fixture";
+    text.insert(at, "<component name='C' required='N'/>");
+    auto const tv = load_table<fixpp::dict::XmlLoader>(text);
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at(*tv, {}, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
+    EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{609, 610}));
+    EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{610}))
+        << "the second reference to C is required='Y' and C's T1 is required='Y'";
+}
+
+TEST(LoaderDisposition, W2SectionComponentAtTheSectionLevelThenTwiceInAGroupRequiredSetOrchestra) {
+    std::string text = w2_replay_component_twice_orchestra(true);
+    std::string const group = "<fixr:groupRef id='5' presence='required'/>";
+    auto const at = text.find(group);
+    ASSERT_NE(at, std::string::npos) << "fixture";
+    text.insert(at, "<fixr:componentRef id='9'/>");
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(text);
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at(*tv, {}, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{610, 611}));
+    EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{611}))
+        << "the second reference to component 9 is presence='required' and 611 is required in it";
+}
+
 // ── W2 D-686-1 (fixpp#686; .specify/665-736-group-context.md §4.5): the delimiter guard over
 // every occurrence and every ancestor. Tags: NoQ(603) < NoN(604) < NoP(605) < NoM(606), which
 // §4.5 item 4's pool order rests on; NoH(607), NoS1(608), NoS2(609) for the sibling controls;
