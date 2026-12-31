@@ -1,6 +1,7 @@
 # fixpp#650, #676, #677, #763 — load-time guards for the base dictionary: cycle, expansion budget, expansion depth, 32-bit widths, ancestor-delimiter members (lane W3, PR 1)
 
-> **Status: v0.3, after Gate A round 2 (rewrite 2 of 2). Nothing is implemented.** Issue-mode design note, branch
+> **Status: v1.0, Gate A approved 2026-12-31 (three rounds; the last finding closed by a direct edit the owner approved, no round 4).
+> Nothing is implemented yet.** Issue-mode design note, branch
 > `dict-650-676-677-loader-guards`, cut from `origin/main` at `7ad9389b`. Code is cited by name, as the line-citation gate (#310) requires;
 > every claim was read at that commit.
 > *Read* = read in source. *Ran* = executed, with the evidence named. *Inferred* = my conclusion, not executed.
@@ -190,8 +191,10 @@ do not bound the count. Ids do: each is parsed to 0..2147483647 (`kOrchRefIdMax`
 - **Why the form is kept (read).** Today `record` copies and sorts the first record's whole member vector again for every repeat at its key. Inside the budget,
   one group of 10^6 emissions and 100,000 small repeats costs about 10^11 element copies plus the sorting (inferred). Scanning the raw members for every chain
   would add a second product of the same size, because chains that differ only past `kMaxGroupContextDepth` share one record.
-- **What is reported.** The clash comparisons give the same answers in the same order, so the first definition or clamp clash is unchanged, and it is still tested before any
-  ancestor. Both sides test ancestors **outermost first**, as today, and report the first whose delimiter is a member. A dictionary refused today for a delimiter
+- **What is reported.** Within one flush (one message, or the sections) the clash comparisons give the same answers in the same order, so the first
+  definition or clamp clash there is unchanged, and it is still tested before any ancestor. Messages are flushed one after another and the sections
+  last, so a new refusal in an earlier message can be reported instead of a clash that a later flush reports today.
+  Both sides test ancestors **outermost first**, as today, and report the first whose delimiter is a member. A dictionary refused today for a delimiter
   can name another pair only if it also holds the new shape, earlier in that order.
 - **Error.** `group_delimiter_collision_error`, with text naming the group, the member and the enclosing group. When the member is the delimiter,
   today's text is kept. The class comment and `make` in `error.hpp` describe two delimiters only, so both change.
@@ -252,7 +255,7 @@ derives from `xml_parse_error`) and a fragment naming the cause. Both formats un
 | R8 | the same at 257 | loads | parse error naming the depth |
 | R9 | component chain at 256 / 257 | loads / loads | loads / refused |
 | R10 | XML, `<messages/>`, header nest tens of thousands of levels deep, **reusing** a few declared count tags | crash in the section walk (inferred) | parse error naming the depth |
-| R11 | XML, `<messages/>`, header and trailer whose expansion exceeds the budget while the components' own does not | loads | parse error naming the budget |
+| R11 | XML, `<messages/>`; components E0 (empty) and E1 to E20, each holding two references to the one before; the header references E20 twice and the trailer once. The components' own expansion is under the budget, header plus trailer is over it | loads | parse error naming the budget |
 | R12 | message-free XML base whose header holds group G {X}; the overlay adds to G a component that emits X | loads (inferred) | loads (D-5 leaves the conflict records alone) |
 | R13 | overlay: small overlay on R4's base | memory exhaustion | base's parse error; C 200 |
 | R14 | overlay: small overlay on R8's base | loads | base's parse error; C 200 |
@@ -265,6 +268,8 @@ derives from `xml_parse_error`) and a fragment naming the cause. Both formats un
 | R20 | message-free XML base with a component B of about 600,000 steps; the overlay appends two header groups that each reference B | loads (inferred) | `overlay_limit_error`, origin budget, C 201 |
 | R21 | message-free XML base with a component chain of exactly 256 frames; the overlay references its head from `<header>` | loads | `overlay_limit_error`, origin depth, C 201 |
 | R22 | message-free XML base with a header over 2^20 steps and no group; the overlay adds the first message | refused, budget (inferred) | unchanged |
+| R23 | overlay that adds one unrelated field, on R11's base | loads | `xml_parse_error` naming the budget; C 200 |
+| R24 | overlay that adds one unrelated field, on a message-free XML base whose **own** header references the head of a component chain of exactly 256 frames | loads | `xml_parse_error` naming the depth; C 200 |
 | O1 | a cycle, with excessive budget and depth elsewhere | crash | reads "cycle" |
 | O2 | excessive budget and depth together, in a message and in a message-free header | exhaustion or crash | reads "budget" |
 | O3 | base over the depth cap, overlay over its own budget | overlay budget | overlay budget (test 3 before 4) |
@@ -297,6 +302,9 @@ derives from `xml_parse_error`) and a fragment naming the cause. Both formats un
 | tests 2 and 4 swapped; 3 and 4 swapped; 2 and 3 swapped | O2; O3; O4 |
 | D-7's check removed from `SectionGroupSink::flush` only | C1's isolated header cells load: RED |
 | tests 4 and 5 removed from the overlay `guard` | R15 and R21 are still refused by the counters, as `overlay_limit_error` with origin `counter`: the origin assertion goes RED |
+| base section steps removed from the overlay's test 2 only | R23 loads: RED |
+| base section depth removed from the overlay's test 4 only | R24 reads `overlay_limit_error`, C 201: RED by exact type |
+| `guard` returns an arm value one lower | every overlay cell that asserts a successful load, in both formats, is refused as `overlay_limit_error` with origin `counter`: RED |
 
 **Stack fit at 256 (must pass before the constant is final).** Two shapes, because the recursions are different: a component and group chain through a
 message (`expand_field_list`), and the same nest in the header with no message (section walk, several native frames per level). Both shapes run in both
@@ -367,6 +375,9 @@ None for the owner. Gate A round 1 settled the 60 s and 4 GiB question: they are
 |---|---|---|---|---|---|
 | 1 | 2026-12-31 | P1=2 P2=8 P3=1 | P1=1 P2=5 P3=11 | RC-1 section work measured on one view only (§2.1, §2.5); RC-2 path copies missing from the memory table (§4, `group_tag`); RC-3 test rows that could not fail (§5); RC-4 D-7's effect on existing tests and text (§3, §6); RC-5 scope and delivery lines (§1, §7) | `codex_650_676_677_1_loader-guards_review.md`, `opus_650_676_677_1_loader-guards_triage.md` |
 | 2 | 2026-12-31 | P1=0 P2=3 P3=2 | P1=0 P2=3 P3=4 | RC-1 section records canonicalized once per use (§2.4, §2.5, §3, M rows); RC-2 the pool refusal declared untestable (R18b); RC-3 unpinned branches (C1, O4, three mutants, D-4 in XML only); RC-4 two inexact explanations (§2.5, §4) | `codex_650_676_677_2_loader-guards_review.md`, `opus_650_676_677_2_loader-guards_triage.md` |
+| 3 | 2026-12-31 | P1=0 P2=1 P3=2 | P1=0 P2=1 P3=2 | RC-1 two branches of the overlay path had no cell of their own (R11's input, R23, R24, three mutants); RC-2 one sentence too broad (§3, "What is reported") | `codex_650_676_677_3_loader-guards_review.md`, `opus_650_676_677_3_loader-guards_triage.md` |
+
+**Owner's decision, 2026-12-31:** "A. Add the tests and close the design review". The round 3 text is applied as a direct edit, with no round 4.
 
 **Codex remedies not applied, following the triage.** Round 1:
 
