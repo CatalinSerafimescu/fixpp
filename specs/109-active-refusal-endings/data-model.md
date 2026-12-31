@@ -23,11 +23,13 @@ In LogonReceived steps 2, 4b, 8b and every E-4 answer keep today's behaviour (`e
 
 ## E-3. `inbound_seqnum_(hdr)`
 
-The number a frame past Guard (4) is ordered by: the parsed number; for an overflowing 34, NextNumIn + 1, or NextNumIn when that is 4294967295; 0 for zero. Used at Guard (4), and in `on_inbound_active_out_of_sequence_` (the too-high Logout's number, and the sequence-validation-off Logout test) and `on_inbound_active_too_low_logout_` (the claimed-mark test). Not used by `on_inbound_ending_response_`, the identity wait's end or LogoutSent (S3c-R5). RefSeqNum(45) keeps the parsed number.
+The number a frame past Guard (4) is ordered by: the parsed number; for an overflowing 34, NextNumIn + 1, or NextNumIn when that is 4294967295; 0 for zero. Used at Guard (4), and in `on_inbound_active_out_of_sequence_` (the too-high Logout's number, and the sequence-validation-off Logout test) and `on_inbound_active_too_low_logout_` (the claimed-mark test). Not used by `on_inbound_ending_response_`, the identity wait's end or LogoutSent (S3c-R5). RefSeqNum(45) keeps the parsed number, except on a mark's Reject (research D7).
 
 ## E-4. The refusal ending
 
 `refusal_ending` (proposed): `seqnum_absent`, `seqnum_zero`, `logout_unusable`, `second_logon`, `second_logon_reset`. Sub-arm `on_inbound_active_refusal_ending_` (proposed):
+
+`on_inbound_active_refusal_ending_` is awaited through the split macros, like every sub-arm, so a pending cancellation is not seen earlier than today.
 
 1. `seqnum_zero` only: `resend_gap_deadline_`; when it fired, return its result.
 2. The Text, composed in this frame (contract C-1's table). A zero 34 uses `write_too_low_text`, so 1409 follows it.
@@ -46,37 +48,43 @@ Absorbs when `ending_in_progress_()`, or when MsgType is not 5 and `own_logout_o
 | 34 | Returns |
 |---|---|
 | a number other than 0 | it |
-| unreadable, not a Logout, the switch true, and **E-7** | NextNumIn |
+| unreadable, not a Logout, the switch true, and E-7 | NextNumIn |
 | anything else | 0 |
 
-Callers: `on_inbound_active_validate_failed_` (with the first 34 where the refusal names the third field), `on_inbound_active_sending_time_reject_`, `on_inbound_active_identity_refused_` (its CompID branch), and `resend_gap_deadline_`'s "will not advance" test. Each calls it after its last suspension before the consume; `check_inbound` tests the number again under its lock.
+Callers: `on_inbound_active_validate_failed_`, `on_inbound_active_sending_time_reject_`, `on_inbound_active_identity_refused_` (its CompID branch), and `resend_gap_deadline_`'s "will not advance" test. `resend_gap_deadline_` takes an optional `raw_34`, by default `hdr.msg_seq_num`; `on_inbound_active_validate_failed_` passes the 34 its refusal names, and uses the same view for the consume and for 45. Each calls it after its last suspension before the consume; `check_inbound` tests the number again under its lock. The three Reject sites consume through one wrapper, which also makes E-7's "raised by one".
 
-## E-7. `unreadable_can_be_expected_(hdr)` (FR-017; S3c-R6, S3c-R8)
+## E-7. `unreadable_can_be_expected_(hdr)` (FR-017)
 
-True when (43 is Y) equals (NextNumIn <= `highest_inbound_above_`). `highest_inbound_above_` (proposed; a `seqnum_t` of `Session`, 0 at start):
+Let `outstanding` = `cfg_.validate_sequence_numbers && NextNumIn <= highest_inbound_above_`. 43 not Y: `!outstanding`. 43=Y: `outstanding && !resend_position_lost_`. Const; both members (proposed names) are `Session`'s, touched on the strand.
 
-| Event | Effect |
-|---|---|
-| `begin_connection_` | 0 |
-| Guard (4), sequence validation on, E-3's number above NextNumIn, before the `is_awaiting_resend()` test | raised to it |
-| the 789 tolerance of `on_inbound_not_connected_` and `on_inbound_logon_sent_` | raised to the Logon's number |
+| Event | `highest_inbound_above_` (a `seqnum_t`, 0 at start) | `resend_position_lost_` (a bool, false at start) |
+|---|---|---|
+| `begin_connection_` | 0 | false |
+| Guard (4), sequence validation on, E-3's number above NextNumIn, before the `is_awaiting_resend()` test | raised to it, **after** the bit is judged | set when (i) the frame carries 43=Y, or (ii) it selects `too_high` and NextNumIn <= `highest_inbound_above_` |
+| the 789 tolerance of `on_inbound_not_connected_` and `on_inbound_logon_sent_` | raised to the Logon's number | — |
+| `on_inbound_logon_sent_`'s unasked 141=Y acknowledgement, 34 above 1 | raised to it | — |
+| a Reject of an unreadable frame with 43 not Y, not a Logout, 35=4 or 35=A, while `outstanding`, at the consume | raised by one, not past 4294967295 | — |
 
-Nothing lowers it within a connection: once NextNumIn passes it, it has no effect.
+Nothing else lowers the first or clears the second within a connection. Taking the bit out leaves the 43=Y line as `outstanding`, this table without its last column, and no other change.
 
 ## E-8. State across the new endings
 
 | | NextNumIn | Outbound number | Pending too-high mark | FSM |
 |---|---|---|---|---|
-| E-4 ending, written | kept | +1 | claimed; its owed outcome runs (107) | Active, the wait; Disconnected at once for a Logout |
+| E-4 ending, written, no mark | kept | +1 | none | Active, the wait; Disconnected at once for a Logout |
+| E-4 ending, written, a mark pending (X-1) | kept, unless the owed reset runs | +1, the owed Reject after it, or the owed reset | claimed; its owed outcome runs | Disconnected at once |
+| E-4 ending, not written (X-7) | kept | kept | claimed; nothing owed runs | Disconnected |
 | E-4 ending, absorbed | kept | kept | untouched | unchanged |
 | Unreadable Reject, advancing | +1, persisted first | +1 | its bound is woken if passed | Active |
 | Unreadable Reject, kept | kept | +1 | untouched | Active |
-| Unreadable, persist fails | live +1, stored kept | kept | untouched | Disconnected, `store_io_failure` |
-| Unreadable, NextNumIn at its maximum | kept | kept | untouched | Disconnected, `store_seqnum_overflow` |
+| Unreadable, persist fails | live +1, stored kept | kept | untouched | Disconnected, `store_io_failure` or `store_cancelled` |
+| Unreadable, NextNumIn at its maximum | kept | kept | untouched | Disconnected, `store_seqnum_overflow`; success from step 7 |
+
+"+1" is one added to the live and to the stored number each (X-3).
 
 ## E-9. Removed
 
-`test_request_id_floor_`, `test_req_id_class`, `classify_test_req_id_`, `detail::is_earlier_test_req_id`, `detail::test_req_id_in_window`; the 35=A branch of `on_inbound_active_unsupported_`.
+`test_request_id_floor_`, `test_req_id_class`, `classify_test_req_id_`, `detail::is_earlier_test_req_id`, `detail::test_req_id_in_window`; the 35=A branch of `on_inbound_active_unsupported_`; the 105 arm of the recovery fuzz harness.
 
 ## E-10. Configuration
 
