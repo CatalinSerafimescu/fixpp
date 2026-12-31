@@ -32,9 +32,10 @@ namespace fixpp::session::detail {
 //   "4" SequenceReset    — handled ABOVE the Reject branch (recovery); same note
 //   "5" Logout           — handled in Active; forwarded to fromAdmin
 //
-// Explicitly EXCLUDED (application MsgType, or deliberate Reject path):
-//   "A" dup-Logon-in-Active — per 005 data-model row 22 / FR-017 "never silent
-//       no-op"; falls through to Reject (defensive divergence from QuickFIX).
+// Explicitly EXCLUDED (application MsgType, or a Logon):
+//   "A" a second Logon in Active — 109 (FR-008, FR-010) supersedes 005 data-model row 22's
+//       Reject: session.cpp answers it ahead of its uses of this list, which would send
+//       it to fromAdmin.
 //   Any other MsgType  — application message; US1 (T011) routes to fromApp when
 //       an Application is registered, otherwise today's Reject.
 //

@@ -4187,7 +4187,8 @@ fixpp::wire::garble_summary header_out_of_order_garble(std::span<const std::byte
 //     close" and its D-3 twin (the close timing of 092 contract C-2 O-1).
 //   D-9 (LogoutSent): disregarded; not the Logout reply, so the logout timeout runs.
 //   D-7 (34 not read): disregarded.
-//   D-3 (a Logon): silent Disconnected; no Reject, no Logout.
+//   D-3 (a Logon): silent Disconnected; no Reject, no Logout. In LogonReceived only: 109
+//     (FR-009) answers it in Active with a Logout, before this disposer is called.
 //   D-4 (a SequenceReset): Reject, no advance; NewSeqNo(36) never read.
 //   D-5/D-6 (any other type): consume_rejected_seqnum_ (fixpp#423's rule: it advances
 //     and persists only at the expected number, and a failed persist returns before
@@ -5522,6 +5523,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // rows D-7 … D-6 and nothing below runs. The MaxMessageSize(383) guard
             // above the state switch has already run (C-1 step 1b).
             if (hdr.fault != fixpp::wire::field_fault::none) {
+                // 109 (FR-009; data-model E-1 step 2) supersedes D-3 in Active: a faulty Logon
+                // whose MsgSeqNum(34) was read before the fault as a number is answered as a
+                // second Logon. The first 34 is judged, as dispose_unparseable_ judges it.
+                if (fsm_state_ == fsm_state::Active && hdr.fault_ref_msg_type == "A" &&
+                    parse_seqnum(hdr.fault_ref_seq_num) != 0) {
+                    slow.k = inbound_slow_t::kind::refusal_ending;
+                    slow.refusal = refusal_ending::second_logon;
+                    break;
+                }
                 co_return co_await dispose_unparseable_(hdr, fsm_state_);
             }
 
@@ -5676,6 +5686,17 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             if (ending_wait_.phase == ending_wait_state::phase_t::armed && hdr.msg_type == "5" &&
                 ending_wait_.from_active()) {
                 slow.k = inbound_slow_t::kind::ending_response;
+                break;
+            }
+
+            // 109 (FR-008; data-model E-1 step 8b; [FIX-SL §4.6.4]): a second Logon ends the
+            // session with a Logout, at any MsgSeqNum and with or without an Application. It
+            // resets nothing. One with 43=Y goes on: sequence processing only (FR-010).
+            if (fsm_state_ == fsm_state::Active && hdr.msg_type == "A" &&
+                hdr.poss_dup_flag != "Y") {
+                slow.k = inbound_slow_t::kind::refusal_ending;
+                slow.refusal = hdr.reset_seqnum_flag == "Y" ? refusal_ending::second_logon_reset
+                                                            : refusal_ending::second_logon;
                 break;
             }
 
@@ -5933,6 +5954,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     break;
                 }
 
+                // 109 (FR-010; research D8): a Logon with 43=Y at NextNumIn (step 8b took any
+                // other): consumed and persisted, and it reaches no callback.
+                if (hdr.msg_type == "A") {
+                    co_return co_await persist_inbound_advance_();
+                }
+
                 // ── Guard (5): message-type-for-state (T056 US5) ─────────────
                 // Session admin types silently passed-through in Active: 0/1/3/5
                 // (Heartbeat / TestRequest / Reject / Logout — handled above OR
@@ -5944,18 +5971,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 //
                 // 010 F4 / W3.3-final fix (codex + QuickFIX-cpp + QuickFIX/J survey
                 // 2026-05-23). claim-ok: the date names the survey
-                // "A" (dup-Logon) IS NOT in is_session_admin — per 005
-                // data-model row 22 + FR-017 "never silent no-op" it must emit a Reject.
                 // "2" (ResendRequest, 013 Phase 3 T015) and "4" (SequenceReset,
                 // S-023 — both GapFill + Reset arms) are now handled above —
-                // they no longer reach the Reject branch.
-                // The "A" (dup-Logon) cell stays Reject per 005's intentional
-                // defensive divergence from QuickFIX convention.
+                // they no longer reach the Reject branch. 109 (FR-008, FR-010) supersedes 005's
+                // Reject for "A" (data-model row 22): step 8b and the exit above take it.
                 {
                     // 019 T006: use the shared classifier (single source of truth).
-                    // "A" (dup-Logon-in-Active) is deliberately EXCLUDED from
-                    // is_admin_msgtype — it falls through to Reject per 005
-                    // data-model row 22 / FR-017.
                     //
                     // 019 T011: app-accept branch.
                     // When engine_.application is registered, a non-admin MsgType
@@ -7496,8 +7517,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         }
         // Admin possdup: always silently ignore (row 6). No seqnum advance
         // (check_inbound already returned false so no increment happened;
-        // INV-1). Session stays Active.
-        if (detail::is_admin_msgtype(hdr.msg_type)) {
+        // INV-1). Session stays Active. 109 (FR-010; research D8): in Active a Logon too,
+        // which is_admin_msgtype leaves out; it is never redelivered.
+        if (detail::is_admin_msgtype(hdr.msg_type) ||
+            (hdr.msg_type == "A" && fsm_state_ == fsm_state::Active)) {
             co_return fixpp::core::expected_t<void>{};
         }
         // App possdup (rows 7/8): disposition governed by redeliver_poss_dup.
@@ -8106,10 +8129,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::answer_resend_request_(
 // An application MsgType in Active with no Application registered: persist, then answer.
 // 108 (B65/B106) D10 supersedes 019's "reason=3 unsupported message type" (3 is "Undefined tag"):
 // data-model E-9's table, judged by the frame's route's table (the session dictionary's, or on
-// FIXT the frame's application route). A Logon (35=A) while Active draws Reject 99 (spec D-12). A
-// MsgType the table does not define draws Reject 11, no RefTagID. A defined one draws a
-// BusinessMessageReject 380=3 from FIX.4.2 (FIXT.1.1 included), and below FIX.4.2, where MsgType j
-// is not defined, a Reject with Text "Unsupported message type" in C-1's shape.
+// FIXT the frame's application route). A Logon never reaches it: 109 (FR-008, FR-010) supersedes
+// the Reject 99 of spec D-12. A MsgType the table does not define draws Reject 11, no RefTagID. A
+// defined one draws a BusinessMessageReject 380=3 from FIX.4.2 (FIXT.1.1 included), and below
+// FIX.4.2, where MsgType j is not defined, a Reject with Text "Unsupported message type" in C-1's
+// shape.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_unsupported_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, inbound_route const& route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -8127,9 +8151,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_unsupp
         co_return fixpp::core::expected_t<void>{};
     }
     seqnum_t const ref_seq = parse_seqnum(hdr.msg_seq_num);
-    if (hdr.msg_type == "A") {
-        co_return co_await emit_session_reject_(ref_seq, hdr.msg_type, /*reason=*/99);
-    }
     fixpp::dict::table_view const* const table =
         route.entry.owner != nullptr ? route.entry.owner->get() : nullptr;
     if (table == nullptr || !table->valid_tags_for(hdr.msg_type).found()) {
@@ -8189,10 +8210,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
     co_return fixpp::core::expected_t<void>{};
 }
 
-// 109 (data-model E-4; contract C-1.1, C-1.2, C-1.2b, C-1.3). A MsgSeqNum(34) of 0 is below
-// NextNumIn, so it does not advance it and an expired resend gap answers it first, as it answers a
-// too-low frame. The Text is composed in this frame, which outlives the Logout's await. A pending
-// too-high mark is claimed by send_ending_logout_, not here.
+// 109 (data-model E-4; contract C-1.1 to C-1.6). A MsgSeqNum(34) of 0 is below NextNumIn, so it
+// does not advance it and an expired resend gap answers it first, as it answers a too-low frame;
+// the other endings have no deadline call. The Text is composed in this frame, which outlives the
+// Logout's await. A pending too-high mark is claimed by send_ending_logout_, not here.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_refusal_ending_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, refusal_ending why) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -8204,7 +8225,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_refusa
     }
     too_low_text_buffer text_buf{};
     std::string_view text;
-    if (!hdr.msg_seq_num_present) {
+    if (why == refusal_ending::second_logon) {
+        text = "Logon received while logged on";
+    } else if (why == refusal_ending::second_logon_reset) {
+        text = "Resetting sequence numbers while logged on is not supported";
+    } else if (!hdr.msg_seq_num_present) {
         text = "Received message without MsgSeqNum";
     } else if (fixpp::session::detail::classify_unusable_seqnum(hdr.msg_seq_num) ==
                fixpp::session::detail::unusable_seqnum::zero) {
