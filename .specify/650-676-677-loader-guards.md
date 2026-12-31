@@ -69,7 +69,7 @@ The constants re-derive unchanged (ran: Python model over the ten vendored files
 
   The defaults are `load`'s values, so `LoaderState{mr}` and `OrchestraLoaderState{mr}` (the root checks and `pair_relation_of`) need no change.
   `build_handle_from_doc` takes a `build_limits` where it took the optional. It runs the base check between `parse_document` and `finalize` only when
-  `limits.overlay` is false. The overlay path passes `{arm, kMaxExpansionDepth, true}`.
+  `limits.overlay` is false. The overlay path sets `steps` and `overlay` and keeps the default depth.
 - **On `load`:** after `parse_document`, before `finalize`. Every refusal `parse_document` makes today keeps its precedence, and
   nothing is expanded before the check.
 - **On the overlay path:** inside `guard`'s step 6, on the two walks it already runs, merged and base. *Sections* is D-5's figure. Order:
@@ -386,7 +386,7 @@ its coverage profile.
 | pre-walk skipped **and** the counter throws `overlay_limit_error` on `load` | R8 RED in both formats, by exact type |
 | base section figures removed | R10 still refuses through D-4, with the counter's text; R11 loads: RED |
 | the same **and** D-4's counter removed | R10 crashes: RED |
-| merged section steps removed from test 3; section depth removed from test 5 | R20; R21 |
+| merged section steps removed from test 3; section depth dropped by `walk_xml` for the merged view (test 5) | R20; R21 |
 | header visited in the main walk, before the first-seen-group sum | `OverlayRefusalW3XmlWalk.HeaderExpansionLoadsAtThePrediction` (exists): counter ≠ prediction |
 | header visited in the main walk, after that sum | R12 refused |
 | code-count addition deleted | R18: not refused as `orchestra_parse_error`. Under `ulimit -v` it ends as `xml_oom_error` (inferred): RED by exact type |
@@ -395,7 +395,7 @@ its coverage profile.
 | D-7's check removed from `SectionGroupSink::flush` only | C1's isolated header cells load: RED |
 | tests 4 and 5 removed from the overlay `guard` | R15 and R21 are still refused by the counters, as `overlay_limit_error` with origin `counter`: the origin assertion goes RED |
 | base section steps removed from the overlay's test 2 only | R23 loads: RED |
-| base section depth removed from the overlay's test 4 only | R24 reads `overlay_limit_error`, C 201: RED by exact type |
+| section depth dropped by `walk_xml` for the base view (the overlay's test 4) | R24 reads `overlay_limit_error`, C 201: RED by exact type |
 | `guard` returns an arm value one lower | every overlay cell that asserts a successful load, in both formats, is refused as `overlay_limit_error` with origin `counter`: RED |
 | `visit_definition` adds no depth for an already memoized child | R9 at 257, head declared last: refused by the counter, so its fragment goes RED |
 | D-7's check removed from the message side only (`close_group` keeps only what the group's own delimiter hits) | C1's message cells load: RED |
