@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <fixpp/dict/component_ref.hpp>
 #include <fixpp/dict/dictionary.hpp>
@@ -28,6 +29,7 @@
 #include <fixpp/dict/field_ref.hpp>
 #include <fixpp/dict/group_ref.hpp>
 #include <fixpp/dict/version_profile.hpp>
+#include <limits>
 #include <map>
 #include <memory_resource>
 #include <optional>
@@ -41,6 +43,14 @@
 #include <vector>
 
 namespace fixpp::dict::detail {
+
+// Whether a size or a count fits the 32-bit offsets, counts and ids of the handle's tables
+// (.specify/650-676-677-loader-guards.md §2.6). Both loaders ask it of the name pool, which
+// holds every component's name and so bounds the QuickFIX-XML component ids too; the Orchestra
+// loader also asks it of the codes, whose texts can be empty.
+[[nodiscard]] constexpr bool fits_u32(std::size_t n) noexcept {
+    return n <= std::numeric_limits<std::uint32_t>::max();
+}
 
 // Bytewise (locale-independent) `unsigned char` comparator over `string_view`
 // per research.md D-6 / Gate A round 1 P2.4. Shared by xml_loader.cpp (build

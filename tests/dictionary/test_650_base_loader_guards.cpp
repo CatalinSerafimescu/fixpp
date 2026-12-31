@@ -29,6 +29,7 @@
 #include <typeinfo>
 #include <vector>
 
+#include "dictionary_internal.hpp"
 #include "fixpp/dict/dictionary.hpp"
 #include "fixpp/dict/error.hpp"
 #include "fixpp/dict/orchestra_loader.hpp"
@@ -819,6 +820,29 @@ TEST(BaseLoad650Widths, ANamePoolPast32Bits) {
         "dict::orchestra_parse_error: the dictionary's names and code texts need 4295032830 bytes, "
         "more than a 32-bit offset can address",
         "one code text, shared by every field");
+}
+
+// The codes have no text, so only their number passes 32 bits.
+//
+// ⚠️ Without the count, this document needs more memory than any machine that runs it: run the
+// cell alone, under `ulimit -v`.
+TEST(BaseLoad650Widths, ACodeCountPast32Bits) {
+    std::string codes;
+    for (int i = 0; i < 65538; ++i) {
+        codes += "<fixr:code/>";
+    }
+    expect_load_refused<orchestra_parse_error>(load_orch_bounded, shared_codeset(codes),
+                                               "dict::orchestra_parse_error: the code sets expand "
+                                               "to 4295032830 codes over the fields that "
+                                               "use them, more than a 32-bit index can address",
+                                               "codes with no text, shared by every field");
+}
+
+TEST(BaseLoad650Widths, TheTestAdmitsTheLastValueThatFits) {
+    using fixpp::dict::detail::fits_u32;
+    EXPECT_TRUE(fits_u32(0));
+    EXPECT_TRUE(fits_u32(4294967295));
+    EXPECT_FALSE(fits_u32(4294967296));
 }
 
 // ── The order of the refusals ────────────────────────────────────────────────

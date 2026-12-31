@@ -1061,7 +1061,16 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     // will be interned below. MUST be computed before any string_view is
     // bound (074 brief) — EnumValueRef/MessageEntry/etc. alias name_pool_.data(),
     // which is stable only once the pool never reallocates past this point.
+    //
+    // The codes are counted too, for the 32-bit `EnumRun::start`. A code set is expanded once
+    // per field that uses it, so its own sum is taken once and added per field.
+    struct codeset_size {
+        std::size_t bytes = 0;
+        std::size_t codes = 0;
+    };
+    std::unordered_map<std::string_view, codeset_size> codeset_sizes;
     std::size_t pool_estimate = 0;
+    std::size_t code_count = 0;
     for (auto const& md : messages_) {
         pool_estimate += md.msg_type.size() + md.name.size();
     }
@@ -1072,11 +1081,28 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         auto const& info = fields_by_tag_.at(tag);
         pool_estimate += info.name.size();
         if (info.has_enum) {
-            auto const& cs = codesets_by_name_.at(info.enum_codeset_name);
-            for (auto const& code : cs.codes) {
-                pool_estimate += code.value.size() + code.name.size();
+            auto const [it, fresh] = codeset_sizes.try_emplace(info.enum_codeset_name);
+            if (fresh) {
+                auto const& cs = codesets_by_name_.at(info.enum_codeset_name);
+                it->second.codes = cs.codes.size();
+                for (auto const& code : cs.codes) {
+                    it->second.bytes += code.value.size() + code.name.size();
+                }
             }
+            pool_estimate += it->second.bytes;
+            code_count += it->second.codes;
         }
+    }
+    if (!detail::fits_u32(pool_estimate)) {
+        throw orchestra_parse_error(
+            "dict::orchestra_parse_error: the dictionary's names and code texts need " +
+            std::to_string(pool_estimate) + " bytes, more than a 32-bit offset can address");
+    }
+    if (!detail::fits_u32(code_count)) {
+        throw orchestra_parse_error("dict::orchestra_parse_error: the code sets expand to " +
+                                    std::to_string(code_count) +
+                                    " codes over the fields that use them, more than a 32-bit "
+                                    "index can address");
     }
     h.name_pool_.reserve(pool_estimate + 1);
 
@@ -1349,7 +1375,10 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         h.group_required_offsets_.push_back(greq_run);
     }
 
-    // Pool is now finalized — lock the data pointer.
+    // Pool is now finalized — lock the data pointer. The estimate is the exact sum of what was
+    // interned, which is what makes the width test above cover every offset.
+    assert(h.name_pool_.size() == pool_estimate &&
+           "the name-pool estimate misses an interned text");
     h.name_pool_.shrink_to_fit();
     auto* data = h.name_pool_.data();
 

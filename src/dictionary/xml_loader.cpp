@@ -1122,6 +1122,11 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
             pool_estimate += code.value.size() + code.description.size();
         }
     }
+    if (!detail::fits_u32(pool_estimate)) {
+        throw xml_parse_error("dict::xml_parse_error: the dictionary's names and code texts need " +
+                              std::to_string(pool_estimate) +
+                              " bytes, more than a 32-bit offset can address");
+    }
     h.name_pool_.reserve(pool_estimate + 1);
 
     // Emit messages and per-message field runs.
@@ -1451,8 +1456,10 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
         h.group_required_offsets_.push_back(greq_run);
     }
 
-    // Pool is now finalized — but we may have grown it past pool_estimate.
-    // shrink_to_fit to lock the data pointer.
+    // Pool is now finalized: shrink_to_fit to lock the data pointer. The estimate is the exact
+    // sum of what was interned, which is what makes the width test above cover every offset.
+    assert(h.name_pool_.size() == pool_estimate &&
+           "the name-pool estimate misses an interned text");
     h.name_pool_.shrink_to_fit();
 
     // Bind string_views in MessageEntry now that name_pool_.data() is stable.
