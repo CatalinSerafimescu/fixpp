@@ -3008,6 +3008,36 @@ TEST(LoaderDisposition, D763TheFirstCaptureInKeyOrderIsReportedOrchestra) {
         {member_collision(604, 610, 605)}, "in 1024");
 }
 
+// The message check goes past `kMaxGroupContextDepth`: NoLeaf{LeafF, D<n>} sits under n nested
+// groups, each led by its own delimiter D<i>, and holds the innermost one's, where n is one more
+// than the clamp keeps. The two loaders share the check, so one format answers for both.
+TEST(LoaderDisposition, D763ACollisionPastTheClampIsReported) {
+    std::string fields = "<field number='35' name='MsgType' type='STRING'/>";
+    std::string open;
+    std::string close;
+    for (std::uint16_t i = 1; i <= kDeepChainLen; ++i) {
+        std::string const n = std::to_string(i);
+        fields += "<field number='" + std::to_string(kDeepCountBase + i) + "' name='NoA" + n +
+                  "' type='NUMINGROUP'/><field number='" + std::to_string(kDeepDelimBase + i) +
+                  "' name='D" + n + "' type='STRING'/>";
+        open += "<group name='NoA" + n + "' required='N'>" + d763_field("D" + n);
+        close += "</group>";
+    }
+    fields += "<field number='" + std::to_string(kDeepLeafNoTag) +
+              "' name='NoLeaf' type='NUMINGROUP'/><field number='" +
+              std::to_string(kDeepLeafDelim) + "' name='LeafF' type='STRING'/>";
+    std::string const innermost = "D" + std::to_string(kDeepChainLen);
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        "<fix type='FIX' major='4' minor='4' servicepack='0'><fields>" + fields +
+            "</fields><messages><message name='MsgM' msgtype='M' msgcat='app'>" +
+            d763_field("MsgType") + open +
+            d763_group("NoLeaf", d763_field("LeafF") + d763_field(innermost)) + close +
+            "</message></messages></fix>",
+        {member_collision(kDeepLeafNoTag, kDeepDelimBase + kDeepChainLen,
+                          kDeepCountBase + kDeepChainLen)},
+        "NoLeaf holds its parent's delimiter, the parent lying past the clamp");
+}
+
 // A definition clash in the same message is reported before a collision, though the collision comes
 // first both in the document and in key order: NoP{X1, NoN{Y, X1}}, then NoS1{W} and NoS1{Z}.
 TEST(LoaderDisposition, D763ADefinitionClashIsReportedFirst) {
