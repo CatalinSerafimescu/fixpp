@@ -540,6 +540,23 @@ target_compile_options(session_108_tests PRIVATE
   $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
 )
 
+# 109-active-refusal-endings (tasks.md T004): the feature's Session cells, in
+# add_session_105_bucket's shape, so `ctest -L 109 --no-tests=error` selects them. Each cell task
+# appends its cells to its file.
+add_session_105_bucket(session_109_tests "session;109"
+  test_109_active_refusal_endings.cpp                                   # 109 T004
+)
+# The TOML cell of 109's switch drives the SessionConfig load_toml_config returns, from
+# toml_106_bundle.hpp's bundle over the config suite's fixtures, as session_108_tests' does.
+target_link_libraries(session_109_tests PRIVATE fixpp::config_toml)
+target_compile_definitions(session_109_tests PRIVATE
+  FIXPP_CONFIG_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/config/fixtures")
+# MSVC C1128: a TU whose section count exceeds the default COFF object-format limit under the
+# debug configuration needs /bigobj, as session_107_tests does.
+target_compile_options(session_109_tests PRIVATE
+  $<$<CXX_COMPILER_ID:MSVC>:/bigobj>
+)
+
 # 103 T023: test_reset_seqnum_policy_matrix.cpp's AS5 cells use mock_reconnect_factory.hpp's
 # FaultStoreFactory, whose header includes the mock transport.
 set_source_files_properties(test_reset_seqnum_policy_matrix.cpp PROPERTIES
