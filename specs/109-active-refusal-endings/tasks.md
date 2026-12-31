@@ -48,7 +48,7 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - [ ] T010 [US5] C-7.1 and C-7.2: suite `Refusal109CloseLogoutInFlight`, one cell for each ending that exists today (too-low, late OrigSendingTime, past the gap deadline). RED on the base: Disconnected at the frame, `close()` returns without the peer's Logout.
 - [ ] T011 [US5] Re-pin `Lo2` for `ArmD`, `GapDeadline` and `TooLowFrame`, both roles, in `tests/session/test_103_too_high_logout_state.cpp`, and the Arm D half of `Refusal108.OwnLogoutOnWire_Stage1ConformsControls` in `tests/session/test_108_inbound_refusal_reasons.cpp` (readings: quickstart §3).
 - [ ] T012 [US5] `src/session/session.cpp`, `include/fixpp/session/session.hpp`: `send_ending_logout_` absorbs as E-5 says, and the comment at its declaration says so. Nothing else in the helper changes.
-- [ ] T013 [US5] Mutant M-3. Then re-run two of 108's mutants (`specs/108-inbound-refusal-reasons/quickstart.md` §4): M-42's third arm, and M-44 on `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed/PostPersistBeginString`. Both are expected to survive now (quickstart §4); record them as superseded by M-3. Any other arm of the two that survives stops the phase.
+- [ ] T013 [US5] Mutant M-3. Then re-run two of 108's mutants (`specs/108-inbound-refusal-reasons/quickstart.md` §4): M-42's third arm, and M-44 on `Refusal108CloseLogoutInFlight.Identity_CloseLogoutInFlight_Absorbed/PostPersistBeginString`. Both are expected to survive now (quickstart §4); record them as superseded by M-3. Any other arm of the two that survives stops the phase. Re-run too, under their 108 mutants and with T053's treatment, the `kWRows` of window B3 whose second fault this phase absorbs: `EmptyValueTooLow`, `AbsentCompIdCheckOff_TooLow`, `InboundRejectStale52TooLow`, `InboundRejectStale52GapDeadline_OutOfSequence` and `InboundRejectStale52GapDeadline_PossDupStage1` (S3c-R27).
 
 **Exit check**: `^(session_(103|105|106|107|108|109)_tests)$`.
 
@@ -62,9 +62,9 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - [ ] T017 [US1] C-7.3 and C-7.5: `PeerLogoutUnusable_EndsClose` (control), `PeerLogoutUnusable_BeforePhase1_OneReply` (RED: nothing written), and `EndingFrame_BeforePhase1_NoLogout` (control: 34 zero, and too-low). Add 34 absent and 34 zero as frames to `Refusal109CloseLogoutInFlight` (RED).
 - [ ] T018 [US1] Order rows, moved: 34 absent with a fault of steps 5a to 7; 34 absent on a Reset-mode SequenceReset; a second Logon with 34 absent; 34 zero with sequence validation off. Not moved: a Logout with an unusable 34 and no 49 or 56. C-10's give-up window (controls), staged as `Refusal108.Identity_GiveUpLogoutInFlight_Absorbed` stages it.
 - [ ] T019 [US1] `src/session/session.cpp`, `include/fixpp/session/session.hpp`: step 4b, step 10a for a Logout and for zero, and the sub-arm of E-4 with its deadline call, awaited through the split macros. Active only. An unreadable 34 on another type, and an overflowing one, keep today's ending until Phases 6 and 8.
-- [ ] T020 [US1] Mutants M-1, M-4, M-5, M-17, M-38, M-49, M-50, and the mutant of each row of quickstart §4 for the cells of T014.
+- [ ] T020 [US1] Mutants M-1, M-4, M-5, M-17, M-38, M-49, M-50, and the mutant of each row of quickstart §4 for the cells of T014. Re-run too, under their 108 mutants and with T053's treatment, the `kWRows` of window B3 whose second fault this phase absorbs: `EmptyValueMsgSeqNumZero`, `AbsentCompIdCheckOff_MsgSeqNumZero` and `InboundRejectStale52MsgSeqNumZero` (S3c-R27).
 
-**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*)$`.
+**Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition)$`.
 
 ## Phase 5: User Story 3 — a second Logon never reaches the application (plan step 4, second half; FR-008, FR-009, FR-010; D1, D8)
 
