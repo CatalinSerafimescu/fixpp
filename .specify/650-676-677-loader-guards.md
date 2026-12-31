@@ -1,14 +1,15 @@
 # fixpp#650, #676, #677, #763 — load-time guards for the base dictionary: cycle, expansion budget, expansion depth, 32-bit widths, ancestor-delimiter members (lane W3, PR 1)
 
-> **Status: v1.0, Gate A approved 2026-12-31 (three rounds; the last finding closed by a direct edit the owner approved, no round 4).
-> Nothing is implemented yet.** Issue-mode design note, branch
+> **Status: v1.1. Gate A approved 2026-12-31 on v1.0 (three rounds; the last finding closed by a direct edit the owner approved, no round 4).
+> Nothing is implemented yet.** v1.1 applies the issue-mode `/analyze` report (W3-R5, text E6 corrected by W3-R8): names, texts, cells and records only, and one public static factory that D-7
+> already implied. No decision, limit, order or exception type changes, so no new Gate A round was run. Issue-mode design note, branch
 > `dict-650-676-677-loader-guards`, cut from `origin/main` at `7ad9389b`. Code is cited by name, as the line-citation gate (#310) requires;
 > every claim was read at that commit.
 > *Read* = read in source. *Ran* = executed, with the evidence named. *Inferred* = my conclusion, not executed.
 > No build, test or benchmark was run for this note.
 >
 > Owner rulings applied: 2026-11-02 on #650 (parent `research/reviews/ruling_B86_base_loader_guards.md`), 2026-12-31 on #763 (yes, refuse at load),
-> and the orchestrator's W3-R2 to W3-R4 (parent `decisions/speckit/pr-w3-dictionary-guards-owner-rulings.md`).
+> and the orchestrator's W3-R2 to W3-R8 (parent `decisions/speckit/pr-w3-dictionary-guards-owner-rulings.md`).
 
 ## 1. Scope and the settled ruling
 
@@ -46,7 +47,7 @@ The constants re-derive unchanged (ran: Python model over the ten vendored files
 
 | Id | Decision |
 |---|---|
-| D-1 | One `check_base_graph` per format, sharing 098's walk; `load` calls it between `parse_document` and `finalize`; the overlay `guard` applies the same refusals to the base walk it already runs |
+| D-1 | One base check per format (`check_xml_base_graph`, `check_orchestra_base_graph`), sharing 098's walk; `load` calls it between `parse_document` and `finalize`; the overlay `guard` applies the same refusals to the base walk it already runs |
 | D-2 | The walk memoizes a depth beside the step count |
 | D-3 | The build's counters are always armed, and throw the exception type of the path that armed them |
 | D-4 | The XML section walk carries its own depth counter |
@@ -57,8 +58,18 @@ The constants re-derive unchanged (ran: Python model over the ten vendored files
 ### 2.1 D-1: where the check runs
 
 - **Factoring.** `walk(bool merged)` becomes a function of the base root and an optional overlay view; without one it reads only `base_root` already (read).
-  `graph_walk` and `visit_definition` stay shared. New in `overlay_merge.hpp`, per format: `graph_figures check_base_graph(pugi::xml_document const&)`, which
-  returns the figures, so tests can read them, and throws the format's parse error.
+  `graph_walk` and `visit_definition` stay shared. New in `overlay_merge.hpp`: one base check per format, which
+  returns its figures, so tests can read them, and throws the format's parse error.
+  Names, all in `fixpp::dict::detail::overlay` (`overlay_merge.hpp`), the constants beside 098's caps:
+
+  - `kBaseExpansionBudget` (`std::uint64_t`, 2^22) and `kMaxExpansionDepth` (`std::uint32_t`, 256);
+  - `struct graph_figures { std::uint64_t total; std::uint64_t sections; std::uint32_t depth; };`, where `depth` includes the sections;
+  - `graph_figures check_xml_base_graph(pugi::xml_document const&)` and `graph_figures check_orchestra_base_graph(pugi::xml_document const&)`;
+  - `struct build_limits { std::uint64_t steps = kBaseExpansionBudget; std::uint32_t depth = kMaxExpansionDepth; bool overlay = false; };`.
+
+  The defaults are `load`'s values, so `LoaderState{mr}` and `OrchestraLoaderState{mr}` (the root checks and `pair_relation_of`) need no change.
+  `build_handle_from_doc` takes a `build_limits` where it took the optional. It runs the base check between `parse_document` and `finalize` only when
+  `limits.overlay` is false. The overlay path passes `{arm, kMaxExpansionDepth, true}`.
 - **On `load`:** after `parse_document`, before `finalize`. Every refusal `parse_document` makes today keeps its precedence, and
   nothing is expanded before the check.
 - **On the overlay path:** inside `guard`'s step 6, on the two walks it already runs, merged and base. *Sections* is D-5's figure. Order:
@@ -73,8 +84,9 @@ The constants re-derive unchanged (ran: Python model over the ten vendored files
 
 - `load` applies tests 1, 2 and 4. The order is the ruled one, and a base at fault is always reported before the overlay within each limit.
 - `refusal_origin` gains `depth`, for test 5. Test 3 keeps `budget`. Subtractions saturate, as today.
+  Tests 1, 2 and 4 leave the origin `none`, as the cycle does today; R13, R14, R23, R24 and O4 assert it.
 - **`group_tag` is remembered per group definition.** The Orchestra walk rescans a group's children for every reference to it (`first_child_named`
-  never stops early), which is quadratic in the file, and D-1 brings that walk to every plain load.
+  never stops early), which is quadratic in the file, and D-1 brings that walk to every plain load. No cell pins it: a time assertion would be flaky. Review checks it.
 - **Rejected: run the base check before the overlay's own checks**, beside `check_root_and_version`. It would change which error a
   bad overlay on a bad base reports, and it needs a second base walk.
 - **Rejected: call it inside `finalize` on both paths.** The overlay path has already checked the merged graph, and the spliced
@@ -121,7 +133,7 @@ the most delicate function in both loaders for a bound no real dictionary approa
 ### 2.5 D-5: header and trailer, measured for both views
 
 - XML `walk` always computes a second pair of figures in a **separate** `graph_walk`: `sections` = header steps + trailer steps, and the deeper of the two
-  depths. `guard` calls `walk` for both views, so both are available there; `check_base_graph` uses the base's.
+  depths. `guard` calls `walk` for both views, so both are available there; the base checks use the base's.
 - **`total`, `arm_limit` and "counter equals prediction" do not change.** The separate walk leaves `visit_order`, `children` and `first_seen_groups`
   alone. Adding the header to those would refuse overlays accepted today, or charge steps the build never takes.
 - **The gap this closes (read; found by Gate A).** Without the merged figure, an overlay on a message-free base can append header groups that each
@@ -143,7 +155,7 @@ the most delicate function in both loaders for a bound no real dictionary approa
 
 ### 2.6 D-6: 32-bit widths
 
-**The test.** One `constexpr` helper in `dictionary_internal.hpp`: does a `size_t` fit 32 bits. In `finalize`, before `name_pool_.reserve`, both loaders
+**The test.** One `constexpr` helper, `detail::fits_u32(std::size_t)` in `dictionary_internal.hpp`: does a `size_t` fit 32 bits. In `finalize`, before `name_pool_.reserve`, both loaders
 apply it to `pool_estimate` and throw the format's parse error on either path. The sum itself cannot overflow 64 bits: it is at most 65,535 times the text
 already in memory.
 
@@ -177,17 +189,39 @@ do not bound the count. Ids do: each is parsed to 0..2147483647 (`kOrchRefIdMax`
 
 **Rejected: widen the offsets to 64 bits.** `ComponentRef` is pinned at 20 bytes (`ref_shape_test.cpp`), and no real dictionary benefits.
 
+### 2.7 Texts
+
+Each follows the format's own prefix ("dict::xml_parse_error: " or "dict::orchestra_parse_error: "), or "dict::overlay_limit_error: " where the overlay is at
+fault:
+
+| Refusal | Text after the prefix |
+|---|---|
+| test 1 | unchanged: "component reference cycle: " and the path |
+| test 2 | "the base dictionary expands to N steps, more than the base expansion budget of B" |
+| test 3, either figure | unchanged: "the overlay adds more expansion steps than the expansion budget of B" |
+| test 4 | "the base dictionary expands D levels deep, more than the expansion depth cap of C" |
+| test 5 | "the overlay makes the expansion D levels deep, more than the expansion depth cap of C" |
+| step counter, overlay | unchanged (098 R-5 quotes it) |
+| step counter, `load` | "expansion step count passed its limit of B during the build (internal model drift)" |
+| depth counter, both paths | "expansion depth passed its cap of C during the build (internal model drift)" |
+| D-4 | "section walk depth passed its cap of C during the build (internal model drift)" |
+| D-6, pool | "the dictionary's names and code texts need N bytes, more than a 32-bit offset can address" |
+| D-6, codes | "the code sets expand to N codes over the fields that use them, more than a 32-bit index can address" |
+
+A pre-walk cell matches "the base dictionary expands"; a counter cell matches "internal model drift".
+
 ## 3. D-7, fixpp#763 shape 2: refuse at load (owner, 2026-12-31: yes)
 
 - **Defect (read).** `group_slices_status` starts an instance at every occurrence of the group's delimiter in its extent, nested or not
   (its `is_boundary`). W2's check compares a nested group's *delimiter* with its ancestors' (`flush_group_ctx_delims`, `SectionGroupSink::flush`).
   A nested **ordinary member** equal to an ancestor's delimiter loads and splits wrongly.
 - **Decision.** Widen both checks from "delimiter" to "any direct member". A group's delimiter is one of its members, so one test covers both.
-  - Message side: the capture already carries its members (`CapturedDelim::members`).
+  - Message side: the capture already carries its members (`CapturedDelim::members`). Each capture's members are scanned once per ancestor; §4's time row grows by that product.
   - Section side: each kept record of `SectionGroupSink` also holds its canonical form (`make_canonical_group_def`), built once when the record is kept. `record`
     compares a repeat against that form, and `chains_` stores the index of the kept record instead of a delimiter. `flush` looks each ancestor's delimiter up in
     the canonical members by binary search. The members written to the dictionary are still the record's own, in emission order. The form lives only as
     long as the sink, at 4 bytes per kept emission at most (two 16-bit lists), which is small against §4's section rows.
+    `record` looks the key up first, then writes `chains_` with the index found or created.
 - **Why the form is kept (read).** Today `record` copies and sorts the first record's whole member vector again for every repeat at its key. Inside the budget,
   one group of 10^6 emissions and 100,000 small repeats costs about 10^11 element copies plus the sorting (inferred). Scanning the raw members for every chain
   would add a second product of the same size, because chains that differ only past `kMaxGroupContextDepth` share one record.
@@ -196,8 +230,10 @@ do not bound the count. Ids do: each is parsed to 0..2147483647 (`kOrchRefIdMax`
   last, so a new refusal in an earlier message can be reported instead of a clash that a later flush reports today.
   Both sides test ancestors **outermost first**, as today, and report the first whose delimiter is a member. A dictionary refused today for a delimiter
   can name another pair only if it also holds the new shape, earlier in that order.
-- **Error.** `group_delimiter_collision_error`, with text naming the group, the member and the enclosing group. When the member is the delimiter,
-  today's text is kept. The class comment and `make` in `error.hpp` describe two delimiters only, so both change.
+- **Error.** `group_delimiter_collision_error`. `make` and its text stay as they are, for a member that is the nested group's own delimiter. A new static
+  factory `make_member(no_tag, member, ancestor_no_tag)` covers any other member, with the text: "fixpp::dict::group_delimiter_collision_error: nested group N
+  holds M, the delimiter of its enclosing group A, as a member; a nested group must not hold an enclosing group's delimiter". `group_ctx_clash` gains `bool
+  ordinary_member = false`, set by both checks; `throw_group_ctx_clash` picks the factory from it. The class comment in `error.hpp` is widened.
 - **Not refused:** an outer group whose own delimiter is a nested group's count tag (the nested group does not hold its own count tag as a member); and a scalar
   shared by parent and child that is neither's delimiter. Zero vendored files have the refused shape (ran; the model reports a seeded one in each format).
 - **It narrows 072's FR-004**, which kept shared scalars unenforced: only a scalar that is an enclosing delimiter is now refused.
@@ -243,13 +279,29 @@ to fire. The fix that applies, built only if the measurement confirms the shape:
 this type and text"; exit 139 is evidence, not the oracle. Every refusal cell asserts the **exact dynamic type** (`typeid`, as 098's rows do: `overlay_limit_error`
 derives from `xml_parse_error`) and a fragment naming the cause. Both formats unless noted.
 
+**Never run a binary that holds these cells unfiltered at a commit before its fix.** The base arms of R4, R13, O2 and O4 exhaust memory. Run each alone, on
+`linux-clang-debug` (a sanitizer build cannot run under `ulimit -v`): `( ulimit -v 4194304; build/linux-clang-debug/bin/<binary> --gtest_filter=<one cell> )`.
+Record the exit code and the last line. The same rule holds for a mutant that disarms the step counter: run R6 only, never R4.
+O1's base arm runs under the same limit (W3-R8): its excessive-budget part may expand before the cycle is reached.
+
+Each cell has one class. **RED** (fails on the parent of the commit that carries its fix): R1 to R4, R6, R8, R9 at 257, R10, R11, R13 to R17, R18b, R20, R21,
+R23, R24, O1, O2, O4, C1. **Control or pin** (passes on both sides, and names the mutant it kills): R5's build, R7, R9 at 256, R12, R22, O3, C2. **New API**
+(does not compile on the base; not a RED reading): R5's figures, R19, the recipe row, the `depth` origin. **Not run on the base:** R18.
+S1 and S2 are RED cells; K1 and K2 are controls (W3-R8).
+
+New-API assertions land in the fix commit, never in the RED commit: one of them stops the whole binary from compiling. The `depth` enumerator lands earlier,
+with the factoring, where nothing sets it.
+
+The "Before" column is the reading at `7ad9389b`. Once D-3 and D-4 are in, R14, R15, R21 and R24 no longer load: a counter refuses them as
+`overlay_limit_error`, origin `counter`. Before the overlay guard's own fix they are RED by type, text or origin, and the evidence records which.
+
 | Id | Input | Before | After |
 |---|---|---|---|
-| R1 | component references itself; reached from a message | exit 139 (ran, W2 `P12b.md`) | parse error naming the cycle |
+| R1 | component references itself; reached from a message | exit 139 (ran, `/mnt/wsl/fixppbuild/evidence/w2/P12b.md`, §4 F-1 (local evidence, not tracked)) | parse error naming the cycle |
 | R2 | two-component cycle no message reaches | crash | same |
 | R3 | Orchestra group → itself; group → component → group. The group is reachable from a message and has a declared `numInGroup` | exit 139 for the first (ran) | same |
 | R4 | doubling chain of about 40 links ending in a **declared field** | memory exhaustion; run the base arm under a memory limit | parse error naming the budget |
-| R5 | control: a base whose total equals the budget, read from `check_base_graph`'s figures; one flat dictionary is really built, in a non-sanitizer lane | loads | accepted |
+| R5 | control: a base whose total equals the budget, read from the base check's figures; one flat dictionary is really built, in a non-sanitizer lane | loads | accepted |
 | R6 | a base one step over the budget | loads | parse error naming the budget |
 | R7 | inline or referenced group nest at depth 256, **distinct** count tags | loads | loads |
 | R8 | the same at 257 | loads | parse error naming the depth |
@@ -274,21 +326,54 @@ derives from `xml_parse_error`) and a fragment naming the cause. Both formats un
 | O2 | excessive budget and depth together, in a message and in a message-free header | exhaustion or crash | reads "budget" |
 | O3 | base over the depth cap, overlay over its own budget | overlay budget | overlay budget (test 3 before 4) |
 | O4 | R4's base, with an overlay over its own budget | overlay budget | base's parse error; C 200 (test 2 before 3) |
-| C1 (§3) | NoA {D, NoB {X, D}} in a message (the old `kConformingXml`); the same in the header, **isolated from the message check**: a message-free document in XML, component 1024 referenced by no message in Orchestra; a grandparent-only variant of each | loads; `600=1|601=a|602=1|603=x|601=b` reads two slices | `group_delimiter_collision_error` naming the member |
+| C1 (§3) | NoA {D, NoB {X, D}} in a message (the old `kConformingXml`); the same in the header, **isolated from the message check**: a message-free document in XML, component 1024 referenced by no message in Orchestra; a grandparent-only variant of each | loads. The old `kConformingXml` is the refusal input. The mis-split is recorded once, before the fix, on NoA(600) {D(601), NoB(602) {X(603), D}}: the frame `600=1\|601=a\|602=1\|603=x\|601=b` reads two slices. That reading is evidence, not a committed cell: after the fix the dictionary does not load. | `group_delimiter_collision_error` naming the member |
 | C2 (§3) | outer delimiter is a nested count tag; siblings sharing a member | loads | loads |
+| S1 | `fixpp_dict_load_from_xml` and `fixpp_dict_load_from_xml_with_overlay` (version-only overlay) on C1's message input, each paired with its C++ text | 0 / 0 | 10 / 200 |
+| S2 | a base that loads; the overlay adds D to its nested group | 0 | C 200, `group_delimiter_collision_error` |
+| K1 (control) | a base with a component cycle and no `<messages>` element | `parse_document`'s "missing <messages>" text (Orchestra: "missing <fixr:messages> block") | unchanged |
+| K2 (control) | a base that carries a DOCTYPE and nests elements past `kMaxDepth` | loads | loads |
+
+**Depths are `expand_field_list` frames, the root included** (§2.2). R7 is a message with 255 nested groups, R8 one with 256. R9's chain is referenced by no
+message, and is run as two documents, one declaring the head first and one declaring it last, so that both the finished-child and the memoized-child paths carry
+the depth. In R15, R21 and R24 nothing else in the base references the chain's head; in R15 the overlay's new component is referenced by nothing.
+
+**R5 and R6.** Construction: component B with 2047 field references; one message with 2047 references to B and one field; no header or trailer. Its total is (2047 + 1) ×
+(2047 + 1) = 2^22. R6 adds one more field to the message. In Orchestra, where components 1024 and 1025 add their own steps, take those off the message. Both cells
+assert the figure first.
+R6's own figure is not returned (the check throws), so R6 matches N in the text.
+
+S2 must match the text: 098's own conflict check gives the same code.
+
+**Files and targets:**
+
+| Cells | File | Target |
+|---|---|---|
+| R1 to R11, R18, R18b, R19, O1, O2, K1, K2, the recipe row | `tests/dictionary/test_650_base_loader_guards.cpp` (new) | `dictionary_650_tests` (new, by `add_dictionary_feature_bucket`, label `650`) |
+| R12 to R15, R20 to R24, O3, O4 | `tests/dictionary/overlay_refusal_test.cpp`, with their `kCells` entries | `dictionary_overlay_tests` |
+| C1, C2 | `tests/dictionary/loader_disposition_test.cpp`, beside W2's delimiter cells | `dictionary_pure_tests` |
+| R16, S1, S2 | `tests/capi/test_650_dict_load_capi.cpp` (new) | `capi_pure_tests` |
+| R17 | `tests/config/test_load_negative_battery.cpp`: `invalid_or_contradictory_selector` at `dictionary.path` | `config_044_tests` |
+| the stack-fit row | `tests/dictionary/test_650_stack_fit.cpp` (new) | `dictionary_650_stack_fit_test` (standalone) |
+
+Every entry whose sources this PR edits gets the label `650`, appended at the end of its `CMakeLists.txt`.
+
+A crash cell uses `EXPECT_EXIT` (precedent: `tests/dictionary/test_102_run_readers.cpp`). The child ends with `std::exit`, not `std::_Exit`, so that it writes
+its coverage profile.
 
 - **Why "distinct count tags" in R7 to R9:** W2 refuses a nest that reuses them, for another reason (the clamp and ancestor checks of `flush_group_ctx_delims`). R10 may
   reuse them, because the refusal or crash comes first; an undeclared tag would stop the walk.
 - **#676 is witnessed in Orchestra (R18b), #677 is not.** The XML call of the same test has no cell: nothing in that format multiplies names, so it would need over
   4 GiB of them. R19, the `assert` and the §2.6 argument stand for it.
-- **Recipe row.** Recompute both constants from the vendored bases and 098's caps, as `ConstantEqualsTheRecipeOverTheVendoredBases` does. 098's table of limits and
+- **Recipe row.** `kBaseExpansionBudget` = `bit_ceil(2 × (largest vendored total + kExpansionBudget))`. `kMaxExpansionDepth` = `bit_ceil(deepest vendored chain + 1 + 2 ×
+  (kMaxNewComponents − 1) + (kMaxDepth − 4))`. The row recomputes both from `check_xml_base_graph` and `check_orchestra_base_graph` over the ten vendored bases,
+  and asserts equality. 098's table of limits and
   their cells gains the new refusals.
 
 **Mutants** (source edits; no test seam is added):
 
 | Mutant | Expected |
 |---|---|
-| pre-walk skipped on `load` | R1 reads "depth", R4 "budget", R8 "depth", each with the counter's text: the counters still refuse, and the cycle fragment goes RED |
+| pre-walk skipped on `load` | R1 and R8 read "expansion depth passed", R4 reads "expansion step count passed", all with "internal model drift": the counters still refuse, and each cell's own fragment goes RED |
 | pre-walk skipped **and** the step counter disarmed | R6 loads: RED |
 | pre-walk skipped **and** `expand_field_list`'s depth counter removed | R8 loads: RED |
 | pre-walk skipped **and** the counter throws `overlay_limit_error` on `load` | R8 RED in both formats, by exact type |
@@ -297,7 +382,7 @@ derives from `xml_parse_error`) and a fragment naming the cause. Both formats un
 | merged section steps removed from test 3; section depth removed from test 5 | R20; R21 |
 | header visited in the main walk, before the first-seen-group sum | `OverlayRefusalW3XmlWalk.HeaderExpansionLoadsAtThePrediction` (exists): counter ≠ prediction |
 | header visited in the main walk, after that sum | R12 refused |
-| code-count addition deleted | R18: no refusal; run under a memory limit |
+| code-count addition deleted | R18: not refused as `orchestra_parse_error`. Under `ulimit -v` it ends as `xml_oom_error` (inferred): RED by exact type |
 | pool-size test deleted in the Orchestra `finalize` | R18b: `xml_oom_error`, RED by exact type |
 | tests 2 and 4 swapped; 3 and 4 swapped; 2 and 3 swapped | O2; O3; O4 |
 | D-7's check removed from `SectionGroupSink::flush` only | C1's isolated header cells load: RED |
@@ -305,6 +390,13 @@ derives from `xml_parse_error`) and a fragment naming the cause. Both formats un
 | base section steps removed from the overlay's test 2 only | R23 loads: RED |
 | base section depth removed from the overlay's test 4 only | R24 reads `overlay_limit_error`, C 201: RED by exact type |
 | `guard` returns an arm value one lower | every overlay cell that asserts a successful load, in both formats, is refused as `overlay_limit_error` with origin `counter`: RED |
+| `visit_definition` adds no depth for an already memoized child | R9 at 257, head declared last: refused by the counter, so its fragment goes RED |
+| D-7's check removed from `flush_group_ctx_delims` only | C1's message cells load: RED |
+| each check tests the direct parent only | C1's grandparent-only variants load: RED |
+| the base check moved before `parse_document` | K1 RED |
+| test 1 moved after test 2 | O1 RED |
+| `check_depth` called on the base | K2 RED |
+| the base parsed with `kOverlayParseFlags`, and `check_no_doctype` called on it | K2 RED |
 
 **Stack fit at 256 (must pass before the constant is final).** Two shapes, because the recursions are different: a component and group chain through a
 message (`expand_field_list`), and the same nest in the header with no message (section walk, several native frames per level). Both shapes run in both
@@ -313,16 +405,25 @@ formats; in Orchestra the nest hangs from component 1024.
 - **On MSVC the ordinary suite cannot witness this.** The top `CMakeLists.txt` (`/STACK:8388608`) links every test executable with an 8 MiB stack, and that also sets the
   default for `std::thread`. The row must create its own thread with an explicit 1 MiB reserve. The same row runs on Linux with an explicit 1 MiB thread.
 - Lanes: Linux clang-debug and ASan (default stack for ASan), MSVC debug and release.
+- A helper `tests/support/bounded_stack_thread.hpp` (new) runs a callable on a thread with an explicit stack: `pthread_attr_setstacksize` on POSIX,
+  `_beginthreadex` with `STACK_SIZE_PARAM_IS_A_RESERVATION` on Windows. The input text and the arena live on the heap. The row is its own executable, so an
+  overflow ends one ctest entry. **It asserts on plain builds only:** under ASan it uses the default stack, and under TSan, UBSan and coverage it skips with a
+  message, because instrumented frames are not the shipped ones. Its known positive: the same row at a 64 KiB stack must crash (run by hand, recorded).
 - **Condition:** both shapes complete on 1 MiB. **Fallback:** move the error-text construction out of line to shrink the frames. If they still do not fit, the depth
   cap goes back to the owner; it cannot drop below 098's own 155-frame chain.
 
 **M rows (Release, needs the owner's window first).** Peak RSS and wall time for a load at the budget, in five shapes: flat, deep paths in one message, the
 nested component chain in the header, the many-paths header of §4's last row, and one large header group followed by 100,000 small repeats of it. Stop any shape at
 10 minutes and record that. Read against §4's triggers.
+Driver: a scratch program outside the repository that writes one shape, loads it once and exits, run under `/usr/bin/time -v` with `timeout 600`. One shape per
+process, so that peak RSS is that shape's own.
 
 **Fuzz.** The owed clean 10-minute `fuzz_orchestra_loader` run (R-W2-38), plus `fuzz_dict_xml_loader` and `fuzz_dict_overlay` for the same time (the last checks
-that the counter equals the prediction, which D-5 must preserve). Add W2's four crash inputs and small forms of
-R4, R8, R10 as seeds. An input near the budget can pass libFuzzer's default memory limit without a defect. If that ends the run, read it
+that the counter equals the prediction, which D-5 must preserve).
+Copy W2's four inputs from `/mnt/wsl/fixppbuild/evidence/w2/fuzz/p12b/repro/`: `orch_crash.xml`, `orch_comp_self.xml` and `orch_msg_grp_self.xml` into
+`tests/fuzz/corpus/orchestra_loader/`, and `xml_comp_self.xml` into `tests/fuzz/corpus/dict_xml_loader/`, each as `seed_650_<name>`. Commit the seeds with the
+fix or after it, never before.
+Add small forms of R4, R8, R10 as seeds. An input near the budget can pass libFuzzer's default memory limit without a defect. If that ends the run, read it
 against §4 before changing the limit.
 
 **Fixture census.** Run every test that loads a custom dictionary and replay both corpora. A fixture newly refused is re-targeted or becomes a refusal pin.
@@ -347,27 +448,84 @@ triage) found no other, but it cannot see one assembled at run time.
   row **B-763-1** (BREAKING): the widened refusal, that it narrows 072's FR-004, and the departure from QuickFIX.
 - **098's written promise:** FR-011 (`specs/098-dialect-overlay/spec.md`) and research R-5 ("unchanged by construction", "The base path is not hardened") get a dated "superseded by fixpp#650" note, not a rewrite.
 - **Source comments:** both loader states' constructor comments ("never armed there"); `overlay_merge.cpp`'s note after `visit_definition` (102 D2); `overlay_merge.hpp`'s
-  file header and `kOverlayParseFlags` comment; the comment on `canonical_group_def` ("No store holds this form"); the Throws lists of `load` and `load_with_overlay` in `xml_loader.hpp` and `orchestra_loader.hpp`. Per the project rule they state conditions and recipes, never measured values.
+  file header and `kOverlayParseFlags` comment; the comment on `canonical_group_def` ("No store holds this form"); the Throws lists of `load` and `load_with_overlay` in `xml_loader.hpp` and `orchestra_loader.hpp`. Per the project rule they state conditions and recipes, never measured values. Also:
+  - `xml_loader.cpp`, `orchestra_loader.cpp`: "Armed only on that path" at the head of both `expand_field_list` loops; "refuses only when armed" on `steps_`; "the
+    overlay path only" on `build_handle_from_doc`.
+  - `dictionary_internal.hpp`: `group_ctx_clash_kind`, `group_ctx_clash`, the two D-686-1 comments in `flush_group_ctx_delims`, and the header comment of
+    `SectionGroupSink`. Each says "delimiter equals delimiter".
+  - `error.hpp`: the cause list of `overlay_limit_error` gains the depth cap.
+  - `tests/dictionary/test_100_registration_records.cpp`, above `SectionWalk_Enter_RefusesOnPathAndVisited`: "Both loaders' base load paths crash on a component
+    cycle" becomes false.
+  - `tests/dictionary/overlay_refusal_test.cpp`, above `chain_overlay` and `orch_chain_overlay`: "the deepest chain the caps and the budget admit".
+  - `tests/fuzz/fuzz_orchestra_loader.cpp` and `fuzz_dict_overlay.cpp`: "equals its parent's" at the collision catch.
 - **C headers:** a BREAKING clause on both load declarations in `dict.h` and a `version.h` entry.
 - **brain:** `components/dictionary.md` ("Open from 098", "Open from 102"); `components/wire.md` (D-667-1's bullet).
+- **Also:**
+  - `specs/098-dialect-overlay/research.md` R-5, "Recursion depth of the build": the claim "the deepest chain the caps and the budget jointly admit" is wrong, and
+    the residual about a chain through a vendored base is closed by test 5 (B86 ruling §7). Dated note.
+  - `specs/072-nested-group-hardening/spec.md` FR-004: dated "narrowed by fixpp#763 (B-763-1)" note.
+  - `spec/feature-catalogue.md`: D-007, D-011 and CA-011, the rows for the two loaders and the C load, gain the new tests (`[const §VI.6]`).
+  - `spec/coverage-index.md`: the 072 block's "Amended W2" paragraph on the delimiter check.
+  - `spec/behaviors-and-limitations.md`: W2's section intro lists #751 under "Leads filed, not fixed" and #763 under "Residuals filed". Both close here.
+  - `brain/components/wire.md`: the D-667-1 bullet calls #751 "the unconfirmed Data-split lead". `brain/components/c-api.md`: a section for the new C-ABI minor.
 
 ## 7. Controls and benchmarks
 
-- **Appendix A applies** ("Codegen layout: dictionary loader"; C-ABI behaviour): Gate A, `/clarify` (§8), `/analyze`, plan sign-off. No waiver is proposed.
+- **Appendix A applies** ("Codegen layout: dictionary loader"; C-ABI behaviour): Gate A, `/clarify` (§8), `/analyze`, plan sign-off. No gate waiver is proposed.
+  After the last phase: `/simplify`, then `/speckit-verify`, record `.specify/decisions/650-676-677-loader-guards-verify.md`.
 - **C ABI: BREAKING, behaviour only.** No symbol, type or code changes. The current minor is 21 (`FIXPP_C_ABI_VERSION_MINOR`). Lane S plans 1.22; whichever merges second takes
   the next number, resolved against the target branch, and re-freezes the headers.
 - **`[const §X.7]` delivery:** BREAKING in the PR description as well as in `dict.h` and the B&L, and the pre-release condition re-checked at merge.
 - **Consumers updated in this PR:** `CapiVersion.CApiVersionIsExactly_1_21_0` and `CapiVersion.CompositeMacroValue` both pin the minor; the Python binding, examples and interop
   harnesses are checked for the new refusals.
-- **Public C++:** no signature or layout change to an existing member. D-7 widens one exception's meaning.
+  `origin_name` in `tests/dictionary/overlay_test_support.hpp` gains `depth`; `tools/capi_freeze.sha256` is regenerated; `tests/dictionary`, `tests/capi` and
+  `tests/config` `CMakeLists.txt` gain the files and labels of §5.
+  The Python binding needs no edit (read: it reads the minor from the header, and its load tests use valid dictionaries).
+- **Public C++:** one added static member, `group_delimiter_collision_error::make_member`. No existing signature or layout changes. D-7 widens the exception's meaning.
 - **Hot path: none.** Everything here runs at load. No parser, validator or session file is touched.
 - **Benchmarks (needs the owner's window first; `[const §VIII.2]`, +5 %):** `xml_loader_bench` (paired in CI) and `BM_TableView_LoadFixLatest`. `load` gains one walk of
   the document, so a slowdown is expected and its size is unknown. **Fallback if over +5 %:** on the plain load, release each definition's child records
   once it is finished. Only the overlay's conflict checks read them later. If still over, the paired figure goes to the owner for ratification.
+  Preset `linux-clang-release` with benches on, 10 repetitions, `taskset` on one fixed core, A-B-A-B, min per tree, band +5 %. The A tree is the merge-base with
+  `origin/main`, at a path of the same length. CI's `xml_loader_bench` row is read from the job's output against +5 %, not from its green mark. Repeat after the
+  last merge of `origin/main`.
+- MSVC, once, in P8, with `.sandbox-lock` held: a full `-k 0` build, since `error.hpp` is included almost everywhere. Then run `dictionary_650_tests`,
+  `dictionary_650_stack_fit_test`, `dictionary_pure_tests`, `dictionary_overlay_tests`, `dictionary_100_tests`, `dictionary_orchestra_tests`, `capi_pure_tests`
+  and `config_044_tests`.
+- **Coverage (`[const §IX.1]`).** These throws cannot be reached while the pre-walk is right: the two counters on `load`, D-4's, and the depth counter on the
+  overlay path. Each is waived in the verify record as defensive, with its mutant as evidence that it fires. The XML pool-width throw is waived with §2.6's
+  argument: the helper (R19) and the Orchestra call (R18b) cover the test itself.
+  Accepted by W3-R6, and flagged for the owner's review at merge.
 
 ## 8. Open questions
 
 None for the owner. Gate A round 1 settled the 60 s and 4 GiB question: they are triggers for investigation (§4).
+
+## 9. Implementation phases
+
+**Safety (W3-R7; finding C1 of the analyze report).** No cell that can exhaust memory runs without `ulimit -v`, one cell at a time (§5, Rules). One build or test run at a
+time, at most `-j5`, while the owner's other project uses the PC. The M rows and all benches wait for the owner's window.
+
+"Finding" ids below are the analyze report's (parent `research/reviews/analyze_650_676_677_loader_guards.md`), not this note's cells.
+
+One build tree at a time: `linux-clang-debug` in every phase, the other lanes only in P3 and P8. RED cells are the first commit of each phase, read by filter only (finding C1).
+
+| Phase | RED or new cells first | Change | Targets | Exit check |
+|---|---|---|---|---|
+| **P0** | none | The analyze report's texts go into this note, recorded as W3-R5. No file is created empty: a test binary with no cell passes | none | note diff read against the report |
+| **P1** factoring, no behaviour change | new API: figures over the vendored bases, recipe row | `walk` without an overlay, depth (D-2), section figures (D-5), `group_tag` memo, the two `check_*_base_graph`, not yet called; the `depth` enumerator and its `origin_name` case | `dictionary_650_tests`, `dictionary_overlay_tests`, `dictionary_overlay_w2_tests`, `dictionary_overlay_w2_empty_tests` | all 098 cells green unchanged; counter equals prediction |
+| **P2** `load` | R1 to R4, R6, R8 to R11, O1, O2; controls R5, R7, K1, K2 | D-1 on `load`, D-3, D-4, D-5's figures in the base check | the P1 set, `dictionary_pure_tests`, `dictionary_100_tests`, `dictionary_orchestra_tests` | all green; the `load` mutants, finding E1's among them |
+| **P3** stack fit | the stack row | the bounded-stack helper | `dictionary_650_stack_fit_test`: Linux debug and ASan, then MSVC debug and release under `.sandbox-lock` | both shapes, both formats, 1 MiB. **If it fails, stop:** frames are shrunk, or the cap goes back to the owner |
+| **P4** overlay guard | R13 to R15, R20, R21, R23, R24, O4; controls R12, R22, O3 | the five tests, setting the `depth` origin, `kCells` | `dictionary_overlay_tests`, `dictionary_650_tests` | green; the overlay mutants |
+| **P5** widths | R18b; new API R19; R18 | D-6, the `assert` | `dictionary_650_tests`, `dictionary_orchestra_tests` | green; two mutants |
+| **P6** D-7 | C1; control C2 | both checks, the canonical form, `make_member`; the two fixtures are re-targeted in the fix commit | `dictionary_pure_tests`, `dictionary_100_tests`, `dictionary_overlay_tests`, `wire_dict_tests` | green; three mutants |
+| **P7** surfaces and records | R16, R17, S1, S2 | `dict.h`, `version.h`, freeze manifest, B&L, catalogue, brain, comments (E4, F1, F2) | `capi_pure_tests`, `config_044_tests` | green; `tools/check_capi_freeze.sh`; line-citation and comment-claims checks |
+| **P8** verification | none | fuzz seeds, `/simplify`, `/speckit-verify` | gcc-release, targeted ASan, UBSan and TSan, coverage, MSVC (finding C8), fuzz 3 × 10 min, pytest, fixture census | verify record |
+| **P9** owner's window | none | none | benches and M rows (finding C6) | +5 % or owner ratification; M figures against §4's triggers |
+
+- P1 to P6 are in dependency order. P5 and P6 do not depend on each other.
+- The cells written in P7 are RED only against an earlier commit: R16 and R17 against P2's parent, S1 and S2 against P6's. Read them there once.
+- The C-ABI minor is taken in P7 and read again after every merge of `origin/main` (lane S plans 1.22).
 
 ## Gate A
 
@@ -381,7 +539,7 @@ None for the owner. Gate A round 1 settled the 60 s and 4 GiB question: they are
 
 **Codex remedies not applied, following the triage.** Round 1:
 
-- *A seam to run the build with lowered limits or no pre-walk (its 9).* Mutants are source edits, and `check_base_graph` returns its figures.
+- *A seam to run the build with lowered limits or no pre-walk (its 9).* Mutants are source edits, and each base check returns its figures.
 - *Checked accumulation throughout the estimate (6).* The sum cannot overflow 64 bits (§2.6). Its code-count cell is applied.
 - *A child protocol with six outcomes (10).* "Refused with this type and text" against anything else is enough.
 - *A shared message-order representation (3), and bounding the codegen collectors (4).* Both predate this change: #783, #784.
