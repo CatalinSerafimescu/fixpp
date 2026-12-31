@@ -62,6 +62,7 @@ Where fixpp has lost count, the number is kept (traces: research D3):
 | `RejectedAboveN_ThenUnreadable_Kept` | L-3; again with live 2 faulted after its 34 | N stays 1; the next readable message draws a ResendRequest from 1 |
 | `RejectedResent_ThenUnreadable_Kept` | L-4 | the deadline's Logout names 1 |
 | `CountedUnreadable_RestoresNoCount` | live 2 opens the gap at 1, live 3 garbled, resent 1 and 2, live 4 unreadable (counted as 3: the disclosed loss), live 5 opens a gap, resent 3 and 4 unreadable | the Logout names 4; good 5 is never passed |
+| `TwoSeqNums_CountedAsUnreadable` | the previous cell on a validating session, live 4 carrying `34=X` and then `34=4` | the same |
 | `ResentOpensGap_Kept` | nothing missing, a readable 43=Y frame at N + 2, then an unreadable 43=Y one | kept |
 | `SequenceReset_RestoresNoCount` | live 16 opens the gap at 10, a Reset-mode SequenceReset to 20, live 21 opens a gap, resent 20 unreadable | kept at 20 |
 | `LogonAbove789_ThenRequest_Kept` | a Logon at 2 tolerated under 789 with N = 1, live 3 draws a ResendRequest, the proactive resend is processed; the asked-for one repeats 1, unreadable | kept at 3; good 3 is then processed |
@@ -91,7 +92,7 @@ With a TestRequest pending the session stays Active and the TestRequest stays pe
 ## C-8. The switch (FR-004, FR-018)
 
 - **C-8.1.** C++ and TOML; default true; a session reads it from its own configuration. Cell `Refusal109.Switch_TomlKey`.
-- **C-8.2 (S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. Its text says that under the default an unreadable live message keeps the expected number "while a message below the highest number seen is still missing and, once one has been kept, until a live message has been processed", and does not reuse the 1.12 clause's "a resend is outstanding", which ends earlier. Cells `CapiConfigBuilders.*`, and `Capi109.Switch_BothSettings` over a live session.
+- **C-8.2 (S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. Its text says that under the default an unreadable live message keeps the expected number "while any message up to and including the highest number seen is still to come and, once one has been kept, until a live message has been processed", and does not reuse the 1.12 clause's "a resend is outstanding", which ends earlier. Cells `CapiConfigBuilders.*`, and `Capi109.Switch_BothSettings` over a live session.
 - **C-8.3.** Python `session_config_set_advance_on_unreadable_seqnum`. The exact-set import test names it, and one round trip drives it.
 
 ## C-9. C ABI 1.22 (FR-015)

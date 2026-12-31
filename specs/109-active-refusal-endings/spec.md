@@ -315,7 +315,7 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 | The peer resends the same bad bytes | each draws one more Reject and is passed over | a loop, ended by the gap deadline's Logout. Unless NextExpectedMsgSeqNum(789) is on at both sides, the peer's next Logon is above NextNumIn and is refused, until the numbers are reset. With HeartBtInt 0 there is no deadline |
 | fixpp lost its place in a resend (two resends overlap, or part of one could not be used), and a resent message is unreadable | as `false`, for the rest of the connection | the loop above |
 | The peer resends without 43=Y (against FIX) | as `false` | the loop above |
-| The peer adds messages to a resend that is already running | a message can be lost without notice, if another one was garbled and a resent copy is unreadable | cannot happen with sequence validation on |
+| The peer adds messages to a resend that is already running | a garbled message can be lost without notice, if the resent copy of another one is unreadable | cannot happen with sequence validation on |
 
 Choose `false` when a missed message costs more than an interrupted session that may need a manual reset, or turn 789 on at both sides.
 

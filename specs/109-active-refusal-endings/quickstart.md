@@ -84,6 +84,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-30 | the guard writes nothing for a frame Rejected before Guard (4) | `RejectedAboveN_ThenUnreadable_Kept`, `RejectedResent_ThenUnreadable_Kept` |
 | M-31 | a SequenceReset without 43=Y is new | `OverlappingResends_KeptNotLost` without 43=Y, `SequenceReset_RestoresNoCount` |
 | M-32 | W-1 dropped, so that a faulted frame is new; W-1 writes nothing | `GarbledInOverlap_Kept` and `RejectedAboveN_ThenUnreadable_Kept`, their faulted runs |
+| M-33 | the guard reads `hdr`'s 34 where the refusal names another | `TwoSeqNums_CountedAsUnreadable` |
 
 ## 6. Test scope
 

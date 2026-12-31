@@ -65,7 +65,7 @@ One bad frame in the tail costs the flag reading an extra ResendRequest and lose
 
 **Why the lost place lasts for the connection.** The second answer can still be arriving after NextNumIn passes the highest number. It errs towards keeping: a peer that ignores 789 (`L-027-1`) sets it at the first gap after a Logon above NextNumIn. The gap deadline then ends the session with a Logout that names NextNumIn; with HeartBtInt 0 nothing does.
 
-**Why the raise by one stays.** The third value alone prevents the losses. Without the raise, two unreadable live messages in the tail of one resend are both kept when they are resent, and the session ends at the deadline.
+**Why the raise by one stays.** The third value alone prevents the losses. Without the raise, an unreadable live message behind the gap is kept again when its resent copy is unreadable too, and the session ends at the deadline.
 
 **What it still does not catch, and where it does not recover.** The gap deadline acts only when a frame arrives that does not advance, with sequence validation on and a heartbeat interval set.
 - A message that vanished without a readable number (garbled, or disregarded under 092) directly before an unreadable one in the same stream: the advance uses the vanished number, and fixpp never asks for it. Not possible with the switch off and sequence validation on.
