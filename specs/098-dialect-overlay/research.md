@@ -316,6 +316,10 @@ The guards run in this order. Each step is non-recursive or iterative, and none 
   small base, its shape chosen in-test through the seam's prediction, and loads it under ASan in tier 1's
   `linux-clang-asan` lane, to show that part fits the stack. A chain an overlay threads through a vendored base's own definitions is not exercised. The
   verify record lists that as an unmeasured residual.
+  *(Updated 2026-12-31: superseded by fixpp#650, `.specify/650-676-677-loader-guards.md`. The deepest chain the
+  caps and the budget jointly admit on a small base is not the deepest that can load: a chain threaded through the
+  base's own definitions is longer. The merged depth is now measured, a chain through a vendored base included, and
+  an overlay that makes it pass `kMaxExpansionDepth` is refused (test 5 of its §2.1), which closes the residual.)*
 - **The path-form reader never stats.** It opens an `std::ifstream` and reads at most cap + 1 bytes. It
   never calls `std::filesystem::file_size` or `stat`, so a source whose size query lies (a FIFO, a
   `/proc` file) is read like a regular file. Review checks this with
@@ -339,6 +343,8 @@ one: a header-store walk). So the build does not trust it:
   total plus the budget, so M-12's RED is bounded and loud, not a hang or an exponential allocation
   (Gate A loop 2 round 1, G098-L2R1-003). The `load` path leaves the counter unarmed (a null limit),
   so `load`'s behaviour is unchanged by construction.
+  *(Updated 2026-12-31: superseded by fixpp#650. `load` now walks its own document before the build, and arms the
+  same counter at `kBaseExpansionBudget` and a depth counter at `kMaxExpansionDepth`.)*
 - "Passes its limit" means count > limit. A load that ends with count == limit is admitted, which is
   the equality W-1 and W-2 assert. Likewise the budget comparison refuses only when the merged total
   minus the base's total is strictly greater than the budget.
@@ -398,6 +404,8 @@ throws `overlay_limit_error`.
 
 The base path is not hardened (spec FR-011): the caps apply to the overlay document; the cycle check and
 the budget cover the merged graph. The cycle check therefore covers the base's own graph too, but only on the overlay path; the budget bounds only the overlay's increase over the base's own expansion, never the base's own expansion.
+*(Updated 2026-12-31: superseded by fixpp#650, `.specify/650-676-677-loader-guards.md` D-1. Both load paths now test
+the base's own cycles, expansion budget and depth. It still has no byte, element-depth or entry cap.)*
 
 ## R-6 — Errors
 
