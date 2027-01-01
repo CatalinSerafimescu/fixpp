@@ -2727,6 +2727,19 @@ TEST(Refusal109AdvanceTable, LostPlace_OutlivesEveryRow) {
     run_trace_into_a_wait(1, "r3:1 n2B:2 r2U:2", "35=2/34=2 35=5/34=3");
 }
 
+// The switch off and sequence validation off: nothing asks for the refused message, and a later
+// one is delivered without moving NextNumIn.
+TEST(Refusal109AdvanceTable, SwitchOff_ValidationOff_NothingAsked) {
+    TraceScene c{/*validate=*/false, /*advance=*/false};
+    rg::Scene& s = *c.g.s;
+    s.cfg.validate_sequence_numbers = false;
+    s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+    ASSERT_TRUE(c.start_at(2)) << "setup: " << s.written();
+    play(s, *c.g.st->inner, "n2U:2 n3:2");
+    EXPECT_EQ(delivered_numbers(*c.app), "3");
+    EXPECT_EQ(requests_from(s, c.mark), "");
+}
+
 // ── Contract C-4: a MsgSeqNum(34) above 4294967295 (FR-007) ─────────────────────────────────────
 //
 // fixpp cannot hold the number, so it takes the frame as the one above NextNumIn. NextNumIn is 2

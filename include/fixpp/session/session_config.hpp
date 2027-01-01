@@ -403,8 +403,11 @@ struct SessionConfig {
     /// the number. The refused message is then not asked for again, and the application never
     /// receives it. B-109-2 in spec/behaviors-and-limitations.md lists the cases in which this
     /// passes over a message, and when to choose false.
-    /// False: the number is kept, so the next message opens a gap and the counterparty is asked to
-    /// send the refused one again. A Logout, a SequenceReset and a Logon never advance it this way.
+    /// False: the number is kept. With validate_sequence_numbers on, the next message above it
+    /// opens a gap, unless one is already open, and the counterparty is asked to send the refused
+    /// one again. With it off nothing asks for it on this connection: messages above the number
+    /// are delivered and leave it where it is. A Logout, a SequenceReset and a Logon never advance
+    /// it this way.
     /// TOML: the session scalar `advance_on_unreadable_seqnum`.
     bool advance_on_unreadable_seqnum{true};
 

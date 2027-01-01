@@ -309,7 +309,7 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 
 | | `true` (default) | `false` |
 |---|---|---|
-| The unreadable frame was the expected message | the session goes on at once; the message is lost unless the peer sends it again under a new number | the next frame opens a gap and fixpp asks for the message again (with sequence validation on) |
+| The unreadable frame was the expected message | the session goes on at once; the message is lost unless the peer sends it again under a new number | the next frame above NextNumIn opens a gap, unless one is already open, and fixpp asks for the message again (with sequence validation on). With it off nothing asks for it on this connection: messages above NextNumIn are delivered and leave it where it is |
 | It was a duplicate, or a live message during a resend | the number is kept; nothing is skipped. After such a live message the next unreadable live one is kept too, and fixpp asks for it when a later message shows the gap | the number is kept |
 | The message had arrived before, readable but too early (above a gap), and its resent copy is unreadable | it is Rejected with RefSeqNum(45)=0 and never delivered | the number is kept: the answer to a later request can still bring it |
 | Two faults in a row: one message vanishes (garbled, or skipped by the peer) and the next one is unreadable | the vanished message is lost without notice: the unreadable one uses up its number, and fixpp never asks for it | cannot happen with sequence validation on: fixpp asks for both |
@@ -320,7 +320,7 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 
 The default assumes that an answer to a ResendRequest ends at the last message sent before it began, and that a 43=Y message received while a resend is outstanding (FR-017) belongs to that answer. QuickFIX C++ 1.16.0, QuickFIX/J 3.0.2, QuickFIX/Go 0.9.12 and fixpp keep the first. Where either does not hold, fixpp can pass over one message without notice for each unreadable 43=Y message.
 
-Choose `false` when a missed message costs more than an interrupted session that may need a manual reset, or turn 789 on at both sides.
+Choose `false`, with `validate_sequence_numbers` on, when a missed message costs more than an interrupted session that may need a manual reset. Turning 789 on at both sides goes with `false` and does not replace it: it helps the next logon after a number was kept, and brings back no message the default passed over.
 
 **Until fixpp#785 is fixed, a session that ends with its number kept may not log on again before a reset, unless 789 is on at both sides.** This holds for `false`, for the gap deadline's Logout, and for the endings of FR-001, FR-002, FR-006, FR-008 and FR-009, as it does today for every ending that keeps NextNumIn. fixpp#785 is planned as the next feature after this one; it is not part of it.
 
