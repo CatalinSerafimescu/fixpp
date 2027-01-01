@@ -1494,6 +1494,133 @@ TEST(Refusal109CloseLogoutInFlight, EndingFrame_BeforePhase1_NoLogout) {
     }
 }
 
+namespace {
+
+// A peer's Logout that reaches a session whose close() is writing its own.
+struct PeerLogout {
+    std::string_view name;
+    std::vector<std::byte> (*make)(rg::Scene const& s, seqnum_t next_in);
+    bool ends = false;           // it ends the session, and so close()
+    bool past_deadline = false;  // with a resend gap past its deadline
+    bool validate = false;       // on a validating session
+};
+
+// 43=Y with the 122 given, or with none.
+std::vector<std::byte> copied_logout(rg::Scene const& s, seqnum_t seq,
+                                     std::optional<std::string> const& orig) {
+    return frame109(s, "5", std::to_string(seq),
+                    "43=Y\x01" + (orig ? "122=" + *orig + "\x01" : std::string{}));
+}
+
+constexpr PeerLogout kPeerLogouts[] = {
+    {"a wrong BeginString",
+     [](rg::Scene const& s, seqnum_t n) {
+         return frame109(s, "5", std::to_string(n), {}, Header{.begin_string = "FIX.4.9"});
+     }},
+    {"a wrong 49",
+     [](rg::Scene const& s, seqnum_t n) {
+         return frame109(s, "5", std::to_string(n), {}, Header{.sender = "XX"});
+     }},
+    {"a wrong 56",
+     [](rg::Scene const& s, seqnum_t n) {
+         return frame109(s, "5", std::to_string(n), {}, Header{.target = "XX"});
+     }},
+    {"a wrong 49, past the deadline",
+     [](rg::Scene const& s, seqnum_t n) {
+         return frame109(s, "5", std::to_string(n - 1), {}, Header{.sender = "XX"});
+     },
+     false, true},
+    {"no 49",
+     [](rg::Scene const& s, seqnum_t n) {
+         return frame109(s, "5", std::to_string(n), {}, Header{.has_49 = false});
+     }},
+    {"no 49, past the deadline",
+     [](rg::Scene const& s, seqnum_t n) {
+         return frame109(s, "5", std::to_string(n - 1), {}, Header{.has_49 = false});
+     },
+     true, true},
+    {"two MsgTypes, validating",
+     [](rg::Scene const& s, seqnum_t n) { return frame109(s, "5", std::to_string(n), "35=0\x01"); },
+     false, false, true},
+    {"two MsgTypes, validating, past the deadline",
+     [](rg::Scene const& s, seqnum_t n) {
+         return frame109(s, "5", std::to_string(n - 1), "35=0\x01");
+     },
+     true, true, true},
+    {"43=Y below NextNumIn",
+     [](rg::Scene const& s, seqnum_t n) { return copied_logout(s, n - 1, s.sending_time()); }},
+    {"43=Y below NextNumIn, past the deadline",
+     [](rg::Scene const& s, seqnum_t n) { return copied_logout(s, n - 1, s.sending_time()); }, true,
+     true},
+    {"43=Y at NextNumIn, no 122",
+     [](rg::Scene const& s, seqnum_t n) { return copied_logout(s, n, std::nullopt); }},
+    {"43=Y below NextNumIn, an empty 122",
+     [](rg::Scene const& s, seqnum_t n) { return copied_logout(s, n - 1, ""); }},
+    {"43=Y below NextNumIn, no 122, past the deadline",
+     [](rg::Scene const& s, seqnum_t n) { return copied_logout(s, n - 1, std::nullopt); }, true,
+     true},
+    {"43=Y below NextNumIn, a late 122",
+     [](rg::Scene const& s, seqnum_t n) {
+         return copied_logout(s, n - 1, s.sending_time(std::chrono::seconds{60}));
+     },
+     true},
+    {"43=Y at NextNumIn",
+     [](rg::Scene const& s, seqnum_t n) { return copied_logout(s, n, s.sending_time()); }, true},
+    {"43=Y above NextNumIn",
+     [](rg::Scene const& s, seqnum_t n) { return copied_logout(s, n + 3, s.sending_time()); },
+     true},
+    {"below NextNumIn",
+     [](rg::Scene const& s, seqnum_t n) { return frame109(s, "5", std::to_string(n - 1)); }, true},
+    {"above NextNumIn",
+     [](rg::Scene const& s, seqnum_t n) { return frame109(s, "5", std::to_string(n + 3)); }, true},
+};
+
+}  // namespace
+
+// C-7.6: which of the peer's Logouts end close() while its own is being written. One that does not
+// leaves the wait for the answer to follow, which the same Logout then ends.
+TEST(Refusal109CloseLogoutInFlight, PeerLogout_RefusedOrIgnored_CloseWaits) {
+    auto const run = [](PeerLogout const& p, bool validate_seq) {
+        SCOPED_TRACE(std::string{p.name} + (validate_seq ? "" : ", sequence validation off"));
+        CloseHeld c{kCloseGrace, p.validate, validate_seq};
+        rg::Scene& s = *c.g.s;
+        ASSERT_TRUE(!p.validate ? p.past_deadline ? prepare_past_gap_deadline(s) : prepare_active(s)
+                                : open_stock(s, kFix44))
+            << "setup";
+        if (p.validate && p.past_deadline) {
+            (void)s.feed(frame109(s, "0", std::to_string(s.next_in() + rg::kGapWidth)));
+            ASSERT_TRUE(s.resend_outstanding()) << "setup";
+            s.pass(rg::kGapBound);
+        }
+        auto const mark = s.sent.size();
+        ASSERT_TRUE(c.hold()) << "setup: close()'s Logout was not held: " << s.written(mark);
+        (void)s.feed(p.make(s, s.next_in()));
+        EXPECT_EQ(s.state(), p.ends ? fsm_state::Disconnected : fsm_state::Active)
+            << "at the frame: " << rg::state_name(s.state());
+        c.g.st->release_all();
+        if (!p.ends) {
+            (void)s.pump_until([&] { return s.state() != fsm_state::Active; }, kCloseGrace / 4);
+            ASSERT_EQ(s.state(), fsm_state::LogoutSent) << rg::state_name(s.state());
+            s.drain();
+            EXPECT_FALSE(c.close_ready()) << "close() returned without an answer";
+            (void)s.feed(p.make(s, s.next_in()));
+        }
+        // The grace is what else completes close(): the return is read well before it can expire.
+        ASSERT_TRUE(s.pump_until([&] { return c.close_ready(); }, kCloseGrace / 4))
+            << "close() did not return";
+        EXPECT_LT(std::chrono::steady_clock::now() - c.began, kCloseGrace)
+            << "the grace may have run";
+        EXPECT_TRUE(c.close_fut.get().has_value());
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
+    };
+    for (PeerLogout const& p : kPeerLogouts) {
+        run(p, true);
+        // With sequence validation off no gap opens, so there is no deadline to pass.
+        if (!p.past_deadline) run(p, false);
+    }
+}
+
 // ── Contract C-2: an unreadable 34, and the switch ─────────────────────────────────────────────
 //
 // The switch does not exist on the base: a cell sets it in a dependent context, and there it reads

@@ -608,9 +608,18 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_open(fixpp_engine_t* engine,
  * without the peer's Logout. Such a frame is one below the expected number without
  * PossDupFlag(43)=Y, one past the gap deadline, one with 43=Y whose OrigSendingTime(122) is
  * later than its SendingTime(52), or one of fixpp_session_is_established's 1.23 clause. So
- * close can return later than it did: at the peer's Logout, whatever its MsgSeqNum(34), or
- * at its timeout. A close during the wait that clause names returns as the 1.18 clause
- * says. close's return code does not change.
+ * close can return later than it did: at the peer's Logout or at its timeout. While close
+ * waits for the answer, any Logout the session can read is the answer, whatever its
+ * MsgSeqNum(34). While close's own Logout is still being written, the peer's Logout ends the
+ * session at once, whatever its MsgSeqNum(34), except in these cases, after which close goes
+ * on to wait for the answer:
+ *   - the session cannot read it, or its BeginString(8), 49 or 56 is wrong;
+ *   - unless the gap deadline of the 1.12 clause answers it: it has no 49 or no 56, a
+ *     validating session refuses it, it carries 43=Y and is ignored because its number is
+ *     below the expected one, or it carries 43=Y and is refused because its 122 or 52 is
+ *     missing, empty or malformed.
+ * A close during the wait that clause names returns as the 1.18 clause says. close's return
+ * code does not change.
  *
  * Reentrancy: single-thread — non-callback / non-session-strand caller only; no
  * concurrent close on the same handle (the thunk posts onto the session domain

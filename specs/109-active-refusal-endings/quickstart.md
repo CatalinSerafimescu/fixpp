@@ -114,6 +114,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-55 | with sequence validation off the predicate is always true; or reads the members for 43=Y | `ValidationOff_PossDup_Kept` (2 where 1 is due), both arms |
 | M-56 | Guard (4) opens a gap with sequence validation off; the switch ignored | `SwitchOff_ValidationOff_NothingAsked` (a ResendRequest from 2; 3 where 2 is due) |
 | M-57 | the refusal ending's stamp without its null test | `RefusedOpen_NoClock_EndingsDoNotCrash`, both runs (the child ends by a signal) |
+| M-58 | the identity arm's absorb while fixpp's own Logout is on the wire removed; LogoutSent takes only a Logout with the right CompIDs; with sequence validation off a 43=Y Logout below NextNumIn ends the session | `PeerLogout_RefusedOrIgnored_CloseWaits`: the wrong BeginString, 49 and 56; the wrong 49 and 56 in LogoutSent; 43=Y below NextNumIn with sequence validation off |
 
 Leaving out W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says. Nor has W-0's test that the session is Active (once it is not, nothing reads the members before `begin_connection_` clears them), nor `note_logon_place_`'s own test (without it the first gap could lose the place, which only keeps more numbers).
 
