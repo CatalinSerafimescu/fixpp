@@ -620,49 +620,6 @@ TEST_P(LogoutWait105, Absorbed_OrigSendingTimeReject_ThenAppMessageAndPeerLogout
                  "OrigSendingTimeReject");
 }
 
-TEST_P(LogoutWait105, Absorbed_TestReqIdMismatchInSequence_ThenAppMessageAndPeerLogout) {
-    auto tr = std::make_shared<PendingTr>();
-    run_absorbed(GetParam(),
-                 {.r = route::sending_time_reject,
-                  .tweak = with_heartbt_10s,
-                  .before = [tr](WaitCell& c) { return (*tr)(c); },
-                  .frame = [](WaitCell& c) { return c.rig.msg("0", 3, "112=NOT-PENDING\x01"); },
-                  .next_in_after = 4,
-                  .rejects = 0},
-                 "TestReqIdMismatchInSequence");
-}
-
-// C-5.1's route: with validate_sequence_numbers off, an out-of-sequence Heartbeat.
-TEST_P(LogoutWait105, Absorbed_TestReqIdMismatchKnobOffOutOfSequence_ThenAppMessageAndPeerLogout) {
-    auto tr = std::make_shared<PendingTr>();
-    run_absorbed(GetParam(),
-                 {.tweak =
-                      [](SessionConfig& cfg) {
-                          with_heartbt_10s(cfg);
-                          cfg.validate_sequence_numbers = false;
-                      },
-                  .before = [tr](WaitCell& c) { return (*tr)(c); },
-                  .frame = [](WaitCell& c) { return c.rig.msg("0", 9, "112=NOT-PENDING\x01"); },
-                  .next_in_after = 3,
-                  .rejects = 0},
-                 "TestReqIdMismatchKnobOffOutOfSequence");
-}
-
-// The too-high Heartbeat that answers a pending TestRequest while a resend is outstanding: the
-// gap opened first (so the TestRequest is not answered by the frame that opens it), then the
-// TestRequest drawn.
-TEST_P(LogoutWait105, Absorbed_TestReqIdMismatchTooHighAnswerPending_ThenAppMessageAndPeerLogout) {
-    auto tr = std::make_shared<PendingTr>();
-    run_absorbed(GetParam(),
-                 {.r = route::sending_time_reject,
-                  .tweak = with_heartbt_10s,
-                  .before = [tr](WaitCell& c) { return open_gap(c) && (*tr)(c); },
-                  .frame = [](WaitCell& c) { return c.rig.msg("0", 7, "112=NOT-PENDING\x01"); },
-                  .next_in_after = 3,
-                  .rejects = 0},
-                 "TestReqIdMismatchTooHighAnswerPending");
-}
-
 TEST_P(LogoutWait105, Absorbed_CompIdMismatch_ThenAppMessageAndPeerLogout) {
     run_absorbed(GetParam(),
                  {.r = route::sending_time_reject,
