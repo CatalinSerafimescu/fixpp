@@ -344,6 +344,8 @@ The "Before" column is the reading at `7ad9389b`. Once D-3 and D-4 are in, R14, 
 | O4 | R4's base, with an overlay over its own budget | overlay budget | base's parse error; C 200 (test 2 before 3) |
 | C1 (§3) | NoA {D, NoB {X, D}} in a message (the old `kConformingXml`); the same in the header, **isolated from the message check**: a message-free document in XML, component 1024 referenced by no message in Orchestra; a grandparent-only variant of each | loads. The old `kConformingXml` is the refusal input. The mis-split is recorded once, before the fix, on NoA(600) {D(601), NoB(602) {X(603), D}}: the frame `600=1\|601=a\|602=1\|603=x\|601=b` reads two slices. That reading is evidence, not a committed cell: after the fix the dictionary does not load. | `group_delimiter_collision_error` naming the member |
 | C2 (§3) | outer delimiter is a nested count tag; siblings sharing a member | loads | loads |
+| C2 (§3) | `D763SectionCollisionAfterACleanSiblingNoMessageXml`: the XML header has no message and a nested group holds the shared parent's delimiter after a clean sibling branch | loads | `group_delimiter_collision_error` naming the member |
+| C2 (§3) | `D763SectionMembersOfAFinishedBranchLoadNoMessageXml`: the XML header has no message and a nested group holds both delimiters of the finished sibling branch | loads | loads |
 | S1 | `fixpp_dict_load_from_xml` and `fixpp_dict_load_from_xml_with_overlay` (version-only overlay) on C1's message input, each paired with its C++ text | 0 / 0 | 10 / 200 |
 | S2 | a base that loads; the overlay adds D to its nested group | 0 | C 200, `group_delimiter_collision_error` |
 | K1 (control) | a base with a component cycle and no `<messages>` element | `parse_document`'s "missing <messages>" text (Orchestra: "missing <fixr:messages> block") | unchanged |
@@ -402,6 +404,9 @@ its coverage profile.
 | pool-size test deleted in the Orchestra `finalize` | R18b: `xml_oom_error`, RED by exact type |
 | tests 2 and 4 swapped; 3 and 4 swapped; 2 and 3 swapped | O2; O3; O4 |
 | D-7's check removed from `SectionGroupSink::flush` only | C1's isolated header cells load: RED |
+| In `SectionGroupSink::flush`, replace `while (...) { open.pop_back(); }` with `if (...) { open.clear(); }` | `D763SectionCollisionAfterACleanSiblingNoMessageXml` loads: RED |
+| In `SectionGroupSink::flush`, replace the stack's `while` with `if` | `D763SectionMembersOfAFinishedBranchLoadNoMessageXml` is refused: NoM holds 611, NoN's delimiter |
+| In `SectionGroupSink::flush`, remove the stack's pop loop | `D763SectionMembersOfAFinishedBranchLoadNoMessageXml` and `W2SiblingDelimitersLoad*` go RED |
 | tests 4 and 5 removed from the overlay `guard` | R15 and R21 are still refused by the counters, as `overlay_limit_error` with origin `counter`: the origin assertion goes RED |
 | base section steps removed from the overlay's test 2 only | R23 loads: RED |
 | section depth dropped by `walk_xml` for the base view (the overlay's test 4) | R24 reads `overlay_limit_error`, C 201: RED by exact type |

@@ -3008,6 +3008,31 @@ TEST(LoaderDisposition, D763TheFirstCaptureInKeyOrderIsReportedOrchestra) {
         {member_collision(604, 610, 605)}, "in 1024");
 }
 
+// The header check keeps the enclosing groups when it leaves a finished sibling: NoP{X1,
+// NoN{Y, NoH{W}}, NoM{Z, X1}}. NoN's branch is clean and comes first in key order.
+TEST(LoaderDisposition, D763SectionCollisionAfterACleanSiblingNoMessageXml) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(d763_group(
+            "NoP", d763_field("X1") +
+                       d763_group("NoN", d763_field("Y") + d763_group("NoH", d763_field("W"))) +
+                       d763_group("NoM", d763_field("Z") + d763_field("X1")))),
+        {member_collision(606, 610, 605)}, "the header's NoM after NoN and NoH");
+}
+
+// It also drops every group of that branch: NoP{P1, NoN{Y, NoH{W}}, NoM{Z, Y, W}} loads, since
+// NoN and NoH do not enclose NoM.
+TEST(LoaderDisposition, D763SectionMembersOfAFinishedBranchLoadNoMessageXml) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_delim_no_message_xml(d763_group(
+        "NoP", d763_field("P1") +
+                   d763_group("NoN", d763_field("Y") + d763_group("NoH", d763_field("W"))) +
+                   d763_group("NoM", d763_field("Z") + d763_field("Y") + d763_field("W")))));
+    ASSERT_TRUE(tv.has_value());
+    std::array<std::uint16_t, 1> const under_p{605};
+    auto const* rec = section_record_at(*tv, under_p, 606);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoM at ([605], 606)";
+    EXPECT_EQ(rec->delimiter, 614);
+}
+
 // The message check goes past `kMaxGroupContextDepth`: NoLeaf{LeafF, D<n>} sits under n nested
 // groups, each led by its own delimiter D<i>, and holds the innermost one's, where n is one more
 // than the clamp keeps. The two loaders share the check, so one format answers for both.
