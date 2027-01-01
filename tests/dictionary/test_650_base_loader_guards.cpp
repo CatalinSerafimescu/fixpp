@@ -4,7 +4,8 @@
 //
 // The `BaseGraph650*` cells call `check_xml_base_graph` and `check_orchestra_base_graph`
 // (src/dictionary/overlay_merge.hpp) directly. Those walk each definition once and expand
-// nothing. The `BaseLoad650*` cells go through the loaders' `load_from_string`.
+// nothing. The `BaseLoad650*` cells go through the loaders' `load_from_string`, except those that
+// call a width test or a refusal directly, because no document of a usable size reaches it.
 //
 // ⚠️ Without the guards some `BaseLoad650*` documents exhaust memory or overflow the stack.
 // On a tree or a mutant that lacks one, never run this binary unfiltered: run one cell at a
@@ -814,6 +815,72 @@ TEST(BaseLoad650Widths, APoolOneByteTooWideIsRefusedInEachFormat) {
               std::string{typeid(orchestra_parse_error).name()} +
                   ": dict::orchestra_parse_error: the dictionary's names and code texts need "
                   "4294967296 bytes, more than a 32-bit offset can address");
+}
+
+// The refusal of the build's own counters, which no document reaches while the walk before the
+// build is right. Both limits differ from the defaults and from each other, so no text can carry
+// the other's number. With an overlay the format selects nothing.
+TEST(BaseLoad650Counters, ARefusedBuildNamesItsCountItsLimitAndWhoIsAtFault) {
+    using ov::build_count;
+    using ov::source_format;
+    constexpr std::uint64_t kSteps = 1234567;
+    constexpr std::uint32_t kDepth = 321;
+    static_assert(kSteps != ov::kBaseExpansionBudget && kDepth != ov::kMaxExpansionDepth);
+
+    // The exact dynamic type and the whole text; empty when nothing is thrown.
+    auto const refused_as = [&](build_count count, bool overlay, source_format format) {
+        std::string outcome;
+        try {
+            ov::refuse_build(count, {.steps = kSteps, .depth = kDepth, .overlay = overlay}, format);
+        } catch (std::exception const& e) {
+            outcome = std::string{typeid(e).name()} + ": " + e.what();
+        }
+        return outcome;
+    };
+    std::string const xml = std::string{typeid(xml_parse_error).name()} + ": ";
+    std::string const orch = std::string{typeid(orchestra_parse_error).name()} + ": ";
+    std::string const over = std::string{typeid(fixpp::dict::overlay_limit_error).name()} + ": ";
+
+    EXPECT_EQ(refused_as(build_count::steps, false, source_format::quickfix_xml),
+              xml +
+                  "dict::xml_parse_error: expansion step count passed its limit of 1234567 during "
+                  "the build (internal model drift)");
+    EXPECT_EQ(refused_as(build_count::steps, false, source_format::orchestra),
+              orch +
+                  "dict::orchestra_parse_error: expansion step count passed its limit of 1234567 "
+                  "during the build (internal model drift)");
+    EXPECT_EQ(refused_as(build_count::depth, false, source_format::quickfix_xml),
+              xml +
+                  "dict::xml_parse_error: expansion depth passed its cap of 321 during the build "
+                  "(internal model drift)");
+    EXPECT_EQ(refused_as(build_count::depth, false, source_format::orchestra),
+              orch +
+                  "dict::orchestra_parse_error: expansion depth passed its cap of 321 during the "
+                  "build (internal model drift)");
+    EXPECT_EQ(
+        refused_as(build_count::section_depth, false, source_format::quickfix_xml),
+        xml +
+            "dict::xml_parse_error: section walk depth passed its cap of 321 during the build "
+            "(internal model drift)");
+    EXPECT_EQ(refused_as(build_count::section_depth, false, source_format::orchestra),
+              orch +
+                  "dict::orchestra_parse_error: section walk depth passed its cap of 321 during "
+                  "the build (internal model drift)");
+
+    for (source_format const format : {source_format::quickfix_xml, source_format::orchestra}) {
+        EXPECT_EQ(refused_as(build_count::steps, true, format),
+                  over +
+                      "dict::overlay_limit_error: expansion step count exceeded the pre-walk "
+                      "prediction (internal model drift)");
+        EXPECT_EQ(refused_as(build_count::depth, true, format),
+                  over +
+                      "dict::overlay_limit_error: expansion depth passed its cap of 321 during "
+                      "the build (internal model drift)");
+        EXPECT_EQ(refused_as(build_count::section_depth, true, format),
+                  over +
+                      "dict::overlay_limit_error: section walk depth passed its cap of 321 "
+                      "during the build (internal model drift)");
+    }
 }
 
 // ── The order of the refusals ────────────────────────────────────────────────
