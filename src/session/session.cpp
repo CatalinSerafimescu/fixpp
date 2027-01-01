@@ -1063,6 +1063,10 @@ void Session::begin_connection_() noexcept {
     write_in_flight_ = false;
     write_cut_epoch_ = 0;
     connection_bound_.spawned = false;
+    // 109 (data-model E-7): the peer's numbering is per connection.
+    highest_inbound_above_ = 0;
+    last_new_message_ = new_message_place::consumed;
+    resend_position_lost_ = false;
 }
 
 // 103 (research D1 step 3): see session.hpp.
@@ -5402,6 +5406,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_not_connected
     if (effective_clock_) {
         last_inbound_steady_ = effective_clock_->steady_now();
     }
+    note_logon_place_(parse_seqnum(hdr.msg_seq_num));  // 109 (data-model E-7)
     record_state_transition_(fsm_state::Active);
     // 019 T016: if onLogon threw, terminal-close the session.
     if (lifecycle_cb_threw_) {
@@ -5518,6 +5523,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
         // awaits.
         inbound_route const route = select_route_(frame, /*establishment_arm=*/false);
         auto hdr = scan_frame_header(frame, session_hooks(*route.entry.owner));
+        // 109 (FR-017; data-model E-7): every way out of this arm ends here, so no route writes
+        // the members itself.
+        inbound_place_note place{*this, hdr};
         inbound_slow_t slow{};
         do {
             // 093 (contract C-2 step 1): a frame whose third field is not MsgType(35),
@@ -5572,6 +5580,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // as QuickFIX C++'s Session::verify does. In Active a mismatch goes to the identity
             // sub-arm (FR-010); in LogonReceived it keeps the silent ending (contract C-4.4).
             if (hdr.begin_string != cfg_.begin_string) {
+                place.begin_string_failed();
                 if (fsm_state_ == fsm_state::Active) {
                     slow.k = inbound_slow_t::kind::identity_refused;
                     slow.identity = identity_refusal::begin_string;
@@ -5611,6 +5620,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     v = validate_inbound_(frame, hdr, route);
                 }
                 if (v.outcome != validate_outcome::pass) {
+                    if (v.reject.names_third_field) {
+                        place.judge_by(hdr.fault_ref_seq_num, hdr.fault_ref_msg_type);
+                    }
                     slow.k = inbound_slow_t::kind::validate_failed;
                     slow.v = v;
                     break;
@@ -6163,14 +6175,108 @@ seqnum_t Session::rejected_seqnum_(std::string_view raw_34,
     return 0;
 }
 
-// TEMPORARY, a stand-in: 109's tasks.md T040 replaces this body with data-model E-7's rule.
 bool Session::unreadable_can_be_expected_(
     fixpp::session::detail::FrameHeader const& hdr) const noexcept {
-    bool const resent = hdr.poss_dup_flag == "Y";
+    bool const poss_dup = hdr.poss_dup_flag == "Y";
     if (!cfg_.validate_sequence_numbers) {
-        return !resent;
+        return !poss_dup;
     }
-    return resent == reconnect_fsm_.is_awaiting_resend();
+    seqnum_t const next_in = seqnum_mgr_.next_inbound_unsafe();
+    if (poss_dup) {
+        return next_in <= highest_inbound_above_ && !resend_position_lost_;
+    }
+    return next_in > highest_inbound_above_ &&
+           last_new_message_ != new_message_place::unreadable_kept;
+}
+
+void Session::note_logon_place_(seqnum_t logon_seq) noexcept {
+    if (logon_seq >= seqnum_mgr_.next_inbound_unsafe()) {
+        highest_inbound_above_ = logon_seq;
+        last_new_message_ = new_message_place::not_consumed;
+    }
+}
+
+// A faulted frame is named by its first 34 and its third field, as dispose_unparseable_ names it.
+Session::inbound_place_note::inbound_place_note(
+    Session& s, fixpp::session::detail::FrameHeader const& hdr) noexcept
+    : s_{s},
+      raw_34_{hdr.fault == fixpp::wire::field_fault::none ? hdr.msg_seq_num
+                                                          : hdr.fault_ref_seq_num},
+      msg_type_{hdr.fault == fixpp::wire::field_fault::none ? hdr.msg_type
+                                                            : hdr.fault_ref_msg_type},
+      next_in_{s.seqnum_mgr_.next_inbound_unsafe()},
+      gap_open_{s.reconnect_fsm_.is_awaiting_resend()},
+      poss_dup_{hdr.poss_dup_flag == "Y"},
+      reset_mode_{hdr.gap_fill_flag != "Y"},
+      faulted_{hdr.fault != fixpp::wire::field_fault::none},
+      disregarded_{!hdr.msg_type_is_third ||
+                   (faulted_ && parse_seqnum(hdr.fault_ref_seq_num) == 0)} {}
+
+seqnum_t Session::inbound_place_note::number_() const noexcept {
+    if (seqnum_t const seq = parse_seqnum(raw_34_); seq != 0) {
+        return seq;
+    }
+    if (fixpp::session::detail::classify_unusable_seqnum(raw_34_) !=
+        fixpp::session::detail::unusable_seqnum::overflow) {
+        return 0;
+    }
+    return next_in_ == seqnum_max ? seqnum_max : next_in_ + 1;
+}
+
+// data-model E-7's frame_end, row by row. Plain writes: nothing here allocates or suspends. When an
+// exception unwinds the arm it writes as for any frame; the arm's handler then records
+// Disconnected, and begin_connection_ clears the members before anything reads them.
+Session::inbound_place_note::~inbound_place_note() {
+    using place = new_message_place;
+    seqnum_t const next_in = s_.seqnum_mgr_.next_inbound_unsafe();
+    bool const moved = next_in != next_in_ && !begin_string_failed_;
+    bool const opened = s_.reconnect_fsm_.is_awaiting_resend() && !gap_open_;
+    bool const resent = poss_dup_ || msg_type_ == "4";
+    bool const missed = s_.last_new_message_ != place::consumed;
+    auto const raise_highest = [this] {
+        s_.highest_inbound_above_ = std::max(s_.highest_inbound_above_, number_());
+    };
+    auto const new_not_consumed = [this] {
+        s_.last_new_message_ = std::max(s_.last_new_message_, place::not_consumed);
+    };
+
+    if (s_.fsm_state_ != fsm_state::Active || disregarded_) {  // W-0
+        return;
+    }
+    if (begin_string_failed_) {  // then the row below as well
+        s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
+    }
+    if (faulted_ && !poss_dup_) {  // W-1: new or resent
+        if (!moved) {
+            s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
+            raise_highest();
+            new_not_consumed();
+        }
+    } else if (opened) {  // W-2
+        s_.resend_position_lost_ = s_.resend_position_lost_ || missed || resent;
+        raise_highest();
+        if (!resent) {
+            new_not_consumed();
+        }
+    } else if (resent) {  // W-3
+        if (!moved || (msg_type_ == "4" && reset_mode_)) {
+            s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
+        }
+    } else if (moved) {                  // W-4
+        if (missed && number_() != 0) {  // when not missed it already is
+            s_.last_new_message_ = place::consumed;
+        }
+    } else if (number_() == 0) {  // W-5
+        if (next_in > s_.highest_inbound_above_) {
+            s_.highest_inbound_above_ = next_in;
+        } else if (s_.highest_inbound_above_ != seqnum_max) {
+            ++s_.highest_inbound_above_;
+        }
+        s_.last_new_message_ = place::unreadable_kept;
+    } else {  // W-6
+        raise_highest();
+        new_not_consumed();
+    }
 }
 
 // fixpp#537 (`.specify/536-537-538-recovery-liveness.md` §4.3, D-537-5; §4.7): the deadline
@@ -9194,6 +9300,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logon_sent_(
         }
     }
 
+    note_logon_place_(seq);  // 109 (data-model E-7)
     // Valid Logon-ack + in-seq → Active (initiator handshake complete).
     record_state_transition_(fsm_state::Active);
     // 019 T016: if onLogon threw, terminal-close the session.

@@ -1309,9 +1309,9 @@ private:
     // always hdr's. A caller reads it after its last suspension before the consume.
     [[nodiscard]] seqnum_t rejected_seqnum_(
         std::string_view raw_34, fixpp::session::detail::FrameHeader const& hdr) const noexcept;
-    // 109 (FR-017; data-model E-7): whether a frame with an unreadable 34 can be the message at
-    // NextNumIn. TEMPORARY, a stand-in: 109's tasks.md T040 replaces its body with E-7's rule. It
-    // reads the resend flag alone, so it can pass over a message that is still to come.
+    // 109 (FR-017; data-model E-7, `unreadable_can_be_expected_`): whether a frame with an
+    // unreadable 34 can be the message at NextNumIn. It reads what the frames before this one left
+    // in the three members below.
     [[nodiscard]] bool unreadable_can_be_expected_(
         fixpp::session::detail::FrameHeader const& hdr) const noexcept;
     void close_filled_resend_gap_() noexcept;
@@ -1868,6 +1868,52 @@ private:
     private:
         Session& s_;
     };
+    // 109 (FR-017): what unreadable_can_be_expected_ knows of the peer's frames on this connection.
+    // data-model E-7 is the one statement of the rule and of its reasons; its names and rows are
+    // used here. Written by begin_connection_, note_logon_place_ and inbound_place_note only, on
+    // the session strand.
+    enum class new_message_place : std::uint8_t {
+        consumed,
+        not_consumed,
+        unreadable_kept,  // not consumed, an unreadable one kept since the last consumed one
+    };
+    seqnum_t highest_inbound_above_ = 0;
+    new_message_place last_new_message_ = new_message_place::consumed;
+    bool resend_position_lost_ = false;
+    // A Logon that left NextNumIn at or below its own number (tolerated under 789, or an unasked
+    // 141=Y acknowledgement above 1) is a new message that was not consumed. Both Logon arms call
+    // it after every reset and commit, right before they record Active.
+    void note_logon_place_(seqnum_t logon_seq) noexcept;
+    // E-7's frame_start and frame_end, around one frame of the Active arm. Declared after
+    // inbound_depth_holder, so its write precedes the depth's fall, which a reconnect waits for.
+    struct inbound_place_note {
+        inbound_place_note(Session& s, fixpp::session::detail::FrameHeader const& hdr) noexcept;
+        ~inbound_place_note();
+        inbound_place_note(inbound_place_note const&) = delete;
+        inbound_place_note& operator=(inbound_place_note const&) = delete;
+
+        // The frame's refusal names this 34 and MsgType, and not the header's.
+        void judge_by(std::string_view raw_34, std::string_view msg_type) noexcept {
+            raw_34_ = raw_34;
+            msg_type_ = msg_type;
+        }
+        void begin_string_failed() noexcept { begin_string_failed_ = true; }
+
+    private:
+        // The frame's number as E-3 orders it; 0 for E-7's "none".
+        [[nodiscard]] seqnum_t number_() const noexcept;
+
+        Session& s_;
+        std::string_view raw_34_;    // into the frame
+        std::string_view msg_type_;  // into the frame
+        seqnum_t const next_in_;     // at the frame's start
+        bool const gap_open_;        // at the frame's start
+        bool const poss_dup_;        // the last 43 read, before a fault included
+        bool const reset_mode_;      // read for a SequenceReset only
+        bool const faulted_;
+        bool const disregarded_;
+        bool begin_string_failed_ = false;
+    };
     // The drain of research D1 steps 2 and 3. Returns an error when drive_reconnect must
     // return it: session_already_closed, or dispatch_aborted on the caller's cancellation.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> drain_for_reconnect_() noexcept;
@@ -2400,7 +2446,8 @@ private:
     std::optional<fixpp::core::steady_time_point> establishment_cap_;
     // A connection's start: no ending Logout and no establishment cap (data-model E-3 row 17), no
     // TestRequest pending and a new set of earlier TestReqIDs from test_request_id_floor_ (research
-    // D5; data-model E-4): a TestRequest is pending only on the connection that issued it.
+    // D5; data-model E-4): a TestRequest is pending only on the connection that issued it. 109
+    // (data-model E-7): nothing received above NextNumIn, and the place in a resend known.
     // Synchronous. Its callers: grep -n 'begin_connection_()' src/session/session.cpp
     void begin_connection_() noexcept;
     // The bound's wake, in peer_logout_wake_'s shape.
