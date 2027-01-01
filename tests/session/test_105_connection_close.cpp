@@ -313,25 +313,47 @@ TEST_P(ConnectionClose105, FaultyLogon_LogoutThenEofAtTheBound) {
         "Logon received while logged on", "FaultyLogon");
 }
 
-// The TestReqID mismatch: a Heartbeat whose 112 is not the pending TestRequest's. The
-// TestRequest is drawn by the wire reader with test_request_threshold = HeartBtInt (tasks.md,
-// Execution rules, "Liveness instants"); the clock is still from the TestRequest on.
-TEST_P(ConnectionClose105, PumpSilentEnding_TestReqIdMismatch_PeerSeesEofAtOnce) {
+// A Heartbeat whose 112 is not the pending TestRequest's. 109 (FR-011) supersedes its class P
+// ending: the connection stays open and the TestRequest pending. The TestRequest is drawn by the
+// wire reader with test_request_threshold = HeartBtInt (tasks.md, Execution rules, "Liveness
+// instants"); the clock is still from the TestRequest on, so no timer of the session closes the
+// connection in the window.
+TEST_P(ConnectionClose105, UnknownTestReqId_ConnectionStaysOpen) {
     Cell c;
     auto cfg = c.cfg(GetParam());
     cfg.heartbeat_interval = 10s;
     cfg.test_request_threshold = std::chrono::milliseconds{10s};
-    auto const r = run_silent(
-        c, std::move(cfg),
-        [](Cell& x) {
-            auto const tr = t105::advance_until_msg_type(
-                *x.rig.clock, x.rig.ioc, [&x] { return x.rig.peer.received; }, "1", 0, 1s,
-                t105::liveness_wire_cap(10s, 1s), "TestReqIdMismatch: the TestRequest");
-            return tr.has_value();
-        },
-        [](Cell& x) { return x.rig.msg("0", 2, "112=NOT-THE-PENDING-ONE\x01"); },
-        "TestReqIdMismatch");
-    expect_silent_eof(r, "TestReqIdMismatch");
+    bool const up = c.start_active(std::move(cfg)) &&
+                    t105::advance_until_msg_type(
+                        *c.rig.clock, c.rig.ioc, [&c] { return c.rig.peer.received; }, "1", 0, 1s,
+                        t105::liveness_wire_cap(10s, 1s), "UnknownTestReqId: the TestRequest")
+                        .has_value();
+    bool consumed = false;
+    bool ended = true;
+    bool active = false;
+    bool pending = false;
+    std::string after;
+    if (up) {
+        auto const mark = c.rig.peer.received.size();
+        c.rig.peer.send(c.rig.msg("0", 2, "112=NOT-THE-PENDING-ONE\x01"));
+        consumed = c.rig.run_until([&c] {
+            auto const s = c.session();
+            return s && session_test_access::seqnum_mgr(*s).next_inbound_unsafe() == 3U;
+        });
+        ended = fixpp::test_support::pump_until(
+            c.rig.ioc, [&c] { return c.rig.peer.read_ended; }, 300ms,
+            fixpp::test_support::kPumpSlice, nullptr);
+        active = c.rig.state() == fsm_state::Active;
+        if (auto const s = c.session()) pending = session_test_access::test_request_pending(*s);
+        after = c.wire_since(mark);
+    }
+    c.rig.stop();
+    ASSERT_TRUE(up) << "setup: no TestRequest was read";
+    EXPECT_TRUE(consumed) << "the Heartbeat was not consumed";
+    EXPECT_FALSE(ended) << "the connection closed";
+    EXPECT_TRUE(active) << "the session ended";
+    EXPECT_TRUE(pending) << "the TestRequest was answered";
+    EXPECT_TRUE(after.empty()) << "the session wrote " << after;
 }
 
 // A reply leaf whose number assignment fails and returns success: the ResendRequest a frame

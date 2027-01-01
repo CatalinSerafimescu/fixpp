@@ -18,7 +18,8 @@
 // so the A cells step to between the Heartbeat and TestRequest instants. Each B cell reads no
 // TestRequest before 6 s and one at 6 s; each C cell reads Active at 11 s and Disconnected
 // just after 12 s.
-//   D. Inbound Heartbeat TestReqID mismatch → session_testreqid_mismatch(118)
+//   D. Inbound Heartbeat whose TestReqID is not the pending TestRequest's → no effect: the session
+//      stays Active and the TestRequest pending (109, FR-011, supersedes FR-006's ending)
 //
 // Anchors: spec.md §US1 / FR-003..FR-007; data-model.md §E-1;
 //   plan.md §Test plan T018; [FIX-SL §4.3.2] / [FIX-SL §4.4];
@@ -57,6 +58,7 @@
 #include "support/minimal_security_profile.hpp"
 #include "support/pump_until_ready.hpp"
 #include "support/session_executor_of.hpp"
+#include "support/session_test_access.hpp"
 
 // ── #289: bounded pumps ──────────────────────────────────────────────────────
 //
@@ -329,17 +331,20 @@ TEST(HeartbeatCadence8Cell, CellC_Direct_UnansweredTestRequestDisconnects) {
         << "RED: FAILS RED per T018 design.";
 }
 
-// ── Cell D (strand): Heartbeat TestReqID mismatch → testreqid_mismatch(118) ─
-TEST(HeartbeatCadence8Cell, CellD_Strand_TestReqIdMismatchDetected) {
+// ── Cell D (strand): Heartbeat with another TestReqID → no effect ───────────
+// The site labels below are the ones ci/red-arms/batch11-labels.txt lists.
+TEST(HeartbeatCadence8Cell, CellD_Strand_OtherTestReqIdLeavesTestRequestPending) {
     HeartbeatCadenceFixture fix;
     auto cfg = fix.make_cfg(fixpp::session::threading_mode::per_session_strand);
     fixpp::session::Session sess(fix.engine, cfg);
+    fixpp::test_support::close_before_destroy const closer_sess{sess, fix.ioc};
     ASSERT_TRUE(fix.drive_to_active(sess));
 
     // Advance to trigger TestRequest emission (>1.2×HeartBtInt).
     fix.advance_time(7000ms);
+    ASSERT_TRUE(fixpp::session::session_test_access::test_request_pending(sess)) << "setup";
 
-    // Now send a Heartbeat with a WRONG TestReqID.
+    // Now send a Heartbeat with another TestReqID.
     auto bad_hb = make_heartbeat("FIX.4.2", 2, "TW", "ISLD", "WRONG-ID-XYZ");
     auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(sess, fix.ioc),
                               sess.on_inbound_frame(bad_hb), asio::use_future);
@@ -353,20 +358,22 @@ TEST(HeartbeatCadence8Cell, CellD_Strand_TestReqIdMismatchDetected) {
     }
     (void)fut.get();  // outcome checked below via state
 
-    // Session must disconnect (session_testreqid_mismatch=118).
-    EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Disconnected)
-        << "Cell D (strand): Heartbeat with wrong TestReqID → Disconnected "
-        << "(session_testreqid_mismatch=118). RED: stub allows → FAILS RED per T018.";
+    EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Active)
+        << "Cell D (strand): a Heartbeat with another TestReqID ended the session";
+    EXPECT_TRUE(fixpp::session::session_test_access::test_request_pending(sess))
+        << "Cell D (strand): a Heartbeat with another TestReqID answered the TestRequest";
 }
 
 // ── Cell D (direct): same axis, direct_executor mode ───────────────────────
-TEST(HeartbeatCadence8Cell, CellD_Direct_TestReqIdMismatchDetected) {
+TEST(HeartbeatCadence8Cell, CellD_Direct_OtherTestReqIdLeavesTestRequestPending) {
     HeartbeatCadenceFixture fix;
     auto cfg = fix.make_cfg(fixpp::session::threading_mode::direct_executor);
     fixpp::session::Session sess(fix.engine, cfg);
+    fixpp::test_support::close_before_destroy const closer_sess{sess, fix.ioc};
     ASSERT_TRUE(fix.drive_to_active(sess));
 
     fix.advance_time(7000ms);
+    ASSERT_TRUE(fixpp::session::session_test_access::test_request_pending(sess)) << "setup";
 
     auto bad_hb = make_heartbeat("FIX.4.2", 2, "TW", "ISLD", "WRONG-ID-XYZ");
     auto fut = asio::co_spawn(fixpp::test_support::session_executor_of(sess, fix.ioc),
@@ -381,7 +388,8 @@ TEST(HeartbeatCadence8Cell, CellD_Direct_TestReqIdMismatchDetected) {
     }
     (void)fut.get();  // outcome checked below via state
 
-    EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Disconnected)
-        << "Cell D (direct): Heartbeat wrong TestReqID → Disconnected. "
-        << "RED: FAILS RED per T018 design.";
+    EXPECT_EQ(sess.state(), fixpp::session::fsm_state::Active)
+        << "Cell D (direct): a Heartbeat with another TestReqID ended the session";
+    EXPECT_TRUE(fixpp::session::session_test_access::test_request_pending(sess))
+        << "Cell D (direct): a Heartbeat with another TestReqID answered the TestRequest";
 }

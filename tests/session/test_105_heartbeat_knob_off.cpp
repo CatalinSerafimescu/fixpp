@@ -52,7 +52,6 @@ namespace pr = fixpp::test_support::plain_rig;
 namespace rg = fixpp::test_support::resend_gap;
 namespace t105 = fixpp::test_support::t105;
 
-constexpr std::chrono::milliseconds kWallCap{1500};
 constexpr std::chrono::seconds kHb{10};
 // The window a cell that expects the connection to stay open waits, with the clock still, for a
 // close that must not come; no wall-clock timer of the plain rig closes the connection in it.
@@ -148,7 +147,7 @@ enum class second_tr : std::uint8_t { none, answer_first };
 OneFrameReading run_one_frame(
     session_role role, bool validate_sequence_numbers, second_tr mode,
     std::function<std::string(pr::Rig const&, std::string const&, std::string const&)> const& frame,
-    bool expect_end, bool follow_to_give_up, const char* site) {
+    bool follow_to_give_up, const char* site) {
     pr::Rig rig{std::make_shared<pr::CountingApp>()};
     auto cfg = rig.cfg(role);
     cfg.heartbeat_interval = kHb;
@@ -182,10 +181,7 @@ OneFrameReading run_one_frame(
         auto const mark = rig.peer.received.size();
         rig.peer.send(frame(rig, tr1, tr2));
         (void)rig.run_until([&] { return rig.peer.all_written(); });
-        bool const ended = expect_end
-                               ? t105::pump_until_peer_read_ends(
-                                     rig.ioc, [&] { return rig.peer.read_ended; }, kWallCap, site)
-                               : read_ends_within(rig, kOpenWindow);
+        bool const ended = read_ends_within(rig, kOpenWindow);
         r.eof_at_once = ended && t105::ending_of(rig.peer) == t105::peer_ending::eof;
         r.active_after = rig.state() == fsm_state::Active;
         if (auto const s = rig.session())
@@ -220,20 +216,23 @@ TEST_P(HeartbeatKnobOff105, AheadPeerAnswersTenCycles_StaysActive) {
     expect_stays_active(r, 10, "AheadPeerAnswersTenCycles");
 }
 
-// C-5.2: knob off, a Heartbeat ahead of NextNumIn whose 112 fixpp never sent ends the session with
-// no Logout, and the peer reads EOF at once.
-TEST_P(HeartbeatKnobOff105, MismatchedTestReqId_EndsAndCloses) {
+// 109 (FR-011, C-6) supersedes C-5.2's ending: knob off, a Heartbeat ahead of NextNumIn whose 112
+// fixpp never sent neither answers the TestRequest nor ends the session, and the give-up that
+// follows names the pending one.
+TEST_P(HeartbeatKnobOff105, UnknownTestReqId_NeitherAnswersNorEnds) {
     auto const r = run_one_frame(
         GetParam(), false, second_tr::none,
         [](pr::Rig const& rig, std::string const&, std::string const&) {
             return hb_with_id(rig, 100, std::string{"XYZ"});
         },
-        true, false, "MismatchedTestReqId");
+        true, "UnknownTestReqId");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.tr_id.empty()) << "setup: no TestRequest was read";
-    EXPECT_TRUE(r.eof_at_once) << "the peer's read did not end in EOF with the clock held still";
-    EXPECT_FALSE(r.active_after);
+    EXPECT_FALSE(r.eof_at_once) << "the unknown 112 closed the connection";
+    EXPECT_TRUE(r.active_after) << "the unknown 112 ended the session";
     EXPECT_EQ(r.logouts_after, 0U) << "a Logout was written";
+    EXPECT_TRUE(r.pending_after) << "the unknown 112 answered the TestRequest";
+    EXPECT_EQ(r.give_up_text, "TestRequest unanswered, TestReqID " + r.tr_id);
 }
 
 // C-5.1: knob off, a Heartbeat ahead of NextNumIn with no 112 answers the TestRequest.
@@ -258,7 +257,7 @@ TEST_P(HeartbeatKnobOff105, KnobOn_Unchanged) {
         [](pr::Rig const& rig, std::string const& tr1, std::string const&) {
             return hb_with_id(rig, 1, tr1);
         },
-        false, false, "KnobOn_Unchanged");
+        false, "KnobOn_Unchanged");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.tr_id.empty()) << "setup: no TestRequest was read";
     EXPECT_EQ(r.logouts_after, 1U) << "the too-low Logout";
@@ -278,7 +277,7 @@ TEST_P(TestReqId105, InSequenceArm_EarlierId_NeitherAnswersNorEnds) {
         [](pr::Rig const& rig, std::string const& tr1, std::string const&) {
             return hb_with_id(rig, 3, tr1);
         },
-        false, true, "InSequenceArm_EarlierId");
+        true, "InSequenceArm_EarlierId");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.earlier_id.empty()) << "setup: TestRequest 2 was not reached";
     EXPECT_FALSE(r.eof_at_once) << "the earlier 112 closed the connection";
@@ -296,7 +295,7 @@ TEST_P(TestReqId105, AnswerPendingRoute_EarlierId_NeitherAnswersNorEnds) {
         [](pr::Rig const& rig, std::string const& tr1, std::string const&) {
             return hb_with_id(rig, 10, tr1);
         },
-        false, false, "AnswerPendingRoute_EarlierId");
+        false, "AnswerPendingRoute_EarlierId");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.earlier_id.empty()) << "setup: TestRequest 2 was not reached";
     EXPECT_FALSE(r.eof_at_once) << "the earlier 112 closed the connection";
@@ -306,9 +305,9 @@ TEST_P(TestReqId105, AnswerPendingRoute_EarlierId_NeitherAnswersNorEnds) {
     EXPECT_EQ(r.resend_requests_after, 1U) << "the frame did not go on to the gap's ResendRequest";
 }
 
-// [guard: the canonical-form test deleted] TestRequest 1's number with a leading zero is not an id
-// fixpp sent: a mismatch, EOF at once and no Logout.
-TEST_P(TestReqId105, LeadingZeroId_Mismatch) {
+// TestRequest 1's number with a leading zero is not an id fixpp sent. 109 (FR-011) supersedes its
+// ending: it neither answers TestRequest 2 nor ends the session, as an earlier id.
+TEST_P(TestReqId105, LeadingZeroId_NeitherAnswersNorEnds) {
     auto const r = run_one_frame(
         GetParam(), true, second_tr::answer_first,
         [](pr::Rig const& rig, std::string const& tr1, std::string const&) {
@@ -316,12 +315,13 @@ TEST_P(TestReqId105, LeadingZeroId_Mismatch) {
             if (id.size() > 2) id.insert(2, "0");
             return hb_with_id(rig, 3, id);
         },
-        true, false, "LeadingZeroId");
+        false, "LeadingZeroId");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.earlier_id.empty()) << "setup: TestRequest 2 was not reached";
-    EXPECT_TRUE(r.eof_at_once) << "the leading-zero 112 did not end the session at once";
-    EXPECT_FALSE(r.active_after);
+    EXPECT_FALSE(r.eof_at_once) << "the leading-zero 112 closed the connection";
+    EXPECT_TRUE(r.active_after) << "the leading-zero 112 ended the session";
     EXPECT_EQ(r.logouts_after, 0U);
+    EXPECT_TRUE(r.pending_after) << "the leading-zero 112 answered TestRequest 2";
 }
 
 // [guard: the pending test deleted] With no TestRequest pending (before the first) the 112 is not
@@ -354,11 +354,10 @@ TEST_P(TestReqId105, NoTestRequestPending_NotCompared) {
 
 FIXPP_105_BOTH_ROLES(TestReqId105);
 
-// C-5.4: a reconnect starts a new set. TestRequest 1's 112, answered on the first connection, sent
-// on the second while that connection's TestRequest is pending, is a mismatch: the session ends,
-// no Logout is written, and the connection closes at the next call's exit. A direct initiator on
-// mock transports.
-TEST(TestReqId105Direct, PreviousConnectionId_Mismatch) {
+// TestRequest 1's 112, answered on the first connection, sent on the second while that connection's
+// TestRequest is pending. 109 (FR-011) supersedes C-5.4's ending: it neither answers nor ends, and
+// the connection stays open at the next call's exit. A direct initiator on mock transports.
+TEST(TestReqId105Direct, PreviousConnectionId_NeitherAnswersNorEnds) {
     auto app = std::make_shared<rg::GapApp>();
     rg::Scene s{rg::Options{.heartbeat = kHb, .app = app}};
     auto factory = std::make_shared<fixpp::test_support::MockReconnectFactory>();
@@ -414,13 +413,14 @@ TEST(TestReqId105Direct, PreviousConnectionId_Mismatch) {
     auto const mark = wire().size();
     (void)s.feed(s.frame("0", 4, "112=" + tr1 + "\x01"));
     s.drain();
-    EXPECT_EQ(s.state(), fsm_state::Disconnected)
-        << "a previous connection's 112 did not end the session";
-    // A direct Session has no pump: the ended connection is closed at the exit of the next call
+    EXPECT_EQ(s.state(), fsm_state::Active) << "a previous connection's 112 ended the session";
+    EXPECT_TRUE(session_test_access::test_request_pending(*s.session))
+        << "a previous connection's 112 answered the TestRequest";
+    // A direct Session has no pump: an ended connection is closed at the exit of the next call
     // (tests/session/test_105_connection_close.cpp, DirectInitiator_EndingThenDriveReconnect).
     static constexpr char kPayload[] = "35=D\x01";
     (void)run(s.session->send(std::as_bytes(std::span{kPayload, sizeof(kPayload) - 1})));
-    EXPECT_TRUE(closed->load()) << "the ended connection is still open after the next call";
+    EXPECT_FALSE(closed->load()) << "the connection was closed at the next call's exit";
     EXPECT_TRUE(pr::frames_of_type(wire().substr(mark), "5").empty()) << "a Logout was written";
 }
 
@@ -492,8 +492,8 @@ public:
 
 // The second connection's TestRequest instant and the TestReqID rule: TR1 left unanswered on
 // the first connection, the second starts with nothing pending, writes TR2 at T of its inbound
-// silence (none before), and a Heartbeat carrying TR1's 112 there ends the session with no
-// Logout (a TestReqID the session never sent on this connection).
+// silence (none before), and a Heartbeat carrying TR1's 112 there, which the session never sent on
+// this connection, neither answers TR2 nor ends the session (109, FR-011).
 TEST(TestReqId105Direct, UnansweredTr1_ReconnectSendsTr2) {
     DirectReconnect105 d;
     ASSERT_TRUE(d.run(d.s.session->open(), "UnansweredTr1/open")) << "setup: open()";
@@ -512,12 +512,13 @@ TEST(TestReqId105Direct, UnansweredTr1_ReconnectSendsTr2) {
     auto const trs = pr::frames_of_type(d.wire(), "1");
     ASSERT_EQ(trs.size(), 1U) << "no TestRequest at T on the second connection: " << d.wire();
     EXPECT_EQ(pr::field_value(trs.front(), "112"), "TR2");
-    ASSERT_TRUE(d.pending()) << "setup: TR2 is not pending, so the 112 below is not compared";
+    ASSERT_TRUE(d.pending()) << "setup: TR2 is not pending";
     auto const mark = d.wire().size();
     (void)d.s.feed(d.s.frame("0", d.next_in++, "112=" + tr1 + "\x01"));
     d.s.drain();
-    EXPECT_EQ(d.s.state(), fsm_state::Disconnected)
-        << "the first connection's 112 did not end the session on the second";
+    EXPECT_EQ(d.s.state(), fsm_state::Active)
+        << "the first connection's 112 ended the session on the second";
+    EXPECT_TRUE(d.pending()) << "the first connection's 112 answered TR2";
     EXPECT_TRUE(pr::frames_of_type(d.wire().substr(mark), "5").empty()) << "a Logout was written";
 }
 
