@@ -129,6 +129,10 @@ enum class build_count : std::uint8_t { steps, depth, section_depth };
 // function of its own to keep the text's temporaries out of the recursions' stack frames.
 [[noreturn]] void refuse_build(build_count count, build_limits const& limits, source_format format);
 
+// Refuses, with the format's parse error, a name pool of `bytes` bytes when that passes what
+// the handle's 32-bit offsets can address. Both loaders call it before they reserve the pool.
+void check_pool_width(std::size_t bytes, source_format format);
+
 // Which of the guard stage's limit checks, or the build's counter, refused a load.
 enum class refusal_origin : std::uint8_t { none, budget, depth, counter };
 

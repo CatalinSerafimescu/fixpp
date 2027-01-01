@@ -1088,11 +1088,7 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
             code_count += cs.codes.size();
         }
     }
-    if (!detail::fits_u32(pool_estimate)) {
-        throw orchestra_parse_error(
-            "dict::orchestra_parse_error: the dictionary's names and code texts need " +
-            std::to_string(pool_estimate) + " bytes, more than a 32-bit offset can address");
-    }
+    detail::overlay::check_pool_width(pool_estimate, detail::overlay::source_format::orchestra);
     if (!detail::fits_u32(code_count)) {
         throw orchestra_parse_error("dict::orchestra_parse_error: the code sets expand to " +
                                     std::to_string(code_count) +

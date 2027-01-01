@@ -2378,4 +2378,11 @@ void refuse_build(build_count count, build_limits const& limits, source_format f
     parse_fault(format, what);
 }
 
+void check_pool_width(std::size_t bytes, source_format format) {
+    if (!fits_u32(bytes)) {
+        parse_fault(format, "the dictionary's names and code texts need " + std::to_string(bytes) +
+                                " bytes, more than a 32-bit offset can address");
+    }
+}
+
 }  // namespace fixpp::dict::detail::overlay

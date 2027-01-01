@@ -1122,11 +1122,7 @@ detail::dict_metadata_handle_ptr LoaderState::finalize() {
             pool_estimate += code.value.size() + code.description.size();
         }
     }
-    if (!detail::fits_u32(pool_estimate)) {
-        throw xml_parse_error("dict::xml_parse_error: the dictionary's names and code texts need " +
-                              std::to_string(pool_estimate) +
-                              " bytes, more than a 32-bit offset can address");
-    }
+    detail::overlay::check_pool_width(pool_estimate, detail::overlay::source_format::quickfix_xml);
     h.name_pool_.reserve(pool_estimate + 1);
 
     // Emit messages and per-message field runs.

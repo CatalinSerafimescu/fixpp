@@ -791,6 +791,31 @@ TEST(BaseLoad650Widths, TheTestAdmitsTheLastValueThatFits) {
     EXPECT_FALSE(fits_u32(4294967296));
 }
 
+// The pool test itself, in both formats: a document that reaches it in QuickFIX XML needs more
+// than 4 GiB of distinct names. The exact type, since one of the two derives from the other.
+TEST(BaseLoad650Widths, APoolOneByteTooWideIsRefusedInEachFormat) {
+    using ov::source_format;
+    EXPECT_NO_THROW(ov::check_pool_width(4294967295, source_format::quickfix_xml));
+    EXPECT_NO_THROW(ov::check_pool_width(4294967295, source_format::orchestra));
+
+    auto const refused_as = [](source_format format) {
+        try {
+            ov::check_pool_width(4294967296, format);
+        } catch (std::exception const& e) {
+            return std::string{typeid(e).name()} + ": " + e.what();
+        }
+        return std::string{"accepted"};
+    };
+    EXPECT_EQ(refused_as(source_format::quickfix_xml),
+              std::string{typeid(xml_parse_error).name()} +
+                  ": dict::xml_parse_error: the dictionary's names and code texts need 4294967296 "
+                  "bytes, more than a 32-bit offset can address");
+    EXPECT_EQ(refused_as(source_format::orchestra),
+              std::string{typeid(orchestra_parse_error).name()} +
+                  ": dict::orchestra_parse_error: the dictionary's names and code texts need "
+                  "4294967296 bytes, more than a 32-bit offset can address");
+}
+
 // ── The order of the refusals ────────────────────────────────────────────────
 
 // The message reaches the cycle, and the components also hold a doubling chain over the

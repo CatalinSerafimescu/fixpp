@@ -159,6 +159,8 @@ the most delicate function in both loaders for a bound no real dictionary approa
 apply it to `pool_estimate` and throw the format's parse error on either path. The sum itself cannot overflow 64 bits: it is at most 65,535 times the text
 already in memory.
 
+*(Updated 2027-01-01, Gate B round 1: the pool test and its throw are one function, `overlay::check_pool_width`, which both loaders call, so its refusal is tested in both formats without a 4 GiB document.)*
+
 The estimate sums exactly the strings interned later: MsgTypes, message names, component names, field names, code values and code
 descriptions (read, both loaders: the estimate loops of `finalize` against every `intern_name_in_pool(` call). An `assert` at the end of `finalize`,
 that the pool's size equals the estimate, keeps that true on every debug load. Refusing on the estimate avoids reserving more than 4 GiB first.
@@ -503,8 +505,8 @@ triage) found no other, but it cannot see one assembled at run time.
   `dictionary_650_stack_fit_test`, `dictionary_pure_tests`, `dictionary_overlay_tests`, `dictionary_100_tests`, `dictionary_orchestra_tests`, `capi_pure_tests`
   and `config_044_tests`.
 - **Coverage (`[const §IX.1]`).** These throws cannot be reached while the pre-walk is right: the two counters on `load`, D-4's, and the depth counter on the
-  overlay path. Each is waived in the verify record as defensive, with its mutant as evidence that it fires. The XML pool-width throw is waived with §2.6's
-  argument: the helper (R19) and the Orchestra call (R18b) cover the test itself.
+  overlay path. Each is waived in the verify record as defensive, with its mutant as evidence that it fires. The pool-width throw is tested in both
+  formats by calling `check_pool_width`. No cell would notice the XML loader's call being deleted: that needs over 4 GiB of names.
   Accepted by W3-R6, and flagged for the owner's review at merge.
 
 ## 8. Open questions
