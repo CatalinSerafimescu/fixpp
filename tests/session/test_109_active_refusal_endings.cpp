@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <fixpp/core/error.hpp>
+#include <fixpp/log/logger.hpp>
 #include <fixpp/session/application.hpp>
 #include <fixpp/session/direction.hpp>
 #include <fixpp/session/memory_store.hpp>
@@ -434,12 +435,15 @@ struct CloseHeld {
     std::future<fixpp::core::expected_t<void>> close_fut;
     std::chrono::steady_clock::time_point began;  // no later than close()'s grace was armed
 
+    // With an app the session has reset_on_logout on.
     explicit CloseHeld(std::chrono::milliseconds grace, bool validate = false,
-                       bool validate_seq = true)
+                       bool validate_seq = true, std::shared_ptr<rg::GapApp> const& app = nullptr)
         : g{rg::Options{.validate = validate,
                         .validate_sequence_numbers = validate_seq,
+                        .app = app,
                         .logout_timeout_ms = static_cast<std::uint32_t>(grace.count()),
-                        .test_request_threshold = 4 * std::chrono::milliseconds{rg::kGapBound}}} {}
+                        .test_request_threshold = 4 * std::chrono::milliseconds{rg::kGapBound}},
+            [&app](fixpp::session::SessionConfig& cfg) { cfg.reset_on_logout = app != nullptr; }} {}
 
     [[nodiscard]] bool close_ready() const { return rg::Scene::ready(close_fut); }
     [[nodiscard]] bool hold() {
@@ -554,6 +558,9 @@ namespace {
 
 constexpr std::string_view kAbsentText = "Received message without MsgSeqNum";
 constexpr std::string_view kUnreadableText = "MsgSeqNum is empty or not a number";
+constexpr std::string_view kSecondLogonText = "Logon received while logged on";
+constexpr std::string_view kSecondLogonResetText =
+    "Resetting sequence numbers while logged on is not supported";
 std::string zero_text(seqnum_t next_in) {
     return "MsgSeqNum too low, expecting " + std::to_string(next_in) + " but received 0";
 }
@@ -613,14 +620,14 @@ struct Ending {
           delivered{a.delivered.size()} {}
 
     // Written since the mark: exactly the Logout, numbered next, with that Text and no 1409;
-    // NextNumIn kept, live and stored; the frame in no callback; toAdmin with the Logout once; no
-    // session event.
-    void expect_one_logout(std::string_view text) const {
+    // NextNumIn kept, live and stored, or with advanced one higher; the frame in no callback;
+    // toAdmin with the Logout once; no session event.
+    void expect_one_logout(std::string_view text, bool advanced = false) const {
         rg::Scene& s = *g.s;
         ASSERT_EQ(s.written(mark), "35=5/34=" + std::to_string(out));
         EXPECT_EQ(rg::field(s.sent[mark], 58), text);
         EXPECT_EQ(rg::field(s.sent[mark], 1409), "");
-        expect_kept(out + 1);
+        expect_numbers(advanced ? in + 1 : in, out + 1);
         EXPECT_EQ(app.to_admin_count("5") - to_admin, g.s->engine.application ? 1 : 0)
             << "toAdmin with a Logout";
     }
@@ -830,31 +837,43 @@ TEST(Refusal109, SeqNumZero_AtGapDeadline) {
 // [RED-first] C-1.2a. On the base the session ends silently. The message at NextNumIn afterwards
 // shows the session still works.
 TEST(Refusal109, SeqNumZero_PossDup) {
-    auto const run = [](std::string_view type, bool redeliver, bool validate_seq, bool has_122) {
+    // OrigSendingTime(122), and the 373 of stage 1's Reject, or empty: none.
+    struct Orig {
+        std::string_view name;
+        std::string_view field;
+        std::string_view reason;
+    };
+    Orig const origs[] = {
+        {"122 valid", "", ""},
+        {"122 absent", "", "1"},
+        {"122 empty", "122=\x01", "4"},
+        {"122 malformed", "122=NOT-A-TIME\x01", "6"},
+    };
+    auto const run = [](std::string_view type, bool redeliver, bool validate_seq, Orig const& o) {
         SCOPED_TRACE(std::string{"35="} + std::string{type} +
-                     (redeliver ? ", redelivery on" : ", redelivery off") +
-                     (validate_seq ? "" : ", sequence validation off") +
-                     (has_122 ? ", 122 valid" : ", 122 absent"));
+                     (redeliver ? ", redelivery on, " : ", redelivery off, ") +
+                     (validate_seq ? "" : "sequence validation off, ") + std::string{o.name});
+        bool const valid = o.reason.empty();
         auto app = std::make_shared<App109>();
         GateScene g = ending_scene(app, false, validate_seq, redeliver);
         rg::Scene& s = *g.s;
         ASSERT_TRUE(active_and_stored(g)) << "setup";
         Ending const e{g, *app};
         std::string extra = "43=Y\x01";
-        if (has_122) extra += "122=" + s.sending_time() + "\x01";
+        extra += valid ? "122=" + s.sending_time() + "\x01" : std::string{o.field};
         if (type == "D") extra += "11=COPY\x01";
         EXPECT_TRUE(s.feed(frame109(s, type, "0", extra)).has_value());
         ASSERT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
-        if (has_122) {
+        if (valid) {
             EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
         } else {
             ASSERT_EQ(s.written(e.mark), "35=3/34=" + std::to_string(e.out));
             EXPECT_EQ(rg::field(s.sent[e.mark], 45), "0");
             EXPECT_EQ(rg::field(s.sent[e.mark], 371), "122");
-            EXPECT_EQ(rg::field(s.sent[e.mark], 373), "1");
+            EXPECT_EQ(rg::field(s.sent[e.mark], 373), o.reason);
         }
         std::vector<std::string> want;
-        if (type == "D" && redeliver && has_122) want.emplace_back("COPY");
+        if (type == "D" && redeliver && valid) want.emplace_back("COPY");
         EXPECT_EQ(app->delivered, want);
         EXPECT_EQ(app->from_admin_types.size(), e.from_admin) << "fromAdmin";
         EXPECT_EQ(s.next_in(), 2U) << "NextNumIn";
@@ -867,9 +886,56 @@ TEST(Refusal109, SeqNumZero_PossDup) {
     for (std::string_view const type : {"D", "0"}) {
         for (bool const redeliver : {false, true}) {
             for (bool const validate_seq : {true, false}) {
-                for (bool const has_122 : {true, false})
-                    run(type, redeliver, validate_seq, has_122);
+                for (Orig const& o : origs) run(type, redeliver, validate_seq, o);
             }
+        }
+    }
+    // A 122 later than 52 ends the session: stage 1's Reject, then its Logout without a Text.
+    auto const late = [](std::string_view type, bool validate_seq) {
+        SCOPED_TRACE(std::string{"122 later than 52, 35="} + std::string{type} +
+                     (validate_seq ? "" : ", sequence validation off"));
+        auto app = std::make_shared<App109>();
+        GateScene g = ending_scene(app, false, validate_seq, true);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        Ending const e{g, *app};
+        std::string const extra =
+            "43=Y\x01"
+            "122=" +
+            s.sending_time(std::chrono::seconds{60}) + "\x01";
+        EXPECT_TRUE(s.feed(frame109(s, type, "0", extra)).has_value());
+        ASSERT_EQ(s.written(e.mark),
+                  "35=3/34=" + std::to_string(e.out) + " 35=5/34=" + std::to_string(e.out + 1));
+        EXPECT_EQ(rg::field(s.sent[e.mark], 45), "0");
+        EXPECT_EQ(rg::field(s.sent[e.mark], 371), "122");
+        EXPECT_EQ(rg::field(s.sent[e.mark], 373), "10");
+        EXPECT_EQ(rg::field(s.sent[e.mark + 1], 58), "");
+        e.expect_kept(e.out + 2);
+        fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "stage 1's Logout");
+    };
+    // Past the resend gap deadline that deadline's Logout is the answer, 122 valid or not.
+    auto const past_deadline = [](std::string_view type, bool has_122) {
+        SCOPED_TRACE(std::string{"past the gap deadline, 35="} + std::string{type} +
+                     (has_122 ? "" : ", 122 absent"));
+        auto app = std::make_shared<App109>();
+        GateScene g = ending_scene(app, false, true, true);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        (void)s.feed(s.order(2 + rg::kGapWidth));
+        ASSERT_TRUE(s.resend_outstanding()) << "setup: no gap: " << s.written();
+        s.pass(rg::kGapBound);
+        Ending const e{g, *app};
+        std::string extra = "43=Y\x01";
+        if (has_122) extra += "122=" + s.sending_time() + "\x01";
+        EXPECT_TRUE(s.feed(frame109(s, type, "0", extra)).has_value());
+        ASSERT_NO_FATAL_FAILURE(
+            e.expect_one_logout("ResendRequest unanswered, expecting MsgSeqNum 2"));
+        fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "the deadline's Logout");
+    };
+    for (std::string_view const type : {"D", "0"}) {
+        for (bool const on : {true, false}) {
+            late(type, on);
+            past_deadline(type, on);
         }
     }
 }
@@ -934,14 +1000,18 @@ TEST(Refusal109, EndingClaimsMark) {
         std::string_view type;
         std::optional<std::string_view> seq;
         std::string_view text;
+        std::string_view fields = {};
     };
     Row const rows[] = {
         {"0", std::nullopt, kAbsentText},
         {"0", "0", "MsgSeqNum too low, expecting 2 but received 0"},
         {"5", std::nullopt, kAbsentText},
+        {"A", "2", kSecondLogonText, kLogonFields},
+        {"A", "2", kSecondLogonText, "9x9=1\x01"},
     };
     auto const run = [](Row const& r, bool vetoed) {
-        SCOPED_TRACE(std::string{"35="} + std::string{r.type} + (r.seq ? ", 34=0" : ", no 34") +
+        SCOPED_TRACE(std::string{"35="} + std::string{r.type} +
+                     (r.seq ? ", 34=" + std::string{*r.seq} : ", no 34") + " " + bar(r.fields) +
                      (vetoed ? ", vetoed" : ""));
         auto app = std::make_shared<App109>();
         if (vetoed) app->veto_type = "5";
@@ -951,7 +1021,7 @@ TEST(Refusal109, EndingClaimsMark) {
         (void)s.feed(s.logout(5));
         ASSERT_EQ(session_test_access::peer_logout_phase(*s.session), kMarkPending) << "setup";
         Ending const e{g, *app};
-        (void)s.feed(frame109(s, r.type, r.seq));
+        (void)s.feed(frame109(s, r.type, r.seq, r.fields));
         EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
         std::string const logout = "35=5/34=" + std::to_string(e.out);
         ASSERT_EQ(s.written(e.mark),
@@ -975,13 +1045,58 @@ TEST(Refusal109, EndingClaimsMark) {
     }
 }
 
+// C-1, the paragraph under its table: no ending of C-1 and no Reject of C-2 leaves a log
+// record. A garbled frame before each leaves one in the same capture, and it is the only one.
+TEST(Refusal109, RefusedFrame_NoLogRecord) {
+    struct Row {
+        std::string_view name;
+        std::string_view type;
+        std::optional<std::string_view> seq;
+        std::string_view fields;
+        std::string_view draws;  // the MsgType of the one frame written
+    };
+    Row const rows[] = {
+        {"34 absent", "0", std::nullopt, "", "5"},
+        {"34 zero", "0", "0", "", "5"},
+        {"a Logout, 34 absent", "5", std::nullopt, "", "5"},
+        {"a second Logon", "A", "2", kLogonFields, "5"},
+        {"a second Logon, 141=Y", "A", "2",
+         "98=0\x01"
+         "108=30\x01"
+         "141=Y\x01",
+         "5"},
+        {"a faulted Logon", "A", "2", "9x9=1\x01", "5"},
+        {"34 empty", "0", "", "", "3"},
+        {"34 not a number", "0", "X", "", "3"},
+    };
+    for (Row const& r : rows) {
+        SCOPED_TRACE(r.name);
+        t105::LogCapture log;
+        GateScene g{{},
+                    [&log](fixpp::session::SessionConfig& c) { c.logger_override = log.logger; }};
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        (void)s.feed(framed(s.cfg.begin_string,
+                            "49=TW\x01"
+                            "35=0\x01"
+                            "56=ISLD\x01"));
+        auto const mark = s.sent.size();
+        ASSERT_EQ(s.state(), fsm_state::Active) << "setup: the garbled frame ended the session";
+        (void)s.feed(frame109(s, r.type, r.seq, r.fields));
+        EXPECT_EQ(s.sent.size(), mark + 1) << s.written(mark);
+        EXPECT_EQ(s.count(r.draws, mark), 1U) << s.written(mark);
+        (void)log.logger->shutdown();
+        auto const records = log.sink->records();
+        ASSERT_EQ(records.size(), 1U) << "log records";
+        EXPECT_EQ(records.front().format_id,
+                  FIXPP_FORMAT_ID("inbound garbled frame disregarded: kind={} discarded_bytes={} "
+                                  "suppressed_since_last={}"));
+    }
+}
+
 // ── Contract C-1.4 to C-1.6a and C-5: a second Logon ───────────────────────────────────────────
 
 namespace {
-
-constexpr std::string_view kSecondLogonText = "Logon received while logged on";
-constexpr std::string_view kSecondLogonResetText =
-    "Resetting sequence numbers while logged on is not supported";
 
 // What the session of a second Logon is; a resend is opened by an application message above it.
 struct LogonScene {
@@ -991,10 +1106,14 @@ struct LogonScene {
     bool reset_on_logon = false;
 };
 
+// At NextNumIn, below it and above it; and 0, which a frame that is not a Logon cannot use.
+constexpr seqnum_t kLogonNumbers[] = {2U, 1U, 7U, 60U};
+constexpr seqnum_t kLogonZero[] = {0U};
+
 // Feeds a frame of MsgType A at each number: it must draw one Logout with that text and the wait.
-void expect_second_logon_ending(LogonScene const& c, std::string_view fields,
-                                std::string_view text) {
-    for (seqnum_t const seq : {2U, 1U, 7U, 60U}) {
+void expect_second_logon_ending(LogonScene const& c, std::string_view fields, std::string_view text,
+                                std::span<seqnum_t const> numbers = kLogonNumbers) {
+    for (seqnum_t const seq : numbers) {
         SCOPED_TRACE("34=" + std::to_string(seq) + (c.validate ? ", validating" : "") +
                      (c.with_app ? "" : ", no Application") +
                      (c.during_resend ? ", during a resend" : "") +
@@ -1042,6 +1161,7 @@ LogonScene const kLogonScenes[] = {
 TEST(Refusal109, SecondLogon_SameLogoutAtAnyNumber) {
     for (LogonScene const& c : kLogonScenes) {
         expect_second_logon_ending(c, kLogonFields, kSecondLogonText);
+        expect_second_logon_ending(c, kLogonFields, kSecondLogonText, kLogonZero);
     }
     expect_second_logon_ending({},
                                std::string{kLogonFields} +
@@ -1056,7 +1176,9 @@ TEST(Refusal109, SecondLogonReset_NotSupported) {
     std::string const fields = std::string{kLogonFields} + "141=Y\x01";
     for (LogonScene const& c : kLogonScenes) {
         // The validation test dictionary has no ResetSeqNumFlag(141): its gate Rejects the frame.
-        if (!c.validate) expect_second_logon_ending(c, fields, kSecondLogonResetText);
+        if (c.validate) continue;
+        expect_second_logon_ending(c, fields, kSecondLogonResetText);
+        expect_second_logon_ending(c, fields, kSecondLogonResetText, kLogonZero);
     }
 }
 
@@ -1137,6 +1259,8 @@ struct PossDupLogon {
     std::string_view draws;  // "" nothing; "2" a ResendRequest; "3" stage 1's Reject; "5" a Logout
     bool consumed;
     bool with_app = true;
+    bool late_122 = false;  // 122 is later than 52: stage 1's Logout follows its Reject
+    std::string_view extra = {};
 };
 
 // The tail of a resend: 5 opens a gap at 2 with 6 and 7 behind it, and 2 to 5 are resent. The
@@ -1159,6 +1283,12 @@ TEST(Refusal109, PossDupLogon_SequenceOnly) {
         {"at N, no Application", prepare_active, 2, true, false, true, "", true, false},
         {"at N, sequence validation off", prepare_active, 2, true, false, false, "", true},
         {"at N, 122 absent", prepare_active, 2, false, false, true, "3", false},
+        {"at N, 122 later than 52", prepare_active, 2, true, false, true, "3", false, true, true},
+        {"above N during a resend, 122 later than 52", prepare_during_resend, 60, true, true, true,
+         "3", false, true, true},
+        {"at N, 141=Y", prepare_active, 2, true, false, true, "", true, true, false, "141=Y\x01"},
+        {"below N, 141=Y, redelivery on", prepare_active, 1, true, true, true, "", false, true,
+         false, "141=Y\x01"},
         {"below N", prepare_active, 1, true, false, true, "", false},
         {"below N, redelivery on", prepare_active, 1, true, true, true, "", false},
         {"below N, 122 absent", prepare_active, 1, false, true, true, "3", false},
@@ -1187,11 +1317,15 @@ TEST(Refusal109, PossDupLogon_SequenceOnly) {
         }
         ASSERT_TRUE(r.prepare(s) && g.store_in() == s.next_in()) << "setup: " << s.written();
         Ending const e{g, *app};
-        std::string extra = std::string{kLogonFields} + "43=Y\x01";
-        if (r.has_122) extra += "122=" + s.sending_time() + "\x01";
+        std::string extra = std::string{kLogonFields} + "43=Y\x01" + std::string{r.extra};
+        std::chrono::seconds const ahead{r.late_122 ? 60 : 0};
+        if (r.has_122) extra += "122=" + s.sending_time(ahead) + "\x01";
         EXPECT_TRUE(s.feed(frame109(s, "A", std::to_string(r.seq), extra)).has_value());
         EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
-        ASSERT_EQ(s.sent.size() - e.mark, r.draws.empty() ? 0U : 1U) << s.written(e.mark);
+        ASSERT_EQ(s.sent.size() - e.mark, r.draws.empty() ? 0U
+                                          : r.late_122    ? 2U
+                                                          : 1U)
+            << s.written(e.mark);
         if (!r.draws.empty()) {
             std::string const& drawn = s.sent[e.mark];
             EXPECT_EQ(rg::field(drawn, 35), r.draws) << s.written(e.mark);
@@ -1200,6 +1334,7 @@ TEST(Refusal109, PossDupLogon_SequenceOnly) {
             }
             if (r.draws == "3") {
                 EXPECT_EQ(rg::field(drawn, 371), "122");
+                EXPECT_EQ(rg::field(drawn, 373), r.late_122 ? "10" : "1");
             }
             if (r.draws == "5") {
                 EXPECT_EQ(rg::field(drawn, 58), "ResendRequest unanswered, expecting MsgSeqNum 2");
@@ -1209,6 +1344,11 @@ TEST(Refusal109, PossDupLogon_SequenceOnly) {
         EXPECT_EQ(g.store_in(), s.next_in()) << "the store's NextNumIn";
         EXPECT_EQ(app->delivered.size(), e.delivered) << "fromApp";
         EXPECT_EQ(app->from_admin_types.size(), e.from_admin) << "fromAdmin";
+        if (r.late_122) {
+            EXPECT_EQ(rg::field(s.sent[e.mark + 1], 35), "5") << s.written(e.mark);
+            EXPECT_EQ(rg::field(s.sent[e.mark + 1], 58), "");
+            fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "stage 1's Logout");
+        }
     };
     for (PossDupLogon const& r : rows) run(r);
 }
@@ -2295,6 +2435,50 @@ TEST(Refusal109, Unreadable_WakesMark) {
     EXPECT_EQ(app->logouts, 1) << "onLogout";
 }
 
+// FR-005: an unreadable resent frame's advance is progress of the resend, as any other
+// advance is. It restarts the gap's deadline, and it closes the gap when NextNumIn passes its end.
+TEST(Refusal109, Unreadable_RestartsDeadline_ClosesGap) {
+    auto const unreadable = [](rg::Scene& s) {
+        seqnum_t const n = s.next_in();
+        (void)s.feed(frame109(s, "0", "X", copy_fields(s)));
+        return s.next_in() == n + 1 && s.state() == fsm_state::Active;
+    };
+    {
+        SCOPED_TRACE("the deadline");
+        auto app = std::make_shared<App109>();
+        GateScene g = ending_scene(app, false);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        (void)s.feed(s.order(2 + rg::kGapWidth));
+        ASSERT_TRUE(s.resend_outstanding()) << "setup: no gap: " << s.written();
+        std::chrono::milliseconds const bound{rg::kGapBound};
+        s.pass(bound - std::chrono::milliseconds{1});
+        ASSERT_TRUE(unreadable(s)) << "setup: no advance: " << s.written();
+        auto const mark = s.sent.size();
+        s.pass(bound - std::chrono::milliseconds{1});
+        (void)s.feed(s.order(3 + rg::kGapWidth));
+        EXPECT_EQ(s.count("5", mark), 0U) << "before the restarted deadline: " << s.written(mark);
+        s.pass(std::chrono::milliseconds{1});
+        (void)s.feed(s.order(4 + rg::kGapWidth));
+        ASSERT_EQ(s.count("5", mark), 1U) << "at the restarted deadline: " << s.written(mark);
+        EXPECT_EQ(rg::field(s.of_type("5", mark).front(), 58),
+                  "ResendRequest unanswered, expecting MsgSeqNum 3");
+    }
+    {
+        SCOPED_TRACE("the gap's end");
+        auto app = std::make_shared<App109>();
+        GateScene g = ending_scene(app, false);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        (void)s.feed(s.order(4));
+        ASSERT_TRUE(s.resend_outstanding()) << "setup: no gap: " << s.written();
+        EXPECT_TRUE(unreadable(s));
+        EXPECT_TRUE(s.resend_outstanding()) << "at NextNumIn " << s.next_in();
+        EXPECT_TRUE(unreadable(s));
+        EXPECT_FALSE(s.resend_outstanding()) << "at NextNumIn " << s.next_in();
+    }
+}
+
 // C-3, first table. [RED-first]: on the base the unreadable frame ends the session. Read on their
 // numbers alone NoResend_PossDup and Resend_Live are controls: the base keeps them too.
 TEST(Refusal109AdvanceTable, NoResend_Live) { run_trace({1, "n1U:2 n2:3", "2", ""}); }
@@ -2718,16 +2902,30 @@ TEST(Refusal109, SeqNumOverflow_Logout) {
     earlier_mark();
 }
 
-// [control] C-4.3: a Logout that ends an open wait ends it as on the base, with no fromAdmin and no
-// reset. The one at NextNumIn + 1 gets both, so neither reading is blind.
+// [control] C-4.3 and FR-007: a Logout that ends an open wait, or that answers close()'s Logout in
+// LogoutSent, ends it as on the base, with no fromAdmin and no reset. The one at NextNumIn + 1 gets
+// both, so neither reading is blind.
 TEST(Refusal109, SeqNumOverflow_EndsWait_Unchanged) {
-    for (bool const overflowing : {true, false}) {
-        SCOPED_TRACE(overflowing ? "overflowing" : "the number above NextNumIn");
+    auto const run = [](bool overflowing, bool logout_sent) {
+        SCOPED_TRACE(std::string{overflowing ? "overflowing" : "the number above NextNumIn"} +
+                     (logout_sent ? ", in LogoutSent" : ", in an armed wait"));
         auto app = std::make_shared<App109>();
-        GateScene g = overflow_scene(app);
+        GateScene g =
+            overflow_scene(app, false, true, static_cast<std::uint32_t>(kCloseGrace.count()));
         rg::Scene& s = *g.s;
         ASSERT_TRUE(active_and_stored(g)) << "setup";
-        ASSERT_TRUE(arm_wait(s)) << "setup: " << s.written();
+        std::future<fixpp::core::expected_t<void>> close_fut;
+        if (logout_sent) {
+            close_fut = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                                       s.session->close(fixpp::session::close_mode::graceful),
+                                       asio::use_future);
+            ASSERT_TRUE(
+                s.pump_until([&] { return s.state() == fsm_state::LogoutSent; }, kCloseGrace / 4))
+                << "setup: " << rg::state_name(s.state());
+            s.drain();
+        } else {
+            ASSERT_TRUE(arm_wait(s)) << "setup: " << s.written();
+        }
         Ending const e{g, *app};
         EXPECT_TRUE(
             s.feed(frame109(s, "5",
@@ -2737,8 +2935,93 @@ TEST(Refusal109, SeqNumOverflow_EndsWait_Unchanged) {
         EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
         EXPECT_EQ(app->from_admin_types.size(), e.from_admin + (overflowing ? 0U : 1U))
             << "fromAdmin";
+        if (logout_sent) {
+            // The grace is what else completes close(): the return is read well before it expires.
+            ASSERT_TRUE(s.pump_until([&] { return rg::Scene::ready(close_fut); }, kCloseGrace / 4))
+                << "close() did not return";
+            EXPECT_TRUE(close_fut.get().has_value());
+            EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
+        }
         expect_reset_unless(overflowing, g, e.in);
         EXPECT_EQ(app->logouts, 1) << "onLogout";
+    };
+    for (bool const logout_sent : {false, true}) {
+        run(true, logout_sent);
+        run(false, logout_sent);
+    }
+}
+
+// C-4.2, "at once" while fixpp is itself ending: a Logout of fixpp's own in flight, a
+// close begun whose Logout has no number yet, and a stop noted. The Logout sets no mark and waits
+// for no bound: fromAdmin has it once, and the reset follows unless fromAdmin refused it. A Logout
+// of fixpp's own in flight is the one Logout, with no Reject after it.
+TEST(Refusal109, SeqNumOverflow_Logout_AtOnceWhileEnding) {
+    auto const own_in_flight = [](bool vetoed) {
+        SCOPED_TRACE(std::string{"close()'s Logout in flight"} + (vetoed ? ", vetoed" : ""));
+        auto app = std::make_shared<App109>();
+        if (vetoed) app->veto_type = "5";
+        CloseHeld c{kCloseGrace, false, true, app};
+        rg::Scene& s = *c.g.s;
+        ASSERT_TRUE(active_and_stored(c.g)) << "setup";
+        Ending const e{c.g, *app};
+        ASSERT_TRUE(c.hold()) << "setup: close()'s Logout was not held: " << s.written(e.mark);
+        auto fed = s.feed_spawn(frame109(s, "5", kOverflows[0]));
+        EXPECT_TRUE(
+            s.pump_until([&] { return s.state() == fsm_state::Disconnected; }, kCloseGrace / 8))
+            << "at the frame the session is " << rg::state_name(s.state());
+        EXPECT_EQ(s.sent.size(), e.mark) << "at the frame: " << s.written(e.mark);
+        EXPECT_EQ(app->from_admin_types.size(), e.from_admin + 1) << "fromAdmin";
+        c.g.st->release_all();
+        // The grace is what else completes close(): the return is read well before it can expire.
+        ASSERT_TRUE(
+            s.pump_until([&] { return rg::Scene::ready(fed) && c.close_ready(); }, kCloseGrace / 4))
+            << "the frame or close() did not return";
+        EXPECT_LT(std::chrono::steady_clock::now() - c.began, kCloseGrace)
+            << "the grace may have run";
+        EXPECT_TRUE(fed.get().has_value());
+        EXPECT_TRUE(c.close_fut.get().has_value());
+        EXPECT_EQ(s.written(e.mark), "35=5/34=" + std::to_string(e.out));
+        expect_reset_unless(vetoed, c.g, e.in);
+        EXPECT_EQ(app->logouts, 1) << "onLogout";
+    };
+    auto const close_begun = [](bool vetoed) {
+        SCOPED_TRACE(std::string{"close() begun"} + (vetoed ? ", vetoed" : ""));
+        FlushHeld c;
+        if (vetoed) c.app->veto_type = "5";
+        rg::Scene& s = c.s;
+        ASSERT_TRUE(c.hold()) << "setup: close() was not held in its flush";
+        auto const mark = s.sent.size();
+        seqnum_t const out = c.store_out();
+        auto const from_admin = c.app->from_admin_types.size();
+        EXPECT_TRUE(c.feed(frame109(s, "5", kOverflows[0])));
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        EXPECT_EQ(c.app->from_admin_types.size(), from_admin + 1) << "fromAdmin";
+        EXPECT_TRUE(c.release()) << "close() did not return";
+        ASSERT_NO_FATAL_FAILURE(expect_reply(s, mark, out, vetoed, "0"));
+        EXPECT_EQ(s.next_in(), vetoed ? 2U : 1U) << "NextNumIn";
+        EXPECT_EQ(c.store_in(), vetoed ? 2U : 1U) << "the store's NextNumIn";
+        EXPECT_EQ(c.app->logouts, 1) << "onLogout";
+    };
+    auto const stop_noted = [](bool vetoed) {
+        SCOPED_TRACE(std::string{"a stop noted"} + (vetoed ? ", vetoed" : ""));
+        auto app = std::make_shared<App109>();
+        if (vetoed) app->veto_type = "5";
+        GateScene g = overflow_scene(app);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        Ending const e{g, *app};
+        session_test_access::note_engine_stop(*s.session);
+        (void)s.feed(frame109(s, "5", kOverflows[0]));
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        ASSERT_NO_FATAL_FAILURE(expect_reply(s, e.mark, e.out, vetoed, "0"));
+        EXPECT_EQ(app->from_admin_types.size(), e.from_admin + 1) << "fromAdmin";
+        expect_reset_unless(vetoed, g, e.in);
+        EXPECT_EQ(app->logouts, 1) << "onLogout";
+    };
+    for (bool const vetoed : {false, true}) {
+        own_in_flight(vetoed);
+        close_begun(vetoed);
+        stop_noted(vetoed);
     }
 }
 
@@ -2886,8 +3169,9 @@ struct OrderRow {
     std::string_view ref_seq = "0";  // the Reject's 45
     bool (*prepare)(rg::Scene& s) = prepare_active;  // Active at NextNumIn 2, and more
     bool consumed = false;                           // one is added to NextNumIn, in every window
-    seqnum_t applied_to = 0;  // a SequenceReset applied, in every window: nothing is written
-    bool pending = false;     // fixpp's TestRequest is still pending after the frame
+    seqnum_t applied_to = 0;        // a SequenceReset applied, in every window: nothing is written
+    bool pending = false;           // fixpp's TestRequest is still pending after the frame
+    bool consumed_outside = false;  // one is added to NextNumIn with the Logout, in no window
 };
 void PrintTo(OrderRow const& r, std::ostream* os) { *os << r.name; }
 
@@ -2939,6 +3223,19 @@ constexpr OrderRow kOrderRows[] = {
     {"SeqNumAbsent_SecondLogon", false, true,
      [](rg::Scene const& s, seqnum_t) { return frame109(s, "A", std::nullopt, kLogonFields); },
      kAbsentText, ""},
+    // Not moved: step 4, ahead of step 4b. 108's Logout for a wrong BeginString(8) adds one to
+    // NextNumIn whatever the frame's 34.
+    {.name = "WrongBeginString_SeqNumAbsent",
+     .validate = false,
+     .validate_seq = true,
+     .make =
+         [](rg::Scene const& s, seqnum_t) {
+             return frame109(s, "0", std::nullopt, {}, Header{.begin_string = "FIX.4.3"});
+         },
+     .text = "Incorrect BeginString: received FIX.4.3, expected FIX.4.2",
+     .consumed_outside = true},
+    // Moved: step 2, a fault after a usable 34 in a second Logon.
+    {"FaultedLogon", false, true, kFaultedLogon.make, kSecondLogonText, ""},
     // Moved: step 10a-iii, whatever validate_sequence_numbers.
     {"SeqNumZero_SequenceValidationOff", false, false,
      [](rg::Scene const& s, seqnum_t) { return frame109(s, "D", "0", kOrder); },
@@ -3055,6 +3352,23 @@ constexpr OrderRow kOrderRows[] = {
      .validate_seq = true,
      .make = [](rg::Scene const& s, seqnum_t) { return frame109(s, "4", "X", "36=10\x01"); },
      .applied_to = 10},
+    {.name = "ResetModeSequenceReset_SeqNumZero",
+     .validate = false,
+     .validate_seq = true,
+     .make = [](rg::Scene const& s, seqnum_t) { return frame109(s, "4", "0", "36=10\x01"); },
+     .applied_to = 10},
+    {.name = "ResetModeSequenceReset_SeqNumZero_Validating",
+     .validate = true,
+     .validate_seq = true,
+     .make = [](rg::Scene const& s, seqnum_t) { return frame109(s, "4", "0", "36=10\x01"); },
+     .prepare = prepare_fix44,
+     .applied_to = 10},
+    {.name = "ResetModeSequenceReset_SeqNumOverflow",
+     .validate = false,
+     .validate_seq = true,
+     .make = [](rg::Scene const& s,
+                seqnum_t) { return frame109(s, "4", "4294967296", "36=10\x01"); },
+     .applied_to = 10},
     {.name = "ResetModeSequenceReset_SeqNumEmpty_Validating",
      .validate = true,
      .validate_seq = true,
@@ -3093,7 +3407,7 @@ TEST_P(Refusal109Order, NoWindow) {
     Ending const e{g, *app};
     EXPECT_TRUE(s.feed(r.make(s, e.in)).has_value());
     if (!r.text.empty()) {
-        ASSERT_NO_FATAL_FAILURE(e.expect_one_logout(r.text));
+        ASSERT_NO_FATAL_FAILURE(e.expect_one_logout(r.text, r.consumed_outside));
         fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "the ending's Logout");
         return;
     }

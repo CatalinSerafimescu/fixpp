@@ -166,20 +166,26 @@ TEST(Capi109, Switch_BothSettings) {
     }
 }
 
-// C-9, fixpp_session_register_callback, _is_established and _send. A second Logon is not
-// delivered: the peer reads a Logout naming it, and until the peer answers the session reads
-// established and refuses a send. The peer's Logout then ends it, well before the wait's bound.
+// C-9, fixpp_session_register_callback, _register_send_callback, _is_established and _send. A
+// second Logon is not delivered: the peer reads a Logout naming it, and until the peer answers the
+// session reads established and refuses a send, which the send callback does not see. The peer's
+// Logout then ends it, well before the wait's bound.
 TEST(Capi109, SecondLogon_LogoutNotDelivered) {
     Scene s;
     ASSERT_TRUE(s.establish()) << "setup";
     EXPECT_TRUE(s.line.write(s.line.wire.order(2, "C2")));
     ASSERT_TRUE(s.received({"C2"})) << "setup: the callback";
+    auto const sent = s.engine.rec.to_app.load();
+    ASSERT_EQ(s.engine.send_order("SENT"), FIXPP_ERR_OK) << "setup";
+    ASSERT_EQ(type_of(s.next_frame()), "D") << "setup";
+    ASSERT_EQ(s.engine.rec.to_app.load(), sent + 1) << "setup: the send callback";
     EXPECT_TRUE(s.line.write(frame_at(s, "A", "3", fix_fields({{98, "0"}, {108, "30"}}))));
     auto const logout = s.next_frame();
     EXPECT_EQ(type_of(logout), "5") << printable(logout);
     EXPECT_EQ(field(logout, 58), "Logon received while logged on");
     EXPECT_TRUE(s.session.established()) << "during the wait for the peer's Logout";
     EXPECT_EQ(s.engine.send_order("REFUSED"), FIXPP_ERR_SESSION_INVALID_STATE);
+    EXPECT_EQ(s.engine.rec.to_app.load(), sent + 1) << "the send callback had the refused send";
     EXPECT_TRUE(s.line.write(s.line.wire.logout(4)));
     auto const ending = watch_ending(s.session, s.line, kLogoutTimeout / 2);
     EXPECT_TRUE(ending.not_established) << "the peer's Logout did not end the session";
@@ -212,6 +218,22 @@ TEST(Capi109, UnreadableSeqNum_RejectStaysUp) {
             EXPECT_TRUE(s.session.established());
         }
     }
+}
+
+// C-9, fixpp_session_is_established (C-4.1). A number above the largest MsgSeqNum is one above the
+// number expected: the session asks for 2, stays established, and message 2 closes the gap.
+TEST(Capi109, OverflowSeqNum_StaysUp) {
+    Scene s;
+    ASSERT_TRUE(s.establish()) << "setup";
+    EXPECT_TRUE(s.line.write(frame_at(s, "D", "4294967296", order_fields("OVER"))));
+    auto const rr = s.next_frame();
+    EXPECT_EQ(type_of(rr), "2") << printable(rr);
+    EXPECT_EQ(field(rr, 7), "2");
+    EXPECT_TRUE(s.session.established());
+    EXPECT_TRUE(s.line.write(s.line.wire.order(2, "C2")));
+    EXPECT_TRUE(s.line.write(s.line.wire.order(3, "C3")));
+    EXPECT_TRUE(s.received({"C2", "C3"}));
+    EXPECT_TRUE(s.session.established());
 }
 
 // C-9, fixpp_session_is_established. With fixpp's TestRequest unanswered, a Heartbeat whose
