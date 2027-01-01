@@ -144,10 +144,11 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 - [ ] T056 **(orchestrator)** Merge `origin/main` if it moved, then read `FIXPP_C_ABI_VERSION_MINOR` there: the next free minor is this feature's (1.22, unless lane W took it). Repeat after every later merge.
 - [ ] T057 `include/fix/c_api/version.h`, `include/fix/c_api/session.h`: the BREAKING entry and the clauses of contract C-9, by its recipe; `tools/capi_freeze.sha256`; both pins of `tests/capi/version_test.cpp`; `.specify/api-contract.md`, `.specify/2i-capi.md`.
-- [ ] T058 [P] `spec/coverage-index.md`: the entries owed before any row lands (FIX-TV §6.2.2; FIX 4.4 Vol. 2's missing-MsgSeqNum rule) and the corrected title of §4.5.3.
-- [ ] T059 `spec/behaviors-and-limitations.md`: the spec's "B&L, catalogue and coverage delta": new rows, amended rows with B-108-1's note on the wrong BeginString, the departures, and the operator table. After T058.
-- [ ] T060 [P] `brain/components/`: session, session-liveness-and-reconnect, graceful-logout, inbound-message-path, c-api, config, python-api; the superseded decisions of the spec's "What this replaces", flagged where they are recorded.
-- [ ] T061 The close-out checks of quickstart §8, PARENT `.claude/scripts/check_bl_delta.py` and `check_bl_citations.py`. The mutants' names and results are in the evidence file, not in comments. Bring the old names of the renamed cells in `spec.md`, `quickstart.md` and this file to the new ones, and replace the known positives of quickstart §1 that the re-pins removed (C-4's second, both of C-6; S3c-R31).
+  Open: `version.h`'s entry and amended sentences, both pins, the manifest and every "C-ABI 1.23" wait until fixpp#788 (1.22) is merged into this branch; the rest is done.
+- [X] T058 [P] `spec/coverage-index.md`: the entries owed before any row lands (FIX-TV §6.2.2; FIX 4.4 Vol. 2's missing-MsgSeqNum rule) and the corrected title of §4.5.3.
+- [X] T059 `spec/behaviors-and-limitations.md`: the spec's "B&L, catalogue and coverage delta": new rows, amended rows with B-108-1's note on the wrong BeginString, the departures, and the operator table. After T058.
+- [X] T060 [P] `brain/components/`: session, session-liveness-and-reconnect, graceful-logout, inbound-message-path, c-api, config, python-api; the superseded decisions of the spec's "What this replaces", flagged where they are recorded.
+- [X] T061 The close-out checks of quickstart §8, PARENT `.claude/scripts/check_bl_delta.py` and `check_bl_citations.py`. The mutants' names and results are in the evidence file, not in comments. Bring the old names of the renamed cells in `spec.md`, `quickstart.md` and this file to the new ones, and replace the known positives of quickstart §1 that the re-pins removed (C-4's second, both of C-6; S3c-R31).
 
 **Exit check**: T061's scripts, and `^capi_pure_tests$`.
 
