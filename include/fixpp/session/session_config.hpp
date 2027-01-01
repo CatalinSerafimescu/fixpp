@@ -399,6 +399,10 @@ struct SessionConfig {
     /// persisted before the Reject is written, when the message can be the expected one; an
     /// unreadable live message keeps it while any message up to and including the highest number
     /// seen is still to come and, once one has been kept, until a live message has been processed.
+    /// With validate_sequence_numbers off, every such message without PossDupFlag(43)=Y advances
+    /// the number. The refused message is then not asked for again, and the application never
+    /// receives it. B-109-2 in spec/behaviors-and-limitations.md lists the cases in which this
+    /// passes over a message, and when to choose false.
     /// False: the number is kept, so the next message opens a gap and the counterparty is asked to
     /// send the refused one again. A Logout, a SequenceReset and a Logon never advance it this way.
     /// TOML: the session scalar `advance_on_unreadable_seqnum`.

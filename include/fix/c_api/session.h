@@ -269,7 +269,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_validate_inbound_message
  *  the message can be the expected one. An unreadable live message keeps the number while any
  *  message up to and including the highest number seen is still to come and, once one has been
  *  kept, until a live message has been processed. One with PossDupFlag(43)=Y advances it only
- *  while such a message is still to come.
+ *  while such a message is still to come. The refused message is then not asked for again, and
+ *  the application never receives it. B-109-2 in spec/behaviors-and-limitations.md lists the
+ *  cases in which this passes over a message, and when to choose false.
  *  False: the number is kept, so the next message opens a gap and the counterparty is asked to
  *  send the refused one again.
  *  A Logout, a SequenceReset and a Logon never advance it this way.
