@@ -161,7 +161,7 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - [ ] T064 **(orchestrator)** MSVC: take `/mnt/c/temp/fixpp/.sandbox-lock`, build the touched targets with `-k 0`, run them, release the lock.
 - [ ] T065 **(orchestrator) Ask the owner for a window first.** `scan_frame_header_bench` and `on_inbound_frame_bench`, paired as quickstart §7 says. A slowdown over +5 % goes to the owner.
 - [ ] T066 Every buildless Tier 1 job of `.github/workflows/tier1.yml`, and the whole pytest suite, the wheel's import test included.
-  Open: `tools/check_capi_freeze.sh` is red until T057's version entry, and is run again then; every other job and the suite passed.
+  Open: `tools/check_capi_freeze.sh` is red until T057's version entry, and is run again then. The other jobs passed (the SWIG script run directly, without its step's `pip install`), and so did the in-tree suite and `test_import_surface.py`. Of the wheel's tests, `test_installed_only.py` needs an installed wheel, which only the wheel job builds.
 - [ ] T067 One full `ctest` on `linux-clang-debug` at the final head, last of the runs, outside an MSVC window. Every existing cell outside the Test delta is green unedited: `git diff --stat <merge base> -- tests` lists only files this list names.
 - [ ] T068 **(orchestrator)** `/speckit-verify`; remove `$B` and `$M`.
 - [ ] T069 [P] **Catalogue close-out**: `spec/feature-catalogue.md`: the notes on S-003, S-004, S-007, S-008 and S-032, the feature's own row `done` with its evidence, and the matching `spec/coverage-index.md` entries.
