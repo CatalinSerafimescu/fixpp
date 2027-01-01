@@ -901,4 +901,14 @@ TEST(BaseLoad650Controls, ADoctypeAndDeepElementsLoad) {
     expect_loads(load_orch, "<!DOCTYPE repository>\n" + orch_doc(o), "Orchestra");
 }
 
+// A group is expanded only where a message or a component refers to it, so one that nothing
+// reaches does no harm, though it refers to itself.
+TEST(BaseLoad650Controls, AnOrchestraGroupNothingReachesMayReachItself) {
+    parts o;
+    o.fields = o_field_def(1, "F1", "String") + o_field_def(101, "NoA", "NumInGroup");
+    o.groups = o_group(3000, "Unused", 101, o_fref(1) + o_gref(3000));
+    o.messages = o_msg(1, "NewOrderSingle", "D", o_fref(1));
+    expect_loads(load_orch, orch_doc(o), "Orchestra");
+}
+
 }  // namespace

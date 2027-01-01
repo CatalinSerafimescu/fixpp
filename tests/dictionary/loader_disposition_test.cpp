@@ -3045,6 +3045,23 @@ TEST(LoaderDisposition, D763ADefinitionClashIsReportedFirstOrchestra) {
         {"NumInGroup tag 608", "in message 'M'", "(definition clash)"}, "5003 and 5004 after 5001");
 }
 
+// The collision is looked for where a message, the header or the trailer expands a group. In a
+// component that none of them reaches, no frame is read through it, and the dictionary loads; the
+// same component referenced from the message is refused.
+TEST(LoaderDisposition, D763AComponentNothingReachesLoads) {
+    auto const text = [](std::string const& message_body) {
+        return std::string{kW2DelimXmlFields} + "<header>" + d763_field("BeginString") +
+               "</header><messages><message name='MsgM' msgtype='M' msgcat='app'>" +
+               d763_field("MsgType") + message_body + "</message></messages><trailer>" +
+               d763_field("CheckSum") + "</trailer><components><component name='Parties'>" +
+               d763_parent_groups() + "</component></components></fix>";
+    };
+    EXPECT_TRUE(load_table<fixpp::dict::XmlLoader>(text({})).has_value());
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        text("<component name='Parties' required='N'/>"), {member_collision(604, 610, 605)},
+        "the component referenced from the message");
+}
+
 // Not collisions, in a message and in the header: an outer group whose own delimiter is the
 // nested group's count tag, NoP{NoN{X1}, P1}, since NoN does not hold its own count tag; and
 // siblings that share a member, NoP{P1, NoN{Y, W}, NoM{Z, W}}.

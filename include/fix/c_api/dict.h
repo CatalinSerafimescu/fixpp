@@ -100,20 +100,22 @@ extern "C" {
  *
  * BREAKING (C-ABI 1.22, [const §X.7]; fixpp#650, #676, #677, #763): this call now
  * returns FIXPP_ERR_CAPI_CONFIG_INVALID for a dictionary
- *  - in which a component or a group reaches itself through its references: the call
- *    overflowed the stack;
+ *  - in which a component reaches itself through its references, or an Orchestra group
+ *    does that a message or a component reaches: the call overflowed the stack. An
+ *    Orchestra group that neither reaches is never expanded, and still loads;
  *  - whose references expand past a fixed limit, in the number of steps or in depth: it
  *    returned FIXPP_ERR_OK, or used up the stack or the memory. Both limits are set from
  *    the dictionaries fixpp ships, all of which load, and neither is configurable;
  *  - whose names and code texts, or whose codes, pass what a 32-bit offset can address:
  *    it returned FIXPP_ERR_OK and a dictionary that could answer with wrong names;
- *  - in which a nested group holds, as any direct member, the delimiter of a group that
- *    encloses it: it returned FIXPP_ERR_OK, and a read split the enclosing group's
+ *  - in which, in a message, the header or the trailer, a nested group holds, as any
+ *    direct member, the delimiter of a group that encloses it: it returned
+ *    FIXPP_ERR_OK, and a read split the enclosing group's
  *    instances wrongly. 1.20 refused this only when the member was the nested group's own
  *    delimiter. A member the two groups share that is not the enclosing group's delimiter
  *    still loads.
- * There is still no limit on the file's size, element depth or number of entries: the
- * caller chooses the file.
+ * There is still no separate limit on the file's size, element depth or number of
+ * entries: the caller chooses the file.
  *
  * THUNK: construction-time — catches all exceptions thrown by XmlLoader
  * (xml_parse_error / unknown_version_error / xml_oom_error on bad or missing
