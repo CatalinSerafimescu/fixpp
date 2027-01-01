@@ -390,7 +390,7 @@ These lists come from reading; the plan confirms them by running the suites agai
 
 - **SC-001**: For every row of "What fixpp does today, and what it must do", a test reads the required answer on the wire, and the same test fails on the tree before this feature.
 - **SC-002**: No frame in rows 1 to 9 ends an Active session without a Logout, except under X-6 to X-9, on a failed persist, or on a late parse failure (`B-092-6`).
-- **SC-003**: No route delivers a second Logon to an application callback, in C++ or C. Python receives only what the C callback is given, so the C cell covers it.
+- **SC-003**: In Active, no route delivers a second Logon to an application callback, in C++ or C; in LogonReceived one is answered as before this feature (contract C-2.10). Python receives only what the C callback is given, so the C cell covers it.
 - **SC-004**: Under both settings of the switch, an advance adds exactly one to the live NextNumIn and, on a persistent store, to the stored one; they are equal after it if they were equal before (X-3).
 - **SC-005**: Every pair of the Precedence section has a test, and removing or moving a new step makes at least one fail.
 - **SC-006**: A graceful close that meets any frame of FR-013 writes exactly one Logout, and its Logout exchange completes on the peer's Logout or its own grace.

@@ -24,7 +24,8 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 ## Phase 1: Setup and censuses (plan step 1)
 
-- [ ] T001 **(orchestrator)** `/speckit-analyze`, `/speckit-checklist` and its audit on `specs/109-active-refusal-endings/`; blocks T004 onward.
+- [X] T001 **(orchestrator)** `/speckit-analyze`, `/speckit-checklist` and its audit on `specs/109-active-refusal-endings/`; blocks T004 onward.
+  Done: S3c-R25 (analyze), S3c-R26 (checklists and their audit).
 - [X] T002 Create `$B` and `$M`, configure `linux-clang-debug` in each, and open the evidence file.
 - [X] T003 [P] Run the censuses C-1 to C-7 of `quickstart.md` §1, each on its known positive first. Record every hit with the phase that takes it, and every ctest binary that holds one; those binaries join the exit check of that phase. Add `git grep -nE 'sizeof\(.*(Session|FrameHeader)' -- src include tests bench` for size pins.
 - [X] T004 `tests/session/CMakeLists.txt`, `tests/session/test_109_active_refusal_endings.cpp`: the bucket `session_109_tests`, labels `session;109`, as `session_108_tests` is declared (config_toml, `/bigobj` on MSVC), with the rig and one self-check of the rig: a valid frame is processed and stored. The rig: `resend_gap::Scene` (`tests/session/resend_gap_scene.hpp`) over the GateStore of `tests/session/test_105_support.hpp`, and a frame builder that takes 34 as text or leaves it out. 108's `WindowScene`, `GateScene` and `pframe` are local to its file: copy what is needed, do not move them. GateStore has no flush, so the cells that hold `close()` in its flush (C-2.7's graceful run, C-7.5) use `HookedStore` (`tests/support/hooked_store.hpp`: `flush_until`, and `on_inbound_persist_call` for the held persist). Then C-11: `ValidFrames_SameBytes`, a control, green on `$B` and at every exit check.

@@ -258,8 +258,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_default_appl_ver_id(
  *  MsgSeqNum(34) is empty or not a number, now moves the expected inbound number by one where
  *  fixpp_session_config_set_advance_on_unreadable_seqnum says so, which it does by default;
  *  the number was kept. A message that has no MsgSeqNum(34) and is not a Logout draws a
- *  Logout before any of its fields is judged, where it was Rejected with 373=1 and the
- *  session stayed up (fixpp_session_is_established's 1.23 clause).
+ *  Logout before any of its fields but BeginString(8) is judged, where it was Rejected with
+ *  373=1 and the session stayed up (fixpp_session_is_established's 1.23 clause).
  *
  *  Reentrancy: single-thread.
  *  @return FIXPP_ERR_OK
