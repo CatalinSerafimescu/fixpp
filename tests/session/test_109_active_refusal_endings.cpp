@@ -2521,6 +2521,12 @@ TEST(Refusal109AdvanceTable, LogonAbove789_ValidationOff_Advances) {
     for (auto const role : kBothRoles) run_after_789_logon(role, false, "n3U:2", "", "");
 }
 
+// With sequence validation off an unreadable 43=Y frame never advances, whatever was received above
+// NextNumIn: the tolerated Logon at 2 would make it the next resent message with validation on.
+TEST(Refusal109AdvanceTable, ValidationOff_PossDup_Kept) {
+    for (auto const role : kBothRoles) run_after_789_logon(role, false, "r1U:1 n1:2", "1", "");
+}
+
 // enable_next_expected_msg_seq_num is off: the acknowledgement's 141=Y alone lets it in at 5, and
 // its reset leaves NextNumIn at 1 (B-104-4).
 TEST(Refusal109AdvanceTable, UnaskedResetAck_AboveOne_Kept) {

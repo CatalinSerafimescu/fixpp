@@ -111,6 +111,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-52 | the highest number assigned, not raised | `OverflowDuringAGap_HighestKept` (4 where 3 is due) |
 | M-53 | `last_new_message_` assigned `not_consumed`, not raised to it | `ReadableAboveAfterKeptNew_StillKept` (6 where 5 is due) |
 | M-54 | `resend_position_lost_` overwritten with `missed`: in W-1, in W-3, in the BeginString row, each in turn | `LostPlace_OutlivesEveryRow`, runs 1, 2 and 3 (2, 2 and 3 where 1, 1 and 2 are due) |
+| M-55 | with sequence validation off the predicate is always true; or reads the members for 43=Y | `ValidationOff_PossDup_Kept` (2 where 1 is due), both arms |
 
 Leaving out W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says. Nor has W-0's test that the session is Active (once it is not, nothing reads the members before `begin_connection_` clears them), nor `note_logon_place_`'s own test (without it the first gap could lose the place, which only keeps more numbers).
 

@@ -47,6 +47,7 @@ Suite `Refusal109AdvanceTable`. Every cell runs on a persistent store and reads 
 | `TailLive_Kept` | NextNumIn at the frame that opened the gap, a live unreadable frame, then the resent one processed | kept |
 | `LogonAbove789` | the Logon tolerated under 789 (both roles), a live unreadable frame before the peer's resend | kept |
 | `LogonAbove789_ValidationOff_Advances` | the same with sequence validation off | +1 |
+| `ValidationOff_PossDup_Kept` | the same Logon, sequence validation off, then an unreadable 43=Y frame, then live 1 | kept at 1; live 1 is processed |
 | `UnaskedResetAck_AboveOne_Kept` | an unasked 141=Y acknowledgement at 34=5, then a live unreadable frame | kept at 1 |
 | `GarbledThenUnreadable_VanishedLost` | N garbled so that the arm itself disregards it (its third field is not 35), then a live unreadable frame: the disclosed loss; with the switch false, both are asked for | +1; kept |
 | `FirstAfterResend_Advances` | live 13 opens the gap at 10, the resend finishes, live 14 unreadable | +1; live 15 is in sequence |
