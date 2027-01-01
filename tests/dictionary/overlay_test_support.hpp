@@ -76,6 +76,8 @@ private:
             return "none";
         case ov::refusal_origin::budget:
             return "pre-walk budget";
+        case ov::refusal_origin::depth:
+            return "pre-walk depth";
         case ov::refusal_origin::counter:
             return "build counter";
     }

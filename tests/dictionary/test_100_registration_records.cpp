@@ -967,8 +967,8 @@ TEST(RegistrationRecords100, SectionWalkOrchestra_DefinitionTwiceAtOnePath_Recor
 }
 // `detail::SectionWalk::enter` directly: a definition already on the current walk is
 // refused whatever the path, which ends a cycle; one visited at a path is refused at that
-// path only. Both loaders' base load paths crash on a component cycle before the walk
-// runs (fixpp#650), so no loader fixture reaches the cycle arm.
+// path only. Both loaders refuse a component cycle before the walk runs (fixpp#650), so no
+// loader fixture reaches the cycle arm.
 TEST(RegistrationRecords100, SectionWalk_Enter_RefusesOnPathAndVisited) {
     fixpp::dict::detail::SectionWalk w;
     int const a = 0;

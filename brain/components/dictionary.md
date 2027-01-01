@@ -20,6 +20,7 @@ refs:
   - .specify/456-table-view-seal.md
   - .specify/447-458-452-capi-refusals.md
   - .specify/665-736-group-context.md
+  - .specify/650-676-677-loader-guards.md
   - specs/090-capi-refusals/contracts/msg-clone.md
   - specs/090-capi-refusals/data-model.md
   - specs/090-capi-refusals/quickstart.md
@@ -470,6 +471,7 @@ Records that describe the older design are flagged here and not rewritten. Each 
   L-098-4 (the `std::uint16_t` side-table index wraps; the vendored FIX50SP2 component table already does,
   fixpp#654). ⚠️ **Closed by 102 (`102-dict-width-multichar-type`, 2026-11-14):** 102 closes L-098-4; it sits in the closed B&L
   file. L-098-3 stays open, and points at L-102-1 (a).
+  ⚠️ **Closed by W3 (2026-12-31):** fixpp#650 closes L-098-3 (`B-650-1`; see "Limits on a dictionary load" below).
 
 ## Two dictionaries on a FIXT session (099) — what this family gained, and what was rejected
 
@@ -602,4 +604,31 @@ expansion, and B86's budget bounds the base's (L-102-1 (a)). **DECIDED — every
 
 **Open from 102:** L-102-1, the 32-bit residual: (a) with B86 (fixpp#650), (b) the name pool past 2^32 bytes
 (fixpp#676), (c) component identity at 2^32 components (fixpp#677). XML `GroupDef`'s unused 16-bit members:
-fixpp#678.
+fixpp#678. ⚠️ **Closed by W3 (2026-12-31):** L-102-1, all three parts (`B-650-1`); fixpp#678 stays open.
+
+## Limits on a dictionary load (W3, fixpp#650, #676, #677, #763) — what was decided, and what was rejected
+
+Design: `.specify/650-676-677-loader-guards.md` (D-1 to D-7, §4 for the cost); behaviour: B&L `B-650-1`, `B-763-1`. Verify against
+`check_xml_base_graph` and `check_orchestra_base_graph` in `src/dictionary/overlay_merge.cpp`, and `fits_u32`, `SectionWalk`,
+`SectionGroupSink` and `close_group` in `src/dictionary/dictionary_internal.hpp`.
+
+**DECIDED — one walk before the build, shared by both load paths** (D-1): it refuses a cycle, an expansion over a fixed step budget
+and one over a fixed depth; the build's step and depth counters stay behind it as a drift guard. **DECIDED — no separate byte,
+element-depth or entry cap on a base** (owner): the host chooses the file. **DECIDED — a width test on the text to be stored, not wider offsets**
+(D-6). **DECIDED — in a message, the header or the trailer, a nested group that holds an enclosing delimiter as any member is refused** (D-7, owner). **DECIDED — the limits
+stay as ruled although a load written to reach them is slow** (§4): the load is bounded and named, and the causes that dominated
+were removed instead (a projection cache keyed per definition; the ancestor test run when a group closes; the enclosing
+section records kept on a stack).
+
+**REJECTED** (each in the note's section): counters with no walk, which would report a cycle as a budget; an element-depth cap, which
+does not bound a component chain; an iterative `expand_field_list`; a step counter in the section walk; 64-bit offsets; a
+nesting-aware instance splitter for #763 (083's evidence); interned section paths and a link to the enclosing occurrence (§4).
+
+**Records this supersedes, flagged here and in place.**
+
+- ⚠️ **Superseded by W3:** `specs/098-dialect-overlay/spec.md` FR-011 and `specs/098-dialect-overlay/research.md` R-5 where they say the
+  base path is unchanged and not hardened, and R-5's "Recursion depth of the build"; each carries an `Updated 2026-12-31` note.
+- ⚠️ **Narrowed by W3:** `specs/072-nested-group-hardening/spec.md` FR-004 (`B-763-1`), noted in place.
+- ⚠️ **Superseded by W3:** `.specify/665-736-group-context.md` where it describes a projection cache kept per path and an ancestor
+  lookup in the flush; each place carries a dated pointer.
+- 102's records that B86 is still to come (`specs/102-dict-width-multichar-type/` research D2 and D8) are history: L-102-1 is closed.

@@ -458,8 +458,26 @@
  *    a C session runs with it off. dictionaries/FIXT11.xml now declares 1409's 9 and 10.
  *  Migration: no code change. A consumer that read fixpp_session_is_established false as "the
  *  peer's frame ended the session" reads it true until the wait ends, while sends are refused. */
+/*  1.22 (BREAKING, [const §X.7]; fixpp#650, #676, #677, #763): behaviour only. No symbol,
+ *  signature, type, constant or error code changes. The observers, each with a C-ABI 1.22
+ *  paragraph in dict.h: fixpp_dict_load_from_xml and fixpp_dict_load_from_xml_with_overlay.
+ *  - The two loads refuse a dictionary in which a component, or an Orchestra group that a message
+ *    or a component reaches, reaches itself, whose references expand past a fixed number of steps
+ *    or a fixed depth, or whose names or codes pass a 32-bit offset. Every dictionary fixpp ships
+ *    loads. fixpp_dict_load_from_xml_with_overlay already refused such a cycle, with the same
+ *    code, FIXPP_ERR_DICT_CONFIG.
+ *  - The two loads refuse a custom dictionary in which, in a message, the header or the trailer, a
+ *    nested group holds an enclosing group's delimiter as any direct member. 1.20 refused it only
+ *    as the nested group's own delimiter.
+ *  - With an overlay, a base past a limit by itself is FIXPP_ERR_DICT_CONFIG: its number of steps
+ *    is tested before the overlay's own budget, its depth after it.
+ *    An overlay that makes the expansion too deep, or adds too much to a QuickFIX XML header and
+ *    trailer, with or without a message in the base, is FIXPP_ERR_DICT_LIMIT_EXCEEDED.
+ *  Migration: no code change. A custom dictionary the loads now refuse is corrected: no definition
+ *  that reaches itself, fewer nested references, and no enclosing group's delimiter among a nested
+ *  group's members. */
 #define FIXPP_C_ABI_VERSION_MAJOR 1
-#define FIXPP_C_ABI_VERSION_MINOR 21 /* 1.21: inbound refusal reasons; the identity Logout and its wait (108), BREAKING */
+#define FIXPP_C_ABI_VERSION_MINOR 22 /* 1.22: the limits of a dictionary load; an enclosing delimiter as a member, BREAKING */
 #define FIXPP_C_ABI_VERSION_PATCH 0
 
 /** Composite: (MAJOR<<16)|(MINOR<<8)|PATCH — single-integer compatibility check. */

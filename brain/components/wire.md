@@ -520,7 +520,8 @@ The design record is `.specify/665-736-group-context.md`. Decisions, each with w
   on the wire's own first member. Rejected: giving the validator that wire tag too, which adds count refusals such a table
   never had. No loaded dictionary is in the state.
 - **D-667-1, a nested sub-table is built under the root's `Config`.** It tokenises its own slice, so
-  it need not index a subset of the root's entries (fixpp#751 is the unconfirmed Data-split lead).
+  it need not index a subset of the root's entries. A Data field that opens a group, counted by the
+  last field of the instance before, reads differently there (fixpp#751, confirmed; `L-751-1`).
 - **D-668-1, a cached nested row is matched by its sub-table's stored context.** Rejected: `ctx` in
   the row key (the row grows and every arena-sizing cell moves, for information the sub-table holds).
 - **D-736-1, no `const` member writes a table with no entries**, so the shared empty view a null reify

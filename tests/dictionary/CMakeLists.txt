@@ -228,6 +228,8 @@ add_dictionary_feature_bucket(dictionary_100_tests 100 900 test_100_registration
 set_property(TEST dictionary_100_tests APPEND PROPERTY LABELS 102)
 # 101 T029: W101-15, table_view::tag_defined.
 add_dictionary_feature_bucket(dictionary_101_tests 101 900 test_101_tag_defined.cpp)
+# fixpp#650 (.specify/650-676-677-loader-guards.md §5): the base dictionary's own limits.
+add_dictionary_feature_bucket(dictionary_650_tests 650 900 test_650_base_loader_guards.cpp)
 # 063 T017: the per-collision membership guards. Labels: the ones dictionary_pure_tests carries,
 # so every label selection that reached these cells inside it still does.
 add_dictionary_feature_bucket(dictionary_collision_guards_tests "075;083;091;097;098;099;100" 1650
@@ -334,6 +336,24 @@ set_tests_properties(dictionary_100_record_store_oom_test PROPERTIES LABELS "100
 # setter for this entry, so the existing labels survive. Its source is unchanged: it injects
 # allocation failure into the record stores whose writers 102 changes.
 set_property(TEST dictionary_100_record_store_oom_test APPEND PROPERTY LABELS 102)
+
+# ── fixpp#650 (.specify/650-676-677-loader-guards.md §5, "Stack fit at 256") ──
+# Standalone: a load that overflows its bounded stack ends the process it runs in. The definition makes the cells skip under coverage, and under UBSan, for which GCC has no macro; TSan is read from the compiler.
+add_executable(dictionary_650_stack_fit_test test_650_stack_fit.cpp)
+target_link_libraries(dictionary_650_stack_fit_test PRIVATE
+  fixpp_dictionary
+  pugixml::pugixml
+  GTest::gtest
+  GTest::gtest_main
+)
+target_include_directories(dictionary_650_stack_fit_test PRIVATE
+  "${CMAKE_SOURCE_DIR}/tests"
+  "${CMAKE_SOURCE_DIR}/src/dictionary")
+if(FIXPP_ENABLE_COVERAGE OR (FIXPP_ENABLE_UBSAN AND NOT FIXPP_ENABLE_ASAN))
+  target_compile_definitions(dictionary_650_stack_fit_test PRIVATE FIXPP_650_INSTRUMENTED_BUILD)
+endif()
+add_test(NAME dictionary_650_stack_fit_test COMMAND dictionary_650_stack_fit_test)
+set_tests_properties(dictionary_650_stack_fit_test PROPERTIES LABELS "650;dictionary")
 
 # ── 098-dialect-overlay: the overlay splice under a failing pugixml allocator ──
 # Standalone, not in the pure bucket: it installs pugixml's process-global
@@ -727,3 +747,11 @@ set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS w2)
 if(TEST dictionary_group_context_lookup_alloc_gate_test_mallocnesia)
   set_property(TEST dictionary_group_context_lookup_alloc_gate_test_mallocnesia APPEND PROPERTY LABELS w2)
 endif()
+
+# fixpp#650 (.specify/650-676-677-loader-guards.md §5, "Files and targets"): label 650 on each entry
+# of this file whose sources, or the tests/ headers they include, the change edits (re-derive as for
+# 103 above). APPEND, at the end of the file, so it follows every LABELS setter for these entries.
+set_property(TEST dictionary_overlay_tests APPEND PROPERTY LABELS 650)
+set_property(TEST dictionary_overlay_w2_tests APPEND PROPERTY LABELS 650)
+set_property(TEST dictionary_overlay_w2_empty_tests APPEND PROPERTY LABELS 650)
+set_property(TEST dictionary_overlay_pugi_oom_test APPEND PROPERTY LABELS 650)

@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstddef>
 #include <cstdint>
 #include <fixpp/dict/component_ref.hpp>
 #include <fixpp/dict/dictionary.hpp>
@@ -28,6 +29,7 @@
 #include <fixpp/dict/field_ref.hpp>
 #include <fixpp/dict/group_ref.hpp>
 #include <fixpp/dict/version_profile.hpp>
+#include <limits>
 #include <map>
 #include <memory_resource>
 #include <optional>
@@ -41,6 +43,14 @@
 #include <vector>
 
 namespace fixpp::dict::detail {
+
+// Whether a size or a count fits the 32-bit offsets, counts and ids of the handle's tables
+// (.specify/650-676-677-loader-guards.md §2.6). Both loaders ask it of the name pool, which
+// holds every component's name and so bounds the QuickFIX-XML component ids too; the Orchestra
+// loader also asks it of the codes, whose texts can be empty.
+[[nodiscard]] constexpr bool fits_u32(std::size_t n) noexcept {
+    return n <= std::numeric_limits<std::uint32_t>::max();
+}
 
 // Bytewise (locale-independent) `unsigned char` comparator over `string_view`
 // per research.md D-6 / Gate A round 1 P2.4. Shared by xml_loader.cpp (build
@@ -294,6 +304,11 @@ struct GroupCtxDelim {
 // `group_ctx_key`, the store, or any query path changes.
 struct CapturedDelim {
     GroupCtxDelim rec;
+    // D-7 (fixpp#763, .specify/650-676-677-loader-guards.md §4): the outermost enclosing occurrence
+    // whose delimiter is a direct member of this one, found by `close_group`: its count tag and
+    // that delimiter. Both 0 when there is none; no field has tag 0.
+    std::uint16_t collision_no_tag = 0;
+    std::uint16_t collision_delimiter = 0;
     std::vector<std::uint16_t> full_path;  // ancestors, outermost first, UNCLAMPED
     // 100: the direct members of the same occurrence (`capture_member_emission`), a
     // run of `DelimCapture::member_pool`, so the capture that survives
@@ -413,16 +428,36 @@ inline ClosedMemberLevel close_member_level(DelimCapture& cap) {
 // member. Returns its delimiter, 0 in that case: never a stored record (C-1.4), and each loader
 // refuses or skips the group under its own policy (083 FR-006 / FR-006a) and exception type
 // (FR-006c).
+//
+// W2 D-686-1 (fixpp#686) and D-7 (fixpp#763): an enclosing occurrence's delimiter among the direct
+// members is a collision the flat instance splitter cannot separate; the occurrence's own delimiter
+// is one of its members, so one test covers it and any other. The enclosing occurrences are the
+// ones still open, and `pending` holds the delimiter of each: an open group has emitted at least
+// the count tag of the group nested in it, before the descent. The path is unclamped, so the test
+// holds past `kMaxGroupContextDepth`. The collision is only noted here; `flush_group_ctx_delims`
+// reports it, after the clashes that take precedence.
 [[nodiscard]] inline std::uint16_t close_group(DelimCapture& cap, std::uint16_t no_tag) {
     std::uint16_t const captured = cap.pending.back();
     ClosedMemberLevel const runs = close_member_level(cap);
     cap.pending.pop_back();
     cap.path.pop_back();
     if (captured != 0) {
-        cap.out.push_back(CapturedDelim{.rec = make_group_ctx_delim(cap.path, no_tag, captured),
-                                        .full_path = cap.path,
-                                        .members = runs.members,
-                                        .required = runs.required});
+        auto const members = std::span<std::uint16_t const>{cap.member_pool}.subspan(
+            runs.members.start, runs.members.count);
+        // Outermost first.
+        auto const hit = std::ranges::find_if(cap.pending, [&](std::uint16_t delimiter) {
+            return std::ranges::find(members, delimiter) != members.end();
+        });
+        bool const collides = hit != cap.pending.end();
+        cap.out.push_back(CapturedDelim{
+            .rec = make_group_ctx_delim(cap.path, no_tag, captured),
+            .collision_no_tag = collides
+                                    ? cap.path[static_cast<std::size_t>(hit - cap.pending.begin())]
+                                    : std::uint16_t{0},
+            .collision_delimiter = collides ? *hit : std::uint16_t{0},
+            .full_path = cap.path,
+            .members = runs.members,
+            .required = runs.required});
     }
     return captured;
 }
@@ -830,8 +865,9 @@ void maybe_drop_first_group_ctx_delim_run_for_testing(dict_metadata_handle& h) n
 // W2 D-665-2 (fixpp#665; .specify/665-736-group-context.md §2.5): a group definition's
 // comparison form, {delimiter, sorted-unique direct members, sorted-unique required members}.
 // Members are compared as sets: the read and the validator test membership, not order, and a
-// capture keeps repeats in emission order. No store holds this form; each keeps its own order,
-// and the clash checks build these copies to compare.
+// capture keeps repeats in emission order. No store of the dictionary holds this form; each keeps
+// its own order, and the clash checks build these copies to compare. `SectionGroupSink` keeps one
+// per record for as long as it lives (.specify/650-676-677-loader-guards.md §3).
 struct canonical_group_def {
     std::uint16_t delimiter = 0;
     std::vector<std::uint16_t> members;
@@ -854,17 +890,21 @@ struct canonical_group_def {
 // ancestor chains differ collapse to one key past `kMaxGroupContextDepth` (#264). `definition`:
 // two occurrences reach one key with different canonical definitions. Each loader throws its own
 // type (FR-006c) through `throw_group_ctx_clash`. W2 D-686-1 (fixpp#686):
-// `ancestor_delimiter`: an occurrence's delimiter equals the delimiter of an enclosing occurrence
-// on its unclamped path, which the flat instance splitter cannot tell apart; both loaders throw
-// `group_delimiter_collision_error` for it (`throw_group_ctx_clash`).
+// `ancestor_delimiter`: a direct member of an occurrence, its own delimiter included, equals the
+// delimiter of an enclosing occurrence on its unclamped path, which the flat instance splitter
+// cannot tell apart (any direct member: fixpp#763 D-7,
+// .specify/650-676-677-loader-guards.md §3); both loaders throw `group_delimiter_collision_error`
+// for it (`throw_group_ctx_clash`).
 enum class group_ctx_clash_kind : std::uint8_t { clamp, definition, ancestor_delimiter };
 
 struct group_ctx_clash {
     group_ctx_clash_kind kind = group_ctx_clash_kind::definition;
     std::uint16_t no_tag = 0;
-    // `ancestor_delimiter` only: the shared delimiter and the enclosing occurrence's count tag.
+    // `ancestor_delimiter` only: the enclosing occurrence's delimiter and count tag, and whether
+    // the nested occurrence holds that delimiter as a member other than its own delimiter.
     std::uint16_t delimiter = 0;
     std::uint16_t ancestor_no_tag = 0;
+    bool ordinary_member = false;
 };
 
 // W2 D-686-1 (R-W2-31 item 4): throws the load refusal for `clash`. The ancestor kind is the
@@ -876,8 +916,10 @@ template <class ParseError>
 [[noreturn]] void throw_group_ctx_clash(group_ctx_clash const& clash, std::string_view prefix,
                                         std::string_view msg_type) {
     if (clash.kind == group_ctx_clash_kind::ancestor_delimiter) {
-        throw group_delimiter_collision_error::make(clash.no_tag, clash.delimiter,
-                                                    clash.ancestor_no_tag);
+        throw clash.ordinary_member ? group_delimiter_collision_error::make_member(
+                                          clash.no_tag, clash.delimiter, clash.ancestor_no_tag)
+                                    : group_delimiter_collision_error::make(
+                                          clash.no_tag, clash.delimiter, clash.ancestor_no_tag);
     }
     std::string const tag = std::to_string(clash.no_tag);
     if (clash.kind == group_ctx_clash_kind::clamp) {
@@ -950,29 +992,17 @@ template <class ParseError>
                                    .no_tag = cap.out[i].rec.no_tag};
         }
     }
-    // W2 D-686-1 (fixpp#686; .specify/665-736-group-context.md §4.4): each capture against the
-    // capture of each enclosing occurrence its unclamped `full_path` names, in this message: the
-    // ancestor `full_path[i]` is the capture with that count tag at the path `full_path[0..i)`. An
-    // equal delimiter is a collision the flat instance splitter cannot separate. The lookup is by
-    // the unclamped path, so it holds past `kMaxGroupContextDepth`; after the scan above, the
-    // captures at one key share one chain and one definition, so any match answers for the key.
-    for (auto const& c : cap.out) {
-        std::span<std::uint16_t const> const chain{c.full_path};
-        for (std::size_t i = 0; i < chain.size(); ++i) {
-            auto const ancestor_path = chain.first(i);
-            auto const [lo, hi] =
-                std::ranges::equal_range(cap.out, make_group_ctx_delim(ancestor_path, chain[i], 0),
-                                         group_ctx_delim_less, &CapturedDelim::rec);
-            auto const ancestor = std::ranges::find_if(lo, hi, [&](CapturedDelim const& a) {
-                return std::ranges::equal(a.full_path, ancestor_path);
-            });
-            if (ancestor != hi && ancestor->rec.delimiter == c.rec.delimiter) {
-                return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
-                                       .no_tag = c.rec.no_tag,
-                                       .delimiter = c.rec.delimiter,
-                                       .ancestor_no_tag = chain[i]};
-            }
-        }
+    // W2 D-686-1 (fixpp#686) and D-7 (fixpp#763): the first capture, in key order, that
+    // `close_group` found holding an enclosing occurrence's delimiter. After the scan above, the
+    // captures at one key share one chain and one definition, so any of them answers for the key.
+    if (auto const c = std::ranges::find_if(
+            cap.out, [](CapturedDelim const& d) { return d.collision_delimiter != 0; });
+        c != cap.out.end()) {
+        return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
+                               .no_tag = c->rec.no_tag,
+                               .delimiter = c->collision_delimiter,
+                               .ancestor_no_tag = c->collision_no_tag,
+                               .ordinary_member = c->collision_delimiter != c->rec.delimiter};
     }
     auto const last = std::ranges::unique(cap.out, same_key).begin();
     cap.out.erase(last, cap.out.end());
@@ -1006,36 +1036,37 @@ template <class ParseError>
 // key whose canonical definition differs from the kept one is a definition clash, and so
 // is one `SectionWalk` reports for a group reference (R-W2-21); `flush` returns the first
 // clash instead of storing, as `flush_group_ctx_delims` does for message keys. W2 D-686-1
-// (fixpp#686): with no clash, `flush` then checks each record's delimiter against each enclosing
-// section record's on its unclamped path, and returns the first equal pair instead of storing.
+// (fixpp#686) and D-7 (fixpp#763): with no clash, `flush` then looks for each enclosing section
+// record's delimiter, on the unclamped path, among each record's direct members, and returns the
+// first it finds instead of storing.
 class SectionGroupSink {
 public:
     // `path`: the enclosing section groups' count tags, outermost first, unclamped.
     // `members`: emission order, so the delimiter is the first emission at the group's level.
     // `required`: sorted and unique.
     void record(std::span<std::uint16_t const> path, std::uint16_t no_tag,
-                std::vector<std::uint16_t> members, std::vector<std::uint16_t> required) {
+                std::vector<std::uint16_t> members, std::span<std::uint16_t const> required) {
         if (members.empty()) {
             return;
         }
-        // W2 D-686-1: the record's unclamped chain (`path`, then `no_tag`) and its delimiter, for
-        // `flush`'s ancestor check. Kept before the key lookup, so a record whose clamped key
-        // another record holds still has its own chain. The first record at a chain is kept.
+        GroupCtxDelim const key = make_group_ctx_delim(path, no_tag, members.front());
+        canonical_group_def canonical = make_canonical_group_def(key.delimiter, members, required);
+        auto const [it, fresh] = index_.try_emplace(key, out_.size());
+        // W2 D-686-1: the record's unclamped chain (`path`, then `no_tag`), for `flush`'s ancestor
+        // check, with the kept record that answers for it: a record whose clamped key another
+        // record holds still has its own chain, and with no clash the two definitions are equal.
+        // The first record at a chain is kept.
         std::vector<std::uint16_t> chain{path.begin(), path.end()};
         chain.push_back(no_tag);
-        chains_.emplace(std::move(chain), members.front());
-        GroupCtxDelim const key = make_group_ctx_delim(path, no_tag, members.front());
-        if (auto const it = index_.find(key); it != index_.end()) {
-            auto const& kept = out_[it->second];
-            if (make_canonical_group_def(kept.key.delimiter, kept.members, kept.required) !=
-                make_canonical_group_def(key.delimiter, members, required)) {
+        chains_.emplace(std::move(chain), it->second);
+        if (!fresh) {
+            if (out_[it->second].canonical != canonical) {
                 record_clash(no_tag);
             }
             return;
         }
-        index_.emplace(key, out_.size());
         out_.push_back(
-            {.key = key, .members = std::move(members), .required = std::move(required)});
+            {.key = key, .members = std::move(members), .canonical = std::move(canonical)});
     }
 
     // A definition clash at a section key whose count tag is `no_tag`; the first is kept.
@@ -1049,23 +1080,39 @@ public:
         if (clash_) {
             return clash_;
         }
-        // W2 D-686-1 (.specify/665-736-group-context.md §4.4): the enclosing record at depth i of a
-        // chain is the record whose chain is its first i + 1 tags. Every record is in by now, so
-        // the order in which the walks record nested groups and their ancestors does not matter.
-        for (auto const& [chain, delimiter] : chains_) {
+        // W2 D-686-1 (.specify/665-736-group-context.md §4.4): an enclosing record's chain is a
+        // proper prefix of the nested one's. `chains_` is in lexicographic order, so the chains
+        // between a prefix and a chain it opens all start with that prefix: `open` holds the
+        // records that enclose the current chain, outermost first, and nothing is looked up.
+        struct open_record {
+            std::size_t length;
+            std::uint16_t delimiter;
+        };
+        std::vector<open_record> open;
+        std::span<std::uint16_t const> previous;
+        for (auto const& [chain, index] : chains_) {
             std::span<std::uint16_t const> const c{chain};
-            for (std::size_t len = 1; len < c.size(); ++len) {
-                auto const ancestor = chains_.find(c.first(len));
-                if (ancestor != chains_.end() && ancestor->second == delimiter) {
-                    return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
-                                           .no_tag = c.back(),
-                                           .delimiter = delimiter,
-                                           .ancestor_no_tag = c[len - 1]};
-                }
+            auto const shared =
+                static_cast<std::size_t>(std::ranges::mismatch(previous, c).in1 - previous.begin());
+            while (!open.empty() && open.back().length > shared) {
+                open.pop_back();
             }
+            canonical_group_def const& own = out_[index].canonical;
+            auto const hit = std::ranges::find_if(open, [&](open_record const& a) {
+                return std::ranges::binary_search(own.members, a.delimiter);
+            });
+            if (hit != open.end()) {
+                return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
+                                       .no_tag = c.back(),
+                                       .delimiter = hit->delimiter,
+                                       .ancestor_no_tag = c[hit->length - 1],
+                                       .ordinary_member = hit->delimiter != own.delimiter};
+            }
+            open.push_back({.length = c.size(), .delimiter = own.delimiter});
+            previous = c;
         }
         for (auto const& r : out_) {
-            h.add_section_group_record(r.key, r.members, r.required);
+            h.add_section_group_record(r.key, r.members, r.canonical.required);
         }
         return std::nullopt;
     }
@@ -1079,12 +1126,14 @@ private:
     };
     struct kept_record {
         GroupCtxDelim key;
-        std::vector<std::uint16_t> members;
-        std::vector<std::uint16_t> required;
+        std::vector<std::uint16_t> members;  // emission order
+        // Built once, when the record is kept: a repeat is compared against it, and `flush`
+        // searches its sorted members and stores its required set, so neither copies nor sorts
+        // the kept record again.
+        canonical_group_def canonical;
     };
-    // Orders unclamped chains, and finds one by a span without building a vector.
+    // Orders unclamped chains.
     struct chain_less {
-        using is_transparent = void;
         [[nodiscard]] bool operator()(std::span<std::uint16_t const> a,
                                       std::span<std::uint16_t const> b) const noexcept {
             return std::ranges::lexicographical_compare(a, b);
@@ -1092,7 +1141,7 @@ private:
     };
     std::map<GroupCtxDelim, std::size_t, key_less> index_;
     std::vector<kept_record> out_;
-    std::map<std::vector<std::uint16_t>, std::uint16_t, chain_less> chains_;
+    std::map<std::vector<std::uint16_t>, std::size_t, chain_less> chains_;  // indexes into `out_`
     std::optional<group_ctx_clash> clash_;
 };
 
@@ -1110,7 +1159,8 @@ struct section_emission {
 // walked once per (definition, enclosing path), and a definition already on the
 // current walk is skipped, which ends a cycle. A component met again at a path is replayed
 // from its cached projection instead of walked (W2 D-665-2, R-W2-24 and R-W2-22;
-// .specify/665-736-group-context.md §2.5). Each loader keeps its format's child dispatch.
+// .specify/665-736-group-context.md §2.5; one projection per definition, not per path:
+// .specify/650-676-677-loader-guards.md §4). Each loader keeps its format's child dispatch.
 class SectionWalk {
 public:
     SectionGroupSink sink;
@@ -1228,30 +1278,33 @@ private:
                     greq ? std::move(intrinsic) : std::vector<std::uint16_t>{});
     }
 
-    // After the walk of the component `def` entered at `path` appended `level`'s emissions from
-    // index `from` on, each bit relative to the component's own interior, caches that range as the
-    // component's projection at `path`. `level` is null only at a section's own level, where the
-    // projection is empty.
+    // After the walk of the component `def` appended `level`'s emissions from index `from` on, each
+    // bit relative to the component's own interior, caches that range as the component's
+    // projection. The first walk caches it for every later path: only `on_path_` could make two
+    // walks of one definition emit differently, on a cycle, and both loaders refuse every cycle
+    // before their `finalize` (.specify/650-676-677-loader-guards.md §4). `level` is null only at a
+    // section's own level, which nothing replays; an empty projection stored there would answer
+    // for the same component inside a group, so none is stored.
     void cache_projection(void const* def, std::vector<section_emission> const* level,
                           std::size_t from) {
-        std::vector<section_emission> projection;
-        if (level != nullptr) {
-            projection.assign(level->begin() + static_cast<std::ptrdiff_t>(from), level->end());
+        if (level == nullptr) {
+            return;
         }
-        projections_.emplace(std::pair{def, path}, std::move(projection));
+        if (auto const [it, fresh] = projections_.try_emplace(def); fresh) {
+            it->second.assign(level->begin() + static_cast<std::ptrdiff_t>(from), level->end());
+        }
     }
 
     // A component `def` that `enter_definition` answered "visited" at `path`: appends its cached
     // projection to `level`, each bit ANDed with `own` (the reference's own required= / presence),
     // and walks nothing. A tag's required bit at record time is then the OR over its emissions at
-    // the level. The projection is cached when the walk that entered `def` at `path` returns, and
-    // "visited" at that path is answered only after that return, so the lookup's end check is the
-    // map's guard.
+    // the level. The projection is cached when a walk of `def` at a level returns, and "visited" at
+    // `path` is answered only after such a return, so the lookup's end check is the map's guard.
     void replay(void const* def, std::vector<section_emission>* level, bool own) const {
         if (level == nullptr) {
             return;
         }
-        auto const it = projections_.find({def, path});
+        auto const it = projections_.find(def);
         if (it == projections_.end()) {
             return;
         }
@@ -1277,9 +1330,8 @@ private:
     // reference's `greq`. A definition with an empty intrinsic set has no entry: every reference to
     // it gives the empty required set, so no two can differ.
     std::map<std::pair<void const*, std::vector<std::uint16_t>>, bool> group_refs_;
-    // Per component definition walked at a path: the emissions its walk appended to the level.
-    std::map<std::pair<void const*, std::vector<std::uint16_t>>, std::vector<section_emission>>
-        projections_;
+    // Per component definition walked at a group's level: the emissions its walk appended there.
+    std::map<void const*, std::vector<section_emission>> projections_;
 };
 
 // FR-023 / C-3.4 completeness sweep over every message. Returns the FIRST

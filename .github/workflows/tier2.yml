@@ -313,7 +313,9 @@ jobs:
           sha256=e94cfc5b58cbe439302f586c1d1bd7980c2cd371d47bdf385ade657411e6f3ac
           curl -sSfL -o sccache.zip "${base}/${asset}.zip"
           echo "${sha256}  sccache.zip" | sha256sum -c -
-          unzip -q sccache.zip
+          # The runner's Git Bash may have no unzip, and its own tar (GNU) cannot
+          # read a zip: unpack with Windows' tar.exe, by full path.
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf sccache.zip
           mkdir -p "$HOME/bin"
           mv "${asset}/sccache.exe" "$HOME/bin/"
           # GITHUB_PATH must carry a WINDOWS path: the Configure/Build steps are

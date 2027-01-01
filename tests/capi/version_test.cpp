@@ -28,11 +28,12 @@ TEST(CapiVersion, CApiVersionMatchesPatchMacro) {
 // downgrade stays coherent: a reset would place the version below the
 // introducing_minor of already-published codes. Every later C-ABI change bumps
 // MINOR ([const §X.7]); what each minor changed is recorded in version.h.
-// 108-inbound-refusal-reasons: C-ABI 1.21, BREAKING, behaviour only (research D15; contract C-8.2).
-TEST(CapiVersion, CApiVersionIsExactly_1_21_0) {
+// fixpp#650, #676, #677, #763: C-ABI 1.22, BREAKING, behaviour only
+// (.specify/650-676-677-loader-guards.md §7).
+TEST(CapiVersion, CApiVersionIsExactly_1_22_0) {
     fixpp_version_t v = fixpp_version();
     EXPECT_EQ(v.major, uint16_t{1});
-    EXPECT_EQ(v.minor, uint16_t{21});
+    EXPECT_EQ(v.minor, uint16_t{22});
     EXPECT_EQ(v.patch, uint16_t{0});
 }
 
@@ -45,7 +46,7 @@ TEST(CapiVersion, CompositeMacroValue) {
     // Exact numeric value of the version CApiVersionIsExactly_* pins
     // The `| 0U` spells out the PATCH term of the (MAJOR<<16)|(MINOR<<8)|PATCH encoding.
     // cppcheck-suppress badBitmaskCheck
-    EXPECT_EQ(static_cast<uint32_t>(FIXPP_C_ABI_VERSION), uint32_t{(1U << 16U) | (21U << 8U) | 0U});
+    EXPECT_EQ(static_cast<uint32_t>(FIXPP_C_ABI_VERSION), uint32_t{(1U << 16U) | (22U << 8U) | 0U});
 }
 
 // ── Library version accessors ─────────────────────────────────────────────────

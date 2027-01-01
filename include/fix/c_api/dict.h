@@ -98,6 +98,25 @@ extern "C" {
  * occurrences), or when the former completeness check refused it although each of its
  * count tags has a capture in its message.
  *
+ * BREAKING (C-ABI 1.22, [const §X.7]; fixpp#650, #676, #677, #763): this call now
+ * returns FIXPP_ERR_CAPI_CONFIG_INVALID for a dictionary
+ *  - in which a component reaches itself through its references, or an Orchestra group
+ *    does that a message or a component reaches: the call overflowed the stack. An
+ *    Orchestra group that neither reaches is never expanded, and still loads;
+ *  - whose references expand past a fixed limit, in the number of steps or in depth: it
+ *    returned FIXPP_ERR_OK, or used up the stack or the memory. Both limits are set from
+ *    the dictionaries fixpp ships, all of which load, and neither is configurable;
+ *  - whose names and code texts, or whose codes, pass what a 32-bit offset can address:
+ *    it returned FIXPP_ERR_OK and a dictionary that could answer with wrong names;
+ *  - in which, in a message, the header or the trailer, a nested group holds, as any
+ *    direct member, the delimiter of a group that encloses it: it returned
+ *    FIXPP_ERR_OK, and a read split the enclosing group's
+ *    instances wrongly. 1.20 refused this only when the member was the nested group's own
+ *    delimiter. A member the two groups share that is not the enclosing group's delimiter
+ *    still loads.
+ * There is still no separate limit on the file's size, element depth or number of
+ * entries: the caller chooses the file.
+ *
  * THUNK: construction-time — catches all exceptions thrown by XmlLoader
  * (xml_parse_error / unknown_version_error / xml_oom_error on bad or missing
  * input) and maps them to FIXPP_ERR_CAPI_CONFIG_INVALID; no exception escapes
@@ -108,8 +127,8 @@ extern "C" {
  * @return FIXPP_ERR_OK on success (*out_dict is non-null and owning).
  *         FIXPP_ERR_NULL_HANDLE if path or out_dict is NULL.
  *         FIXPP_ERR_CAPI_CONFIG_INVALID if the file is missing, unreadable, not
- *         well-formed XML, or not a recognised FIX dictionary version (*out_dict
- *         is set to NULL on this path).
+ *         well-formed XML, not a recognised FIX dictionary version, or refused for a
+ *         reason a BREAKING note above names (*out_dict is set to NULL on this path).
  *         *out_dict is NULL on every failure path (FR-003).
  */
 FIXPP_API_EXPORT fixpp_error_t fixpp_dict_load_from_xml(const char*     path,
@@ -149,6 +168,19 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_dict_load_from_xml(const char*     path,
  *  and the enclosing-delimiter collision fixpp_dict_load_from_xml's C-ABI 1.20 note
  *  names, and one it refused with FIXPP_ERR_DICT_CONFIG for the two checks that note
  *  names as removed or narrowed now returns FIXPP_ERR_OK, or the code of a later check.
+ *
+ *  BREAKING (C-ABI 1.22, [const §X.7]; fixpp#650, #676, #677, #763): what
+ *  fixpp_dict_load_from_xml's C-ABI 1.22 note names is refused here too. A base past either
+ *  limit by itself returns FIXPP_ERR_DICT_CONFIG. Its number of steps is tested before the
+ *  overlay's own budget, so an overlay past that budget over such a base returns
+ *  FIXPP_ERR_DICT_CONFIG, also where it returned FIXPP_ERR_DICT_LIMIT_EXCEEDED before; its depth
+ *  is tested after that budget. An overlay that makes the expansion pass the depth limit
+ *  returns FIXPP_ERR_DICT_LIMIT_EXCEEDED, and the budget for what an overlay adds now also
+ *  holds, by itself, for what it adds to a QuickFIX XML header and trailer, whether or not
+ *  the base has a message. Names or codes past a 32-bit offset, and, in a message, the header
+ *  or the trailer, a nested group that holds an enclosing group's delimiter, return
+ *  FIXPP_ERR_DICT_CONFIG whichever document brings them. A cycle keeps its code,
+ *  FIXPP_ERR_DICT_CONFIG.
  *
  *  @return FIXPP_ERR_OK                   *out_dict owns a new handle (destroy with
  *                                         fixpp_dict_destroy)

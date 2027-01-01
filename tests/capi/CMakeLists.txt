@@ -102,6 +102,7 @@ add_executable(capi_pure_tests
   test_100_section_divergent.cpp      # 100 T011: section arm, divergent definitions
   test_102_dict_load_capi.cpp         # 102 T021a: the loads' C-ABI result classes
   test_w2_dict_load_capi.cpp          # W2 R-W2-36 (1): dict.h's C-ABI 1.20 paragraphs
+  test_650_dict_load_capi.cpp         # fixpp#650, #676, #763: dict.h's C-ABI 1.22 paragraphs
 )
 target_link_libraries(capi_pure_tests PRIVATE
   fixpp_capi
@@ -893,3 +894,6 @@ set_property(TEST capi_pure_tests APPEND PROPERTY LABELS w2)
 set_property(TEST capi_w2_validator_live_test APPEND PROPERTY LABELS w2)
 # 108-inbound-refusal-reasons (contract C-8.2): label 108 for the file's Capi108Live cells.
 set_property(TEST capi_w2_validator_live_test APPEND PROPERTY LABELS 108)
+# fixpp#650, #676, #677, #763 (.specify/650-676-677-loader-guards.md §5): label 650. APPEND, at the
+# end of the file, so it follows every LABELS setter for this entry.
+set_property(TEST capi_pure_tests APPEND PROPERTY LABELS 650)

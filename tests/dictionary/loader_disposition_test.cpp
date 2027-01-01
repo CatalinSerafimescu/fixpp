@@ -34,6 +34,7 @@
 #include <string_view>
 #include <type_traits>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 // Gate B r1 F1 (fixpp#216 P1-1): the direct `find_incomplete_group_context()`
@@ -2421,6 +2422,39 @@ TEST(LoaderDisposition, W2SectionComponentTwiceBothOptionalRequiredSetEmptyOrche
     EXPECT_TRUE(rec->required.empty()) << "611 is required only inside an optional component";
 }
 
+// fixpp#650 (.specify/650-676-677-loader-guards.md §4): 6e's fixtures with the component also at
+// the header's own level, before the group. That walk belongs to no group and emits into none, so
+// it must not answer for the replay inside the group.
+TEST(LoaderDisposition, W2SectionComponentAtTheSectionLevelThenTwiceInAGroupRequiredSet) {
+    std::string text = w2_replay_component_twice_xml(true);
+    std::string const group = "<group name='NoT' required='Y'>";
+    auto const at = text.find(group);
+    ASSERT_NE(at, std::string::npos) << "fixture";
+    text.insert(at, "<component name='C' required='N'/>");
+    auto const tv = load_table<fixpp::dict::XmlLoader>(text);
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at(*tv, {}, 600);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoT at ([], 600)";
+    EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{609, 610}));
+    EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{610}))
+        << "the second reference to C is required='Y' and C's T1 is required='Y'";
+}
+
+TEST(LoaderDisposition, W2SectionComponentAtTheSectionLevelThenTwiceInAGroupRequiredSetOrchestra) {
+    std::string text = w2_replay_component_twice_orchestra(true);
+    std::string const group = "<fixr:groupRef id='5' presence='required'/>";
+    auto const at = text.find(group);
+    ASSERT_NE(at, std::string::npos) << "fixture";
+    text.insert(at, "<fixr:componentRef id='9'/>");
+    auto const tv = load_table<fixpp::dict::OrchestraLoader>(text);
+    ASSERT_TRUE(tv.has_value());
+    auto const* rec = section_record_at(*tv, {}, 603);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded group 5 at ([], 603)";
+    EXPECT_EQ(rec->members, (std::vector<std::uint16_t>{610, 611}));
+    EXPECT_EQ(rec->required, (std::vector<std::uint16_t>{611}))
+        << "the second reference to component 9 is presence='required' and 611 is required in it";
+}
+
 // ── W2 D-686-1 (fixpp#686; .specify/665-736-group-context.md §4.5): the delimiter guard over
 // every occurrence and every ancestor. Tags: NoQ(603) < NoN(604) < NoP(605) < NoM(606), which
 // §4.5 item 4's pool order rests on; NoH(607), NoS1(608), NoS2(609) for the sibling controls;
@@ -2764,6 +2798,338 @@ TEST(LoaderDisposition, W2SiblingDelimitersLoadOrchestra) {
     auto const* rec = section_record_at(*tv, {}, 607);
     ASSERT_NE(rec, nullptr) << "the section walk recorded group 5001 at ([], 607)";
     EXPECT_EQ(rec->delimiter, 615);
+}
+
+// ── fixpp#763 (.specify/650-676-677-loader-guards.md §3): the guard over every direct member. A
+// nested group that holds an enclosing group's delimiter anywhere at its own level, not only
+// first, splits that group's instances wrongly, so the load is refused.
+namespace {
+
+// The refusal's text, for the nested group `no_tag`, the member and the enclosing group.
+[[nodiscard]] std::string member_collision(int no_tag, int member, int ancestor) {
+    return "fixpp::dict::group_delimiter_collision_error: nested group " + std::to_string(no_tag) +
+           " holds " + std::to_string(member) + ", the delimiter of its enclosing group " +
+           std::to_string(ancestor) +
+           ", as a member; a nested group must not hold an enclosing group's delimiter";
+}
+
+[[nodiscard]] std::string d763_field(std::string_view name) {
+    return "<field name='" + std::string{name} + "' required='N'/>";
+}
+
+[[nodiscard]] std::string d763_group(std::string_view name, std::string const& body) {
+    return "<group name='" + std::string{name} + "' required='N'>" + body + "</group>";
+}
+
+// One message M whose body is `groups`; the header holds `header_groups`.
+[[nodiscard]] std::string d763_message_xml(std::string const& groups,
+                                           std::string const& header_groups = {}) {
+    return std::string{kW2DelimXmlFields} + "<header>" + d763_field("BeginString") + header_groups +
+           "</header><messages><message name='MsgM' msgtype='M' msgcat='app'>" +
+           d763_field("MsgType") + groups + "</message></messages><trailer>" +
+           d763_field("CheckSum") + "</trailer><components/></fix>";
+}
+
+[[nodiscard]] std::string d763_ref(std::string_view kind, int id) {
+    return "<fixr:" + std::string{kind} + " id='" + std::to_string(id) + "'/>";
+}
+
+[[nodiscard]] std::string d763_orch_group(int id, int no_tag, std::string const& body) {
+    return "<fixr:group id='" + std::to_string(id) + "' name='G" + std::to_string(id) + "'>" +
+           d763_ref("numInGroup", no_tag) + body + "</fixr:group>";
+}
+
+// Message M's body refers to `groups`' group 5001; the header has no group.
+[[nodiscard]] std::string d763_message_orchestra(std::string const& groups) {
+    return w2_orchestra(kW2DelimOrchFields, w2_delim_orch_components(""), groups,
+                        w2_delim_orch_msg("1", "M", d763_ref("groupRef", 5001)));
+}
+
+// The header refers to group 5001; message M refers to neither 1024 nor 1025.
+[[nodiscard]] std::string d763_section_orchestra(std::string const& groups) {
+    return w2_orchestra(kW2DelimOrchFields, w2_delim_orch_components(d763_ref("groupRef", 5001)),
+                        groups, w2_orch_msg_m(d763_ref("fieldRef", 35)));
+}
+
+// NoP{X1, NoN{Y, X1}}.
+[[nodiscard]] std::string d763_parent_groups() {
+    return d763_group("NoP",
+                      d763_field("X1") + d763_group("NoN", d763_field("Y") + d763_field("X1")));
+}
+
+[[nodiscard]] std::string d763_parent_groups_orchestra() {
+    return d763_orch_group(5001, 605, d763_ref("fieldRef", 610) + d763_ref("groupRef", 5002)) +
+           d763_orch_group(5002, 604, d763_ref("fieldRef", 611) + d763_ref("fieldRef", 610));
+}
+
+// NoP{X1, NoN{Y, NoM{W, X1}}}: the parent NoN neither holds X1 nor starts with it.
+[[nodiscard]] std::string d763_grandparent_groups() {
+    return d763_group(
+        "NoP", d763_field("X1") +
+                   d763_group("NoN", d763_field("Y") +
+                                         d763_group("NoM", d763_field("W") + d763_field("X1"))));
+}
+
+[[nodiscard]] std::string d763_grandparent_groups_orchestra() {
+    return d763_orch_group(5001, 605, d763_ref("fieldRef", 610) + d763_ref("groupRef", 5002)) +
+           d763_orch_group(5002, 604, d763_ref("fieldRef", 611) + d763_ref("groupRef", 5003)) +
+           d763_orch_group(5003, 606, d763_ref("fieldRef", 612) + d763_ref("fieldRef", 610));
+}
+
+// NoP{X1, NoN{Y, NoM{W, Y, X1}}}: NoM holds both ancestors' delimiters, the nearer one first.
+[[nodiscard]] std::string d763_both_ancestors_groups() {
+    return d763_group(
+        "NoP", d763_field("X1") +
+                   d763_group("NoN", d763_field("Y") +
+                                         d763_group("NoM", d763_field("W") + d763_field("Y") +
+                                                               d763_field("X1"))));
+}
+
+// NoP{X1, NoH{Y, NoM{W, Y}, NoN{Z, Y, X1}}}. Two groups offend: NoM(606), which closes first,
+// holds NoH's delimiter; NoN(604), first in key order, holds NoH's and then NoP's.
+[[nodiscard]] std::string d763_two_offenders_groups() {
+    return d763_group(
+        "NoP", d763_field("X1") +
+                   d763_group("NoH", d763_field("Y") +
+                                         d763_group("NoM", d763_field("W") + d763_field("Y")) +
+                                         d763_group("NoN", d763_field("Z") + d763_field("Y") +
+                                                               d763_field("X1"))));
+}
+
+[[nodiscard]] std::string d763_two_offenders_groups_orchestra() {
+    return d763_orch_group(5001, 605, d763_ref("fieldRef", 610) + d763_ref("groupRef", 5002)) +
+           d763_orch_group(5002, 607,
+                           d763_ref("fieldRef", 611) + d763_ref("groupRef", 5003) +
+                               d763_ref("groupRef", 5004)) +
+           d763_orch_group(5003, 606, d763_ref("fieldRef", 612) + d763_ref("fieldRef", 611)) +
+           d763_orch_group(
+               5004, 604,
+               d763_ref("fieldRef", 614) + d763_ref("fieldRef", 611) + d763_ref("fieldRef", 610));
+}
+
+// The 072 guard's conforming dialect before fixpp#763: NoOuter{SharedDelim, NoInner{InnerData,
+// SharedDelim}}.
+constexpr std::string_view kD763OldConformingXml =
+    R"(<fix type='FIX' major='4' minor='4' servicepack='0'>)"
+    R"(<fields>)"
+    R"(<field number='35' name='MsgType' type='STRING'/>)"
+    R"(<field number='100' name='NoOuter' type='NUMINGROUP'/>)"
+    R"(<field number='150' name='SharedDelim' type='INT'/>)"
+    R"(<field number='200' name='NoInner' type='NUMINGROUP'/>)"
+    R"(<field number='250' name='InnerData' type='STRING'/>)"
+    R"(</fields>)"
+    R"(<messages><message name='Ok' msgtype='U' msgcat='app'>)"
+    R"(<field name='MsgType' required='N'/>)"
+    R"(<group name='NoOuter' required='N'>)"
+    R"(<field name='SharedDelim' required='N'/>)"
+    R"(<group name='NoInner' required='N'>)"
+    R"(<field name='InnerData' required='N'/>)"
+    R"(<field name='SharedDelim' required='N'/>)"
+    R"(</group></group></message></messages></fix>)";
+
+}  // namespace
+
+TEST(LoaderDisposition, D763MemberIsTheParentsDelimiter) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        kD763OldConformingXml, {member_collision(200, 150, 100)}, "the old conforming dialect");
+}
+
+TEST(LoaderDisposition, D763MemberIsTheParentsDelimiterOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        d763_message_orchestra(d763_parent_groups_orchestra()), {member_collision(604, 610, 605)},
+        "group 5002 under 5001 in M");
+}
+
+TEST(LoaderDisposition, D763MemberIsTheGrandparentsDelimiter) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(d763_message_xml(d763_grandparent_groups()),
+                                                       {member_collision(606, 610, 605)},
+                                                       "NoM under NoN under NoP in M");
+}
+
+TEST(LoaderDisposition, D763MemberIsTheGrandparentsDelimiterOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        d763_message_orchestra(d763_grandparent_groups_orchestra()),
+        {member_collision(606, 610, 605)}, "group 5003 under 5002 under 5001 in M");
+}
+
+// In the header, where no message capture holds the chain: a dictionary with no message in
+// QuickFIX XML, a component no message refers to in Orchestra.
+TEST(LoaderDisposition, D763SectionMemberIsTheParentsDelimiterNoMessageXml) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(d763_parent_groups()), {member_collision(604, 610, 605)},
+        "the header's NoN under NoP");
+}
+
+TEST(LoaderDisposition, D763SectionMemberIsTheParentsDelimiterOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        d763_section_orchestra(d763_parent_groups_orchestra()), {member_collision(604, 610, 605)},
+        "1024's group 5002 under 5001");
+}
+
+TEST(LoaderDisposition, D763SectionMemberIsTheGrandparentsDelimiterNoMessageXml) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(d763_grandparent_groups()), {member_collision(606, 610, 605)},
+        "the header's NoM under NoN under NoP");
+}
+
+TEST(LoaderDisposition, D763SectionMemberIsTheGrandparentsDelimiterOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        d763_section_orchestra(d763_grandparent_groups_orchestra()),
+        {member_collision(606, 610, 605)}, "1024's group 5003 under 5002 under 5001");
+}
+
+// Both checks go from the outermost ancestor inwards.
+TEST(LoaderDisposition, D763TheOutermostAncestorIsReported) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        d763_message_xml(d763_both_ancestors_groups()), {member_collision(606, 610, 605)},
+        "in a message");
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(d763_both_ancestors_groups()), {member_collision(606, 610, 605)},
+        "in the header");
+}
+
+// Of two groups that offend, the one reported is the first in key order, not the first closed, and
+// with its outermost ancestor.
+TEST(LoaderDisposition, D763TheFirstCaptureInKeyOrderIsReported) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        d763_message_xml(d763_two_offenders_groups()), {member_collision(604, 610, 605)},
+        "in a message");
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(d763_two_offenders_groups()), {member_collision(604, 610, 605)},
+        "in the header");
+}
+
+TEST(LoaderDisposition, D763TheFirstCaptureInKeyOrderIsReportedOrchestra) {
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        d763_message_orchestra(d763_two_offenders_groups_orchestra()),
+        {member_collision(604, 610, 605)}, "in a message");
+    expect_delimiter_collision<fixpp::dict::OrchestraLoader>(
+        d763_section_orchestra(d763_two_offenders_groups_orchestra()),
+        {member_collision(604, 610, 605)}, "in 1024");
+}
+
+// The header check keeps the enclosing groups when it leaves a finished sibling: NoP{X1,
+// NoN{Y, NoH{W}}, NoM{Z, X1}}. NoN's branch is clean and comes first in key order.
+TEST(LoaderDisposition, D763SectionCollisionAfterACleanSiblingNoMessageXml) {
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        w2_delim_no_message_xml(d763_group(
+            "NoP", d763_field("X1") +
+                       d763_group("NoN", d763_field("Y") + d763_group("NoH", d763_field("W"))) +
+                       d763_group("NoM", d763_field("Z") + d763_field("X1")))),
+        {member_collision(606, 610, 605)}, "the header's NoM after NoN and NoH");
+}
+
+// It also drops every group of that branch: NoP{P1, NoN{Y, NoH{W}}, NoM{Z, Y, W}} loads, since
+// NoN and NoH do not enclose NoM.
+TEST(LoaderDisposition, D763SectionMembersOfAFinishedBranchLoadNoMessageXml) {
+    auto const tv = load_table<fixpp::dict::XmlLoader>(w2_delim_no_message_xml(d763_group(
+        "NoP", d763_field("P1") +
+                   d763_group("NoN", d763_field("Y") + d763_group("NoH", d763_field("W"))) +
+                   d763_group("NoM", d763_field("Z") + d763_field("Y") + d763_field("W")))));
+    ASSERT_TRUE(tv.has_value());
+    std::array<std::uint16_t, 1> const under_p{605};
+    auto const* rec = section_record_at(*tv, under_p, 606);
+    ASSERT_NE(rec, nullptr) << "the section walk recorded NoM at ([605], 606)";
+    EXPECT_EQ(rec->delimiter, 614);
+}
+
+// The message check goes past `kMaxGroupContextDepth`: NoLeaf{LeafF, D<n>} sits under n nested
+// groups, each led by its own delimiter D<i>, and holds the innermost one's, where n is one more
+// than the clamp keeps. The two loaders share the check, so one format answers for both.
+TEST(LoaderDisposition, D763ACollisionPastTheClampIsReported) {
+    std::string text = make_deep_nesting_xml();
+    std::string const leaf = d763_field("LeafF");
+    auto const at = text.find(leaf);
+    ASSERT_NE(at, std::string::npos) << "fixture";
+    text.insert(at + leaf.size(), d763_field("D" + std::to_string(kDeepChainLen)));
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        text,
+        {member_collision(kDeepLeafNoTag, kDeepDelimBase + kDeepChainLen,
+                          kDeepCountBase + kDeepChainLen)},
+        "NoLeaf holds its parent's delimiter, the parent lying past the clamp");
+}
+
+// A definition clash in the same message is reported before a collision, though the collision comes
+// first both in the document and in key order: NoP{X1, NoN{Y, X1}}, then NoS1{W} and NoS1{Z}.
+TEST(LoaderDisposition, D763ADefinitionClashIsReportedFirst) {
+    expect_refused<fixpp::dict::XmlLoader>(
+        d763_message_xml(d763_parent_groups() + d763_group("NoS1", d763_field("W")) +
+                         d763_group("NoS1", d763_field("Z"))),
+        {"NumInGroup tag 608", "in message 'M'", "(definition clash)"}, "NoS1 twice after NoP");
+}
+
+TEST(LoaderDisposition, D763ADefinitionClashIsReportedFirstOrchestra) {
+    expect_refused<fixpp::dict::OrchestraLoader>(
+        w2_orchestra(kW2DelimOrchFields, w2_delim_orch_components(""),
+                     d763_parent_groups_orchestra() +
+                         d763_orch_group(5003, 608, d763_ref("fieldRef", 612)) +
+                         d763_orch_group(5004, 608, d763_ref("fieldRef", 614)),
+                     w2_delim_orch_msg("1", "M",
+                                       d763_ref("groupRef", 5001) + d763_ref("groupRef", 5003) +
+                                           d763_ref("groupRef", 5004))),
+        {"NumInGroup tag 608", "in message 'M'", "(definition clash)"}, "5003 and 5004 after 5001");
+}
+
+// The collision is looked for where a message, the header or the trailer expands a group. In a
+// component that none of them reaches, no frame is read through it, and the dictionary loads; the
+// same component referenced from the message is refused.
+TEST(LoaderDisposition, D763AComponentNothingReachesLoads) {
+    auto const text = [](std::string const& message_body) {
+        return std::string{kW2DelimXmlFields} + "<header>" + d763_field("BeginString") +
+               "</header><messages><message name='MsgM' msgtype='M' msgcat='app'>" +
+               d763_field("MsgType") + message_body + "</message></messages><trailer>" +
+               d763_field("CheckSum") + "</trailer><components><component name='Parties'>" +
+               d763_parent_groups() + "</component></components></fix>";
+    };
+    EXPECT_TRUE(load_table<fixpp::dict::XmlLoader>(text({})).has_value());
+    expect_delimiter_collision<fixpp::dict::XmlLoader>(
+        text("<component name='Parties' required='N'/>"), {member_collision(604, 610, 605)},
+        "the component referenced from the message");
+}
+
+// Not collisions, in a message and in the header: an outer group whose own delimiter is the
+// nested group's count tag, NoP{NoN{X1}, P1}, since NoN does not hold its own count tag; and
+// siblings that share a member, NoP{P1, NoN{Y, W}, NoM{Z, W}}.
+TEST(LoaderDisposition, D763CountTagDelimiterAndSiblingMembersLoad) {
+    std::string const count_tag =
+        d763_group("NoP", d763_group("NoN", d763_field("X1")) + d763_field("P1"));
+    std::string const siblings =
+        d763_group("NoP", d763_field("P1") + d763_group("NoN", d763_field("Y") + d763_field("W")) +
+                              d763_group("NoM", d763_field("Z") + d763_field("W")));
+    for (auto const& [groups, delimiter] :
+         {std::pair{count_tag, std::uint16_t{604}}, std::pair{siblings, std::uint16_t{613}}}) {
+        auto const tv = load_table<fixpp::dict::XmlLoader>(d763_message_xml(groups, groups));
+        ASSERT_TRUE(tv.has_value()) << delimiter;
+        auto const* rec = section_record_at(*tv, {}, 605);
+        ASSERT_NE(rec, nullptr) << delimiter;
+        EXPECT_EQ(rec->delimiter, delimiter);
+        EXPECT_EQ(tv->wire_group_first_field("M", {}, 605), delimiter);
+    }
+}
+
+TEST(LoaderDisposition, D763CountTagDelimiterAndSiblingMembersLoadOrchestra) {
+    std::string const count_tag =
+        d763_orch_group(5001, 605, d763_ref("groupRef", 5002) + d763_ref("fieldRef", 613)) +
+        d763_orch_group(5002, 604, d763_ref("fieldRef", 610));
+    std::string const siblings =
+        d763_orch_group(
+            5001, 605,
+            d763_ref("fieldRef", 613) + d763_ref("groupRef", 5002) + d763_ref("groupRef", 5003)) +
+        d763_orch_group(5002, 604, d763_ref("fieldRef", 611) + d763_ref("fieldRef", 612)) +
+        d763_orch_group(5003, 606, d763_ref("fieldRef", 614) + d763_ref("fieldRef", 612));
+    for (auto const& [groups, delimiter] :
+         {std::pair{count_tag, std::uint16_t{604}}, std::pair{siblings, std::uint16_t{613}}}) {
+        auto const in_message =
+            load_table<fixpp::dict::OrchestraLoader>(d763_message_orchestra(groups));
+        ASSERT_TRUE(in_message.has_value()) << delimiter;
+        EXPECT_EQ(in_message->wire_group_first_field("M", {}, 605), delimiter);
+        auto const in_section =
+            load_table<fixpp::dict::OrchestraLoader>(d763_section_orchestra(groups));
+        ASSERT_TRUE(in_section.has_value()) << delimiter;
+        auto const* rec = section_record_at(*in_section, {}, 605);
+        ASSERT_NE(rec, nullptr) << delimiter;
+        EXPECT_EQ(rec->delimiter, delimiter);
+    }
 }
 
 // ============================================================================
