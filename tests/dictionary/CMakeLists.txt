@@ -338,7 +338,7 @@ set_tests_properties(dictionary_100_record_store_oom_test PROPERTIES LABELS "100
 set_property(TEST dictionary_100_record_store_oom_test APPEND PROPERTY LABELS 102)
 
 # ── fixpp#650 (.specify/650-676-677-loader-guards.md §5, "Stack fit at 256") ──
-# Standalone: a load that overflows its bounded stack ends the process it runs in. The coverage definition makes the cells skip, as they do under TSan and UBSan.
+# Standalone: a load that overflows its bounded stack ends the process it runs in. The definition makes the cells skip under coverage, and under UBSan, for which GCC has no macro; TSan is read from the compiler.
 add_executable(dictionary_650_stack_fit_test test_650_stack_fit.cpp)
 target_link_libraries(dictionary_650_stack_fit_test PRIVATE
   fixpp_dictionary
@@ -349,8 +349,8 @@ target_link_libraries(dictionary_650_stack_fit_test PRIVATE
 target_include_directories(dictionary_650_stack_fit_test PRIVATE
   "${CMAKE_SOURCE_DIR}/tests"
   "${CMAKE_SOURCE_DIR}/src/dictionary")
-if(FIXPP_ENABLE_COVERAGE)
-  target_compile_definitions(dictionary_650_stack_fit_test PRIVATE FIXPP_650_COVERAGE_BUILD)
+if(FIXPP_ENABLE_COVERAGE OR (FIXPP_ENABLE_UBSAN AND NOT FIXPP_ENABLE_ASAN))
+  target_compile_definitions(dictionary_650_stack_fit_test PRIVATE FIXPP_650_INSTRUMENTED_BUILD)
 endif()
 add_test(NAME dictionary_650_stack_fit_test COMMAND dictionary_650_stack_fit_test)
 set_tests_properties(dictionary_650_stack_fit_test PROPERTIES LABELS "650;dictionary")

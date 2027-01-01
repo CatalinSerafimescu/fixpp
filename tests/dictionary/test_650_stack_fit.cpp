@@ -32,7 +32,7 @@
 // Instrumented frames are not the shipped ones. ASan still runs the loads, on the default stack.
 #if defined(__SANITIZE_ADDRESS__)
 #define FIXPP_650_ASAN 1
-#elif defined(__SANITIZE_THREAD__) || defined(FIXPP_650_COVERAGE_BUILD)
+#elif defined(__SANITIZE_THREAD__) || defined(FIXPP_650_INSTRUMENTED_BUILD)
 #define FIXPP_650_SKIP 1
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer)
