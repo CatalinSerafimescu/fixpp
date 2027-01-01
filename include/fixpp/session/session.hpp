@@ -1691,7 +1691,7 @@ private:
     // fixpp#537 (D-537-6, D-537-8): the TestReqID(112) rule of every Heartbeat route, while a
     // TestRequest is pending: an absent or the pending id answers it. 109 (FR-011; research D9)
     // supersedes 105 contract C-5.4's ending: any other id, whether or not this connection sent
-    // it, does nothing. The caller tests that a TestRequest is pending.
+    // it, does nothing.
     void answer_pending_test_request_(std::string_view test_req_id) noexcept;
     // Reply leaves (§2.2 class 2): each owns the buffer its reply frame is built in.
     [[nodiscard]] inbound_result_t inbound_reject_leaf_(

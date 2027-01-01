@@ -5748,14 +5748,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             {
                 seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
                 if (seq == 0) {
-                    // 109 (FR-002, FR-006; data-model E-1 step 10a) supersedes 105's silent ending
-                    // in Active for the peer's Logout whose MsgSeqNum(34) is absent, unreadable or
-                    // 0 (one reply) and for a 0 on another MsgType (the too-low Logout, whatever
-                    // validate_sequence_numbers). A 0 with 43=Y goes on as a possible duplicate
-                    // below NextNumIn. An unreadable one on another MsgType draws Reject 4 or 6
-                    // naming 34 (FR-003), in LogonReceived too, through the validate gate's slow
-                    // path. An overflowing one (FR-007) goes on in Active, a Logout's too, as the
-                    // number above NextNumIn.
+                    // 109 (FR-002, FR-003, FR-006, FR-007; data-model E-1 step 10a) supersedes
+                    // 105's silent ending in Active. Past this block go a 0 with 43=Y, as a
+                    // possible duplicate, and an overflowing number. LogonReceived shares only the
+                    // unreadable Reject.
                     using fixpp::session::detail::unusable_seqnum;
                     unusable_seqnum const unusable =
                         fixpp::session::detail::classify_unusable_seqnum(hdr.msg_seq_num);
@@ -5779,8 +5775,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                                 .ref_tag_id = 34}};
                         break;
                     }
-                    if (!active || (unusable != unusable_seqnum::zero &&
-                                    unusable != unusable_seqnum::overflow)) {
+                    if (!active) {
                         // Session-fatal (105: a peer-frame silent ending).
                         end_session_silently_();
                         co_return fixpp::core::expected_t<void>{};
@@ -5951,9 +5946,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 // emitted a Heartbeat here, which storms at RTT cadence when two fixpp sessions are
                 // paired (each echoes the other's beat). [self-paired heartbeat-storm fix]
                 if (hdr.msg_type == "0") {  // Heartbeat (35=0)
-                    if (!pending_test_req_id_.empty()) {
-                        answer_pending_test_request_(hdr.test_req_id);
-                    }
+                    answer_pending_test_request_(hdr.test_req_id);
                     // 029 T010 — PERSIST: inbound Heartbeat (35=0).
                     // check_inbound advanced next_inbound; fromAdmin dispatched above.
                     // [029 tasks T010; contracts C3.1; data-model §Persist matrix Heartbeat]
@@ -6570,7 +6563,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_hi
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // fixpp#537 (D-537-8, ruling R-9): a Heartbeat that opens the gap answers a pending
     // TestRequest first, by the in-sequence TestReqID rule.
-    if (hdr.msg_type == "0" && !pending_test_req_id_.empty()) {
+    if (hdr.msg_type == "0") {
         answer_pending_test_request_(hdr.test_req_id);
     }
     // 103 (research D4.1 route (a); FR-008, fixpp#577): a too-high ResendRequest is answered
@@ -7584,10 +7577,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         // NextNumIn answers a pending TestRequest by the in-sequence TestReqID rule. 105
         // (research D5, #582; contract C-5.1) adds the knob-off route: with sequence
         // validation off any out-of-sequence Heartbeat does too.
-        if (!pending_test_req_id_.empty() &&
-            ((chk_error == fixpp::core::error::session_seqnum_too_high &&
-              reconnect_fsm_.is_awaiting_resend()) ||
-             !cfg_.validate_sequence_numbers)) {
+        if ((chk_error == fixpp::core::error::session_seqnum_too_high &&
+             reconnect_fsm_.is_awaiting_resend()) ||
+            !cfg_.validate_sequence_numbers) {
             answer_pending_test_request_(hdr.test_req_id);
         }
         // No advance, no persist, no fromAdmin, no echo.
