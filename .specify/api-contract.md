@@ -278,6 +278,8 @@ Updated (098-dialect-overlay): the 2c row's `DialectOverlay` does not exist. The
 
 Updated (099-fixt-appl-version-validation): C-ABI 1.14 adds `fixpp_session_config_set_default_appl_ver_id`, `fixpp_session_config_set_validate_inbound_messages`, `fixpp_engine_config_add_dictionary`, and the constants `FIXPP_APPL_VER_*`, `FIXPP_SESSION_VER_*` and `FIXPP_MSG_KIND_*`; the C++ additions are in that feature's `contracts/surface.md`.
 
+Updated (109-active-refusal-endings): the C ABI adds `fixpp_session_config_set_advance_on_unreadable_seqnum` and, in C++, `SessionConfig` gains `advance_on_unreadable_seqnum` (default `true`), with the TOML session key of that name and the Python name `session_config_set_advance_on_unreadable_seqnum`. No existing C symbol, signature, type or error code changes; what the session calls and callbacks observe does, and is BREAKING (`B-109-5`; that feature's `contracts/active-refusal-endings-109.md`, C-8 and C-9).
+
 ---
 
 ## 11. Frozen-until rule

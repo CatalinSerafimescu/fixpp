@@ -920,6 +920,8 @@ Updated (099-fixt-appl-version-validation): shipped in C-ABI 1.14, a declared br
 
 Updated (099-fixt-appl-version-validation): the C-ABI 1.14 additions. `fixpp_session_config_set_default_appl_ver_id(cfg, wire_value)` and `fixpp_session_config_set_validate_inbound_messages(cfg, validate)` in `c_api/session.h`, `fixpp_engine_config_add_dictionary(cfg, dict)` in `c_api/engine.h`, and the constants `FIXPP_APPL_VER_*`, `FIXPP_SESSION_VER_*` and `FIXPP_MSG_KIND_*` in `c_api/dict.h`. The contract of each is in that feature's `contracts/surface.md`.
 
+Updated (109-active-refusal-endings): `fixpp_session_config_set_advance_on_unreadable_seqnum(cfg, advance)` in `c_api/session.h`, a config setter in the form of `fixpp_session_config_set_validate_inbound_messages`: single-thread, `FIXPP_ERR_OK` or `FIXPP_ERR_NULL_HANDLE`, and it writes the builder only. Its contract is C-8 of that feature's `contracts/active-refusal-endings-109.md`; the changed observations of the session calls and callbacks are C-9 there, and are BREAKING under `[const §X.7]`.
+
 ### §4.7 Field setters (CA-009)
 
 ```c
