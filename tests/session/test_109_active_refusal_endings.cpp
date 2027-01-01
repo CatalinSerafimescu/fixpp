@@ -2121,7 +2121,8 @@ TEST(Refusal109, Switch_TomlKey) {
 // and, after the number: U the frame's 34 is X; G its third field is not 35, so it is disregarded;
 // X it has an empty Text(58), so another check Rejects it with its 34 read; Z a header fault after
 // its 34 and before any 43; B another BeginString; T two 34s, X then the number, and two 35s, so
-// that its refusal names the first; N its 34 is 0 and it has no 56.
+// that its refusal names the first; N its 34 is 0 and it has no 56; O its 34 is 4294967296, which
+// counts as NextNumIn + 1, the q given.
 
 namespace {
 
@@ -2188,6 +2189,8 @@ TraceFrame trace_frame(rg::Scene const& s, std::string const& word) {
                                  seq + "\x01" + copy + order)};
         case 'N':
             return {frame109(s, "D", "0", copy + order, Header{.has_56 = false})};
+        case 'O':
+            return {frame109(s, "D", "4294967296", copy + order)};
         default:
             return {frame109(s, "D", seq, copy + order)};
     }
@@ -2364,7 +2367,10 @@ TEST(Refusal109AdvanceTable, NoResend_PossDup) {
     run_trace({1, "n2:1 r1:2 r2:3 r2U:3", "1 2", "1"});
 }
 
-TEST(Refusal109AdvanceTable, Resend_Live) { run_trace({1, "n2:1 n3U:1 r1:2", "1", "1"}); }
+TEST(Refusal109AdvanceTable, Resend_Live) {
+    run_trace({1, "n2:1 n3U:1 r1:2", "1", "1"});
+    run_trace({1, "n2O:1 n3U:1 r1:2", "1", "1"});
+}
 
 TEST(Refusal109AdvanceTable, Resend_PossDup) { run_trace({1, "n2:1 r1U:2", "", "1"}); }
 
@@ -2560,6 +2566,241 @@ TEST(Refusal109AdvanceTable, WrongBeginString_StillMissing) {
 
 TEST(Refusal109AdvanceTable, WrongBeginString_DuringAResend) {
     run_trace_into_a_wait(1, "n2:1 n3B:2 r1U:2", "35=2/34=2 35=5/34=3");
+}
+
+// ── Contract C-4: a MsgSeqNum(34) above 4294967295 (FR-007) ─────────────────────────────────────
+//
+// fixpp cannot hold the number, so it takes the frame as the one above NextNumIn. NextNumIn is 2
+// in these cells, so the frame counts as 3.
+
+namespace {
+
+constexpr std::string_view kOverflows[] = {"4294967296", "99999999999999999999999999"};
+constexpr int kMarkPending = 1;  // session_test_access::peer_logout_phase
+
+GateScene overflow_scene(std::shared_ptr<App109> const& app, bool validate = false,
+                         bool validate_seq = true, std::uint32_t logout_timeout_ms = 2000) {
+    return GateScene{
+        rg::Options{.validate = validate,
+                    .validate_sequence_numbers = validate_seq,
+                    .app = app,
+                    .logout_timeout_ms = logout_timeout_ms,
+                    .test_request_threshold = 4 * std::chrono::milliseconds{rg::kGapBound}},
+        [](fixpp::session::SessionConfig& cfg) { cfg.reset_on_logout = true; }};
+}
+
+// The numbers after a Logout at the peer's request: the reset, or after a veto none.
+void expect_reset_unless(bool vetoed, GateScene const& g, seqnum_t in) {
+    seqnum_t const want = vetoed ? in : 1U;
+    EXPECT_EQ(g.s->next_in(), want) << "NextNumIn";
+    EXPECT_EQ(g.store_in(), want) << "the store's NextNumIn";
+}
+
+// The last two frames written are the Logout and, after a veto, its Reject with that 45.
+void expect_reply(rg::Scene const& s, std::size_t mark, seqnum_t out, bool vetoed,
+                  std::string_view ref) {
+    std::string const logout = "35=5/34=" + std::to_string(out);
+    ASSERT_EQ(s.written(mark), vetoed ? logout + " 35=3/34=" + std::to_string(out + 1) : logout);
+    if (vetoed) EXPECT_EQ(rg::field(s.sent[mark + 1], 45), ref);
+}
+
+}  // namespace
+
+// [RED-first] C-4.1. With sequence validation on the frame opens a gap that message 2 closes; with
+// it off the message is delivered and NextNumIn kept, as for any other number above it. On the base
+// the session ends silently.
+TEST(Refusal109, SeqNumOverflow_TooHigh_GapCloses) {
+    auto const run = [](std::string_view seq, bool validate, bool validate_seq) {
+        SCOPED_TRACE("34=" + std::string{seq} + (validate ? ", validating" : "") +
+                     (validate_seq ? "" : ", sequence validation off"));
+        auto app = std::make_shared<App109>();
+        GateScene g = overflow_scene(app, validate, validate_seq);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        Ending const e{g, *app};
+        EXPECT_TRUE(s.feed(frame109(s, "D", seq, rg::Scene::order_fields(9))).has_value());
+        ASSERT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+        EXPECT_EQ(s.resend_outstanding(), validate_seq);
+        EXPECT_EQ(s.next_in(), 2U) << "NextNumIn";
+        EXPECT_EQ(g.store_in(), 2U) << "the store's NextNumIn";
+        if (validate_seq) {
+            ASSERT_EQ(s.written(e.mark), "35=2/34=" + std::to_string(e.out));
+            EXPECT_EQ(rg::field(s.sent[e.mark], 7), "2");
+            EXPECT_TRUE(app->delivered.empty());
+        } else {
+            EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
+            EXPECT_EQ(app->delivered, std::vector<std::string>{"ORD9"});
+        }
+        app->delivered.clear();
+        EXPECT_TRUE(s.feed(frame109(s, "D", "2", rg::Scene::order_fields(2))).has_value());
+        EXPECT_EQ(app->delivered, std::vector<std::string>{"ORD2"});
+        EXPECT_FALSE(s.resend_outstanding()) << "message 2 did not close the gap";
+        EXPECT_EQ(s.next_in(), 3U) << "NextNumIn";
+        EXPECT_EQ(g.store_in(), 3U) << "the store's NextNumIn";
+    };
+    for (std::string_view const seq : kOverflows) {
+        for (bool const validate : {false, true}) {
+            for (bool const validate_seq : {true, false}) run(seq, validate, validate_seq);
+        }
+    }
+}
+
+// [RED-first] data-model E-3: with NextNumIn at its maximum there is no number above it, so the
+// frame ends as the message at 4294967295 does. On the base it ends the session with success.
+TEST(Refusal109, SeqNumOverflow_AtMaximum) {
+    for (std::string_view const seq : {std::string_view{"4294967295"}, kOverflows[0]}) {
+        SCOPED_TRACE(seq);
+        auto app = std::make_shared<App109>();
+        GateScene g = overflow_scene(app);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        auto& mgr = session_test_access::seqnum_mgr(*s.session);
+        fixpp::session::seqnum_manager_test_access::set_counters(mgr, kMaxSeqNum,
+                                                                 mgr.peek_outbound());
+        auto const mark = s.sent.size();
+        auto const got = s.feed(frame109(s, "0", seq));
+        ASSERT_FALSE(got.has_value());
+        EXPECT_EQ(got.error(), fixpp::core::error::store_seqnum_overflow);
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        EXPECT_EQ(s.sent.size(), mark) << s.written(mark);
+        EXPECT_EQ(s.next_in(), kMaxSeqNum) << "NextNumIn";
+    }
+}
+
+// [RED-first] C-4.2: 103's too-high Logout, four runs, each with fromAdmin accepting the Logout and
+// rejecting it. On the base the session ends silently.
+TEST(Refusal109, SeqNumOverflow_Logout) {
+    auto const pending = [](rg::Scene const& s) {
+        return s.state() == fsm_state::Active &&
+               session_test_access::peer_logout_phase(*s.session) == kMarkPending;
+    };
+    // No gap, and a gap open. The Logout counts as 3: pending at NextNumIn 3, acknowledged at 4.
+    auto const number_passed = [&](bool gap, bool vetoed) {
+        SCOPED_TRACE(std::string{gap ? "a gap open" : "no gap"} + (vetoed ? ", vetoed" : ""));
+        auto app = std::make_shared<App109>();
+        if (vetoed) app->veto_type = "5";
+        GateScene g = overflow_scene(app);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        if (gap) {
+            (void)s.feed(s.order(9));
+            ASSERT_TRUE(s.resend_outstanding()) << "setup";
+        }
+        Ending const e{g, *app};
+        (void)s.feed(frame109(s, "5", kOverflows[0]));
+        ASSERT_TRUE(pending(s)) << s.written(e.mark);
+        EXPECT_EQ(s.written(e.mark), gap ? "" : "35=2/34=" + std::to_string(e.out));
+        EXPECT_EQ(app->from_admin_types.size(), e.from_admin + 1) << "fromAdmin";
+        EXPECT_EQ(s.next_in(), 2U) << "NextNumIn";
+        (void)s.feed(s.poss_dup_order(2));
+        EXPECT_EQ(s.next_in(), 3U) << "NextNumIn";
+        ASSERT_TRUE(pending(s)) << "before its number is passed: " << s.written(e.mark);
+        auto const mark = s.sent.size();
+        seqnum_t const out = g.store_out();
+        (void)s.feed(s.poss_dup_order(3));
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        ASSERT_NO_FATAL_FAILURE(expect_reply(s, mark, out, vetoed, "3"));
+        EXPECT_EQ(app->from_admin_types.size(), e.from_admin + 1) << "a second fromAdmin";
+        expect_reset_unless(vetoed, g, 4);
+        EXPECT_EQ(app->logouts, 1) << "onLogout";
+    };
+    // The same two, acknowledged at the bound.
+    auto const at_the_bound = [&](bool gap, bool vetoed) {
+        SCOPED_TRACE(std::string{"the bound, "} + (gap ? "a gap open" : "no gap") +
+                     (vetoed ? ", vetoed" : ""));
+        auto app = std::make_shared<App109>();
+        if (vetoed) app->veto_type = "5";
+        GateScene g = overflow_scene(app);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        if (gap) (void)s.feed(s.order(9));
+        (void)s.feed(frame109(s, "5", kOverflows[0]));
+        std::chrono::milliseconds const bound{s.cfg.logout_disconnect_timeout_ms};
+        s.pass(bound - std::chrono::milliseconds{1});
+        ASSERT_TRUE(pending(s)) << "before the bound: " << s.written();
+        auto const mark = s.sent.size();
+        seqnum_t const out = g.store_out();
+        s.pass(std::chrono::milliseconds{1});
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        ASSERT_NO_FATAL_FAILURE(expect_reply(s, mark, out, vetoed, "3"));
+        expect_reset_unless(vetoed, g, 2);
+    };
+    // No mark is set, so the Reject has the parsed number: a timeout of 0, which answers at once,
+    // and sequence validation off, with and without 43=Y.
+    auto const at_once = [](bool timeout_zero, bool copy, bool vetoed) {
+        SCOPED_TRACE(std::string{timeout_zero ? "timeout 0" : "sequence validation off"} +
+                     (copy ? ", 43=Y" : "") + (vetoed ? ", vetoed" : ""));
+        auto app = std::make_shared<App109>();
+        if (vetoed) app->veto_type = "5";
+        GateScene g = overflow_scene(app, false, timeout_zero, timeout_zero ? 0U : 2000U);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        Ending const e{g, *app};
+        (void)s.feed(frame109(s, "5", kOverflows[0], copy ? copy_fields(s) : std::string{}));
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        ASSERT_NO_FATAL_FAILURE(expect_reply(s, e.mark, e.out, vetoed, "0"));
+        EXPECT_EQ(app->from_admin_types.size(), e.from_admin + 1) << "fromAdmin";
+        expect_reset_unless(vetoed, g, 2);
+        EXPECT_EQ(app->logouts, 1) << "onLogout";
+    };
+    // The peer's Logout at 5 is pending and vetoed, and the gap's deadline is past: this Logout
+    // draws the deadline's, which answers the one at 5, and reaches no fromAdmin.
+    auto const earlier_mark = [&] {
+        SCOPED_TRACE("an earlier Logout pending, vetoed");
+        auto app = std::make_shared<App109>();
+        app->veto_type = "5";
+        GateScene g = overflow_scene(
+            app, false, true,
+            static_cast<std::uint32_t>(2 * std::chrono::milliseconds{rg::kGapBound}.count()));
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        (void)s.feed(s.logout(5));
+        s.pass(rg::kGapBound);
+        ASSERT_TRUE(pending(s)) << "setup: " << s.written();
+        ASSERT_TRUE(s.resend_outstanding()) << "setup";
+        Ending const e{g, *app};
+        (void)s.feed(frame109(s, "5", kOverflows[0]));
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        ASSERT_NO_FATAL_FAILURE(expect_reply(s, e.mark, e.out, true, "5"));
+        EXPECT_EQ(rg::field(s.sent[e.mark], 58), kDeadlineText);
+        EXPECT_EQ(app->from_admin_types.size(), e.from_admin) << "a second fromAdmin";
+        expect_reset_unless(true, g, 2);
+        EXPECT_EQ(app->logouts, 1) << "onLogout";
+    };
+    for (bool const vetoed : {false, true}) {
+        for (bool const gap : {false, true}) {
+            number_passed(gap, vetoed);
+            at_the_bound(gap, vetoed);
+        }
+        at_once(true, false, vetoed);
+        at_once(false, true, vetoed);
+        at_once(false, false, vetoed);
+    }
+    earlier_mark();
+}
+
+// [control] C-4.3: a Logout that ends an open wait ends it as on the base, with no fromAdmin and no
+// reset. The one at NextNumIn + 1 gets both, so neither reading is blind.
+TEST(Refusal109, SeqNumOverflow_EndsWait_Unchanged) {
+    for (bool const overflowing : {true, false}) {
+        SCOPED_TRACE(overflowing ? "overflowing" : "the number above NextNumIn");
+        auto app = std::make_shared<App109>();
+        GateScene g = overflow_scene(app);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        ASSERT_TRUE(arm_wait(s)) << "setup: " << s.written();
+        Ending const e{g, *app};
+        EXPECT_TRUE(
+            s.feed(frame109(s, "5",
+                            overflowing ? std::string{kOverflows[0]} : std::to_string(e.in + 1)))
+                .has_value());
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
+        EXPECT_EQ(app->from_admin_types.size(), e.from_admin + (overflowing ? 0U : 1U))
+            << "fromAdmin";
+        expect_reset_unless(overflowing, g, e.in);
+        EXPECT_EQ(app->logouts, 1) << "onLogout";
+    }
 }
 
 // ── Contract C-10: precedence ─────────────────────────────────────────────────────────────────
