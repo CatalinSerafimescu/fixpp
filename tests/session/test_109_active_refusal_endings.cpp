@@ -2040,6 +2040,7 @@ TEST(Refusal109, LogonReceived_OnlyTheUnreadableReject) {
     };
     Control const controls[] = {
         {"34 absent", "0", std::nullopt, "", false, true, false, false},
+        {"34=0", "0", "0", "", false, true, false, false},
         {"34=0 with 43=Y", "0", "0", "", true, true, false, false},
         {"34 overflowing", "0", "4294967296", "", false, true, false, false},
         {"a Logout, 34=X", "5", "X", "", false, true, false, false},
@@ -2689,7 +2690,7 @@ TEST(Refusal109, SeqNumOverflow_Logout) {
         Ending const e{g, *app};
         (void)s.feed(frame109(s, "5", kOverflows[0]));
         ASSERT_TRUE(pending(s)) << s.written(e.mark);
-        EXPECT_EQ(s.written(e.mark), gap ? "" : "35=2/34=" + std::to_string(e.out));
+        EXPECT_EQ(s.written(e.mark), gap ? "nothing" : "35=2/34=" + std::to_string(e.out));
         EXPECT_EQ(app->from_admin_types.size(), e.from_admin + 1) << "fromAdmin";
         EXPECT_EQ(s.next_in(), 2U) << "NextNumIn";
         (void)s.feed(s.poss_dup_order(2));
