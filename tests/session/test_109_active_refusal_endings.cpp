@@ -2113,10 +2113,11 @@ TEST(Refusal109, Switch_TomlKey) {
 // Each cell plays a trace of the peer's frames into an Active session on a persistent store and
 // reads NextNumIn after every one, live and stored. The rule is data-model E-7's; research D3 has
 // the traces. A trace is words "<frame>:<NextNumIn after it>":
-//   n5        a new NewOrderSingle at 5, ClOrdID(11) "ORD5"; r5 the same resent: 43=Y and a 122
-//   nF3>5     a GapFill at 3 with NewSeqNo(36) 5, without 43=Y; rF3>5 with it
-//   Q5        a Reset-mode SequenceReset at NextNumIn with NewSeqNo(36) 5
-//   A5        a second Logon at 5
+//   n<q>      a new NewOrderSingle at q, ClOrdID(11) "ORD<q>"
+//   r<q>      the same resent: 43=Y and a 122
+//   nF<q>><m> a GapFill at q with NewSeqNo(36) m, without 43=Y; rF<q>><m> with it
+//   Q<m>      a Reset-mode SequenceReset at NextNumIn with NewSeqNo(36) m
+//   A<q>      a second Logon at q
 // and, after the number: U the frame's 34 is X; G its third field is not 35, so it is disregarded;
 // X it has an empty Text(58), so another check Rejects it with its 34 read; Z a header fault after
 // its 34 and before any 43; B another BeginString; T two 34s, X then the number, and two 35s, so
