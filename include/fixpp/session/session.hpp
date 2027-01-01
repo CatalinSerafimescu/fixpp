@@ -1688,17 +1688,11 @@ private:
         std::span<const std::byte> receipt_frame = {}, inbound_route const* receipt_route = nullptr,
         bool receipt_from_admin = true,
         std::optional<std::string_view> raw_34 = std::nullopt) noexcept;
-    // fixpp#537 (D-537-6, D-537-8): the in-sequence TestReqID(112) disposition for a
-    // Heartbeat that does not advance NextNumIn, by classify_test_req_id_ (105, ruling D-d).
-    // False only for a mismatch, and the session is then Disconnected. The caller tests that a
-    // TestRequest is pending.
-    [[nodiscard]] bool answer_pending_test_request_(std::string_view test_req_id) noexcept;
-    // 105 (research D5; ruling D-d; contract C-5.4): the TestReqID(112) rule of every Heartbeat
-    // route, while a TestRequest is pending. An absent or the pending id answers it; the id of an
-    // earlier TestRequest of this connection neither answers nor ends; any other is a mismatch.
-    enum class test_req_id_class : std::uint8_t { answers, earlier, mismatch };
-    [[nodiscard]] test_req_id_class classify_test_req_id_(
-        std::string_view test_req_id) const noexcept;
+    // fixpp#537 (D-537-6, D-537-8): the TestReqID(112) rule of every Heartbeat route, while a
+    // TestRequest is pending: an absent or the pending id answers it. 109 (FR-011; research D9)
+    // supersedes 105 contract C-5.4's ending: any other id, whether or not this connection sent
+    // it, does nothing. The caller tests that a TestRequest is pending.
+    void answer_pending_test_request_(std::string_view test_req_id) noexcept;
     // Reply leaves (§2.2 class 2): each owns the buffer its reply frame is built in.
     [[nodiscard]] inbound_result_t inbound_reject_leaf_(
         bool tic, seqnum_t ref_seq, int ref_tag_id, std::string_view ref_msg_type, int reason,
@@ -1818,10 +1812,6 @@ private:
     // on the session strand; wrap-around at UINT32_MAX is acceptable
     // (within-session uniqueness contract per spec.md §Edge Cases / research.md D-3).
     std::uint32_t next_test_request_id_ = 0;
-    // 105 (research D5; data-model E-4): next_test_request_id_ when the current connection
-    // started (open(), install_reconnected_transport, attach_accepted_transport), the floor of
-    // detail::test_req_id_in_window, so a reconnect starts a new set of earlier ids.
-    std::uint32_t test_request_id_floor_ = 0;
 
     // ── US4 / T046 transport surface ─────────────────────────────────────────
     // transport_send_ — two uses:
@@ -2445,9 +2435,9 @@ private:
     // read pump (session_engine_access::set_establishment_deadline); empty on a direct Session.
     std::optional<fixpp::core::steady_time_point> establishment_cap_;
     // A connection's start: no ending Logout and no establishment cap (data-model E-3 row 17), no
-    // TestRequest pending and a new set of earlier TestReqIDs from test_request_id_floor_ (research
-    // D5; data-model E-4): a TestRequest is pending only on the connection that issued it. 109
-    // (data-model E-7): nothing received above NextNumIn, and the place in a resend known.
+    // TestRequest pending (research D5; data-model E-4): a TestRequest is pending only on the
+    // connection that issued it. 109 (data-model E-7): nothing received above NextNumIn, and the
+    // place in a resend known.
     // Synchronous. Its callers: grep -n 'begin_connection_()' src/session/session.cpp
     void begin_connection_() noexcept;
     // The bound's wake, in peer_logout_wake_'s shape.

@@ -1051,7 +1051,6 @@ void Session::begin_connection_() noexcept {
            "an ending Logout is in progress at a connection's start");
     ending_wait_.phase = ending_wait_state::phase_t::none;
     establishment_cap_.reset();
-    test_request_id_floor_ = next_test_request_id_;
     pending_test_req_id_.clear();
     // 106 D11 (data-model E-10): the claim is per connection; no decider of the previous one is
     // alive here (its bound was joined, or asserted gone, before this call).
@@ -5944,29 +5943,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 }
 
                 // T041 US3 / T018-D: Active row — inbound Heartbeat → liveness.
-                // If we had an outstanding TestRequest:
-                //   - inbound Heartbeat TestReqID matches ours → clear (TR answered)
-                //   - inbound Heartbeat TestReqID does NOT match ours → mismatch →
-                //     session_testreqid_mismatch(118) → Disconnected
-                //     [spec.md FR-006; data-model.md §E-1; T018-D]
+                // An outstanding TestRequest is answered by the TestReqID rule of
+                // answer_pending_test_request_.
                 // Inbound Heartbeat (35=0): per FIX a Heartbeat is NEVER answered
                 // (005 data-model.md's `Active` row → "advance counter (liveness)", no
-                // emit). If it carries a TestReqID matching our outstanding
-                // TestRequest it answers that TR (clear the pending flag); a
-                // mismatched TestReqID is session_testreqid_mismatch(118) →
-                // Disconnected (FR-006). No outbound frame is emitted in response —
-                // the retired "T020-A echo" emitted a Heartbeat here, which storms
-                // at RTT cadence when two fixpp sessions are paired (each echoes
-                // the other's beat). [self-paired heartbeat-storm fix]
+                // emit). No outbound frame is emitted in response — the retired "T020-A echo"
+                // emitted a Heartbeat here, which storms at RTT cadence when two fixpp sessions are
+                // paired (each echoes the other's beat). [self-paired heartbeat-storm fix]
                 if (hdr.msg_type == "0") {  // Heartbeat (35=0)
-                    // With a TestRequest outstanding: 105 (ruling D-d; contract C-5.4)
-                    // supersedes the plain comparison: an earlier TestRequest's id neither
-                    // answers nor ends; an id this connection never sent is
-                    // session_testreqid_mismatch(118), a peer-frame silent ending, after which
-                    // answer_pending_test_request_ returns false [spec.md FR-006; T018-D].
-                    if (!pending_test_req_id_.empty() &&
-                        !answer_pending_test_request_(hdr.test_req_id)) {
-                        co_return fixpp::core::expected_t<void>{};
+                    if (!pending_test_req_id_.empty()) {
+                        answer_pending_test_request_(hdr.test_req_id);
                     }
                     // 029 T010 — PERSIST: inbound Heartbeat (35=0).
                     // check_inbound advanced next_inbound; fromAdmin dispatched above.
@@ -6370,39 +6356,11 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_ga
     co_return r;
 }
 
-// fixpp#537 (D-537-6, D-537-8): the in-sequence TestReqID(112) disposition, for a Heartbeat
-// that does not advance NextNumIn. 105 (ruling D-d) supersedes "another one ends the
-// session": an empty or matching TestReqID answers the pending TestRequest, an earlier one of
-// this connection does neither, and any other ends the session silently, as in sequence, and
-// false is returned. Whether a
-// TestRequest is pending is each caller's test, not this routine's.
-bool Session::answer_pending_test_request_(std::string_view test_req_id) noexcept {
-    switch (classify_test_req_id_(test_req_id)) {
-        case test_req_id_class::mismatch:
-            // 105 (research D2 item 4): a peer-frame silent ending.
-            end_session_silently_();
-            return false;
-        case test_req_id_class::answers:
-            pending_test_req_id_.clear();
-            return true;
-        case test_req_id_class::earlier:
-            // 105 (ruling D-d; contract C-5.4): an earlier TestRequest's id neither answers the
-            // pending one nor ends the session.
-            return true;
-    }
-    return true;
-}
-
-Session::test_req_id_class Session::classify_test_req_id_(
-    std::string_view test_req_id) const noexcept {
+// See session.hpp.
+void Session::answer_pending_test_request_(std::string_view test_req_id) noexcept {
     if (test_req_id.empty() || test_req_id == pending_test_req_id_) {
-        return test_req_id_class::answers;
+        pending_test_req_id_.clear();
     }
-    if (detail::is_earlier_test_req_id(test_req_id, test_request_id_floor_,
-                                       next_test_request_id_)) {
-        return test_req_id_class::earlier;
-    }
-    return test_req_id_class::mismatch;
 }
 
 // fixpp#544 §2.2: the Active arm's sub-arms. Each is a branch of the arm moved verbatim
@@ -6611,11 +6569,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_hi
     inbound_route const& route, seqnum_t next_expected, seqnum_t seq) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // fixpp#537 (D-537-8, ruling R-9): a Heartbeat that opens the gap answers a pending
-    // TestRequest first, by the in-sequence TestReqID rule. On a mismatch the session has
-    // ended: AwaitingResend is not entered and no ResendRequest goes out.
-    if (hdr.msg_type == "0" && !pending_test_req_id_.empty() &&
-        !answer_pending_test_request_(hdr.test_req_id)) {
-        co_return fixpp::core::expected_t<void>{};
+    // TestRequest first, by the in-sequence TestReqID rule.
+    if (hdr.msg_type == "0" && !pending_test_req_id_.empty()) {
+        answer_pending_test_request_(hdr.test_req_id);
     }
     // 103 (research D4.1 route (a); FR-008, fixpp#577): a too-high ResendRequest is answered
     // as an in-sequence one is, consuming and persisting nothing, and the retransmission goes
@@ -7627,13 +7583,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         // fixpp#537 (D-537-6, ruling R-6): while a resend is outstanding, a Heartbeat above
         // NextNumIn answers a pending TestRequest by the in-sequence TestReqID rule. 105
         // (research D5, #582; contract C-5.1) adds the knob-off route: with sequence
-        // validation off any out-of-sequence Heartbeat does too. A mismatch has ended the
-        // session inside the routine.
+        // validation off any out-of-sequence Heartbeat does too.
         if (!pending_test_req_id_.empty() &&
             ((chk_error == fixpp::core::error::session_seqnum_too_high &&
               reconnect_fsm_.is_awaiting_resend()) ||
              !cfg_.validate_sequence_numbers)) {
-            (void)answer_pending_test_request_(hdr.test_req_id);
+            answer_pending_test_request_(hdr.test_req_id);
         }
         // No advance, no persist, no fromAdmin, no echo.
         co_return fixpp::core::expected_t<void>{};
