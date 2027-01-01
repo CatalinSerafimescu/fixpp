@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <fixpp/core/error.hpp>
 #include <fixpp/log/logger.hpp>
 #include <fixpp/session/application.hpp>
@@ -3691,4 +3692,39 @@ TEST(Refusal109GiveUpWindow, TooLowFrame_TimeoutZero_Absorbed) {
     EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
     EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
     EXPECT_EQ(h.app->logouts, 1) << "onLogout";
+}
+
+namespace {
+
+// An acceptor whose open() was refused for want of a clock still takes frames (fixpp#762): a Logon,
+// then a frame that draws a refusal ending. Returns 0 when that frame met an Active session and
+// nothing was written for it.
+[[nodiscard]] int ending_without_a_clock(std::string_view type,
+                                         std::optional<std::string_view> seq) {
+    // The child inherits the cell's failures so far, which are not this call's.
+    bool const failed_before = ::testing::Test::HasFailure();
+    int rc = 0;
+    {
+        rg::Scene s{
+            rg::Options{.role = fixpp::session::session_role::acceptor, .with_clock = false}};
+        if (opened(s)) rc = 2;
+        (void)s.feed(s.logon(1));
+        if (s.state() != fsm_state::Active) rc = 3;
+        auto const mark = s.sent.size();
+        (void)s.feed(frame109(s, type, seq));
+        if (s.sent.size() != mark) rc = 4;
+    }
+    return rc != 0 ? rc : (!failed_before && ::testing::Test::HasFailure() ? 5 : 0);
+}
+
+}  // namespace
+
+// [regression] The refusal ending's null test: each run is a child, so that a crash ends the cell
+// and not the binary, as in Refusal108.RefusedOpen_NoClock_*.
+TEST(Refusal109, RefusedOpen_NoClock_EndingsDoNotCrash) {
+    EXPECT_EXIT(std::exit(ending_without_a_clock("0", std::nullopt)), ::testing::ExitedWithCode(0),
+                "")
+        << "no MsgSeqNum";
+    EXPECT_EXIT(std::exit(ending_without_a_clock("5", "X")), ::testing::ExitedWithCode(0), "")
+        << "a Logout with an unreadable one";
 }

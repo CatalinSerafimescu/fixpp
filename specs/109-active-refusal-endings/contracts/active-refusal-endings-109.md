@@ -18,6 +18,8 @@
 
 For every row but C-1.2a and C-1.6a: one Logout, N kept live and stored, no reset on the frame's account. The refused frame reaches no callback; `toAdmin` sees the Logout, once; `onLogout` runs once, when the session leaves Active, as today. SessionStatus(1409)=9 goes with the Text "MsgSeqNum too low, ...", so with C-1.2 and with C-1.3 for 34 zero, where the option asks for it; no other Text here carries 1409. With a too-high mark pending the Logout is the reply to it, with no wait, and what the mark is owed runs once the Logout has a number (X-1; `Refusal109.EndingClaimsMark`). A Logout under X-7 is not written and the session still ends.
 
+A `Session` whose `open()` was refused for want of a clock still takes frames (fixpp#762). A refusal ending then writes nothing, and the process survives it. Cell `Refusal109.RefusedOpen_NoClock_EndingsDoNotCrash` (34 absent; a Logout with `34=X`; each in its own child process).
+
 No ending above and no Reject of C-2 adds a session event or a log record, a Logout of C-1.3 included: the too-low Logout, the silent endings and 108's Rejects leave none today (read in `send_ending_logout_`, `inbound_logout_leaf_`, `end_session_silently_` and `emit_session_reject_`). The records of existing steps stay: a claimed mark's reset that fails, and a Reject over the outbound ceiling. `Parity107.MsgSeqNumInvalid_SameReadingOnEveryRoute` reads the event for C-1.3.
 
 ## C-2. An unreadable 34 (FR-003, FR-004, FR-005)
