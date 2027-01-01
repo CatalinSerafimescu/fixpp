@@ -27,7 +27,7 @@ Every "today" statement was read in source at fixpp `7ad9389b` and not run. Evid
 
 ### What the official FIX documents say
 
-- **34 missing** (SL §4.5.3, p. 27): "a Logout(35=5) message should be sent, terminating the FIX connection with the Text(58) field describing the missing field". FIX 4.4 Vol. 2, p. 28, agrees.
+- **34 missing** (SL §4.5.3, p. 27): "a Logout(35=5) message should be sent, terminating the FIX connection with the Text(58) field describing the missing field". FIX 4.4 Vol. 2, p. 30, agrees.
 - **34 empty or malformed** (TC 14d and 14f, p. 15, Mandatory): a Reject with 373=4 or 373=6, and "Increment NextNumIn". SL §4.5.4 (p. 27) says the same of any rejected message.
 - **34 below NextNumIn** (SL §4.8.1, p. 33; TC 2(c), p. 8): a Logout, "MsgSeqNum too low, expecting X but received Y". Above it (TC 2(b)): a ResendRequest. A SeqNum is digits only and positive (TV §6.2.2, p. 15).
 - **Ending with an error** (SL §4.6.4, pp. 32–33): "In general, a Logout(35=5) message should always be sent prior to shutting down a connection", with a descriptive Text(58).
@@ -89,7 +89,7 @@ Each entry is the coverage index's `[DocAbbrev §X] Title`; pages are a trailing
 - [FIX-TC §4 scenario 2] Receive Message Standard Header (2(b), 2(c), 2(e); pp. 8–9)
 - [FIX-TC §4 scenario 11] Receive Sequence Reset (Reset) (p. 14)
 - [FIX-TC §4 scenario 14] Receive application or session layer message (14b, 14d, 14f; p. 15)
-- **Owed to the coverage index before the PR's rows land:** FIX-TV §6.2.2, the SeqNum datatype (p. 15); FIX 4.4 Vol. 2, the missing-MsgSeqNum rule (p. 28), under FIX44-V2.
+- **Owed to the coverage index before the PR's rows land:** FIX-TV §6.2.2, the SeqNum datatype (p. 15); FIX 4.4 Vol. 2, the missing-MsgSeqNum rule (p. 30), under FIX44-V2.
 
 ## Decision basis (owner rule, 2026-11-27)
 
