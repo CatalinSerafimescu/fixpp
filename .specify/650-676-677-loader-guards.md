@@ -294,7 +294,7 @@ O1's base arm runs under the same limit (W3-R8): its excessive-budget part may e
 Each cell has one class. **RED** (fails on the parent of the commit that carries its fix): R1 to R4, R6, R8, R9 at 257, R10, R11, R13 to R17, R18b, R20, R21,
 R23, R24, O1, O2, O4, C1. **Control or pin** (passes on both sides, and names the mutant it kills): R5's build, R7, R9 at 256, R12, R22, O3, C2. **New API**
 (does not compile on the base; not a RED reading): R5's figures, R19, the recipe row, the `depth` origin. **Not run on the base:** R18.
-S1 and S2 are RED cells; K1 and K2 are controls (W3-R8).
+S1 and S2 are RED cells; K1 and K2 are controls (W3-R8). R25 was added by Gate B round 1, after its fix: its RED reading is its mutant's.
 
 New-API assertions land in the fix commit, never in the RED commit: one of them stops the whole binary from compiling. The `depth` enumerator lands earlier,
 with the factoring, where nothing sets it.
@@ -329,6 +329,7 @@ The "Before" column is the reading at `7ad9389b`. Once D-3 and D-4 are in, R14, 
 | R22 | message-free XML base with a header over 2^20 steps and no group; the overlay adds the first message | refused, budget (inferred) | unchanged |
 | R23 | overlay that adds one unrelated field, on R11's base | loads | `xml_parse_error` naming the budget; C 200 |
 | R24 | overlay that adds one unrelated field, on a message-free XML base whose **own** header references the head of a component chain of exactly 256 frames | loads | `xml_parse_error` naming the depth; C 200 |
+| R25 | XML base whose message holds a large first-seen group; the overlay adds to the header more than its budget, with a smaller definition of that group, so the whole expansion grows by less than the budget | loads (ran, its mutant) | `overlay_limit_error`, origin budget, C 201 |
 | O1 | a cycle, with excessive budget and depth elsewhere | crash | reads "cycle" |
 | O2 | excessive budget and depth together, in a message and in a message-free header | exhaustion or crash | reads "budget" |
 | O3 | base over the depth cap, overlay over its own budget | overlay budget | overlay budget (test 3 before 4) |
@@ -356,7 +357,7 @@ S2 must match the text: 098's own conflict check gives the same code.
 | Cells | File | Target |
 |---|---|---|
 | R1 to R11, R18, R18b, R19, O1, O2, K1, K2, the recipe row | `tests/dictionary/test_650_base_loader_guards.cpp` (new) | `dictionary_650_tests` (new, by `add_dictionary_feature_bucket`, label `650`) |
-| R12 to R15, R20 to R24, O3, O4 | `tests/dictionary/overlay_refusal_test.cpp`, with their `kCells` entries | `dictionary_overlay_tests` |
+| R12 to R15, R20 to R25, O3, O4 | `tests/dictionary/overlay_refusal_test.cpp`, with their `kCells` entries | `dictionary_overlay_tests` |
 | C1, C2 | `tests/dictionary/loader_disposition_test.cpp`, beside W2's delimiter cells | `dictionary_pure_tests` |
 | R16, S1, S2 | `tests/capi/test_650_dict_load_capi.cpp` (new) | `capi_pure_tests` |
 | R17 | `tests/config/test_load_negative_battery.cpp`: `invalid_or_contradictory_selector` at `dictionary.path` | `config_044_tests` |
@@ -386,7 +387,7 @@ its coverage profile.
 | pre-walk skipped **and** the counter throws `overlay_limit_error` on `load` | R8 RED in both formats, by exact type |
 | base section figures removed | R10 still refuses through D-4, with the counter's text; R11 loads: RED |
 | the same **and** D-4's counter removed | R10 crashes: RED |
-| merged section steps removed from test 3; section depth dropped by `walk_xml` for the merged view (test 5) | R20; R21 |
+| merged section steps removed from test 3; section depth dropped by `walk_xml` for the merged view (test 5) | R20 and R25; R21 |
 | header visited in the main walk, before the first-seen-group sum | `OverlayRefusalW3XmlWalk.HeaderExpansionLoadsAtThePrediction` (exists): counter ≠ prediction |
 | header visited in the main walk, after that sum | R12 refused |
 | code-count addition deleted | R18: not refused as `orchestra_parse_error`. Under `ulimit -v` it ends as `xml_oom_error` (inferred): RED by exact type |

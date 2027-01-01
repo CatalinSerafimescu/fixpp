@@ -175,11 +175,11 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_dict_load_from_xml(const char*     path,
  *  overlay's own budget, so an overlay past that budget over such a base returns
  *  FIXPP_ERR_DICT_CONFIG where it returned FIXPP_ERR_DICT_LIMIT_EXCEEDED; its depth is tested
  *  after that budget. An overlay that makes the expansion pass the depth limit
- *  returns FIXPP_ERR_DICT_LIMIT_EXCEEDED, and the budget
- *  for what an overlay adds now also covers what it adds to the header and trailer of a base
- *  that has no message. Names or codes past a 32-bit offset, and a nested group that holds an
- *  enclosing group's delimiter, return FIXPP_ERR_DICT_CONFIG whichever document brings them.
- *  A cycle keeps its code, FIXPP_ERR_DICT_CONFIG.
+ *  returns FIXPP_ERR_DICT_LIMIT_EXCEEDED, and the budget for what an overlay adds now also
+ *  holds, by itself, for what it adds to a QuickFIX XML header and trailer, whether or not
+ *  the base has a message. Names or codes past a 32-bit offset, and a nested group that holds
+ *  an enclosing group's delimiter, return FIXPP_ERR_DICT_CONFIG whichever document brings
+ *  them. A cycle keeps its code, FIXPP_ERR_DICT_CONFIG.
  *
  *  @return FIXPP_ERR_OK                   *out_dict owns a new handle (destroy with
  *                                         fixpp_dict_destroy)

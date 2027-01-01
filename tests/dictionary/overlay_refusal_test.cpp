@@ -2886,6 +2886,29 @@ TEST(OverlayRefusal650Xml, AnOverlaysHeaderStepsAreHeldToItsBudget) {
     expect_origin(p, ov::refusal_origin::budget, "header steps");
 }
 
+// With a message the total counts the header too, but the overlay's small NoBase, met first,
+// takes the place of the message's large one there. Only the header's own increase is over.
+TEST(OverlayRefusal650Xml, AnOverlaysHeaderStepsAreHeldToItsBudgetWithAMessage) {
+    auto const p = probe(
+        xml_limits_base({.header = {},
+                         .messages = "  <message name='NewOrderSingle' msgtype='D' msgcat='app'>\n"
+                                     "   <group name='NoBase' required='N'>\n" +
+                                     fref("BaseMember") + comp_ref("Wide") +
+                                     "   </group>\n  </message>\n",
+                         .components = wide_component(),
+                         .trailer = {}}),
+        overlay_doc(" <header>\n" + comp_ref("Wide") + comp_ref("Big18") +
+                    "   <group name='NoVenueH' required='N'>\n" + fref("VenueH") +
+                    "   <group name='NoBase' required='N'>\n" + fref("BaseMember") +
+                    "   </group>\n   </group>\n </header>\n <fields>\n" +
+                    field_def(9101, "NoVenueH", "NUMINGROUP") +
+                    field_def(9201, "VenueH", "STRING") + " </fields>\n"));
+    ASSERT_TRUE(p.guards.has_value()) << ot::describe(p);
+    EXPECT_LE(p.guards->merged_total, p.guards->base_total + ov::kExpansionBudget);
+    expect_refused<overlay_limit_error>(p, {kOverlayBudget}, "header steps with a message");
+    expect_origin(p, ov::refusal_origin::budget, "header steps with a message");
+}
+
 TEST(OverlayRefusal650Xml, AnOverlaysHeaderDepthIsHeldToTheCap) {
     auto const p =
         probe(xml_limits_base(
@@ -3430,6 +3453,9 @@ constexpr kind kCells[] = {
                       "OverlayRefusal650Orch.AnOverlayThatReachesTheDepthCapLoads")},
     {.name = "header steps the overlay adds with no message",
      .xml = row("OverlayRefusal650Xml.AnOverlaysHeaderStepsAreHeldToItsBudget"),
+     .orchestra = na("Orchestra's header and trailer are components, inside its total and depth")},
+    {.name = "header steps the overlay adds with a message",
+     .xml = row("OverlayRefusal650Xml.AnOverlaysHeaderStepsAreHeldToItsBudgetWithAMessage"),
      .orchestra = na("Orchestra's header and trailer are components, inside its total and depth")},
     {.name = "header depth the overlay causes with no message",
      .xml = row("OverlayRefusal650Xml.AnOverlaysHeaderDepthIsHeldToTheCap"),
