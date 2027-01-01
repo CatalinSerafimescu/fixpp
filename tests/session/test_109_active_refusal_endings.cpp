@@ -2816,6 +2816,133 @@ TEST(Refusal109, SeqNumOverflow_EndsWait_Unchanged) {
     }
 }
 
+// ── Contract C-6: a TestReqID(112) never sent, while a TestRequest is pending (FR-011) ─────────
+//
+// [RED-first] On the base each of these Heartbeats ends the session silently, before its
+// ResendRequest where it opens a gap. NextNumIn is 2 unless a cell says otherwise.
+
+namespace {
+
+// No TestRequest of the connection had these: a foreign text, the number after the last one
+// issued, and the pending one's with a leading zero.
+constexpr std::string_view kUnknownIds[] = {"NOT-SENT", "TR2", "TR01"};
+
+// An Active session with TestRequest TR1 pending and, when gap is set, a resend outstanding.
+struct PendingScene {
+    std::shared_ptr<App109> app = std::make_shared<App109>();
+    GateScene g;
+
+    explicit PendingScene(bool validate_seq = true)
+        : g{rg::Options{.validate_sequence_numbers = validate_seq, .app = app}} {}
+
+    [[nodiscard]] bool reach(bool gap) {
+        rg::Scene& s = *g.s;
+        if (!active_and_stored(g)) return false;
+        if (gap) (void)s.feed(s.order(9));
+        // Staging (ci/mock-clock-staging-sweep.sh): KIND D, the TestRequest's instant is computed
+        // from the last inbound frame; the loop steps until it is pending, and its cap makes the
+        // setup fail. The steps stay short of the gap's deadline.
+        for (int i = 0; i < 9 && !s.test_request_pending(); ++i) s.pass(rg::kHeartBtInt / 5);
+        return s.state() == fsm_state::Active && still_pending() && s.resend_outstanding() == gap;
+    }
+    [[nodiscard]] bool still_pending() const {
+        return g.s->test_request_pending() && g.s->last_test_req_id() == "TR1";
+    }
+};
+
+std::vector<std::byte> heartbeat_with(rg::Scene const& s, seqnum_t seq, std::string_view id) {
+    return frame109(s, "0", std::to_string(seq), "112=" + std::string{id} + "\x01");
+}
+
+}  // namespace
+
+// Consumed and stored, with fromAdmin once.
+TEST(Refusal109UnknownTestReqId, InSequence_StaysPending) {
+    for (std::string_view const id : kUnknownIds) {
+        SCOPED_TRACE(id);
+        PendingScene p;
+        rg::Scene& s = *p.g.s;
+        ASSERT_TRUE(p.reach(false)) << "setup: " << s.written();
+        Ending const e{p.g, *p.app};
+        EXPECT_TRUE(s.feed(heartbeat_with(s, 2, id)).has_value());
+        EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+        EXPECT_TRUE(p.still_pending());
+        EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
+        EXPECT_EQ(s.next_in(), 3U) << "NextNumIn";
+        EXPECT_EQ(p.g.store_in(), 3U) << "the store's NextNumIn";
+        EXPECT_EQ(p.app->from_admin_types.size(), e.from_admin + 1) << "fromAdmin";
+    }
+}
+
+// The gap's ResendRequest goes out.
+TEST(Refusal109UnknownTestReqId, OpensGap_StaysPending) {
+    for (std::string_view const id : kUnknownIds) {
+        SCOPED_TRACE(id);
+        PendingScene p;
+        rg::Scene& s = *p.g.s;
+        ASSERT_TRUE(p.reach(false)) << "setup: " << s.written();
+        Ending const e{p.g, *p.app};
+        EXPECT_TRUE(s.feed(heartbeat_with(s, 5, id)).has_value());
+        EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+        EXPECT_TRUE(p.still_pending());
+        ASSERT_EQ(s.written(e.mark), "35=2/34=" + std::to_string(e.out));
+        EXPECT_EQ(rg::field(s.sent[e.mark], 7), "2");
+        EXPECT_TRUE(s.resend_outstanding());
+        e.expect_kept(e.out + 1);
+    }
+}
+
+TEST(Refusal109UnknownTestReqId, DuringResend_StaysPending) {
+    for (std::string_view const id : kUnknownIds) {
+        SCOPED_TRACE(id);
+        PendingScene p;
+        rg::Scene& s = *p.g.s;
+        ASSERT_TRUE(p.reach(true)) << "setup: " << s.written();
+        Ending const e{p.g, *p.app};
+        EXPECT_TRUE(s.feed(heartbeat_with(s, 10, id)).has_value());
+        EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+        EXPECT_TRUE(p.still_pending());
+        EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
+        EXPECT_TRUE(s.resend_outstanding());
+        e.expect_kept(e.out);
+    }
+}
+
+// Above NextNumIn and below it.
+TEST(Refusal109UnknownTestReqId, ValidationOff_OutOfSequence_StaysPending) {
+    for (seqnum_t const seq : {5U, 1U}) {
+        for (std::string_view const id : kUnknownIds) {
+            SCOPED_TRACE(std::string{id} + " at " + std::to_string(seq));
+            PendingScene p{false};
+            rg::Scene& s = *p.g.s;
+            ASSERT_TRUE(p.reach(false)) << "setup: " << s.written();
+            Ending const e{p.g, *p.app};
+            EXPECT_TRUE(s.feed(heartbeat_with(s, seq, id)).has_value());
+            EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+            EXPECT_TRUE(p.still_pending());
+            EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
+            e.expect_kept(e.out);
+        }
+    }
+}
+
+// The give-up names the pending TestRequest, not the 112 received.
+TEST(Refusal109UnknownTestReqId, GiveUp_NamesThePendingId) {
+    PendingScene p;
+    rg::Scene& s = *p.g.s;
+    ASSERT_TRUE(p.reach(false)) << "setup: " << s.written();
+    auto const mark = s.sent.size();
+    (void)s.feed(heartbeat_with(s, 2, "NOT-SENT"));
+    ASSERT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+    // Staging (ci/mock-clock-staging-sweep.sh): KIND D, the give-up's instant is computed from
+    // stored anchors; the loop steps until the session ends, and its cap makes the cell fail.
+    for (int i = 0; i < 40 && s.state() == fsm_state::Active; ++i) s.pass(rg::kHeartBtInt / 5);
+    EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+    auto const logouts = s.of_type("5", mark);
+    ASSERT_EQ(logouts.size(), 1U) << s.written(mark);
+    EXPECT_EQ(rg::field(logouts.front(), 58), "TestRequest unanswered, TestReqID TR1");
+}
+
 // ── Contract C-10: precedence ─────────────────────────────────────────────────────────────────
 //
 // A frame with two faults, in three windows: none, an armed wait, and close()'s phase 1.
