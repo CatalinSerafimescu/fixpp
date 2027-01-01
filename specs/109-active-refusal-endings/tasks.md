@@ -154,13 +154,14 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 ## Phase 12: Polish, part 2 — verification and close-out
 
-- [ ] T061a **(orchestrator)** `/simplify` over the implementation diff (constitution XVI §7: before `/speckit-verify`), ahead of every other task of this phase. The orchestrator triages; the implementer applies the in-scope simplifications. Then Phase 9's exit check again, and the mutants of every function that changed.
+- [X] T061a **(orchestrator)** `/simplify` over the implementation diff (constitution XVI §7: before `/speckit-verify`), ahead of every other task of this phase. The orchestrator triages; the implementer applies the in-scope simplifications. Then Phase 9's exit check again, and the mutants of every function that changed.
 
-- [ ] T062 [P] `tests/fuzz/corpus/session_recovery_admin_parse/`: one seed for each class of 34, in Active frames and before a fault; then the fuzz run of quickstart §6.
-- [ ] T063 The lanes of quickstart §6, targeted: ASan, UBSan and TSan over `session_109_tests` and the binaries the branch touched (TSan repeats the `CloseLogoutInFlight` cells as §6 says); `linux-gcc-release` over the same; clang-tidy and cppcheck on the changed sources; coverage of the added lines. Under ASan, read `PumpWindowMiss.FeedMissDrainsWhileCallerTemporaryAlive`'s documented teeth again with its new stimulus: the drain removed from `feed()`'s miss branch gives a heap-use-after-free (S3c-R32).
+- [X] T062 [P] `tests/fuzz/corpus/session_recovery_admin_parse/`: one seed for each class of 34, in Active frames and before a fault; then the fuzz run of quickstart §6.
+- [X] T063 The lanes of quickstart §6, targeted: ASan, UBSan and TSan over `session_109_tests` and the binaries the branch touched (TSan repeats the `CloseLogoutInFlight` cells as §6 says); `linux-gcc-release` over the same; clang-tidy and cppcheck on the changed sources; coverage of the added lines. Under ASan, read `PumpWindowMiss.FeedMissDrainsWhileCallerTemporaryAlive`'s documented teeth again with its new stimulus: the drain removed from `feed()`'s miss branch gives a heap-use-after-free (S3c-R32).
 - [ ] T064 **(orchestrator)** MSVC: take `/mnt/c/temp/fixpp/.sandbox-lock`, build the touched targets with `-k 0`, run them, release the lock.
 - [ ] T065 **(orchestrator) Ask the owner for a window first.** `scan_frame_header_bench` and `on_inbound_frame_bench`, paired as quickstart §7 says. A slowdown over +5 % goes to the owner.
 - [ ] T066 Every buildless Tier 1 job of `.github/workflows/tier1.yml`, and the whole pytest suite, the wheel's import test included.
+  Open: `tools/check_capi_freeze.sh` is red until T057's version entry, and is run again then; every other job and the suite passed.
 - [ ] T067 One full `ctest` on `linux-clang-debug` at the final head, last of the runs, outside an MSVC window. Every existing cell outside the Test delta is green unedited: `git diff --stat <merge base> -- tests` lists only files this list names.
 - [ ] T068 **(orchestrator)** `/speckit-verify`; remove `$B` and `$M`.
 - [ ] T069 [P] **Catalogue close-out**: `spec/feature-catalogue.md`: the notes on S-003, S-004, S-007, S-008 and S-032, the feature's own row `done` with its evidence, and the matching `spec/coverage-index.md` entries.
