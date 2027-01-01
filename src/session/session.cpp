@@ -5633,7 +5633,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 }
                 if (v.outcome != validate_outcome::pass) {
                     if (v.reject.names_third_field) {
-                        place.judge_by(hdr.fault_ref_seq_num, hdr.fault_ref_msg_type);
+                        place.judge_by_fault_ref();
                     }
                     slow.k = inbound_slow_t::kind::validate_failed;
                     slow.v = v;
@@ -6191,25 +6191,12 @@ void Session::note_logon_place_(seqnum_t logon_seq) noexcept {
     }
 }
 
-// A faulted frame is named by its first 34 and its third field, as dispose_unparseable_ names it.
 Session::inbound_place_note::inbound_place_note(
     Session& s, fixpp::session::detail::FrameHeader const& hdr) noexcept
     : s_{s},
-      raw_34_{hdr.fault == fixpp::wire::field_fault::none ? hdr.msg_seq_num
-                                                          : hdr.fault_ref_seq_num},
-      msg_type_{hdr.fault == fixpp::wire::field_fault::none ? hdr.msg_type
-                                                            : hdr.fault_ref_msg_type},
+      hdr_{hdr},
       next_in_{s.seqnum_mgr_.next_inbound_unsafe()},
-      gap_open_{s.reconnect_fsm_.is_awaiting_resend()},
-      poss_dup_{hdr.poss_dup_flag == "Y"},
-      reset_mode_{hdr.gap_fill_flag != "Y"},
-      faulted_{hdr.fault != fixpp::wire::field_fault::none},
-      disregarded_{!hdr.msg_type_is_third ||
-                   (faulted_ && parse_seqnum(hdr.fault_ref_seq_num) == 0)} {}
-
-seqnum_t Session::inbound_place_note::number_() const noexcept {
-    return inbound_seqnum(raw_34_, next_in_);
-}
+      gap_open_{s.reconnect_fsm_.is_awaiting_resend()} {}
 
 // data-model E-7's frame_end, row by row. Plain writes: nothing here allocates or suspends. When an
 // exception unwinds the arm it writes as for any frame; the arm's handler then records
@@ -6218,23 +6205,40 @@ Session::inbound_place_note::~inbound_place_note() {
     using place = new_message_place;
     seqnum_t const next_in = s_.seqnum_mgr_.next_inbound_unsafe();
     bool const moved = next_in != next_in_ && !begin_string_failed_;
-    bool const opened = s_.reconnect_fsm_.is_awaiting_resend() && !gap_open_;
-    bool const resent = poss_dup_ || msg_type_ == "4";
     bool const missed = s_.last_new_message_ != place::consumed;
-    auto const raise_highest = [this] {
-        s_.highest_inbound_above_ = std::max(s_.highest_inbound_above_, number_());
+    bool const opened = !gap_open_ && s_.reconnect_fsm_.is_awaiting_resend();
+    // A frame that moved NextNumIn, with no gap opened and no new message missed before it: no row
+    // below writes. W-2 needs opened, W-3 and W-4 need missed, the others an unmoved frame.
+    if (moved && !missed && !opened) {
+        return;
+    }
+
+    bool const faulted = hdr_.fault != fixpp::wire::field_fault::none;
+    // A faulted frame is named by its first 34 and its third field, as dispose_unparseable_ names
+    // it.
+    bool const by_fault_ref = faulted || by_fault_ref_;
+    std::string_view const raw_34 = by_fault_ref ? hdr_.fault_ref_seq_num : hdr_.msg_seq_num;
+    std::string_view const msg_type = by_fault_ref ? hdr_.fault_ref_msg_type : hdr_.msg_type;
+    bool const disregarded =
+        !hdr_.msg_type_is_third || (faulted && parse_seqnum(hdr_.fault_ref_seq_num) == 0);
+    bool const poss_dup = hdr_.poss_dup_flag == "Y";  // the last 43 read, before a fault included
+    bool const resent = poss_dup || msg_type == "4";
+    // The frame's number as E-3 orders it; 0 for E-7's "none".
+    auto const number = [&] { return inbound_seqnum(raw_34, next_in_); };
+    auto const raise_highest = [&] {
+        s_.highest_inbound_above_ = std::max(s_.highest_inbound_above_, number());
     };
     auto const new_not_consumed = [this] {
         s_.last_new_message_ = std::max(s_.last_new_message_, place::not_consumed);
     };
 
-    if (s_.fsm_state_ != fsm_state::Active || disregarded_) {  // W-0
+    if (s_.fsm_state_ != fsm_state::Active || disregarded) {  // W-0
         return;
     }
     if (begin_string_failed_) {  // then the row below as well
         s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
     }
-    if (faulted_ && !poss_dup_) {  // W-1: new or resent
+    if (faulted && !poss_dup) {  // W-1: new or resent
         if (!moved) {
             s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
             raise_highest();
@@ -6247,14 +6251,14 @@ Session::inbound_place_note::~inbound_place_note() {
             new_not_consumed();
         }
     } else if (resent) {  // W-3
-        if (!moved || (msg_type_ == "4" && reset_mode_)) {
+        if (!moved || (msg_type == "4" && hdr_.gap_fill_flag != "Y")) {
             s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
         }
-    } else if (moved) {                  // W-4
-        if (missed && number_() != 0) {  // when not missed it already is
+    } else if (moved) {                 // W-4
+        if (missed && number() != 0) {  // when not missed it already is
             s_.last_new_message_ = place::consumed;
         }
-    } else if (number_() == 0) {  // W-5
+    } else if (number() == 0) {  // W-5
         if (next_in > s_.highest_inbound_above_) {
             s_.highest_inbound_above_ = next_in;
         } else if (s_.highest_inbound_above_ != seqnum_max) {

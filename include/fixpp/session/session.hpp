@@ -1882,26 +1882,19 @@ private:
         inbound_place_note(inbound_place_note const&) = delete;
         inbound_place_note& operator=(inbound_place_note const&) = delete;
 
-        // The frame's refusal names this 34 and MsgType, and not the header's.
-        void judge_by(std::string_view raw_34, std::string_view msg_type) noexcept {
-            raw_34_ = raw_34;
-            msg_type_ = msg_type;
-        }
+        // The frame's refusal names it by its first 34 and its third field, as a faulted frame is
+        // named, and not by the header's 34 and MsgType.
+        void judge_by_fault_ref() noexcept { by_fault_ref_ = true; }
         void begin_string_failed() noexcept { begin_string_failed_ = true; }
 
     private:
-        // The frame's number as E-3 orders it; 0 for E-7's "none".
-        [[nodiscard]] seqnum_t number_() const noexcept;
-
         Session& s_;
-        std::string_view raw_34_;    // into the frame
-        std::string_view msg_type_;  // into the frame
-        seqnum_t const next_in_;     // at the frame's start
-        bool const gap_open_;        // at the frame's start
-        bool const poss_dup_;        // the last 43 read, before a fault included
-        bool const reset_mode_;      // read for a SequenceReset only
-        bool const faulted_;
-        bool const disregarded_;
+        // The arm's, declared before this note and not written after the scan; its views point
+        // into the frame.
+        fixpp::session::detail::FrameHeader const& hdr_;
+        seqnum_t const next_in_;  // at the frame's start
+        bool const gap_open_;     // at the frame's start
+        bool by_fault_ref_ = false;
         bool begin_string_failed_ = false;
     };
     // The drain of research D1 steps 2 and 3. Returns an error when drive_reconnect must
