@@ -515,9 +515,10 @@ triage) found no other, but it cannot see one assembled at run time.
 - MSVC, once, in P8, with `.sandbox-lock` held: a full `-k 0` build, since `error.hpp` is included almost everywhere. Then run `dictionary_650_tests`,
   `dictionary_650_stack_fit_test`, `dictionary_pure_tests`, `dictionary_overlay_tests`, `dictionary_100_tests`, `dictionary_orchestra_tests`, `capi_pure_tests`
   and `config_044_tests`.
-- **Coverage (`[const §IX.1]`).** These throws cannot be reached while the pre-walk is right: the two counters on `load`, D-4's, and the depth counter on the
-  overlay path. Each is waived in the verify record as defensive, with its mutant as evidence that it fires. Accepted by W3-R6, and flagged
-  for the owner's review at merge.
+- **Coverage (`[const §IX.1]`).** No load reaches these throws while the pre-walk is right: the two counters on `load`, D-4's, and the depth counter on the
+  overlay path. The refusal they share, `overlay::refuse_build`, is tested by calling it: each count, with and without an overlay, by exact type and whole
+  text. What stays waived in the verify record as defensive is its call sites in the two loaders, each with its mutant as evidence that it fires.
+  Accepted by W3-R6, and by the owner at the merge (W3-R25).
   The pool-width throw is tested in both formats by calling `check_pool_width`. No cell would notice the XML loader's call being deleted: that needs over
   4 GiB of names.
 
