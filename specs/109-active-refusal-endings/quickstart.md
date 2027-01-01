@@ -95,7 +95,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-36 | `resend_position_lost_` cleared when a new message is consumed | `LostPlace_OutlivesTheNextNew` (7) |
 | M-37 | W-2 raises the highest number only for a new frame | `ResentOpensGap_NewKept` (2) |
 | M-38 | the leaf's refused claim stops a reply too | `PeerLogoutUnusable_BeforePhase1_OneReply` |
-| M-39 | the new classification without its Active test | `LogonReceived_OnlyTheUnreadableReject` |
+| M-39 | the new classification without its Active test, once per class | `LogonReceived_OnlyTheUnreadableReject`. Three arms (a Logout with an unusable 34, 34=0 without 43=Y, a faulted Logon) are equivalent alone, since the Logout leaf writes in Active only, and are RED together with that mask removed (S3c-R36) |
 | M-40 | the unreadable Reject only in Active | `LogonReceived_OnlyTheUnreadableReject` |
 | M-41 | the guard writes nothing for a frame that starts an ending | `EndingFrame_StillCounts` (2) |
 | M-42a to M-42c | one of D7's three sub-arm reads left as `parse_seqnum`, each in turn | the matching run of `SeqNumOverflow_Logout` |
