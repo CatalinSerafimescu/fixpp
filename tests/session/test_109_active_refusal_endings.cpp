@@ -1307,6 +1307,10 @@ TEST(Refusal109, PossDupLogon_SequenceOnly) {
          false},
         {"at N past the gap deadline, 122 absent", prepare_past_gap_deadline, 2, false, false, true,
          "5", false},
+        {"at N past the gap deadline, 122 later than 52", prepare_past_gap_deadline, 2, true, false,
+         true, "3", false, true, true},
+        {"above N past the gap deadline, 122 later than 52", prepare_past_gap_deadline, 60, true,
+         true, true, "3", false, true, true},
     };
     auto const run = [](PossDupLogon const& r) {
         SCOPED_TRACE(r.name);
@@ -3544,6 +3548,84 @@ TEST(Refusal109GiveUpWindow, PeerLogoutOverflow_AtOnce) {
         EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
         EXPECT_EQ(s.sent.size(), mark + 1) << s.written(mark);
         EXPECT_EQ(h.app->logouts, 1) << "onLogout";
+    }
+}
+
+// FR-013, "claims no pending mark". The liveness give-up owns the session's Logout from its
+// decision, and claims the mark only when it writes it. In between, here while the loop's
+// TestRequest is in its store call, a frame that would end the session is absorbed and the mark
+// stays pending, so the give-up's Logout still pays what it owes: the reset, or the Reject of a
+// veto.
+TEST(Refusal109GiveUpWindow, EndingFrame_Absorbed_MarkStaysPending) {
+    struct Row {
+        std::string_view name;
+        std::string_view type;
+        std::optional<std::string_view> seq;
+        std::string_view fields;
+    };
+    Row const rows[] = {
+        {"34 absent", "0", std::nullopt, ""},
+        {"34 below NextNumIn", "0", "1", ""},
+        {"a second Logon", "A", "2", kLogonFields},
+    };
+    auto const run = [](Row const& r, bool vetoed) {
+        SCOPED_TRACE(std::string{r.name} + (vetoed ? ", the Logout vetoed" : ""));
+        auto app = std::make_shared<App109>();
+        if (vetoed) app->veto_type = "5";
+        // The mark's own bound is past the give-up.
+        constexpr std::chrono::milliseconds kBound =
+            10 * std::chrono::milliseconds{rg::kHeartBtInt};
+        GateScene g{rg::Options{.app = app,
+                                .logout_timeout_ms = static_cast<std::uint32_t>(kBound.count())},
+                    [](fixpp::session::SessionConfig& cfg) { cfg.reset_on_logout = true; }};
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g)) << "setup";
+        (void)s.feed(s.logout(5));
+        auto const pending = [&s] {
+            return session_test_access::peer_logout_phase(*s.session) == kMarkPending;
+        };
+        ASSERT_TRUE(pending()) << "setup: no pending mark";
+        g.st->hold_after_inner = true;
+        g.st->hold_when = [&app](t105::store_call k, seqnum_t) {
+            return k == t105::store_call::store_outbound && app->to_admin_count("1") >= 1;
+        };
+        // Staging (ci/mock-clock-staging-sweep.sh): KIND D, the TestRequest's and the give-up's
+        // instants are computed from stored anchors (the last inbound frame); the loop steps until
+        // the give-up is decided, and its cap makes the setup fail.
+        for (int i = 0; i < 240 && !session_test_access::logout_in_flight(*s.session); ++i) {
+            s.pass(std::chrono::seconds{1});
+        }
+        g.st->hold_when = nullptr;
+        ASSERT_TRUE(session_test_access::logout_in_flight(*s.session)) << "setup: no give-up";
+        ASSERT_EQ(g.st->parked, 1U) << "setup: the TestRequest is not held";
+        ASSERT_TRUE(pending()) << "setup: the mark is not pending at the give-up";
+        ASSERT_EQ(s.state(), fsm_state::Active) << "setup: " << rg::state_name(s.state());
+        Ending const e{g, *app};
+
+        EXPECT_TRUE(s.feed(frame109(s, r.type, r.seq, r.fields)).has_value());
+        EXPECT_TRUE(pending()) << "the absorbed frame claimed the mark";
+        EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+        EXPECT_EQ(s.sent.size(), e.mark) << "at the frame: " << s.written(e.mark);
+        EXPECT_EQ(s.next_in(), e.in) << "NextNumIn";
+
+        g.st->release_all();
+        s.drain();
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        ASSERT_EQ(s.sent.size(), e.mark + (vetoed ? 3U : 2U)) << s.written(e.mark);
+        EXPECT_EQ(rg::field(s.sent[e.mark], 35), "1") << s.written(e.mark);
+        EXPECT_EQ(rg::field(s.sent[e.mark + 1], 35), "5") << s.written(e.mark);
+        EXPECT_TRUE(rg::field(s.sent[e.mark + 1], 58).starts_with("TestRequest unanswered"));
+        if (vetoed) {
+            EXPECT_EQ(rg::field(s.sent[e.mark + 2], 35), "3") << s.written(e.mark);
+            EXPECT_EQ(rg::field(s.sent[e.mark + 2], 45), "5");
+        }
+        EXPECT_EQ(s.next_in(), vetoed ? e.in : 1U) << "NextNumIn";
+        EXPECT_EQ(g.store_in(), vetoed ? e.in : 1U) << "the store's NextNumIn";
+        EXPECT_EQ(app->from_admin_types.size(), e.from_admin) << "fromAdmin";
+        EXPECT_EQ(app->logouts, 1) << "onLogout";
+    };
+    for (Row const& r : rows) {
+        for (bool const vetoed : {false, true}) run(r, vetoed);
     }
 }
 
