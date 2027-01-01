@@ -23,6 +23,7 @@
 #elif defined(__linux__)
 #include <pthread.h>
 
+#include <cstdint>
 #include <cstring>
 #else
 #error "bounded_stack_thread.hpp: no implementation for this platform"
@@ -79,8 +80,8 @@ inline constexpr unsigned char kStackPaint = 0xA5;
 // how deep it went. The gap leaves this function's own frames alone.
 [[gnu::noinline]] inline void paint_stack(unsigned char* bottom) {
     constexpr std::size_t kGap = 4096;
-    auto* const here = static_cast<unsigned char*>(__builtin_frame_address(0));
-    std::memset(bottom, kStackPaint, static_cast<std::size_t>(here - bottom) - kGap);
+    auto const here = reinterpret_cast<std::uintptr_t>(__builtin_frame_address(0));
+    std::memset(bottom, kStackPaint, here - reinterpret_cast<std::uintptr_t>(bottom) - kGap);
 }
 
 template <class Fn>
