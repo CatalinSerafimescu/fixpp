@@ -1021,6 +1021,9 @@ ancestor width is a further step from QuickFIX and gets its own line in `B-686-1
   `full_path` is checked against the capture of each ancestor occurrence its `full_path` names (for ancestor
   `full_path[i]`: the capture with that `no_tag` and path `full_path[0..i)`, in the same message): an equal
   delimiter is a collision. The unclamped `full_path` is used, so the check holds past `kMaxGroupContextDepth`.
+- *(Superseded in part 2027-01-01 by `.specify/650-676-677-loader-guards.md` §3 (fixpp#763, fixpp#650): every direct
+  member is tested, not only the delimiter, and `flush` looks no ancestor up. The chains are ordered, so it keeps the
+  enclosing records of the current chain on a stack. Every ancestor is still tested, on the unclamped path.)*
 - **Section occurrences:** `SectionGroupSink` checks each nested section record against each enclosing section
   record on its unclamped path the same way: every ancestor, not the parent alone (§4.5 item 3b is the cell only the
   ancestor loop can turn RED). **Where the check runs (v0.7; analyze C2):** both walks call `w.sink.record(w.path, …)`
@@ -1036,8 +1039,8 @@ ancestor width is a further step from QuickFIX and gets its own line in `B-686-1
   co-occurs and is checked above; what it adds is only the spurious case. Its comment and the pool-projection
   comment that says the guard reads `first_field_tag` ("WRITE ORDER IS LOAD-BEARING") are rewritten to the
   projection's remaining reader (the bare `group_first_field(no_tag)` store).
-- *(Superseded in part 2026-12-31 by `.specify/650-676-677-loader-guards.md` §4, fix 2 (fixpp#650): the message-side lookup, and with it
-  its `!= end` check, is gone. The sink's half of the next bullet holds.)*
+- *(Superseded by `.specify/650-676-677-loader-guards.md` (fixpp#650): the message-side lookup is gone since 2026-12-31
+  (§4, fix 2) and the sink's since 2027-01-01 (§3), each with its `!= end` check. The next bullet is history.)*
 - **Branches no fixture reaches (P7), each a condition:** the message-side ancestor lookup finding no capture, and the
   sink's finding no record at a chain prefix. An enclosing occurrence emits the nested group's count tag at its own
   level, so it has a first emission (a message capture) or a non-empty member list (a section record) whenever a

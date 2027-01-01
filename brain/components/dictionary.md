@@ -616,8 +616,9 @@ Design: `.specify/650-676-677-loader-guards.md` (D-1 to D-7, §4 for the cost); 
 and one over a fixed depth; the build's step and depth counters stay behind it as a drift guard. **DECIDED — no separate byte,
 element-depth or entry cap on a base** (owner): the host chooses the file. **DECIDED — a width test on the text to be stored, not wider offsets**
 (D-6). **DECIDED — in a message, the header or the trailer, a nested group that holds an enclosing delimiter as any member is refused** (D-7, owner). **DECIDED — the limits
-stay as ruled although a load written to reach them is slow** (§4): the load is bounded and named, and the two causes that dominated
-were removed instead (a projection cache keyed per definition; the ancestor test run when a group closes).
+stay as ruled although a load written to reach them is slow** (§4): the load is bounded and named, and the causes that dominated
+were removed instead (a projection cache keyed per definition; the ancestor test run when a group closes; the enclosing
+section records kept on a stack).
 
 **REJECTED** (each in the note's section): counters with no walk, which would report a cycle as a budget; an element-depth cap, which
 does not bound a component chain; an iterative `expand_field_list`; a step counter in the section walk; 64-bit offsets; a
