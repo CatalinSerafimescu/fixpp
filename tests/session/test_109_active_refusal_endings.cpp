@@ -2696,6 +2696,31 @@ TEST(Refusal109AdvanceTable, WrongBeginString_DuringAResend) {
     run_trace_into_a_wait(1, "n2:1 n3B:2 r1U:2", "35=2/34=2 35=5/34=3");
 }
 
+// The highest number received is at its maximum when an unreadable live frame is kept: it stays
+// there. Wrapped to 0 it would keep a resent message's number, or advance past a vanished one.
+TEST(Refusal109AdvanceTable, HighestAtMaximum_DoesNotWrap) {
+    run_trace({2, "n4294967295:2 n3U:2 r2U:3 r3:4", "3", "2"});
+    run_trace({2, "n4294967295:2 n3U:2 r2:3 r3:4 n4:5 n5G:5 n6U:5", "2 3 4", "2"});
+}
+
+// A number above 32 bits counts as NextNumIn + 1, below the highest seen: it does not lower it.
+TEST(Refusal109AdvanceTable, OverflowDuringAGap_HighestKept) {
+    run_trace({1, "n5:1 n2O:1 r1:2 r2:3 n7U:3 r3:4", "1 2 3", "1"});
+}
+
+// A readable live frame above the gap is not consumed: the unreadable one before it still counts.
+TEST(Refusal109AdvanceTable, ReadableAboveAfterKeptNew_StillKept) {
+    run_trace({1, "n2:1 n3U:1 n4:1 r1:2 r2:3 r3:4 r4:5 n5U:5 n6:5", "1 2 3 4", "1 5"});
+}
+
+// Resent 3 opens the gap, so the place is lost while the last new message was consumed. A faulted
+// frame, a resent one that is not consumed and a wrong BeginString(8) each leave it lost.
+TEST(Refusal109AdvanceTable, LostPlace_OutlivesEveryRow) {
+    run_trace({1, "r3:1 n2Z:1 r1U:1", "", "1"});
+    run_trace({1, "r3:1 r2:1 r1U:1", "", "1"});
+    run_trace_into_a_wait(1, "r3:1 n2B:2 r2U:2", "35=2/34=2 35=5/34=3");
+}
+
 // ── Contract C-4: a MsgSeqNum(34) above 4294967295 (FR-007) ─────────────────────────────────────
 //
 // fixpp cannot hold the number, so it takes the frame as the one above NextNumIn. NextNumIn is 2

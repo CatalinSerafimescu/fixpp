@@ -77,6 +77,10 @@ Where fixpp has lost count, the number is kept (traces: research D3). In `Garble
 | `EndingFrame_StillCounts` | N is 1: a second Logon at 2 draws its Logout, then a live unreadable 3 during the wait | kept at 1, live and stored |
 | `WrongBeginString_StillMissing` | N is 2: a live frame with a wrong BeginString and 34=4 (NextNumIn becomes 3), then a live unreadable 5 during the wait | kept at 3, live and stored |
 | `WrongBeginString_DuringAResend` | N is 1: live 2 opens the gap, live 3 has a wrong BeginString (NextNumIn becomes 2), then resent 1 unreadable during the wait | kept at 2, live and stored |
+| `HighestAtMaximum_DoesNotWrap` | N is 2: live 4294967295 opens the gap, live 3 unreadable, resent 2 unreadable, resent 3; again with resent 2 and 3 and live 4 processed, live 5 garbled, live 6 unreadable | resent 3 reaches `fromApp`, N is 4; kept at 5 |
+| `OverflowDuringAGap_HighestKept` | N is 1: live 5 opens the gap, a live overflowing 34 (counted as 2), resent 1 and 2, live 7 unreadable, resent 3 | kept at 3; resent 3 reaches `fromApp` |
+| `ReadableAboveAfterKeptNew_StillKept` | N is 1: live 2 opens the gap, live 3 unreadable, live 4, resent 1 to 4, live 5 unreadable, live 6 | kept at 5; 6 draws a ResendRequest from 5 |
+| `LostPlace_OutlivesEveryRow` | N is 1 and resent 3 opens the gap; then, one in each run, live 2 faulted after its 34, resent 2 out of sequence, live 2 with a wrong BeginString (NextNumIn becomes 2); then a resent unreadable frame | kept at 1, 1 and 2 |
 
 ## C-4. Above 32 bits (FR-007; S3c-R5)
 

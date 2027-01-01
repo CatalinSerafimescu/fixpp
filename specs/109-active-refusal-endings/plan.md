@@ -149,7 +149,7 @@ The owner closed Gate A with "A": the round 3 text is applied as a direct edit, 
 | a cell for W-6's write to `last_new_message_` | the model found no loss without it |
 | a cell for a Rejected Logout without 34 | the same test ("no number") as the zero run |
 | a cell for a vetoed GapFill | the guard compares NextNumIn before and after; nothing can go wrong without a special case |
-| a cell for the saturating raise | the model checked the cap, and a wrap would only keep more numbers |
+| a cell for the saturating raise | not taken then. Gate B round 1 added it (M-51): a wrap can also advance a number the rule keeps |
 | cells at NextNumIn 4294967295 and 4294967294 | the overflow ending is 092's, already tested; D7 says what stage 1 does first |
 | a second trace (789) for the resend flag | it drives the same branch |
 | an unwinding test in the guard | harmless: the handler records Disconnected, and the members are cleared (E-7) |

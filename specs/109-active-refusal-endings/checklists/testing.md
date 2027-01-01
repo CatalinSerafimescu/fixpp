@@ -26,7 +26,7 @@
 - [x] CHK008 Is the expected reading on the base stated for every cell, with the controls listed by name? [Completeness, Quickstart §2, Tasks phases 3 to 10] — PASS: quickstart §2 names the controls and the partial ones; the tasks give each group's RED reason, C-9's cells in T054 and C-11's in T004
 - [x] CHK009 Is it specified how a cell that needs the switch or another new symbol is read on a base that lacks it? [Clarity, Quickstart §2, Tasks phase 2] — PASS: quickstart §2 (the TOML key or a dependent `requires`) and T006 (new symbols: teeth instead of a base reading)
 - [x] CHK010 Does each mutant name one change and the cell that must fail, with the wrong value where the number is the evidence? [Clarity, Quickstart §5] — PASS: §5 gives each mutant one change, or arms separated by ";" with their own cells, and the wrong number in brackets where the number is the evidence
-- [x] CHK011 Are the parts of E-7 without a mutant named, with the reason? [Completeness, Quickstart §5, Data-model E-7] — SPEC-FIXED: quickstart §5 now also names the cap on W-5's raise, W-0's Active test and `note_logon_place_`'s test as without a mutant, each with its reason
+- [x] CHK011 Are the parts of E-7 without a mutant named, with the reason? [Completeness, Quickstart §5, Data-model E-7] — SPEC-FIXED: quickstart §5 now also names the cap on W-5's raise (since Gate B round 1 with a mutant, M-51), W-0's Active test and `note_logon_place_`'s test as without a mutant, each with its reason
 - [x] CHK012 Is the order of stimulus, code and mutant defined for the re-targeted cells, so that a green reading on the base is not taken as proof of the new route? [Consistency, Quickstart §4, Tasks T014, T020] — PASS: quickstart §4 (green on `$B` before any code; the mutant afterwards), T014 (what that green reading does not prove) and T020
 
 ## Existing tests
@@ -59,7 +59,7 @@
 
 ### SPEC-FIXED items
 - CHK007 — held writes and deadlines have named means that exist (GateStore's `hold_when`, `resend_gap::Scene`, `seqnum_manager_test_access`), but GateStore has no flush; T004 now names `HookedStore` (`flush_until`, `on_inbound_persist_call`) for the cells that hold `close()` in its flush.
-- CHK011 — quickstart §5 now also names the cap on W-5's raise, W-0's Active test and `note_logon_place_`'s test as without a mutant, each with its reason.
+- CHK011 — quickstart §5 now also names the cap on W-5's raise (since Gate B round 1 with a mutant, M-51), W-0's Active test and `note_logon_place_`'s test as without a mutant, each with its reason.
 - CHK015 — census C-5 could not find its own known positive (`MismatchedTestReqId_...`); its pattern now matches the words in either order, and all seven recipes were run and find theirs. T003 says what to do with a hit.
 - CHK019 — Phase 12 had no exit check; it now has one. The other eleven name a regex or a script, whose test names exist or are created by the phase.
 

@@ -107,8 +107,12 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-48 | the slow path's read after the persist removed; that read widened to `closing_or_stopped_()` | `Unreadable_HeldPersist_CloseBegins`, terminal run; graceful run |
 | M-49 | E-4 without its deadline call | `SeqNumZero_AtGapDeadline`, second run |
 | M-50 | the leaf writes an ending Logout that fixpp starts although `claim_ending_` refused it | `EndingFrame_BeforePhase1_NoLogout` |
+| M-51 | W-5's raise without its cap | `HighestAtMaximum_DoesNotWrap` (run 1: 2 where 3 is due; run 2: 6 where 5 is due) |
+| M-52 | the highest number assigned, not raised | `OverflowDuringAGap_HighestKept` (4 where 3 is due) |
+| M-53 | `last_new_message_` assigned `not_consumed`, not raised to it | `ReadableAboveAfterKeptNew_StillKept` (6 where 5 is due) |
+| M-54 | `resend_position_lost_` overwritten with `missed`: in W-1, in W-3, in the BeginString row, each in turn | `LostPlace_OutlivesEveryRow`, runs 1, 2 and 3 (2, 2 and 3 where 1, 1 and 2 are due) |
 
-W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says. Nor has the cap on W-5's raise (the model checked it, and a wrap would only keep more numbers), nor W-0's test that the session is Active (once it is not, nothing reads the members before `begin_connection_` clears them), nor `note_logon_place_`'s own test (without it the first gap could lose the place, which only keeps more numbers).
+Leaving out W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says. Nor has W-0's test that the session is Active (once it is not, nothing reads the members before `begin_connection_` clears them), nor `note_logon_place_`'s own test (without it the first gap could lose the place, which only keeps more numbers).
 
 **M-14a, M-14b and M-20** remove the same write on different routes, and the model has one receiver, so only the real cells tell them apart. Each cell drives its own Logon arm: `LogonAbove789` runs once as acceptor and once as initiator, 789 on, no 141; `UnaskedResetAck_AboveOne_Kept` is an initiator with 789 off. M-14a must turn only the acceptor run RED; M-14b the initiator run and the unasked cell; M-20 only the unasked cell.
 
