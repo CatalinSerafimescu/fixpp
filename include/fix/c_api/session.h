@@ -261,6 +261,30 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_default_appl_ver_id(
 FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_validate_inbound_messages(
     fixpp_session_config_t* cfg, bool validate);
 
+/** fixpp_session_config_set_advance_on_unreadable_seqnum — what the session does with the
+ *  expected inbound number when it Rejects a message whose MsgSeqNum(34) is empty or not a
+ *  number. (109-active-refusal-endings.)
+ *
+ *  True, the default: the number advances by one, persisted before the Reject is written, when
+ *  the message can be the expected one. An unreadable live message keeps the number while any
+ *  message up to and including the highest number seen is still to come and, once one has been
+ *  kept, until a live message has been processed. One with PossDupFlag(43)=Y advances it only
+ *  while such a message is still to come.
+ *  False: the number is kept, so the next message opens a gap and the counterparty is asked to
+ *  send the refused one again.
+ *  A Logout, a SequenceReset and a Logon never advance it this way.
+ *
+ *  The call writes the builder only: it takes effect for a session opened from that builder
+ *  afterwards. fixpp_session_open copies the configuration and consumes the builder on
+ *  success, so no call changes a session that exists.
+ *
+ *  Reentrancy: single-thread.
+ *  @return FIXPP_ERR_OK
+ *  @return FIXPP_ERR_NULL_HANDLE  cfg is NULL
+ */
+FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(
+    fixpp_session_config_t* cfg, bool advance);
+
 /** Reset sequence numbers on logon. Reentrancy: single-thread.
  *
  *  BREAKING (C-ABI 1.17; 103): a STRICT acceptor with this knob set no longer resets
