@@ -285,7 +285,8 @@ Whatever time or memory remains for an input built to the limits is accepted if 
 *(Updated 2027-01-01, Gate B round 2.)* The shapes above left one out: a header nested 250 deep whose innermost group holds 1,447 groups that each reach 1,446 more. The many-paths
 shape's siblings reach empty components, which make no chains. Measured under §4's method, the other lane running: 1,553 s and 3.33 GiB, the time in the sink's ancestor lookup; **49 s** and 3.33 GiB
 once `flush` keeps the enclosing records on a stack (§3). One kind stays unmeasured: the limits count steps, and what one step costs grows with the length of the names and the number of
-attributes, which nothing limits, by decision.
+attributes, which nothing limits, by decision. The 3.33 GiB are copies of the paths, in `visited_` and `chains_`. With a required field in the small groups `group_refs_` keeps a third
+copy: about 4.5 GiB, derived, not measured.
 
 ## 5. Test plan
 
