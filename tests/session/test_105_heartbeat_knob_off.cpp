@@ -130,7 +130,7 @@ struct OneFrameReading {
     bool active = false;
     std::string tr_id;           // the pending TestRequest's 112
     std::string earlier_id;      // an earlier TestRequest's 112 (two-TestRequest runs)
-    bool eof_at_once = false;    // the peer's read ended in EOF with the clock held still
+    bool read_ended = false;     // the peer's read ended with the clock held still
     bool active_after = false;   // the session still Active after the frame
     bool pending_after = false;  // a TestRequest still pending after the frame
     std::size_t logouts_after = 0;
@@ -181,8 +181,7 @@ OneFrameReading run_one_frame(
         auto const mark = rig.peer.received.size();
         rig.peer.send(frame(rig, tr1, tr2));
         (void)rig.run_until([&] { return rig.peer.all_written(); });
-        bool const ended = read_ends_within(rig, kOpenWindow);
-        r.eof_at_once = ended && t105::ending_of(rig.peer) == t105::peer_ending::eof;
+        r.read_ended = read_ends_within(rig, kOpenWindow);
         r.active_after = rig.state() == fsm_state::Active;
         if (auto const s = rig.session())
             r.pending_after = session_test_access::test_request_pending(*s);
@@ -228,7 +227,7 @@ TEST_P(HeartbeatKnobOff105, UnknownTestReqId_NeitherAnswersNorEnds) {
         true, "UnknownTestReqId");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.tr_id.empty()) << "setup: no TestRequest was read";
-    EXPECT_FALSE(r.eof_at_once) << "the unknown 112 closed the connection";
+    EXPECT_FALSE(r.read_ended) << "the unknown 112 closed the connection";
     EXPECT_TRUE(r.active_after) << "the unknown 112 ended the session";
     EXPECT_EQ(r.logouts_after, 0U) << "a Logout was written";
     EXPECT_TRUE(r.pending_after) << "the unknown 112 answered the TestRequest";
@@ -280,7 +279,7 @@ TEST_P(TestReqId105, InSequenceArm_EarlierId_NeitherAnswersNorEnds) {
         true, "InSequenceArm_EarlierId");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.earlier_id.empty()) << "setup: TestRequest 2 was not reached";
-    EXPECT_FALSE(r.eof_at_once) << "the earlier 112 closed the connection";
+    EXPECT_FALSE(r.read_ended) << "the earlier 112 closed the connection";
     EXPECT_TRUE(r.active_after) << "the earlier 112 ended the session";
     EXPECT_EQ(r.logouts_after, 0U);
     EXPECT_TRUE(r.pending_after) << "the earlier 112 answered TestRequest 2";
@@ -298,7 +297,7 @@ TEST_P(TestReqId105, AnswerPendingRoute_EarlierId_NeitherAnswersNorEnds) {
         false, "AnswerPendingRoute_EarlierId");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.earlier_id.empty()) << "setup: TestRequest 2 was not reached";
-    EXPECT_FALSE(r.eof_at_once) << "the earlier 112 closed the connection";
+    EXPECT_FALSE(r.read_ended) << "the earlier 112 closed the connection";
     EXPECT_TRUE(r.active_after) << "the earlier 112 ended the session";
     EXPECT_EQ(r.logouts_after, 0U);
     EXPECT_TRUE(r.pending_after) << "the earlier 112 answered TestRequest 2";
@@ -318,14 +317,13 @@ TEST_P(TestReqId105, LeadingZeroId_NeitherAnswersNorEnds) {
         false, "LeadingZeroId");
     ASSERT_TRUE(r.active) << "setup";
     ASSERT_FALSE(r.earlier_id.empty()) << "setup: TestRequest 2 was not reached";
-    EXPECT_FALSE(r.eof_at_once) << "the leading-zero 112 closed the connection";
+    EXPECT_FALSE(r.read_ended) << "the leading-zero 112 closed the connection";
     EXPECT_TRUE(r.active_after) << "the leading-zero 112 ended the session";
     EXPECT_EQ(r.logouts_after, 0U);
     EXPECT_TRUE(r.pending_after) << "the leading-zero 112 answered TestRequest 2";
 }
 
-// [guard: the pending test deleted] With no TestRequest pending (before the first) the 112 is not
-// compared: a Heartbeat carrying one fixpp never sent leaves the
+// With no TestRequest pending (before the first) a Heartbeat whose 112 fixpp never sent leaves the
 // session Active.
 TEST_P(TestReqId105, NoTestRequestPending_NotCompared) {
     pr::Rig rig{std::make_shared<pr::CountingApp>()};

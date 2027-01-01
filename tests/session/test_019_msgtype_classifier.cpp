@@ -50,7 +50,7 @@ TEST(MsgTypeClassifier, DupLogonExplicitlyExcluded) {
     // "A" is deliberately EXCLUDED from the admin list, so a caller that must treat a second
     // Logon as administrative names it. 109 (FR-008, FR-010) supersedes 005's Reject (data-model
     // row 22): in Active a second Logon is answered with a Logout, or with PossDupFlag(43)=Y gets
-    // sequence processing only, before this list decides its route.
+    // sequence processing only, and this exclusion keeps it from fromAdmin.
     EXPECT_FALSE(is_admin_msgtype("A"))
         << "Logon (35=A) must NOT be classified as admin: the session answers a second Logon by "
            "steps of its own (109 FR-008, FR-010)";

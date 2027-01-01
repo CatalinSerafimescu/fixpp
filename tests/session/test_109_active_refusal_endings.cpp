@@ -11,7 +11,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <array>
 #include <asio/awaitable.hpp>
 #include <asio/co_spawn.hpp>
 #include <asio/detached.hpp>
@@ -20,15 +19,10 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstring>
 #include <fixpp/core/error.hpp>
 #include <fixpp/session/application.hpp>
 #include <fixpp/session/direction.hpp>
 #include <fixpp/session/memory_store.hpp>
-#include <fixpp/session/message_store.hpp>
-#include <fixpp/session/message_store_factory.hpp>
-#include <fixpp/session/retrieve_visitor.hpp>
 #include <fixpp/session/seqnum.hpp>
 #include <fixpp/session/session.hpp>
 #include <fixpp/session/session_config.hpp>
@@ -37,7 +31,6 @@
 #include <functional>
 #include <future>
 #include <memory>
-#include <memory_resource>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -47,12 +40,14 @@
 #include <utility>
 #include <vector>
 
+#include "session/plain_engine_rig.hpp"
 #include "session/resend_gap_scene.hpp"
 #include "session/scan_frame_header.hpp"
 #include "session/test_099_fixt_support.hpp"
 #include "session/test_103_reconnect_rig.hpp"
 #include "session/test_105_support.hpp"
 #include "support/hooked_store.hpp"
+#include "support/recording_store.hpp"
 #include "support/seqnum_manager_test_access.hpp"
 #include "support/session_executor_of.hpp"
 #include "support/session_test_access.hpp"
@@ -76,21 +71,10 @@ std::string bar(std::string_view frame) {
     return out;
 }
 
-std::vector<std::byte> bytes_of(std::string_view frame) {
-    std::vector<std::byte> out(frame.size());
-    std::memcpy(out.data(), frame.data(), frame.size());
-    return out;
-}
-
 // `body` with 8 and 9 ahead of it and 10 after it.
-std::vector<std::byte> framed(std::string const& begin_string, std::string const& body) {
-    std::string const full =
-        "8=" + begin_string + "\x01" + "9=" + std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    return bytes_of(full + "10=" + csbuf.data() + "\x01");
+std::vector<std::byte> framed(std::string_view begin_string, std::string_view body) {
+    namespace pr = fixpp::test_support::plain_rig;
+    return pr::to_bytes(pr::frame(begin_string, body));
 }
 
 // What a frame's header has beside its 35, 34 and 52: the peer's own CompIDs, stamped now.
@@ -127,6 +111,8 @@ seqnum_t stored(fixpp::session::MemoryStore& inner, fixpp::session::direction_t 
     auto const r = next.get();
     return r ? *r : 0U;
 }
+
+constexpr int kMarkPending = 1;  // session_test_access::peer_logout_phase
 
 // An rg::Scene whose store is a GateStore, which reports itself persistent: a cell can hold or fail
 // a store call and read the store's numbers. The holds are released before the Scene's teardown.
@@ -758,28 +744,58 @@ TEST(Refusal109, SeqNumZero_TooLowLogout) {
 
 namespace {
 
+namespace t099 = fixpp::session::test099;
+
+struct StockVersion {
+    std::string_view begin_string;
+    t099::DictPtr const& (*dictionary)();
+    bool fixt;
+};
+constexpr StockVersion kFix44{"FIX.4.4", [] -> t099::DictPtr const& { return t099::fix44(); },
+                              false};
+constexpr StockVersion kFixt11{"FIXT.1.1", [] -> t099::DictPtr const& { return t099::fixt11(); },
+                               true};
+constexpr StockVersion kStockVersions[] = {
+    {"FIX.4.1",
+     []() -> t099::DictPtr const& {
+         static t099::DictPtr const d = t099::load_vendored("FIX41.xml");
+         return d;
+     },
+     false},
+    kFix44,
+    kFixt11,
+};
+
+// Runs open(); false when it fails or does not end.
+bool opened(rg::Scene& s) {
+    auto open = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                               s.session->open(), asio::use_future);
+    return s.pump_until([&] { return rg::Scene::ready(open); }) && open.get().has_value();
+}
+
+// Rebuilds the session of s on a stock dictionary and brings it to Active, NextNumIn 2.
+bool open_stock(rg::Scene& s, StockVersion const& v) {
+    s.cfg.begin_string = v.begin_string;
+    s.cfg.dictionary = v.dictionary();
+    if (v.fixt) s.cfg.default_appl_ver_id = fixpp::dict::application_version::v50sp2;
+    s.session = std::make_unique<fixpp::session::Session>(
+        s.engine, s.cfg, v.fixt ? t099::shared_registry().get() : nullptr);
+    if (v.fixt) {
+        t099::adopt_fixture_routes(*s.session, t099::Fixture{.registry = t099::shared_registry(),
+                                                             .session_dict = v.dictionary()});
+    }
+    if (!opened(s)) return false;
+    (void)s.feed(frame109(s, "A", "1", std::string{kLogonFields} + (v.fixt ? "1137=9\x01" : "")));
+    return s.state() == fsm_state::Active && s.next_in() == 2U;
+}
+
 // A FIXT.1.1 session with session_status_on_too_low_logout on, Active at NextNumIn 2; null after a
 // failed setup. The TestRequest threshold is above the resend gap deadline.
 std::unique_ptr<rg::Scene> fixt_scene() {
-    namespace t099 = fixpp::session::test099;
     auto s = std::make_unique<rg::Scene>(
         rg::Options{.test_request_threshold = 4 * std::chrono::milliseconds{rg::kGapBound}});
-    s->cfg.begin_string = "FIXT.1.1";
-    s->cfg.dictionary = t099::fixt11();
-    s->cfg.default_appl_ver_id = fixpp::dict::application_version::v50sp2;
     s->cfg.session_status_on_too_low_logout = true;
-    s->session =
-        std::make_unique<fixpp::session::Session>(s->engine, s->cfg, t099::shared_registry().get());
-    // The routes open() would build, built once for every cell of this binary.
-    t099::adopt_fixture_routes(*s->session, t099::Fixture{.registry = t099::shared_registry(),
-                                                          .session_dict = t099::fixt11()});
-    auto open = asio::co_spawn(fixpp::test_support::session_executor_of(*s->session, s->ioc),
-                               s->session->open(), asio::use_future);
-    if (!s->pump_until([&] { return rg::Scene::ready(open); }) || !open.get().has_value()) {
-        return nullptr;
-    }
-    (void)s->feed(frame109(*s, "A", "1", std::string{kLogonFields} + "1137=9\x01"));
-    if (s->state() != fsm_state::Active || s->next_in() != 2U) return nullptr;
+    if (!open_stock(*s, kFixt11)) return nullptr;
     return s;
 }
 
@@ -914,7 +930,6 @@ TEST(Refusal109, LogoutUnusableSeqNum_OneReply) {
 // has its number: the reset, or after a veto the Reject naming it. On the base the frame ends the
 // session silently and nothing is owed.
 TEST(Refusal109, EndingClaimsMark) {
-    static constexpr int kPending = 1;  // session_test_access::peer_logout_phase
     struct Row {
         std::string_view type;
         std::optional<std::string_view> seq;
@@ -934,7 +949,7 @@ TEST(Refusal109, EndingClaimsMark) {
         rg::Scene& s = *g.s;
         ASSERT_TRUE(active_and_stored(g)) << "setup";
         (void)s.feed(s.logout(5));
-        ASSERT_EQ(session_test_access::peer_logout_phase(*s.session), kPending) << "setup";
+        ASSERT_EQ(session_test_access::peer_logout_phase(*s.session), kMarkPending) << "setup";
         Ending const e{g, *app};
         (void)s.feed(frame109(s, r.type, r.seq));
         EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
@@ -1335,7 +1350,6 @@ TEST(Refusal109CloseLogoutInFlight, EndingFrame_BeforePhase1_NoLogout) {
 
 namespace {
 
-namespace t099 = fixpp::session::test099;
 namespace toml106 = fixpp::test_support::toml106;
 
 constexpr std::string_view kEmptyText = "Tag specified without a value";
@@ -1376,44 +1390,6 @@ std::string copy_fields(rg::Scene const& s) {
            s.sending_time() + "\x01";
 }
 
-struct StockVersion {
-    std::string_view name;
-    std::string_view begin_string;
-    t099::DictPtr const& (*dictionary)();
-    bool fixt;
-};
-constexpr StockVersion kFix44{"FIX.4.4", "FIX.4.4",
-                              [] -> t099::DictPtr const& { return t099::fix44(); }, false};
-constexpr StockVersion kStockVersions[] = {
-    {"FIX.4.1", "FIX.4.1",
-     []() -> t099::DictPtr const& {
-         static t099::DictPtr const d = t099::load_vendored("FIX41.xml");
-         return d;
-     },
-     false},
-    kFix44,
-    {"FIXT.1.1", "FIXT.1.1", []() -> t099::DictPtr const& { return t099::fixt11(); }, true},
-};
-
-// Rebuilds the session of s on a stock dictionary and brings it to Active, NextNumIn 2.
-bool open_stock(rg::Scene& s, StockVersion const& v) {
-    s.cfg.begin_string = v.begin_string;
-    s.cfg.dictionary = v.dictionary();
-    if (v.fixt) s.cfg.default_appl_ver_id = fixpp::dict::application_version::v50sp2;
-    s.session = std::make_unique<fixpp::session::Session>(
-        s.engine, s.cfg, v.fixt ? t099::shared_registry().get() : nullptr);
-    if (v.fixt) {
-        t099::adopt_fixture_routes(*s.session, t099::Fixture{.registry = t099::shared_registry(),
-                                                             .session_dict = v.dictionary()});
-    }
-    auto open = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
-                               s.session->open(), asio::use_future);
-    if (!s.pump_until([&] { return rg::Scene::ready(open); }) || !open.get().has_value()) {
-        return false;
-    }
-    (void)s.feed(frame109(s, "A", "1", std::string{kLogonFields} + (v.fixt ? "1137=9\x01" : "")));
-    return s.state() == fsm_state::Active && s.next_in() == 2U;
-}
 bool prepare_fix44(rg::Scene& s) { return open_stock(s, kFix44); }
 
 // A gap open at NextNumIn, past its deadline.
@@ -1507,7 +1483,7 @@ TEST(Refusal109, SeqNumUnreadable_Reject) {
         "38=100\x01";
     static std::string const kStockOrder = std::string{kOrder41} + "60=20240101-00:00:00.000\x01";
     auto const run = [](StockVersion const& v, bool validate, Typed const& t, Unreadable const& u) {
-        SCOPED_TRACE(std::string{v.name} + (validate ? ", validating, " : ", ") +
+        SCOPED_TRACE(std::string{v.begin_string} + (validate ? ", validating, " : ", ") +
                      std::string{t.name} + ", 34=" + std::string{u.seq});
         auto app = std::make_shared<App109>();
         GateScene g = ending_scene(app, validate);
@@ -1768,83 +1744,29 @@ TEST(Refusal109, TwoSeqNums_DeadlineAndConsumeAgree) {
     run("2", "X", true);
 }
 
-namespace {
-
-// A store whose inbound persists are refused with store_cancelled, in front of another store.
-class CancelledPersistStore final : public fixpp::session::MessageStore {
-public:
-    explicit CancelledPersistStore(std::unique_ptr<fixpp::session::MessageStore> inner)
-        : fixpp::session::MessageStore(nullptr), inner_{std::move(inner)} {}
-    asio::awaitable<fixpp::core::expected_t<void>> store(
-        seqnum_t seq, std::span<const std::byte> frame,
-        fixpp::session::direction_t dir) noexcept override {
-        return inner_->store(seq, frame, dir);
-    }
-    asio::awaitable<fixpp::core::expected_t<void>> retrieve(
-        seqnum_t begin, seqnum_t end, fixpp::session::direction_t dir,
-        fixpp::session::retrieve_visitor& visitor) noexcept override {
-        return inner_->retrieve(begin, end, dir, visitor);
-    }
-    asio::awaitable<fixpp::core::expected_t<seqnum_t>> next_seqnum(
-        fixpp::session::direction_t dir, bool increment) noexcept override {
-        if (increment && dir == fixpp::session::direction_t::inbound && *armed) return refused();
-        return inner_->next_seqnum(dir, increment);
-    }
-    asio::awaitable<fixpp::core::expected_t<void>> reset() noexcept override {
-        return (*inner_).reset();
-    }
-    std::shared_ptr<bool> armed;
-
-private:
-    static asio::awaitable<fixpp::core::expected_t<seqnum_t>> refused() {
-        co_return std::unexpected(fixpp::core::error::store_cancelled);
-    }
-    std::unique_ptr<fixpp::session::MessageStore> inner_;
-};
-class CancelledPersistFactory final : public fixpp::session::MessageStoreFactory {
-public:
-    explicit CancelledPersistFactory(std::shared_ptr<t105::gate_store_state> st)
-        : inner_{std::move(st)} {}
-    [[nodiscard]] bool yields_persistent_store() const noexcept override { return true; }
-    [[nodiscard]] fixpp::core::expected_t<std::unique_ptr<fixpp::session::MessageStore>> make(
-        std::string_view sender, std::string_view target, std::pmr::memory_resource* mr,
-        std::size_t max_bytes, asio::any_io_executor ex) noexcept override {
-        auto made = inner_.make(sender, target, mr, max_bytes, std::move(ex));
-        if (!made) return made;
-        auto store = std::make_unique<CancelledPersistStore>(std::move(*made));
-        store->armed = armed;
-        return store;
-    }
-    std::shared_ptr<bool> armed = std::make_shared<bool>(false);
-
-private:
-    t105::GateStoreFactory inner_;
-};
-
-}  // namespace
-
 // [RED-first] C-2.7, a failed persist: Disconnected, no Reject and no Logout, the store's error.
 // The live number has moved, the stored one has not.
 TEST(Refusal109, Unreadable_PersistFails) {
+    namespace ts = fixpp::test_support;
     auto const run = [](Refused const& r, fixpp::core::error want) {
         bool const cancelled = want == fixpp::core::error::store_cancelled;
         SCOPED_TRACE(std::string{r.name} + (cancelled ? ", cancelled" : ", an I/O failure"));
         auto app = std::make_shared<App109>();
         GateScene g = ending_scene(app, r.validate);
         rg::Scene& s = *g.s;
-        auto const factory = std::make_shared<CancelledPersistFactory>(g.st);
-        if (cancelled) {
-            s.cfg.store_factory = factory;
-            s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
-        }
+        auto const factory = std::make_shared<ts::RecordingStoreFactory>(
+            std::make_shared<t105::GateStoreFactory>(g.st));
+        s.cfg.store_factory = factory;
+        s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
         ASSERT_TRUE(active_and_stored(g)) << "setup";
         Ending const e{g, *app};
-        *factory->armed = cancelled;
-        g.st->fail_when = [](t105::store_call k, seqnum_t) {
-            return k == t105::store_call::increment_inbound;
+        factory->log->arm();
+        factory->log->fail_code = want;
+        factory->log->fail_in = [](ts::StoreCall const& c) {
+            return c.op == ts::store_op::next_seqnum && c.increment &&
+                   c.dir == fixpp::session::direction_t::inbound;
         };
         auto const got = s.feed(r.make(s, e.in));
-        g.st->fail_when = nullptr;
         ASSERT_FALSE(got.has_value());
         EXPECT_EQ(got.error(), want);
         EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
@@ -2259,9 +2181,11 @@ struct TraceScene {
                         .test_request_threshold = 4 * std::chrono::milliseconds{rg::kGapBound}},
             [advance](fixpp::session::SessionConfig& cfg) { set_switch(cfg, advance); }} {}
 
-    [[nodiscard]] bool start_at(seqnum_t start, bool stock = false) {
+    [[nodiscard]] bool start_at(seqnum_t start) {
         rg::Scene& s = *g.s;
-        if (!(stock ? open_stock(s, kFix44) : s.open_to_active())) return false;
+        if (!(s.cfg.validate_inbound_messages ? open_stock(s, kFix44) : s.open_to_active())) {
+            return false;
+        }
         auto& mgr = session_test_access::seqnum_mgr(*s.session);
         seqnum_t const out = mgr.peek_outbound();
         fixpp::session::seqnum_manager_test_access::set_counters(mgr, start, out);
@@ -2297,7 +2221,7 @@ void run_trace(Trace const& t) {
                  (t.validate ? ", validating" : "") + (t.advance ? "" : ", the switch off"));
     TraceScene c{t.validate, t.advance};
     rg::Scene& s = *c.g.s;
-    ASSERT_TRUE(c.start_at(t.start, t.validate)) << "setup: " << s.written();
+    ASSERT_TRUE(c.start_at(t.start)) << "setup: " << s.written();
     play(s, *c.g.st->inner, t.frames);
     EXPECT_EQ(delivered_numbers(*c.app), t.delivered) << "fromApp";
     EXPECT_EQ(requests_from(s, c.mark), t.requests) << "ResendRequests: " << s.written(c.mark);
@@ -2314,11 +2238,7 @@ void run_trace(Trace const& t) {
 // Runs open() and feeds the peer's Logon at seq; NextNumIn must then be 1, live and stored.
 bool logon_above(TraceScene& c, seqnum_t seq, std::string_view fields) {
     rg::Scene& s = *c.g.s;
-    auto open = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
-                               s.session->open(), asio::use_future);
-    if (!s.pump_until([&] { return rg::Scene::ready(open); }) || !open.get().has_value()) {
-        return false;
-    }
+    if (!opened(s)) return false;
     (void)s.feed(
         frame109(s, "A", std::to_string(seq), std::string{kLogonFields} + std::string{fields}));
     c.mark = s.sent.size();
@@ -2352,13 +2272,12 @@ constexpr fixpp::session::session_role kBothRoles[] = {fixpp::session::session_r
 // [RED-first] C-2.9. The peer's Logout at 3 opens a gap at 2 and waits for its number to be passed.
 // Two unreadable resent frames pass it: the acknowledgement is written at once, with no clock move.
 TEST(Refusal109, Unreadable_WakesMark) {
-    static constexpr int kPending = 1;  // session_test_access::peer_logout_phase
     auto app = std::make_shared<App109>();
     GateScene g = ending_scene(app, false);
     rg::Scene& s = *g.s;
     ASSERT_TRUE(active_and_stored(g)) << "setup";
     (void)s.feed(s.logout(3));
-    ASSERT_EQ(session_test_access::peer_logout_phase(*s.session), kPending) << "setup";
+    ASSERT_EQ(session_test_access::peer_logout_phase(*s.session), kMarkPending) << "setup";
     auto const mark = s.sent.size();
     (void)s.feed(frame109(s, "0", "X", copy_fields(s)));
     EXPECT_EQ(s.next_in(), 3U) << "NextNumIn";
@@ -2522,7 +2441,7 @@ TEST(Refusal109AdvanceTable, TwoSeqNums_CountedAsUnreadable) {
     // What live 4's Reject names.
     TraceScene c{true};
     rg::Scene& s = *c.g.s;
-    ASSERT_TRUE(c.start_at(3, true)) << "setup";
+    ASSERT_TRUE(c.start_at(3)) << "setup";
     (void)s.feed(trace_frame(s, "n4T").bytes);
     ASSERT_EQ(s.count("3", c.mark), 1U) << s.written(c.mark);
     EXPECT_EQ(rg::field(s.sent[c.mark], 371), "35");
@@ -2589,7 +2508,6 @@ TEST(Refusal109AdvanceTable, WrongBeginString_DuringAResend) {
 namespace {
 
 constexpr std::string_view kOverflows[] = {"4294967296", "99999999999999999999999999"};
-constexpr int kMarkPending = 1;  // session_test_access::peer_logout_phase
 
 GateScene overflow_scene(std::shared_ptr<App109> const& app, bool validate = false,
                          bool validate_seq = true, std::uint32_t logout_timeout_ms = 2000) {
