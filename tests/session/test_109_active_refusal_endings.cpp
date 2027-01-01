@@ -2120,7 +2120,7 @@ TEST(Refusal109, Switch_TomlKey) {
 // and, after the number: U the frame's 34 is X; G its third field is not 35, so it is disregarded;
 // X it has an empty Text(58), so another check Rejects it with its 34 read; Z a header fault after
 // its 34 and before any 43; B another BeginString; T two 34s, X then the number, and two 35s, so
-// that its refusal names the first; 0 its 34 is 0 and it has no 56.
+// that its refusal names the first; N its 34 is 0 and it has no 56.
 
 namespace {
 
@@ -2185,7 +2185,7 @@ TraceFrame trace_frame(rg::Scene const& s, std::string const& word) {
                              "35=0\x01"
                              "34=" +
                                  seq + "\x01" + copy + order)};
-        case '0':
+        case 'N':
             return {frame109(s, "D", "0", copy + order, Header{.has_56 = false})};
         default:
             return {frame109(s, "D", seq, copy + order)};
@@ -2479,7 +2479,7 @@ TEST(Refusal109AdvanceTable, FirstAfterKeptLive_AskedFor) {
 TEST(Refusal109AdvanceTable, RejectedAboveN_ThenUnreadable_Kept) {
     run_trace({1, "n2X:1 n3U:1 n4:1", "", "1"});
     run_trace({1, "n2Z:1 n3U:1 n4:1", "", "1"});
-    run_trace({1, "n20:1 n3U:1 n4:1", "", "1"});
+    run_trace({1, "n2N:1 n3U:1 n4:1", "", "1"});
 }
 
 TEST(Refusal109AdvanceTable, RejectedResent_ThenUnreadable_Kept) {
