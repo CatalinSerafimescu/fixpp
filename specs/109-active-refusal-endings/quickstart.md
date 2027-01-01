@@ -11,9 +11,9 @@ In this table `\|` is Markdown's escape: type a plain `|`.
 | C-1 | `git grep -nE 'send_ending_logout_\(\|end_session_silently_\(' -- src` | each caller, against data-model E-4 and E-5 | the identity arm |
 | C-2 | `git grep -nE 'msg_seq_num\)' -- src/session/session.cpp` | a frame past Guard (4) that can overflow | `acknowledge_peer_logout_`'s read through `hdr->` |
 | C-3 | `git grep -n 'consume_rejected_seqnum_(' -- src/session/session.cpp` | a frame whose 34 can be unreadable | `on_inbound_active_validate_failed_` |
-| C-4 | `git grep -nE 'heartbeat\(0\|logout\(0\)\|(raw\|message\|frame\|msg\|pf)\([^;]*"[0-9A-Za-z]", 0\|34=0\|[Mm]sg_?[Ss]eq_?[Nn]um_?([Zz]ero\|[Ii]nvalid)\|kInvalidSeqs' -- tests` | an unusable 34 used as a stimulus | the `raw("0", 0` of `test_105_connection_close.cpp`, and the `pr::message` of `TlsClose105.PumpSilentEnding_PeerReceivesCloseNotify` |
-| C-5 | `git grep -nE '(Mismatch\|Other\|Unknown).*TestReqId\|TestReqId.*(Mismatch\|Other\|Unknown)\|earlier' -- tests` | a 112 never sent | `HeartbeatKnobOff105.MismatchedTestReqId_EndsAndCloses` |
-| C-6 | `git grep -nE 'DupLogon\|FaultyLogon\|\.input = "Logon' -- tests` | a second Logon in Active | `Refusal108.Row24a_DupLogonWithApplication_DeliveredToFromApp`, and the `Logon 1137=9` row of `test_099_active_refusals.cpp` |
+| C-4 | `git grep -nE 'heartbeat\(0\|logout\(0\)\|(raw\|message\|frame\|msg\|pf)\([^;]*"[0-9A-Za-z]", 0\|34=0\|[Mm]sg_?[Ss]eq_?[Nn]um_?([Zz]ero\|[Ii]nvalid)\|kInvalidSeqs' -- tests` | an unusable 34 used as a stimulus | the `raw("0", 0` of `test_105_connection_close.cpp`, and the `heartbeat(0)` of `LogoutWait105.Absorbed_MsgSeqNumZero_ThenAppMessageAndPeerLogout` |
+| C-5 | `git grep -nE '(Mismatch\|Other\|Unknown).*TestReqId\|TestReqId.*(Mismatch\|Other\|Unknown)\|earlier' -- tests` | a 112 never sent | `HeartbeatKnobOff105.UnknownTestReqId_NeitherAnswersNorEnds` |
+| C-6 | `git grep -nE 'DupLogon\|FaultyLogon\|\.input = "Logon' -- tests` | a second Logon in Active | `Refusal108.Row24a_DupLogonWithApplication_LogoutNotDelivered`, and the `Logon 1137=9` row of `test_099_active_refusals.cpp` |
 | C-7 | `git grep -nE 'hold_store_of\|hold_when' -- tests/session` | a non-Logout ending fed while another Logout is in flight | `Lo2` (its `arm_d` row) |
 
 A grep cannot see every way to build a frame. The backstop is the full `ctest` of §6 with the code in place: each failure is read and named in tasks.
@@ -32,7 +32,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 
 | Cells | New stimulus | Mutant |
 |---|---|---|
-| `CallbackSend.OnLogoutAfterMsgSeqNumZeroStartsClose_*` (renamed for what they now do) | 34 zero with a peer CompID long enough that the ending Logout does not fit. Read the traces first: the leaf enters the ending write, so the bound's coroutine starts | `send_ending_logout_` does not record Disconnected when no wait was armed |
+| `CallbackSend.OnLogoutAfterUnsentEndingLogoutStartsClose_*` | 34 zero with a peer CompID long enough that the ending Logout does not fit. Read the traces first: the leaf enters the ending write, so the bound's coroutine starts | `send_ending_logout_` does not record Disconnected when no wait was armed |
 | the `_LiveWrite` cells of that row | the same; they also read one close of the transport, since a direct Session has no read pump to take the latch first (S3c-R30) | `close()` does not clear the owed connection end, and `release_connection_end_` without its lifecycle test. The mutant needs both halves |
 | `ConnectionClose105.OnLogoutCallsClose_OneClose` | the same | the first row's |
 | `ConnectionClose105Direct.DirectInitiator_EndingThenDriveReconnect_Reconnects` | the same, with `logout_disconnect_timeout_ms` 0, so that no bound is spawned; it also asserts that the transport is still open right before the later send | the refused send does not release the connection end |

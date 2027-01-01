@@ -1771,7 +1771,7 @@ void row_e12(SessionKind108) {
 }
 
 // E12m: a TestRequest pending, a Heartbeat at N whose 112 is neither the pending id nor an
-// earlier one. Today: the silent ending.
+// earlier one. Before 108: the silent ending.
 void row_e12m(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -1857,7 +1857,7 @@ void row_e17(SessionKind108) {
 
 // ── T046: the sequence leaves (10a to 10p) ──────────────────────────────────────────────────────
 
-// E4: MsgSeqNum(34)=0. Today: the silent ending.
+// E4: MsgSeqNum(34)=0. Before 108: the silent ending.
 void row_e4(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -1903,7 +1903,7 @@ void e5a(bool answers) {
 void row_e5a_answers(SessionKind108) { e5a(true); }
 void row_e5a_earlier(SessionKind108) { e5a(false); }
 
-// E5m: the same with a 112 that is neither. Today: the silent ending.
+// E5m: the same with a 112 that is neither. Before 108: the silent ending.
 void row_e5m(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2106,7 +2106,7 @@ void row_e9b(SessionKind108) {
 }
 
 // E9m: a resend outstanding, a TestRequest pending, a Heartbeat above with a mismatched 112.
-// Today: the silent ending.
+// Before 108: the silent ending.
 void row_e9m(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2156,7 +2156,7 @@ void k1(bool answers) {
 void row_k1_answers(SessionKind108) { k1(true); }
 void row_k1_earlier(SessionKind108) { k1(false); }
 
-// K1m: the same with a mismatched 112. Today: the silent ending.
+// K1m: the same with a mismatched 112. Before 108: the silent ending.
 void row_k1m(SessionKind108) {
     auto s = prec_active({.seq_validation = false});
     ASSERT_TRUE(s);
@@ -3243,7 +3243,7 @@ bool past_gap_deadline(rg::Scene& s, rg::Gap const& g) {
     return true;
 }
 
-// MsgSeqNumZero: 34=0. Today: the silent ending.
+// MsgSeqNumZero: 34=0. Before 108: the silent ending.
 void r1_msg_seq_num_zero() {
     auto s = prec_active({});
     ASSERT_TRUE(s);
