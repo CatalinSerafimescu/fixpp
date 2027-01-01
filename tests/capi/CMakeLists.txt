@@ -801,6 +801,25 @@ target_compile_definitions(capi_106_give_up_test PRIVATE
 add_test(NAME capi_106_give_up COMMAND capi_106_give_up_test)
 set_tests_properties(capi_106_give_up PROPERTIES LABELS "capi;106" TIMEOUT 70)
 
+# 109-active-refusal-endings (contract C-8.2, C-9): what a C caller sees of the feature, and the
+# setter over a live session. Standalone ([const §VII.8]): a live C-ABI engine on a real-time clock
+# over loopback sockets, with fixpp_session_send and fixpp_session_close on threads of their own.
+# TIMEOUT is explicit. Re-derive by timing `ctest --test-dir build/<preset> -R '^capi_109_tests$'`
+# with the cells failing and passing, and set it to five times the slowest, rounded up to the next
+# 100 s.
+add_executable(capi_109_tests capi_109_tests.cpp)
+target_link_libraries(capi_109_tests PRIVATE
+  fixpp_capi
+  GTest::gtest
+  GTest::gtest_main
+)
+target_include_directories(capi_109_tests PRIVATE
+  ${FIXPP_CAPI_FEATURE_B_INCLUDES})
+target_compile_definitions(capi_109_tests PRIVATE
+  "FIXPP_DICT_DIR=\"${CMAKE_SOURCE_DIR}/dictionaries\"")
+add_test(NAME capi_109_tests COMMAND capi_109_tests)
+set_tests_properties(capi_109_tests PROPERTIES LABELS "capi;109" TIMEOUT 300)
+
 # 099-fixt-appl-version-validation W-20 (tasks.md T034), FR-028. Standalone ([const §VII.8]): it
 # replaces global operator new with a fail-at-N hook. Here and not in tests/session because its
 # C arm joins at tasks.md T108. TIMEOUT is explicit: a sweep is quadratic in the build's

@@ -62,6 +62,7 @@ EXPECTED_PUBLIC_SURFACE = frozenset({
     "msg_version",  # 099 (contracts/surface.md)
     "session_acceptor_bound_endpoint", "session_close",
     "session_config_create", "session_config_destroy",
+    "session_config_set_advance_on_unreadable_seqnum",  # 109 (contract C-8.3)
     "session_config_set_begin_string", "session_config_set_comp_ids",
     "session_config_set_default_appl_ver_id",  # 099 (contracts/surface.md)
     "session_config_set_validate_inbound_messages",  # 099 (contracts/surface.md)
