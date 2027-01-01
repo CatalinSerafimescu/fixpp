@@ -12,7 +12,9 @@
 
 #include <algorithm>
 #include <array>
+#include <asio/awaitable.hpp>
 #include <asio/co_spawn.hpp>
+#include <asio/detached.hpp>
 #include <asio/io_context.hpp>
 #include <asio/use_future.hpp>
 #include <chrono>
@@ -39,6 +41,7 @@
 #include <optional>
 #include <ostream>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,6 +50,7 @@
 #include "session/resend_gap_scene.hpp"
 #include "session/scan_frame_header.hpp"
 #include "session/test_099_fixt_support.hpp"
+#include "session/test_103_reconnect_rig.hpp"
 #include "session/test_105_support.hpp"
 #include "support/hooked_store.hpp"
 #include "support/seqnum_manager_test_access.hpp"
@@ -78,13 +82,25 @@ std::vector<std::byte> bytes_of(std::string_view frame) {
     return out;
 }
 
+// `body` with 8 and 9 ahead of it and 10 after it.
+std::vector<std::byte> framed(std::string const& begin_string, std::string const& body) {
+    std::string const full =
+        "8=" + begin_string + "\x01" + "9=" + std::to_string(body.size()) + "\x01" + body;
+    unsigned int cs = 0;
+    for (unsigned char const c : full) cs += c;
+    std::array<char, 8> csbuf{};
+    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
+    return bytes_of(full + "10=" + csbuf.data() + "\x01");
+}
+
 // What a frame's header has beside its 35, 34 and 52: the peer's own CompIDs, stamped now.
 struct Header {
     bool has_49 = true;
     bool has_56 = true;
-    std::string_view sender = {};       // 49 in place of the peer's CompID
-    std::string_view target = {};       // 56 in place of the session's CompID
-    std::chrono::seconds stamped = {};  // 52, as an offset from now
+    std::string_view sender = {};        // 49 in place of the peer's CompID
+    std::string_view target = {};        // 56 in place of the session's CompID
+    std::string_view begin_string = {};  // 8 in place of the session's BeginString
+    std::chrono::seconds stamped = {};   // 52, as an offset from now
 };
 
 // A frame from the peer of `s`: 35, 34, 49, 52, 56 in that order, then `extra`. 34 is the text
@@ -100,13 +116,7 @@ std::vector<std::byte> frame109(rg::Scene const& s, std::string_view msg_type,
     std::string const target = h.target.empty() ? s.cfg.sender_comp_id : std::string{h.target};
     if (h.has_56) body += "56=" + target + "\x01";
     body += std::string{extra};
-    std::string full =
-        "8=" + s.cfg.begin_string + "\x01" + "9=" + std::to_string(body.size()) + "\x01" + body;
-    unsigned int cs = 0;
-    for (unsigned char const c : full) cs += c;
-    std::array<char, 8> csbuf{};
-    std::snprintf(csbuf.data(), csbuf.size(), "%03u", cs & 0xFFU);
-    return bytes_of(full + "10=" + csbuf.data() + "\x01");
+    return framed(h.begin_string.empty() ? s.cfg.begin_string : std::string{h.begin_string}, body);
 }
 
 // A MemoryStore's next number, read on an io_context of its own.
@@ -2096,6 +2106,459 @@ TEST(Refusal109, Switch_TomlKey) {
     auto const misspelt = toml106::load_text(
         toml106::bundle(toml106::in_session("advance_on_unreadable_seqnums = false")));
     EXPECT_FALSE(misspelt.has_value()) << "a misspelt key was accepted";
+}
+
+// ── Contract C-3: when the default advances (FR-017) ───────────────────────────────────────────
+//
+// Each cell plays a trace of the peer's frames into an Active session on a persistent store and
+// reads NextNumIn after every one, live and stored. The rule is data-model E-7's; research D3 has
+// the traces. A trace is words "<frame>:<NextNumIn after it>":
+//   n5        a new NewOrderSingle at 5, ClOrdID(11) "ORD5"; r5 the same resent: 43=Y and a 122
+//   nF3>5     a GapFill at 3 with NewSeqNo(36) 5, without 43=Y; rF3>5 with it
+//   Q5        a Reset-mode SequenceReset at NextNumIn with NewSeqNo(36) 5
+//   A5        a second Logon at 5
+// and, after the number: U the frame's 34 is X; G its third field is not 35, so it is disregarded;
+// X it has an empty Text(58), so another check Rejects it with its 34 read; Z a header fault after
+// its 34 and before any 43; B another BeginString; T two 34s, X then the number, and two 35s, so
+// that its refusal names the first; 0 its 34 is 0 and it has no 56.
+
+namespace {
+
+// A NewOrderSingle's fields that both the dictionaries of these sessions accept.
+std::string trace_order(seqnum_t seq) {
+    return "11=ORD" + std::to_string(seq) +
+           "\x01"
+           "21=1\x01"
+           "55=IBM\x01"
+           "54=1\x01"
+           "60=20240101-00:00:00.000\x01"
+           "40=1\x01"
+           "38=100\x01";
+}
+
+struct TraceFrame {
+    std::vector<std::byte> bytes;
+    bool jumps = false;     // a SequenceReset: NextNumIn can move further than the stored number
+    bool gap_fill = false;  // a GapFill: at NextNumIn it is consumed as well
+};
+
+TraceFrame trace_frame(rg::Scene const& s, std::string const& word) {
+    std::size_t at = 0;
+    char const kind = word[at++];
+    bool const gap_fill = word[at] == 'F';
+    if (gap_fill) ++at;
+    auto const number = [&] {
+        seqnum_t n = 0;
+        while (at < word.size() && word[at] >= '0' && word[at] <= '9') {
+            n = n * 10 + static_cast<seqnum_t>(word[at++] - '0');
+        }
+        return n;
+    };
+    seqnum_t const first = number();
+    std::string const seq = std::to_string(first);
+    if (kind == 'Q') {
+        return {frame109(s, "4", std::to_string(s.next_in()), "36=" + seq + "\x01"), true, false};
+    }
+    if (kind == 'A') return {frame109(s, "A", seq, kLogonFields)};
+    std::string const copy = kind == 'r' ? copy_fields(s) : std::string{};
+    if (gap_fill) {
+        ++at;  // '>'
+        std::string const fields = copy + "123=Y\x01" + "36=" + std::to_string(number()) + "\x01";
+        bool const unreadable = at < word.size();
+        return {frame109(s, "4", unreadable ? "X" : seq, fields), !unreadable, true};
+    }
+    std::string const order = trace_order(first);
+    switch (at < word.size() ? word[at] : '.') {
+        case 'U':
+            return {frame109(s, "D", "X", copy + order)};
+        case 'G':
+            return {framed(s.cfg.begin_string,
+                           "34=" + seq + "\x01" + "35=D\x01" + "49=TW\x01" + copy + order)};
+        case 'X':
+            return {frame109(s, "D", seq, copy + order + "58=\x01")};
+        case 'Z':
+            return {frame109(s, "D", seq, "9x9=1\x01" + copy + order)};
+        case 'B':
+            return {frame109(s, "D", seq, copy + order, Header{.begin_string = "FIX.4.9"})};
+        case 'T':
+            return {frame109(s, "D", "X",
+                             "35=0\x01"
+                             "34=" +
+                                 seq + "\x01" + copy + order)};
+        case '0':
+            return {frame109(s, "D", "0", copy + order, Header{.has_56 = false})};
+        default:
+            return {frame109(s, "D", seq, copy + order)};
+    }
+}
+
+// Plays the trace. Every frame returns success and leaves the session Active. The stored number
+// moves as the live one does, but for a SequenceReset's jump, of which a GapFill stores one
+// (L-029-1).
+void play(rg::Scene& s, fixpp::session::MemoryStore& store, std::string_view trace) {
+    std::istringstream words{std::string{trace}};
+    std::string so_far;
+    for (std::string word; words >> word;) {
+        so_far += (so_far.empty() ? "" : " ") + word;
+        SCOPED_TRACE(so_far);
+        auto const colon = word.find(':');
+        auto const want = static_cast<seqnum_t>(std::stoul(word.substr(colon + 1)));
+        TraceFrame f = trace_frame(s, word.substr(0, colon));
+        seqnum_t const live = s.next_in();
+        seqnum_t const in_store = stored(store, fixpp::session::direction_t::inbound);
+        ASSERT_TRUE(s.feed(std::move(f.bytes)).has_value());
+        ASSERT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+        ASSERT_EQ(s.next_in(), want) << "NextNumIn";
+        seqnum_t const moved = want - live;
+        seqnum_t const moved_in_store = !f.jumps ? moved : f.gap_fill && moved != 0U ? 1U : 0U;
+        ASSERT_EQ(stored(store, fixpp::session::direction_t::inbound), in_store + moved_in_store)
+            << "the store's NextNumIn";
+    }
+}
+
+// The ClOrdID numbers fromApp was given, in order.
+std::string delivered_numbers(rg::GapApp const& app) {
+    std::string out;
+    for (std::string const& id : app.delivered) out += (out.empty() ? "" : " ") + id.substr(3);
+    return out;
+}
+// BeginSeqNo(7) of each ResendRequest written since mark, in order.
+std::string requests_from(rg::Scene const& s, std::size_t mark) {
+    std::string out;
+    for (std::string const& f : s.of_type("2", mark))
+        out += (out.empty() ? "" : " ") + rg::field(f, 7);
+    return out;
+}
+
+// An Active session whose NextNumIn is start, live and stored, with nothing received above it.
+struct TraceScene {
+    std::shared_ptr<App109> app = std::make_shared<App109>();
+    GateScene g;
+    std::size_t mark = 0;
+
+    explicit TraceScene(bool validate = false, bool advance = true)
+        : g{rg::Options{.validate = validate,
+                        .app = app,
+                        .test_request_threshold = 4 * std::chrono::milliseconds{rg::kGapBound}},
+            [advance](fixpp::session::SessionConfig& cfg) { set_switch(cfg, advance); }} {}
+
+    [[nodiscard]] bool start_at(seqnum_t start, bool stock = false) {
+        rg::Scene& s = *g.s;
+        if (!(stock ? open_stock(s, kFix44) : s.open_to_active())) return false;
+        auto& mgr = session_test_access::seqnum_mgr(*s.session);
+        seqnum_t const out = mgr.peek_outbound();
+        fixpp::session::seqnum_manager_test_access::set_counters(mgr, start, out);
+        asio::io_context tmp;
+        asio::co_spawn(
+            tmp,
+            [&]() -> asio::awaitable<void> {
+                (void)co_await g.st->inner->reset_to(1, out);
+                for (seqnum_t n = 1; n < start; ++n) {
+                    (void)co_await g.st->inner->next_seqnum(fixpp::session::direction_t::inbound,
+                                                            true);
+                }
+            },
+            asio::detached);
+        tmp.run();
+        mark = s.sent.size();
+        return s.next_in() == start && g.store_in() == start && g.store_out() == out;
+    }
+};
+
+struct Trace {
+    seqnum_t start;
+    std::string_view frames;
+    std::string_view delivered;      // the numbers that reach fromApp, in order
+    std::string_view requests;       // BeginSeqNo(7) of each ResendRequest, in order
+    std::string_view deadline = {};  // the number the gap deadline's Logout then names, or empty
+    bool validate = false;           // on the FIX.4.4 dictionary
+    bool advance = true;             // the switch
+};
+
+void run_trace(Trace const& t) {
+    SCOPED_TRACE(std::string{"from "} + std::to_string(t.start) +
+                 (t.validate ? ", validating" : "") + (t.advance ? "" : ", the switch off"));
+    TraceScene c{t.validate, t.advance};
+    rg::Scene& s = *c.g.s;
+    ASSERT_TRUE(c.start_at(t.start, t.validate)) << "setup: " << s.written();
+    play(s, *c.g.st->inner, t.frames);
+    EXPECT_EQ(delivered_numbers(*c.app), t.delivered) << "fromApp";
+    EXPECT_EQ(requests_from(s, c.mark), t.requests) << "ResendRequests: " << s.written(c.mark);
+    EXPECT_EQ(s.count("5", c.mark), 0U) << "a Logout: " << s.written(c.mark);
+    if (t.deadline.empty() || ::testing::Test::HasFailure()) return;
+    s.pass(rg::kGapBound);
+    auto const at = s.sent.size();
+    (void)s.feed(frame109(s, "0", std::to_string(s.next_in() + rg::kGapWidth)));
+    ASSERT_EQ(s.count("5", at), 1U) << "past the deadline: " << s.written(at);
+    EXPECT_EQ(rg::field(s.of_type("5", at).front(), 58),
+              "ResendRequest unanswered, expecting MsgSeqNum " + std::string{t.deadline});
+}
+
+// Runs open() and feeds the peer's Logon at seq; NextNumIn must then be 1, live and stored.
+bool logon_above(TraceScene& c, seqnum_t seq, std::string_view fields) {
+    rg::Scene& s = *c.g.s;
+    auto open = asio::co_spawn(fixpp::test_support::session_executor_of(*s.session, s.ioc),
+                               s.session->open(), asio::use_future);
+    if (!s.pump_until([&] { return rg::Scene::ready(open); }) || !open.get().has_value()) {
+        return false;
+    }
+    (void)s.feed(
+        frame109(s, "A", std::to_string(seq), std::string{kLogonFields} + std::string{fields}));
+    c.mark = s.sent.size();
+    return s.state() == fsm_state::Active && s.next_in() == 1U && c.g.store_in() == 1U;
+}
+
+// A session with enable_next_expected_msg_seq_num that tolerated the peer's Logon at 2, its 789
+// the session's next number, with NextNumIn at 1; then the trace.
+void run_after_789_logon(fixpp::session::session_role role, bool validate_seq,
+                         std::string_view frames, std::string_view delivered,
+                         std::string_view requests) {
+    bool const acceptor = role == fixpp::session::session_role::acceptor;
+    SCOPED_TRACE(acceptor ? "acceptor" : "initiator");
+    TraceScene c;
+    rg::Scene& s = *c.g.s;
+    s.cfg.role = role;
+    s.cfg.enable_next_expected_msg_seq_num = true;
+    s.cfg.validate_sequence_numbers = validate_seq;
+    s.session = std::make_unique<fixpp::session::Session>(s.engine, s.cfg);
+    ASSERT_TRUE(logon_above(c, 2, acceptor ? "789=1\x01" : "789=2\x01"))
+        << "setup: " << s.written();
+    play(s, *c.g.st->inner, frames);
+    EXPECT_EQ(delivered_numbers(*c.app), delivered) << "fromApp";
+    EXPECT_EQ(requests_from(s, c.mark), requests) << s.written(c.mark);
+}
+constexpr fixpp::session::session_role kBothRoles[] = {fixpp::session::session_role::acceptor,
+                                                       fixpp::session::session_role::initiator};
+
+}  // namespace
+
+// [RED-first] C-2.9. The peer's Logout at 3 opens a gap at 2 and waits for its number to be passed.
+// Two unreadable resent frames pass it: the acknowledgement is written at once, with no clock move.
+TEST(Refusal109, Unreadable_WakesMark) {
+    static constexpr int kPending = 1;  // session_test_access::peer_logout_phase
+    auto app = std::make_shared<App109>();
+    GateScene g = ending_scene(app, false);
+    rg::Scene& s = *g.s;
+    ASSERT_TRUE(active_and_stored(g)) << "setup";
+    (void)s.feed(s.logout(3));
+    ASSERT_EQ(session_test_access::peer_logout_phase(*s.session), kPending) << "setup";
+    auto const mark = s.sent.size();
+    (void)s.feed(frame109(s, "0", "X", copy_fields(s)));
+    EXPECT_EQ(s.next_in(), 3U) << "NextNumIn";
+    EXPECT_EQ(s.count("5", mark), 0U) << "before the number is passed: " << s.written(mark);
+    (void)s.feed(frame109(s, "0", "X", copy_fields(s)));
+    EXPECT_EQ(s.count("3", mark), 2U) << s.written(mark);
+    EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
+    EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+    EXPECT_EQ(app->logouts, 1) << "onLogout";
+}
+
+// C-3, first table. [RED-first]: on the base the unreadable frame ends the session. Read on their
+// numbers alone NoResend_PossDup and Resend_Live are controls: the base keeps them too.
+TEST(Refusal109AdvanceTable, NoResend_Live) { run_trace({1, "n1U:2 n2:3", "2", ""}); }
+
+TEST(Refusal109AdvanceTable, NoResend_PossDup) {
+    run_trace({1, "r1U:1", "", ""});
+    // A copy nobody asked for, after a finished resend and before the next new message.
+    run_trace({1, "n2:1 r1:2 r2:3 r2U:3", "1 2", "1"});
+}
+
+TEST(Refusal109AdvanceTable, Resend_Live) { run_trace({1, "n2:1 n3U:1 r1:2", "1", "1"}); }
+
+TEST(Refusal109AdvanceTable, Resend_PossDup) { run_trace({1, "n2:1 r1U:2", "", "1"}); }
+
+TEST(Refusal109AdvanceTable, ResentTail_TwoUnreadable_NothingLost) {
+    run_trace({10,
+               "n13:10 n14U:10 n15:10 n16U:10 n17:10 r10:11 r11:12 r12:13 r13:14 r14U:15 r15:16 "
+               "r16U:17 r17:18",
+               "10 11 12 13 15 17", "10"});
+}
+
+TEST(Refusal109AdvanceTable, TailLive_Kept) {
+    run_trace({1, "n3:1 r1:2 r2:3 n4U:3 r3:4", "1 2 3", "1"});
+}
+
+TEST(Refusal109AdvanceTable, LogonAbove789) {
+    for (auto const role : kBothRoles) run_after_789_logon(role, true, "n3U:1", "", "");
+}
+
+TEST(Refusal109AdvanceTable, LogonAbove789_ValidationOff_Advances) {
+    for (auto const role : kBothRoles) run_after_789_logon(role, false, "n3U:2", "", "");
+}
+
+// enable_next_expected_msg_seq_num is off: the acknowledgement's 141=Y alone lets it in at 5, and
+// its reset leaves NextNumIn at 1 (B-104-4).
+TEST(Refusal109AdvanceTable, UnaskedResetAck_AboveOne_Kept) {
+    TraceScene c;
+    ASSERT_TRUE(logon_above(c, 5, "141=Y\x01")) << "setup: " << c.g.s->written();
+    play(*c.g.s, *c.g.st->inner, "n6U:1");
+}
+
+// The disclosed loss: 1 vanished, and 2 uses its number. With the switch off both are asked for.
+TEST(Refusal109AdvanceTable, GarbledThenUnreadable_VanishedLost) {
+    run_trace({1, "n1G:1 n2U:2 n3:2", "", "2"});
+    run_trace({.start = 1,
+               .frames = "n1G:1 n2U:1 n3:1",
+               .delivered = "",
+               .requests = "1",
+               .advance = false});
+}
+
+TEST(Refusal109AdvanceTable, FirstAfterResend_Advances) {
+    run_trace({10, "n13:10 r10:11 r11:12 r12:13 r13:14 n14U:15 n15:16", "10 11 12 13 15", "10"});
+}
+
+TEST(Refusal109AdvanceTable, SecondGap_ResentAdvances) {
+    run_trace({10, "n13:10 r10:11 r11:12 r12:13 r13:14 n14:15 n16:15 r15U:16 r16:17",
+               "10 11 12 13 14 16", "10 15"});
+}
+
+TEST(Refusal109AdvanceTable, SequenceReset_ThenNew_Advances) {
+    run_trace({10, "n16:10 Q20:20 n20U:21 n21:22", "21", "10"});
+}
+
+// Connection 1 ends with a gap open, an unreadable new message kept and the place lost. Each of the
+// three would keep a number on connection 2.
+TEST(Refusal109AdvanceTable, NextConnection_StartsClear) {
+    auto const st = std::make_shared<t105::gate_store_state>();
+    fixpp::test_support::t103_reconnect::Rig r;
+    r.s.cfg.store_factory = std::make_shared<t105::GateStoreFactory>(st);
+    r.s.session = std::make_unique<fixpp::session::Session>(r.s.engine, r.s.cfg);
+    r.app->session = r.s.session.get();
+    ASSERT_TRUE(r.open_to_active() && r.s.next_in() == 2U) << "setup";
+    ASSERT_NO_FATAL_FAILURE(play(r.s, *st->inner, "n8:2 n9U:2 rF2>3U:2"));
+    auto const reconnected = r.reconnect();
+    ASSERT_TRUE(reconnected.has_value()) << static_cast<int>(reconnected.error());
+    (void)r.s.feed(r.ack(1, true));
+    ASSERT_EQ(r.s.state(), fsm_state::Active) << "connection 2: " << r.after_mark_text();
+    ASSERT_EQ(r.s.next_in(), 2U) << "connection 2";
+    play(r.s, *st->inner, "n2U:3 n4:3 r3U:4 r4:5");
+    EXPECT_EQ(delivered_numbers(*r.app), "4");
+}
+
+// C-3, second table: where fixpp has lost count, NextNumIn is kept. [RED-first] but for the cells
+// of a wrong BeginString: on the base each session ends at its first unreadable frame, or with a
+// validator keeps the number of the frame that is counted.
+TEST(Refusal109AdvanceTable, UnreadableGapFill_ThenTwoUnreadable_Kept) {
+    run_trace({10, "n17:10 rF10>11U:10 r11:10 r12U:10 r13U:10 r14:10 r15:10 r16:10 r17:10", "",
+               "10", "10"});
+    run_trace({1, "n2:1 n3:1 rF1>2U:1 r2U:1 r3U:1", "", "1", "1"});
+}
+
+TEST(Refusal109AdvanceTable, OverlappingResends_KeptNotLost) {
+    std::string const rest =
+        " n17:12 r12U:12 r13:12 r14:12 r15:12 r16:12 r12U:12 r13:12 r14:12 r15:12 r16:12 r17:12";
+    run_trace({10, "n16:10 rF10>12:12" + rest, "", "10 12", "12"});
+    run_trace({10, "n16:10 nF10>12:12" + rest, "", "10 12", "12"});
+}
+
+TEST(Refusal109AdvanceTable, OverlapPastHighest_KeptNotLost) {
+    run_trace({10,
+               "n16:10 n17U:10 n18U:10 r10:11 r11:12 r12:13 r13:14 r14:15 r15:16 r16:17 r17U:18 "
+               "n19:18 r18U:18 r17U:18 r18U:18 r19:18",
+               "10 11 12 13 14 15 16", "10 18", "18"});
+}
+
+TEST(Refusal109AdvanceTable, GarbledInOverlap_Kept) {
+    run_trace({1, "n2:1 n3G:1 r1:2 r2:3 n4:3 r3:4 r3U:4 r4:5", "1 2 3 4", "1 3"});
+    // Resent 1 is faulted before its 43 was read, and consumed.
+    run_trace({1, "n2:1 n3G:1 r1Z:2 r2:3 n4:3 r3:4 r3U:4 r4:5", "2 3 4", "1 3"});
+}
+
+TEST(Refusal109AdvanceTable, NewAfterKeptNew_Kept) {
+    run_trace({1, "n2:1 n3G:1 n4U:1 r1:2 r2:3 r3:4 n5U:4 r4:5", "1 2 3 4", "1"});
+}
+
+TEST(Refusal109AdvanceTable, FirstAfterKeptLive_AskedFor) {
+    run_trace({10,
+               "n16:10 n17U:10 r10:11 r11:12 r12:13 r13:14 r14:15 r15:16 r16:17 r17:18 n18U:18 "
+               "n19:18 r18:19 r19:20",
+               "10 11 12 13 14 15 16 17 18 19", "10 18"});
+}
+
+TEST(Refusal109AdvanceTable, RejectedAboveN_ThenUnreadable_Kept) {
+    run_trace({1, "n2X:1 n3U:1 n4:1", "", "1"});
+    run_trace({1, "n2Z:1 n3U:1 n4:1", "", "1"});
+    run_trace({1, "n20:1 n3U:1 n4:1", "", "1"});
+}
+
+TEST(Refusal109AdvanceTable, RejectedResent_ThenUnreadable_Kept) {
+    run_trace({1, "n3:1 r1G:1 r2X:1 r3U:1", "", "1", "1"});
+    run_trace({1, "n3:1 r1G:1 r2Z:1 r3U:1", "", "1", "1"});
+}
+
+// Live 4 counts as 3: the disclosed loss of GarbledThenUnreadable_VanishedLost.
+TEST(Refusal109AdvanceTable, CountedUnreadable_RestoresNoCount) {
+    run_trace({1, "n2:1 n3G:1 r1:2 r2:3 n4U:4 n5:4 r3U:4 r4U:4 r5:4", "1 2", "1 4", "4"});
+}
+
+TEST(Refusal109AdvanceTable, TwoSeqNums_CountedAsUnreadable) {
+    run_trace({.start = 1,
+               .frames = "n2:1 n3G:1 r1:2 r2:3 n4T:4 n5:4 r3U:4 r4U:4 r5:4",
+               .delivered = "1 2",
+               .requests = "1 4",
+               .deadline = "4",
+               .validate = true});
+    // What live 4's Reject names.
+    TraceScene c{true};
+    rg::Scene& s = *c.g.s;
+    ASSERT_TRUE(c.start_at(3, true)) << "setup";
+    (void)s.feed(trace_frame(s, "n4T").bytes);
+    ASSERT_EQ(s.count("3", c.mark), 1U) << s.written(c.mark);
+    EXPECT_EQ(rg::field(s.sent[c.mark], 371), "35");
+    EXPECT_EQ(rg::field(s.sent[c.mark], 45), "0");
+}
+
+TEST(Refusal109AdvanceTable, ResentOpensGap_Kept) { run_trace({1, "r3:1 r4U:1", "", "1"}); }
+
+TEST(Refusal109AdvanceTable, SequenceReset_RestoresNoCount) {
+    run_trace({10, "n16:10 Q20:20 n21:20 r20U:20", "", "10 20"});
+}
+
+TEST(Refusal109AdvanceTable, LogonAbove789_ThenRequest_Kept) {
+    for (auto const role : kBothRoles) {
+        run_after_789_logon(role, true, "n3:1 r1:2 rF2>3:3 r1U:3 rF2>3:3 r3:4", "1 3", "1");
+    }
+}
+
+TEST(Refusal109AdvanceTable, ResetBeforeTheAnswer_Kept) {
+    run_trace({1, "n2:1 Q3:3 n3:4 n4G:4 n5:4 r1U:4", "3", "1 4"});
+}
+
+TEST(Refusal109AdvanceTable, LostPlace_OutlivesTheNextNew) {
+    run_trace({1, "n2:1 r1:2 n3:2 r2:3 n4:3 r2:3 r3:4 r4:5 n5:6 n6G:6 n7:6 r3U:6", "1 2 3 4 5",
+               "1 2 3 6"});
+}
+
+TEST(Refusal109AdvanceTable, ResentOpensGap_NewKept) { run_trace({1, "r3:1 n4U:1", "", "1"}); }
+
+namespace {
+
+// Plays the trace, whose last-but-one frame draws fixpp's Logout: the last one comes during the
+// wait and is written no answer. NextNumIn is read, live and stored, after every frame.
+void run_trace_into_a_wait(seqnum_t start, std::string_view frames, std::string_view written) {
+    TraceScene c;
+    rg::Scene& s = *c.g.s;
+    ASSERT_TRUE(c.start_at(start)) << "setup: " << s.written();
+    play(s, *c.g.st->inner, frames);
+    EXPECT_EQ(s.written(c.mark), written);
+    EXPECT_TRUE(c.app->delivered.empty()) << delivered_numbers(*c.app);
+    fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "the open wait");
+}
+
+}  // namespace
+
+TEST(Refusal109AdvanceTable, EndingFrame_StillCounts) {
+    run_trace_into_a_wait(1, "A2:1 n3U:1", "35=5/34=2");
+}
+
+// [control] The next two: on the base a frame with an unreadable 34 is absorbed by the open wait.
+TEST(Refusal109AdvanceTable, WrongBeginString_StillMissing) {
+    run_trace_into_a_wait(2, "n4B:3 n5U:3", "35=5/34=2");
+}
+
+TEST(Refusal109AdvanceTable, WrongBeginString_DuringAResend) {
+    run_trace_into_a_wait(1, "n2:1 n3B:2 r1U:2", "35=2/34=2 35=5/34=3");
 }
 
 // ── Contract C-10: precedence ─────────────────────────────────────────────────────────────────
