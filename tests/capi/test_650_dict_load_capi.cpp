@@ -87,7 +87,9 @@ private:
         if (code == FIXPP_ERR_OK) {
             EXPECT_NE(out, nullptr);
             EXPECT_NE(out, sentinel());
-            fixpp_dict_destroy(out);
+            if (out != sentinel()) {  // a handle the load did not write is not a dictionary
+                fixpp_dict_destroy(out);
+            }
         } else {
             EXPECT_EQ(out, nullptr) << "a failure must leave *out_dict NULL";
         }
