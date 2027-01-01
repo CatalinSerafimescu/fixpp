@@ -106,7 +106,7 @@ With a TestRequest pending the session stays Active and the TestRequest stays pe
 - **C-8.2 (S3c-R7).** `fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg, bool advance)`: `FIXPP_ERR_OK`, or `FIXPP_ERR_NULL_HANDLE` for a null `cfg`; single-thread. As its siblings it writes the builder only: it takes effect for a session opened from that builder afterwards. `fixpp_session_open` copies the configuration and consumes the builder on success (a refused open leaves it usable), so no call changes a session that exists. Its text says that under the default an unreadable live message keeps the expected number "while any message up to and including the highest number seen is still to come and, once one has been kept, until a live message has been processed", and does not reuse the 1.12 clause's "a resend is outstanding", which ends earlier. Cells `CapiConfigBuilders.*`, and `Capi109.Switch_BothSettings` over a live session.
 - **C-8.3.** Python `session_config_set_advance_on_unreadable_seqnum`. The exact-set import test names it, and one round trip drives it.
 
-## C-9. C ABI 1.22 (FR-015)
+## C-9. C ABI 1.23 (FR-015)
 
 BREAKING. One added symbol (C-8.2); no existing symbol, signature, type or code changes. Clauses in `session.h`:
 

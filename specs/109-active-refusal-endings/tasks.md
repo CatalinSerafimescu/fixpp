@@ -143,8 +143,7 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 ## Phase 11: Polish, part 1 — records (plan step 10; FR-015, FR-016)
 
 - [ ] T056 **(orchestrator)** Merge `origin/main` if it moved, then read `FIXPP_C_ABI_VERSION_MINOR` there: the next free minor is this feature's (1.22, unless lane W took it). Repeat after every later merge.
-- [ ] T057 `include/fix/c_api/version.h`, `include/fix/c_api/session.h`: the BREAKING entry and the clauses of contract C-9, by its recipe; `tools/capi_freeze.sha256`; both pins of `tests/capi/version_test.cpp`; `.specify/api-contract.md`, `.specify/2i-capi.md`.
-  Open: `version.h`'s entry and amended sentences, both pins, the manifest and every "C-ABI 1.23" wait until fixpp#788 (1.22) is merged into this branch; the rest is done.
+- [X] T057 `include/fix/c_api/version.h`, `include/fix/c_api/session.h`: the BREAKING entry and the clauses of contract C-9, by its recipe; `tools/capi_freeze.sha256`; both pins of `tests/capi/version_test.cpp`; `.specify/api-contract.md`, `.specify/2i-capi.md`.
 - [X] T058 [P] `spec/coverage-index.md`: the entries owed before any row lands (FIX-TV §6.2.2; FIX 4.4 Vol. 2's missing-MsgSeqNum rule) and the corrected title of §4.5.3.
 - [X] T059 `spec/behaviors-and-limitations.md`: the spec's "B&L, catalogue and coverage delta": new rows, amended rows with B-108-1's note on the wrong BeginString, the departures, and the operator table. After T058.
 - [X] T060 [P] `brain/components/`: session, session-liveness-and-reconnect, graceful-logout, inbound-message-path, c-api, config, python-api; the superseded decisions of the spec's "What this replaces", flagged where they are recorded.
@@ -160,8 +159,8 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 - [X] T063 The lanes of quickstart §6, targeted: ASan, UBSan and TSan over `session_109_tests` and the binaries the branch touched (TSan repeats the `CloseLogoutInFlight` cells as §6 says); `linux-gcc-release` over the same; clang-tidy and cppcheck on the changed sources; coverage of the added lines. Under ASan, read `PumpWindowMiss.FeedMissDrainsWhileCallerTemporaryAlive`'s documented teeth again with its new stimulus: the drain removed from `feed()`'s miss branch gives a heap-use-after-free (S3c-R32).
 - [ ] T064 **(orchestrator)** MSVC: take `/mnt/c/temp/fixpp/.sandbox-lock`, build the touched targets with `-k 0`, run them, release the lock.
 - [ ] T065 **(orchestrator) Ask the owner for a window first.** `scan_frame_header_bench` and `on_inbound_frame_bench`, paired as quickstart §7 says. A slowdown over +5 % goes to the owner.
-- [ ] T066 Every buildless Tier 1 job of `.github/workflows/tier1.yml`, and the whole pytest suite, the wheel's import test included.
-  Open: `tools/check_capi_freeze.sh` is red until T057's version entry, and is run again then. The other jobs passed (the SWIG script run directly, without its step's `pip install`), and so did the in-tree suite and `test_import_surface.py`. Of the wheel's tests, `test_installed_only.py` needs an installed wheel, which only the wheel job builds.
+- [X] T066 Every buildless Tier 1 job of `.github/workflows/tier1.yml`, and the whole pytest suite, the wheel's import test included.
+  `tools/check_capi_freeze.sh` is green since T057's version entry (C-ABI 1.23). The other jobs passed (the SWIG script run directly, without its step's `pip install`), and so did the in-tree suite and `test_import_surface.py`. Of the wheel's tests, `test_installed_only.py` needs an installed wheel, which only the wheel job builds.
 - [ ] T067 One full `ctest` on `linux-clang-debug` at the final head, last of the runs, outside an MSVC window. Every existing cell outside the Test delta is green unedited: `git diff --stat <merge base> -- tests` lists only files this list names.
 - [ ] T068 **(orchestrator)** `/speckit-verify`; remove `$B` and `$M`.
 - [ ] T069 [P] **Catalogue close-out**: `spec/feature-catalogue.md`: the notes on S-003, S-004, S-007, S-008 and S-032, the feature's own row `done` with its evidence, and the matching `spec/coverage-index.md` entries.

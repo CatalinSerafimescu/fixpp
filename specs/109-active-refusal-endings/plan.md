@@ -13,7 +13,7 @@
 5. **When the default advances** (D3; FR-017): one predicate over three members (the highest number received, what became of the last new message, a lost place in a resend), and one function that writes them as each frame ends.
 6. **An overflowing 34** (D7) is ordered as NextNumIn + 1, so its gap can close.
 7. **A second Logon never reaches `fromApp`** (D1, D8). **An unknown TestReqID does nothing** (D9), and the "earlier id" window is removed.
-8. **C-ABI 1.22**, BREAKING, with the switch's setter and Python name (D10; FR-018).
+8. **C-ABI 1.23**, BREAKING, with the switch's setter and Python name (D10; FR-018).
 
 ## Technical Context
 
@@ -92,7 +92,7 @@ spec/behaviors-and-limitations.md, spec/feature-catalogue.md, spec/coverage-inde
 ## C ABI and Python
 
 - The setter copies `fixpp_session_config_set_reset_on_logon`. Its doc block carries exactly one reentrancy class, "single-thread" (`tools/check_capi_reentrancy.sh`).
-- `version.h` gains the 1.22 entry; `CapiVersion.CApiVersionIsExactly_1_21_0` is renamed, and `CompositeMacroValue` pins the minor too. The freeze manifest changes for `session.h` and `version.h`.
+- `version.h` gains the 1.23 entry; `CapiVersion.CApiVersionIsExactly_1_22_0` is renamed, and `CompositeMacroValue` pins the minor too. The freeze manifest changes for `session.h` and `version.h`.
 - Python needs no wrapper code: `fixpp.i` includes `session.h` and strips the prefix. The exact-set import test must list the name.
 
 ## Complexity Tracking

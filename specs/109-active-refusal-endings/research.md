@@ -137,7 +137,7 @@ The 105 arm of `fuzz_session_recovery_admin_parse.cpp` goes whole: the reference
 
 **The siblings** (S3c-R1's question): `validate_inbound_messages` and `reset_on_logon` have a C setter; `check_comp_id`, `validate_sequence_numbers`, `redeliver_poss_dup` and `session_status_on_too_low_logout` have none. The nearest have none, so S3c-R7 departs from that pattern, on its own ground: a default that changes C sessions with no way back.
 
-**Version.** 1.22, BREAKING, with one added symbol; the next number if lane W merges first. **Rejected.** An environment variable or an engine-wide setting (no precedent).
+**Version.** 1.23 (lane W took 1.22), BREAKING, with one added symbol. **Rejected.** An environment variable or an engine-wide setting (no precedent).
 
 ### D11. Benchmarks
 

@@ -546,7 +546,7 @@ state.
 
 Re-derive: `grep -n '1\.22' include/fix/c_api/*.h`.
 
-## The unreadable-number switch and the answered endings (109, fixpp#752, #753, #754, #781)
+## C-ABI 1.23: the unreadable-number switch and the answered endings (109, fixpp#752, #753, #754, #781)
 
 One added symbol, `fixpp_session_config_set_advance_on_unreadable_seqnum`; the rest is behaviour, declared BREAKING
 (`[const §X.7]`). The user-facing row is B&L `B-109-5`; `specs/109-active-refusal-endings/` research D10 and contract C-8
@@ -561,7 +561,7 @@ and C-9 hold the decision. What follows is the half the headers do not state.
 - **What a C session cannot reach:** the no-Application answers, and a session with sequence validation off or possible
   duplicates redelivered (no C setter).
 
-Re-derive: `grep -n '109' include/fix/c_api/session.h`.
+Re-derive: `grep -n '1\.23' include/fix/c_api/*.h`.
 
 ## ⚠️ What the ABI gate actually checks — and what it does not
 

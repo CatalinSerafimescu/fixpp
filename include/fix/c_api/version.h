@@ -188,7 +188,8 @@
  *    - a Heartbeat above the expected number answers a TestRequest the
  *      session is waiting on, during a resend or as the frame that opens the
  *      gap, and one that carries another TestReqID(112) ends the session at
- *      that frame (every observer);
+ *      that frame (amended in C-ABI 1.23, 109: it ends nothing, and the
+ *      TestRequest stays pending) (every observer);
  *    - a ResendRequest the session cannot build ends the session and closes
  *      the connection (every observer);
  *    - a session's close, and the peer's answer to a close's Logout, no
@@ -362,7 +363,8 @@
  *  - while a TestRequest is pending, a Heartbeat whose TestReqID(112) is that of an earlier
  *    TestRequest the session sent on this connection neither answers it nor ends the
  *    session; one the session never sent on this connection ends it, on every Heartbeat
- *    route.
+ *    route (amended in C-ABI 1.23, 109: that one neither answers it nor ends the session
+ *    either).
  *  Migration: no code change; a consumer that read fixpp_session_is_established false as
  *  "a send is admitted no more" reads it during the wait as still true while sends are
  *  refused. */
@@ -438,10 +440,14 @@
  *  signature, type, constant or error code changes. The observers, each with a C-ABI 1.21 clause
  *  in session.h: fixpp_session_config_set_validate_inbound_messages, fixpp_session_close,
  *  fixpp_session_is_established, fixpp_session_send, fixpp_session_register_callback and
- *  fixpp_session_register_send_callback.
+ *  fixpp_session_register_send_callback. Amended in C-ABI 1.23, 109: on an established session
+ *  a frame that has no MsgSeqNum(34) and is not a Logout draws the 1.23 entry's Logout before
+ *  any bullet below but the one on BeginString(8).
  *  - A session without inbound validation (the default) no longer delivers a message with an empty
  *    field value: it Rejects it, SessionRejectReason(373)=4 with RefTagID(371) naming the first
- *    empty field. A message whose only empty field is MsgSeqNum(34) keeps its silent ending.
+ *    empty field. A message whose only empty field is MsgSeqNum(34) keeps its silent ending
+ *    (amended in C-ABI 1.23, 109: on an established session it is Rejected too, as the 1.23
+ *    entry says).
  *  - A frame of another identity (a wrong BeginString(8); a SenderCompID(49) or TargetCompID(56)
  *    present but wrong, after a Reject with 373=9) draws a Logout naming the value received and the
  *    1.18 wait for the peer's Logout, where the session ended at the frame with nothing written:
@@ -453,7 +459,7 @@
  *    an inbound Reject (35=3), and a Logon with such a value no longer establishes it.
  *  - On every session an inbound Reject passes the SendingTime(52) check, a frame with an empty 52
  *    is Rejected with 4 and ends nothing, and a PossDup Logout whose 52 is unusable is Rejected and
- *    not processed.
+ *    not processed (amended in C-ABI 1.23, 109: when it also has a usable MsgSeqNum(34)).
  *  - The SessionStatus(1409)=9 option of a too-low Logout is C++ and TOML only, unreachable from C:
  *    a C session runs with it off. dictionaries/FIXT11.xml now declares 1409's 9 and 10.
  *  Migration: no code change. A consumer that read fixpp_session_is_established false as "the
@@ -476,8 +482,39 @@
  *  Migration: no code change. A custom dictionary the loads now refuse is corrected: no definition
  *  that reaches itself, fewer nested references, and no enclosing group's delimiter among a nested
  *  group's members. */
+/*  1.23 (BREAKING, [const §X.7]; 109-active-refusal-endings, fixpp#752, #753, #754, #781): how an
+ *  established session answers a second Logon and a frame whose MsgSeqNum(34) it cannot use. One
+ *  symbol is added; no existing symbol, signature, type, constant or error code changes. The
+ *  observers, each with a C-ABI 1.23 clause in session.h, which holds the conditions:
+ *  fixpp_session_config_set_validate_inbound_messages, fixpp_session_close,
+ *  fixpp_session_is_established, fixpp_session_send, fixpp_session_register_callback and
+ *  fixpp_session_register_send_callback. The sentences of earlier entries and clauses that this
+ *  makes false are amended in place, marked "amended in C-ABI 1.23, 109".
+ *  - A Logon without PossDupFlag(43)=Y draws a Logout with Text(58) and the 1.18 wait for the
+ *    peer's Logout; it was delivered to the receive callback.
+ *  - So does a message, other than a Logout, that has no MsgSeqNum(34), and one that has 0 there
+ *    and no 43=Y; the session ended with nothing written, or, when it validates, Rejected the
+ *    missing number and stayed up.
+ *  - A message, other than a Logout, whose MsgSeqNum(34) is empty or not a number is Rejected with
+ *    SessionRejectReason(373)=4 or 6 and the session stays up, where a session without validation
+ *    ended. By default the expected inbound number then advances by one when the message can be
+ *    the expected one; the added setter keeps it.
+ *  - A MsgSeqNum(34) above 4294967295 is a number above the expected one; it ended the session.
+ *    This bullet and the two above it, as far as they concern a number that is present, leave out
+ *    the Logon of the first bullet, which draws its Logout whatever its number, and a
+ *    SequenceReset without GapFillFlag(123)=Y, which is handled as before.
+ *  - A Logout without a usable MsgSeqNum(34) draws one Logout in reply, where it drew none, and
+ *    the connection closes at once.
+ *  - A Heartbeat whose TestReqID(112) the session never sent ends nothing.
+ *  - While fixpp_session_close's own Logout is written or waits for its answer, a frame that would
+ *    draw a Logout ending the session writes none and ends nothing, where it ended the session.
+ *  Added: fixpp_session_config_set_advance_on_unreadable_seqnum (session.h).
+ *  Migration: no code change. A consumer that wants the former numbers on a validating session
+ *  calls the added setter with false. One that read a second Logon from its receive callback reads
+ *  none. One that read fixpp_session_is_established false as "the peer's frame ended the session"
+ *  reads it true until the wait ends, while sends are refused. */
 #define FIXPP_C_ABI_VERSION_MAJOR 1
-#define FIXPP_C_ABI_VERSION_MINOR 22 /* 1.22: the limits of a dictionary load; an enclosing delimiter as a member, BREAKING */
+#define FIXPP_C_ABI_VERSION_MINOR 23 /* 1.23: an established session answers a second Logon and an unusable MsgSeqNum(34), BREAKING */
 #define FIXPP_C_ABI_VERSION_PATCH 0
 
 /** Composite: (MAJOR<<16)|(MINOR<<8)|PATCH — single-integer compatibility check. */
