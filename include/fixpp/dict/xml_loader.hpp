@@ -55,9 +55,9 @@ public:
     // deeper than the depth cap, and for names or code texts that pass a 32-bit
     // offset (B-650-1); for a count tag defined differently at one key
     // (B-665-2); and `dict::group_delimiter_collision_error`, which derives from
-    // it, for a nested group that holds an enclosing group's delimiter as any
-    // direct member (B-686-1, B-763-1). There is no cap on the file's size, element
-    // depth or entries.
+    // it, when, in a message, the header or the trailer, a nested group holds an
+    // enclosing group's delimiter as any direct member (B-686-1, B-763-1). There is
+    // no separate cap on the file's size, element depth or entries.
     //
     // Preconditions:
     //   - `mr != nullptr` (caller precondition violation, NOT a runtime

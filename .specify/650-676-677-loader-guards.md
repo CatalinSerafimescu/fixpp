@@ -28,7 +28,7 @@
 - #784: two codegen collectors descend into a group whose name does not resolve.
 
 **Settled, not reopened:** refuse a component cycle; an absolute budget of 2^22 steps; a depth cap of 256 frames; the refusal order
-cycle, budget, depth; the format's own parse error on the base path; fixed constants, no knob; no byte, element-depth or entry
+cycle, budget, depth; the format's own parse error on the base path; fixed constants, no knob; no separate byte, element-depth or entry
 caps; no DOCTYPE refusal; the overlay path gains the same base check; #763 shape 2 is refused at load.
 
 **Corrections to the ruling's supporting text** (they change the design, not the ruling):
@@ -53,7 +53,7 @@ The constants re-derive unchanged (ran: Python model over the ten vendored files
 | D-4 | The XML section walk carries its own depth counter |
 | D-5 | Header plus trailer get their own step and depth figures, for the base and for the merged view |
 | D-6 | One 32-bit width test for the name pool and the code count, before the pool is reserved |
-| D-7 | A nested group that holds an enclosing group's delimiter as any direct member is refused; each kept section record holds its canonical form, built once |
+| D-7 | In a message, the header or the trailer, a nested group that holds an enclosing group's delimiter as any direct member is refused; each kept section record holds its canonical form, built once |
 
 ### 2.1 D-1: where the check runs
 
@@ -443,7 +443,7 @@ triage) found no other, but it cannot see one assembled at run time.
 ## 6. Records to change
 
 - **B&L, new row B-650-1 (BREAKING, behaviour only):** what is refused, on which path, with which type and code; how each constant is derived, not its value; the
-  departure from QuickFIX (all three engines crash on a cycle, and accept a very large finite base). It also carries what stays true by ruling: a base has no byte, element-depth or entry cap.
+  departure from QuickFIX (all three engines crash on a cycle, and accept a very large finite base). It also carries what stays true by ruling: a base has no separate byte, element-depth or entry cap.
 - **L-098-3**: move to the closed file.
 - **L-102-1**: move to the closed file. (a) by the budget: one step emits at most one entry in any run, the armed limit bounds the build's runs, and D-5 bounds
   the section runs on both paths; both are far below 2^32. (b) and (c) by D-6. Name the Orchestra code-count member D-6 also closes.
@@ -505,9 +505,10 @@ triage) found no other, but it cannot see one assembled at run time.
   `dictionary_650_stack_fit_test`, `dictionary_pure_tests`, `dictionary_overlay_tests`, `dictionary_100_tests`, `dictionary_orchestra_tests`, `capi_pure_tests`
   and `config_044_tests`.
 - **Coverage (`[const §IX.1]`).** These throws cannot be reached while the pre-walk is right: the two counters on `load`, D-4's, and the depth counter on the
-  overlay path. Each is waived in the verify record as defensive, with its mutant as evidence that it fires. The pool-width throw is tested in both
-  formats by calling `check_pool_width`. No cell would notice the XML loader's call being deleted: that needs over 4 GiB of names.
-  Accepted by W3-R6, and flagged for the owner's review at merge.
+  overlay path. Each is waived in the verify record as defensive, with its mutant as evidence that it fires. Accepted by W3-R6, and flagged
+  for the owner's review at merge.
+  The pool-width throw is tested in both formats by calling `check_pool_width`. No cell would notice the XML loader's call being deleted: that needs over
+  4 GiB of names.
 
 ## 8. Open questions
 

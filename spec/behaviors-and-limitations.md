@@ -4703,7 +4703,7 @@ When an Active session refuses an inbound frame, the peer now reads the reason F
 
 ## W3 — limits on loading a dictionary, and an enclosing delimiter as a member (C-ABI 1.22, BREAKING) (2026-12-31)
 
-A dictionary load is now bounded, and what it refuses is named: a component cycle, an expansion past a fixed budget or depth, names or codes past a 32-bit offset, and a nested group that holds an enclosing group's delimiter. Issues fixpp#650, #676, #677, #763 and #751 (`L-098-3`, `L-102-1`, `B-686-1`'s residual). Design: `.specify/650-676-677-loader-guards.md` (D-1 to D-7). Follow-ups filed: fixpp#782, #783, #784.
+A dictionary load is now bounded, and what it refuses is named: a component cycle, an expansion past a fixed budget or depth, names or codes past a 32-bit offset, and, in a message, the header or the trailer, a nested group that holds an enclosing group's delimiter. Issues fixpp#650, #676, #677, #763 and #751 (`L-098-3`, `L-102-1`, `B-686-1`'s residual). Design: `.specify/650-676-677-loader-guards.md` (D-1 to D-7). Follow-ups filed: fixpp#782, #783, #784.
 
 ### Behaviors
 
@@ -4733,4 +4733,4 @@ A dictionary load is now bounded, and what it refuses is named: a component cycl
 
 - **L-751-1 — a Data field that opens a group, counted by the last field of the instance before, reads differently in a read of one instance.** When a group's first field is a Data field and the Length that counts it is the last field of the instance before, the root reads the value by its count, but a read of that one instance does not: it ends the value at the first SOH. Entry field reads and nested group reads are both affected. FIX requires a Data field to follow its Length directly, so no conforming group definition has this shape. Witness: `GroupGetters100.Row3_NestedSubBuildMalformed_TypeMismatch`. **Status: documented** (fixpp#751).
 
-**Release note (W3):** a dictionary load now refuses a component cycle, an expansion past a fixed budget or depth, and names or codes past a 32-bit offset, instead of overflowing the stack, using up the memory or loading wrong names (`B-650-1`). A custom dictionary whose nested group holds an enclosing group's delimiter as any member is refused (`B-763-1`). Every dictionary fixpp ships loads. C-ABI 1.22, BREAKING, behaviour only.
+**Release note (W3):** a dictionary load now refuses a component cycle, an expansion past a fixed budget or depth, and names or codes past a 32-bit offset, instead of overflowing the stack, using up the memory or loading wrong names (`B-650-1`). A custom dictionary in which, in a message, the header or the trailer, a nested group holds an enclosing group's delimiter as any member is refused (`B-763-1`). Every dictionary fixpp ships loads. C-ABI 1.22, BREAKING, behaviour only.
