@@ -7,8 +7,11 @@
 // feeds `OffsetTable::group_slices()`'s flat splitter a layout it mis-splits,
 // silently corrupting the outer group's instance boundaries. This is a public
 // API (dialect-XML load) reaching a silent wire-corruption bug, so the loader
-// MUST reject it. The guard is delimiter-only by design (FR-004): a shared
-// parent/child SCALAR member (L-062-3) is NOT load-enforced and must still load.
+// MUST reject it. The guard covers enclosing groups' delimiters only (FR-004): a
+// SCALAR member (L-062-3) that delimits neither group and is shared by parent and
+// child is NOT load-enforced and must still load. The nested
+// group must not hold an enclosing delimiter as any direct member either (fixpp#763 D-7,
+// .specify/650-676-677-loader-guards.md §3); those cells are `LoaderDisposition.D763*`.
 
 #include <gtest/gtest.h>
 
@@ -42,7 +45,8 @@ constexpr std::string_view kCollidingXml =
     R"(<field name='InnerData' required='N'/>)"
     R"(</group></group></message></messages></fix>)";
 
-// The conforming twin: inner group leads with a DISTINCT delimiter (250).
+// The conforming twin: inner group leads with a DISTINCT delimiter (250) and does not
+// hold the outer one.
 constexpr std::string_view kConformingXml =
     R"(<fix type='FIX' major='4' minor='4' servicepack='0'>)"
     R"(<fields>)"
@@ -58,13 +62,13 @@ constexpr std::string_view kConformingXml =
     R"(<field name='SharedDelim' required='N'/>)"  // outer delimiter = 150
     R"(<group name='NoInner' required='N'>)"
     R"(<field name='InnerData' required='N'/>)"  // inner delimiter = 250 != 150 -> loads
-    R"(<field name='SharedDelim' required='N'/>)"
     R"(</group></group></message></messages></fix>)";
 
 // FR-004 asymmetry: outer/inner delimiters are DISJOINT (150 vs 250) but both
-// carry the SAME scalar member SharedScalar(300). The guard enforces the
-// delimiter convention ONLY, so this dialect MUST load (the scalar collision is
-// census-pinned, not load-enforced — L-062-3 / FR-004).
+// carry the SAME scalar member SharedScalar(300), which is neither's delimiter.
+// The guard refuses a shared member only when it is the enclosing group's
+// delimiter, so this dialect MUST load (the scalar collision is census-pinned,
+// not load-enforced — L-062-3 / FR-004).
 constexpr std::string_view kSharedScalarDisjointDelimXml =
     R"(<fix type='FIX' major='4' minor='4' servicepack='0'>)"
     R"(<fields>)"
@@ -125,12 +129,12 @@ TEST(Delimiter072Guard, ConformingDialectLoads) {
     EXPECT_FALSE(dict.messages().empty());
 }
 
-// FR-004 asymmetry: a shared parent/child SCALAR member with DISJOINT delimiters
-// loads successfully — the load guard enforces the delimiter convention ONLY.
+// FR-004 asymmetry: a SCALAR member shared by parent and child loads when it is
+// neither's delimiter.
 TEST(Delimiter072Guard, SharedScalarWithDisjointDelimitersLoads) {
     std::array<std::byte, (1UZ << 20)> buf{};
     auto mr = make_arena(buf);
     auto dict = fixpp::dict::XmlLoader{}.load_from_string(kSharedScalarDisjointDelimXml, &mr);
     EXPECT_FALSE(dict.messages().empty())
-        << "FR-004: a scalar-member collision with disjoint delimiters must NOT be load-rejected";
+        << "FR-004: a shared scalar that is neither group's delimiter must NOT be load-rejected";
 }

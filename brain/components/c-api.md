@@ -526,6 +526,24 @@ the headers do not state.
 
 Re-derive: `grep -n '1\.21' include/fix/c_api/*.h`.
 
+## C-ABI 1.22: behaviour only (W3, fixpp#650, #676, #677, #763)
+
+One MINOR bump, declared BREAKING (`[const §X.7]`), with no symbol, constant, type or error code added. The user-facing rows are
+B&L `B-650-1` and `B-763-1`; the design is `.specify/650-676-677-loader-guards.md`. What follows is the half the headers do not
+state.
+
+- **Why BREAKING with no surface change.** The two dictionary loads refuse dictionaries they loaded, and return a code for ones that
+  ended the process.
+- **The plain load keeps one code for everything it refuses** (`FIXPP_ERR_CAPI_CONFIG_INVALID`); the overlay load tells a base past a
+  limit (200) from an overlay that passes one (201), and gives 200 for a cycle, a width and a delimiter, whichever document brings them.
+  The order of its tests decides which one a load with both faults returns, and the two base limits sit on different sides of the
+  overlay's budget (the note's §2.1 table). A summary that says "the base first" is wrong for depth.
+- **Python needs no edit:** the binding reads the minor from the header and maps the codes.
+- **Gate files:** `tools/capi_freeze.sha256` is refreshed for `dict.h` and `version.h`; the occupancy and error-code history files are
+  unchanged because no code is minted.
+
+Re-derive: `grep -n '1\.22' include/fix/c_api/*.h`.
+
 ## ⚠️ What the ABI gate actually checks — and what it does not
 
 `abi-golden.yml` runs on every PR and is an **`nm` symbol-set check**: a new or removed exported

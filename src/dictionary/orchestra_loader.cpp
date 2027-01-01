@@ -280,13 +280,14 @@ struct OrchestraMessageDef {
 
 class OrchestraLoaderState {
 public:
-    // 098-dialect-overlay (research R-5, the step counter): `step_limit` arms the
-    // expansion step counter; the `load` path passes none, so it is never armed there.
+    // 098-dialect-overlay (research R-5, the step counter), amended by
+    // .specify/650-676-677-loader-guards.md §2.3: `limits` arms the build's counters on
+    // every path; its defaults are `load`'s.
     explicit OrchestraLoaderState(
         std::pmr::memory_resource* mr,
         unresolved_group_policy policy = unresolved_group_policy::fail_closed,
-        std::optional<std::uint64_t> step_limit = std::nullopt) noexcept
-        : mr_(mr), unresolved_policy_(policy), step_limit_(step_limit) {}
+        detail::overlay::build_limits limits = {}) noexcept
+        : mr_(mr), unresolved_policy_(policy), limits_(limits) {}
 
     void parse_document(pugi::xml_document const& doc);
 
@@ -373,9 +374,10 @@ private:
     unresolved_group_policy unresolved_policy_ = unresolved_group_policy::fail_closed;
 
     // 098 (research R-5): the expansion step counter, incremented by
-    // `expand_field_list` once per child node; refuses only when armed.
+    // `expand_field_list` once per child node, and the levels it is at now.
     std::uint64_t steps_ = 0;
-    std::optional<std::uint64_t> step_limit_;
+    std::uint32_t depth_ = 0;
+    detail::overlay::build_limits limits_;
 
     std::unordered_map<std::string, OrchestraCodeSet> codesets_by_name_;
     std::unordered_map<std::uint16_t, OrchestraFieldInfo> fields_by_tag_;
@@ -661,15 +663,16 @@ void OrchestraLoaderState::expand_field_list(
     std::vector<std::uint16_t>& required_out, std::uint16_t enclosing_group_no_tag,
     std::uint32_t enclosing_component_index, detail::DelimCapture* delim_cap, bool in_group,
     bool component_required, bool group_scope_component_required) {
+    if (++depth_ > limits_.depth) {
+        detail::overlay::refuse_build(detail::overlay::build_count::depth, limits_,
+                                      detail::overlay::source_format::orchestra);
+    }
     for (auto const& child : parent.children()) {
-        // 098 (research R-5): one step per child node, the unit the overlay path's
-        // pre-walk predicts. Armed only on that path; there, a count past the limit
-        // means the pre-walk's model of this expansion is wrong.
+        // 098 (research R-5): one step per child node, the unit the pre-walk predicts.
         ++steps_;
-        if (step_limit_.has_value() && steps_ > *step_limit_) {
-            throw overlay_limit_error(
-                "dict::overlay_limit_error: expansion step count exceeded the pre-walk "
-                "prediction (internal model drift)");
+        if (steps_ > limits_.steps) {
+            detail::overlay::refuse_build(detail::overlay::build_count::steps, limits_,
+                                          detail::overlay::source_format::orchestra);
         }
         std::string_view const tag_name{child.name()};
         if (tag_name == "fixr:fieldRef") {
@@ -868,6 +871,7 @@ void OrchestraLoaderState::expand_field_list(
         }
         // Ignore fixr:annotation / other unknown child elements (forwards-compat).
     }
+    --depth_;  // a throw ends the load, so only the return needs it
 }
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static)
@@ -1057,7 +1061,12 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
     // will be interned below. MUST be computed before any string_view is
     // bound (074 brief) — EnumValueRef/MessageEntry/etc. alias name_pool_.data(),
     // which is stable only once the pool never reallocates past this point.
+    //
+    // The codes are counted too, for the 32-bit `EnumRun::start`. A code set is expanded once
+    // per field that uses it, so the sum of its texts is taken once and added per field.
+    std::unordered_map<std::string_view, std::size_t> codeset_bytes;
     std::size_t pool_estimate = 0;
+    std::size_t code_count = 0;
     for (auto const& md : messages_) {
         pool_estimate += md.msg_type.size() + md.name.size();
     }
@@ -1069,10 +1078,22 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         pool_estimate += info.name.size();
         if (info.has_enum) {
             auto const& cs = codesets_by_name_.at(info.enum_codeset_name);
-            for (auto const& code : cs.codes) {
-                pool_estimate += code.value.size() + code.name.size();
+            auto const [it, fresh] = codeset_bytes.try_emplace(info.enum_codeset_name);
+            if (fresh) {
+                for (auto const& code : cs.codes) {
+                    it->second += code.value.size() + code.name.size();
+                }
             }
+            pool_estimate += it->second;
+            code_count += cs.codes.size();
         }
+    }
+    detail::overlay::check_pool_width(pool_estimate, detail::overlay::source_format::orchestra);
+    if (!detail::fits_u32(code_count)) {
+        throw orchestra_parse_error("dict::orchestra_parse_error: the code sets expand to " +
+                                    std::to_string(code_count) +
+                                    " codes over the fields that use them, more than a 32-bit "
+                                    "index can address");
     }
     h.name_pool_.reserve(pool_estimate + 1);
 
@@ -1345,7 +1366,10 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         h.group_required_offsets_.push_back(greq_run);
     }
 
-    // Pool is now finalized — lock the data pointer.
+    // Pool is now finalized — lock the data pointer. The estimate is the exact sum of what was
+    // interned, which is what makes the width test above cover every offset.
+    assert(h.name_pool_.size() == pool_estimate &&
+           "the name-pool estimate misses an interned text");
     h.name_pool_.shrink_to_fit();
     auto* data = h.name_pool_.data();
 
@@ -1428,13 +1452,14 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
 // becomes `dict::xml_oom_error`, mirroring `xml_loader.cpp`.
 // ----------------------------------------------------------------------------
 
-// 098 (research R-5): `step_limit` arms the step counter (the overlay path only),
-// and `steps_out` receives the counter's final value whether the build returns or
-// throws.
+// `limits` arms the build's counters. A plain load also checks the document's own graph,
+// after `parse_document`'s refusals and before anything is expanded; an overlay load runs
+// the guard stage instead (.specify/650-676-677-loader-guards.md §2.1). 098 (research R-5):
+// `steps_out` receives the step counter's final value whether the build returns or throws.
 [[nodiscard]] detail::dict_metadata_handle_ptr build_handle_from_doc(
     pugi::xml_document const& doc, std::pmr::memory_resource* mr, unresolved_group_policy policy,
-    std::optional<std::uint64_t> step_limit = std::nullopt, std::uint64_t* steps_out = nullptr) {
-    OrchestraLoaderState st{mr, policy, step_limit};
+    detail::overlay::build_limits limits = {}, std::uint64_t* steps_out = nullptr) {
+    OrchestraLoaderState st{mr, policy, limits};
     struct report_steps {
         OrchestraLoaderState const& st;
         std::uint64_t* out;
@@ -1450,6 +1475,9 @@ detail::dict_metadata_handle_ptr OrchestraLoaderState::finalize() {
         }
     } const report{st, steps_out};
     st.parse_document(doc);
+    if (!limits.overlay) {
+        (void)detail::overlay::check_orchestra_base_graph(doc);
+    }
     return st.finalize();
 }
 
@@ -1485,9 +1513,10 @@ void parse_base_file(pugi::xml_document& doc, std::filesystem::path const& path)
     ov::check_pair_relation(base_pairs, OrchestraLoaderState{mr}.pair_relation_of(
                                             base, ov::collision_mode::record));  // step 8a
     try {
-        return build_handle_from_doc(base, mr, policy, arm, &trace.counter);  // step 9
+        ov::build_limits const limits{.steps = arm, .overlay = true};
+        return build_handle_from_doc(base, mr, policy, limits, &trace.counter);  // step 9
     } catch (overlay_limit_error const&) {
-        trace.origin = ov::refusal_origin::counter;  // the only limit the build raises
+        trace.origin = ov::refusal_origin::counter;  // raised by the build's counters
         throw;
     }
 }

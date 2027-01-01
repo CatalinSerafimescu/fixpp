@@ -666,6 +666,8 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
     two definitions are equal (the second record is truncated), a missed clash when the second record is empty, and a
     section required set that lacks members the capture of the same header group has (XML: every message expands the
     header).
+  - *(Superseded in part 2026-12-31 by `.specify/650-676-677-loader-guards.md` §4, fix 1 (fixpp#650): the projection is cached per
+    definition, not per `(definition, path)`, and none is stored at a section's own level. The rest of this bullet holds.)*
   - **The mechanism, in the shared `SectionWalk`, called from both loaders' component branches.** `SectionWalk` caches,
     per visited component `(definition, path)`, that definition's direct-level projection: the `(tag, intrinsic bit)`
     sequence its first walk appended to the level (its fields, the count tags of groups inside it, and the projections
@@ -703,7 +705,9 @@ each into a keeper, and give each thread its own moved-from husk; assert only th
   only in order or repeats) must still load, in both loaders.
 - **Branches no fixture reaches (R-W2-31 item 3).** Each is kept for the condition it names. No cell can reach it, so
   none is counted as covered, and a coverage run reports each as unexecuted:
-  - `SectionWalk::replay` finding no cached projection for a visited component `(def, path)` (P6b): the projection is
+  - *(Superseded in part 2026-12-31 by `.specify/650-676-677-loader-guards.md` §4, fix 1 (fixpp#650): the projection is keyed by the
+    definition. The branch stays unreachable for the same reason.)*
+    `SectionWalk::replay` finding no cached projection for a visited component `(def, path)` (P6b): the projection is
     cached when the walk that entered the component at that path returns, and "visited" at that path is answered
     only after that return. The lookup's end check stays as the map's guard;
   - `SectionWalk::component` answered "on the current walk" (P6b's `case`, in both loaders until R-W2-43 (b); before P6b it shared the
@@ -1010,10 +1014,16 @@ ancestor width is a further step from QuickFIX and gets its own line in `B-686-1
 
 ### 4.4 D-686-1 — the shape (R-W2-4 applied)
 
+- *(Superseded 2026-12-31 by `.specify/650-676-677-loader-guards.md` §3 and §4, fix 2 (fixpp#763, fixpp#650), for the message side: the
+  ancestors are tested when the group closes, in `close_group`, against the delimiters of the groups still open, and every direct
+  member is tested, not only the delimiter. `flush_group_ctx_delims` reports the result at the same point as before.)*
 - **Message occurrences:** in `flush_group_ctx_delims`, before the de-dup, each capture with a non-empty
   `full_path` is checked against the capture of each ancestor occurrence its `full_path` names (for ancestor
   `full_path[i]`: the capture with that `no_tag` and path `full_path[0..i)`, in the same message): an equal
   delimiter is a collision. The unclamped `full_path` is used, so the check holds past `kMaxGroupContextDepth`.
+- *(Superseded in part 2027-01-01 by `.specify/650-676-677-loader-guards.md` §3 (fixpp#763, fixpp#650): every direct
+  member is tested, not only the delimiter, and `flush` looks no ancestor up. The chains are ordered, so it keeps the
+  enclosing records of the current chain on a stack. Every ancestor is still tested, on the unclamped path.)*
 - **Section occurrences:** `SectionGroupSink` checks each nested section record against each enclosing section
   record on its unclamped path the same way: every ancestor, not the parent alone (§4.5 item 3b is the cell only the
   ancestor loop can turn RED). **Where the check runs (v0.7; analyze C2):** both walks call `w.sink.record(w.path, …)`
@@ -1029,12 +1039,15 @@ ancestor width is a further step from QuickFIX and gets its own line in `B-686-1
   co-occurs and is checked above; what it adds is only the spurious case. Its comment and the pool-projection
   comment that says the guard reads `first_field_tag` ("WRITE ORDER IS LOAD-BEARING") are rewritten to the
   projection's remaining reader (the bare `group_first_field(no_tag)` store).
+- *(Superseded by `.specify/650-676-677-loader-guards.md` (fixpp#650): the message-side lookup is gone since 2026-12-31
+  (§4, fix 2) and the sink's since 2027-01-01 (§3), each with its `!= end` check. The next bullet is history.)*
 - **Branches no fixture reaches (P7), each a condition:** the message-side ancestor lookup finding no capture, and the
   sink's finding no record at a chain prefix. An enclosing occurrence emits the nested group's count tag at its own
   level, so it has a first emission (a message capture) or a non-empty member list (a section record) whenever a
   nested occurrence is recorded under it. The `!= end` checks stay as the lookups' guards. Re-derive: the
   `capture_first_emission` / `capture_member_emission` calls beside each nested group's count-tag push in both
   `expand_field_list`s, and `SectionWalk::add` before each nested group's walk in both `collect_section_groups`.
+- *(Superseded 2026-12-31 by `.specify/650-676-677-loader-guards.md` §3 (fixpp#763, `B-763-1`): now refused at load.)*
 - **Not covered, recorded (Opus N-3 item 3):** a non-delimiter descendant MEMBER equal to an ancestor's delimiter
   also breaks the flat split. It stays L-062-3's census-only residual and is named in `B-686-1`, so the row is not
   read as "every collision is guarded".

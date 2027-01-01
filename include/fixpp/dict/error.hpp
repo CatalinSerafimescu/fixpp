@@ -53,13 +53,15 @@ public:
 };
 
 // Thrown by `XmlLoader::load*` and `OrchestraLoader::load*` when a nested repeating
-// group's delimiter (`first_field_tag`, the first declared field) equals the
-// delimiter of any group enclosing it in that occurrence, its parent, a grandparent
+// group holds, as any direct member, the delimiter (`first_field_tag`, the first
+// declared field) of a group enclosing it in that occurrence, its parent, a grandparent
 // or further — a structural convention the nested-group read machinery relies on (a
 // flat instance splitter would mis-split the outer group's boundaries). Rejecting such
 // a dialect at load closes a public-API path to a silent wire-corruption mis-split
-// (072-nested-group-hardening FR-003 / L-063-4; widened to every enclosing group of
-// every occurrence by W2 D-686-1, .specify/665-736-group-context.md §4.4).
+// (072-nested-group-hardening FR-003 / L-063-4; every enclosing group of every
+// occurrence: W2 D-686-1, .specify/665-736-group-context.md §4.4; every direct member,
+// the nested group's own delimiter among them: fixpp#763 D-7,
+// .specify/650-676-677-loader-guards.md §3).
 //
 // DERIVES from `xml_parse_error` (so existing `catch (xml_parse_error&)`
 // bad-dictionary handlers still catch it) and REUSES the inherited `code()`
@@ -84,6 +86,17 @@ public:
             std::to_string(delimiter) + " equal to an enclosing group " +
             std::to_string(ancestor_no_tag) +
             "'s delimiter; a nested group's delimiter must differ from every enclosing group's");
+    }
+
+    // The same for a member that is not the nested group's own delimiter: names the nested
+    // group's no_tag, the member, and the no_tag of the enclosing group it delimits.
+    [[nodiscard]] static group_delimiter_collision_error make_member(
+        std::uint16_t no_tag, std::uint16_t member, std::uint16_t ancestor_no_tag) {
+        return group_delimiter_collision_error(
+            std::string("fixpp::dict::group_delimiter_collision_error: nested group ") +
+            std::to_string(no_tag) + " holds " + std::to_string(member) +
+            ", the delimiter of its enclosing group " + std::to_string(ancestor_no_tag) +
+            ", as a member; a nested group must not hold an enclosing group's delimiter");
     }
 };
 
@@ -116,9 +129,12 @@ class overlay_conflict_error : public xml_parse_error {
 
 // 098-dialect-overlay (research R-6). Thrown by the `load_with_overlay*` entry
 // points when the overlay hits a cap, carries a DOCTYPE, exceeds the expansion
-// budget, or trips the build's step counter (research R-5; 102-dict-width-
-// multichar-type D2 removed the side-table fit): the message names what it hit, and
-// for a numeric cap its value. Same derivation rule as `overlay_conflict_error`.
+// budget, makes the expansion deeper than the depth cap
+// (.specify/650-676-677-loader-guards.md §2.1), or trips one of the build's counters
+// (research R-5; 102-dict-width-multichar-type D2 removed the side-table fit): the message
+// names what it hit, and for a numeric cap its value. A base over its own limits is not the
+// overlay's fault and throws the format's parse error. Same derivation rule as
+// `overlay_conflict_error`.
 class overlay_limit_error : public xml_parse_error {
     using xml_parse_error::xml_parse_error;
 };

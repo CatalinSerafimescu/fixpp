@@ -16,11 +16,11 @@
 // fuzz_orchestra_loader.cpp, so the `xml_oom_error` path is reachable.
 //
 // Invariants (a violation aborts, or rethrows so that libFuzzer records the input):
-//   - A refusal from the build's step counter (the counter origin) aborts: the
+//   - A refusal from the build's counters (the counter origin) aborts: the
 //     guard stage's model of `finalize` drifted from the build.
 //   - On every input that loads, the step counter must equal step 6's predicted
 //     total, or the harness aborts.
-//   - A refusal from the pre-walk budget is an accepted `overlay_limit_error`
+//   - A refusal from the pre-walk's budget or depth is an accepted `overlay_limit_error`
 //     (102-dict-width-multichar-type D2 removed the side-table fit).
 //   - Only research R-11's exception set may escape the loader. QuickFIX XML:
 //     `overlay_limit_error`, `overlay_conflict_error`,
@@ -240,11 +240,11 @@ void accept_xml_refusal(std::exception_ptr const& e) {
     try {
         std::rethrow_exception(e);
     } catch (dict::overlay_limit_error const&) {
-        // A cap, DOCTYPE or the budget (the counter origin aborted above).
+        // A cap, a DOCTYPE, the budget or the depth (the counter origin aborted above).
     } catch (dict::overlay_conflict_error const&) {
         // R-4's conflicts and root checks.
     } catch (dict::group_delimiter_collision_error const&) {
-        // A nested group's delimiter equals its parent's.
+        // A nested group holds an enclosing group's delimiter as a member.
     } catch (dict::xml_parse_error const&) {
         // Malformed overlay, unknown reference, cycle, the loader's schema errors.
     } catch (dict::unknown_version_error const&) {
@@ -260,11 +260,11 @@ void accept_orchestra_refusal(std::exception_ptr const& e) {
     try {
         std::rethrow_exception(e);
     } catch (dict::overlay_limit_error const&) {
-        // A cap, DOCTYPE or the budget (the counter origin aborted above).
+        // A cap, a DOCTYPE, the budget or the depth (the counter origin aborted above).
     } catch (dict::overlay_conflict_error const&) {
         // R-4's conflicts and root checks.
     } catch (dict::group_delimiter_collision_error const&) {
-        // A nested group's delimiter equals its parent's.
+        // A nested group holds an enclosing group's delimiter as a member.
     } catch (dict::orchestra_parse_error const&) {
         // Malformed overlay, unknown reference, cycle, the loader's schema errors.
         // The derived type only: a bare xml_parse_error is not caught here.

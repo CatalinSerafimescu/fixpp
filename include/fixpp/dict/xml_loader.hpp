@@ -50,6 +50,15 @@ public:
     // translated to a thrown `dict::xml_oom_error`. Otherwise returns the
     // loaded `Dictionary` by value.
     //
+    // Also throws `dict::xml_parse_error`, before anything is expanded, for a
+    // component reference cycle, an expansion over the base expansion budget or
+    // deeper than the depth cap, and for names or code texts that pass a 32-bit
+    // offset (B-650-1); for a count tag defined differently at one key
+    // (B-665-2); and `dict::group_delimiter_collision_error`, which derives from
+    // it, when, in a message, the header or the trailer, a nested group holds an
+    // enclosing group's delimiter as any direct member (B-686-1, B-763-1). There is
+    // no separate cap on the file's size, element depth or entries.
+    //
     // Preconditions:
     //   - `mr != nullptr` (caller precondition violation, NOT a runtime
     //     error; debug-asserts on null, undefined in release per
@@ -76,16 +85,18 @@ public:
     // Reads and parses `base` exactly as `load` does: no overlay byte cap and `load`'s parse flags.
     // Only the parse-status mapping is shared with the overlay parse. Parses `overlay` with
     // parse_default | parse_doctype, then runs research R-5's guards in order (shape caps, then one
-    // iterative walk of the merged reference graph for cycles and the expansion budget, then the
-    // R-4 conflict checks; 102-dict-width-multichar-type D2 removed the walk's 16-bit side-table
-    // check), splices the overlay into the base document (R-3), checks
-    // the spliced document's Length+Data relation against the base's (R-5 step 8a) and builds the
-    // Dictionary from the spliced document as `load` builds one from a file, with the expansion
-    // step counter armed. Throws: xml_parse_error (base or overlay malformed, unknown reference,
-    // cycle), unknown_version_error (base), overlay_conflict_error, overlay_limit_error (a cap, a
-    // DOCTYPE, the expansion budget, or the step counter). A step-counter refusal keeps this public
-    // type but has a distinct internal origin and model-drift message exposed by R-5's test read
-    // seam; it is not a budget refusal. Also throws xml_oom_error (pugixml's status_out_of_memory
+    // iterative walk of the merged reference graph for cycles, the expansion budgets and the
+    // expansion depth, then the R-4 conflict checks; 102-dict-width-multichar-type D2 removed the
+    // walk's 16-bit side-table check), splices the overlay into the base document (R-3), checks the
+    // spliced document's Length+Data relation against the base's (R-5 step 8a) and builds the
+    // Dictionary from the spliced document as `load` builds one from a file, with the build's
+    // counters armed at the overlay's limits. Throws: xml_parse_error (base or overlay malformed,
+    // unknown reference, cycle, and what `load` refuses the base for, its own budget and depth
+    // included), unknown_version_error (base), overlay_conflict_error, overlay_limit_error (a cap,
+    // a DOCTYPE, the expansion budget, an expansion the overlay makes deeper than the depth cap, or
+    // a build counter). A counter's refusal keeps this public type but has a distinct internal
+    // origin and model-drift message exposed by R-5's test read seam; it is not a budget or a depth
+    // refusal. Also throws xml_oom_error (pugixml's status_out_of_memory
     // on the base or the overlay parse). A base or overlay path that cannot be opened or read
     // (missing, unreadable, a directory) throws xml_parse_error, as `load` does for its path
     // (research R-6). `policy` is applied to the build of the spliced document as `load` applies it

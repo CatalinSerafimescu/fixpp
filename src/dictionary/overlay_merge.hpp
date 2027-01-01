@@ -6,12 +6,15 @@
 // research R-5's guard stage (steps 1 to 7), R-3's splice (step 8) and the
 // Length+Data relation check (step 8a), for a QuickFIX-XML base
 // (`xml_overlay_merge`) and for an Orchestra base (`orchestra_overlay_merge`).
-// Each loader's TU owns its build (step 9) and its step counter; `xml_loader.cpp`
-// owns R-5's read seam channel, declared at the end of this file.
+// Each loader's TU owns its build (step 9) and the build's counters; `xml_loader.cpp`
+// owns R-5's read seam channel, declared at the end of this file. Also the check of a
+// plain `load`'s own document (`check_xml_base_graph`, `check_orchestra_base_graph`;
+// .specify/650-676-677-loader-guards.md §2), which shares the walk.
 //
-// Order of the guard stage (research R-5): byte cap, parse, DOCTYPE, depth, root,
-// entry and reference caps, the merged-graph walk (cycles, expansion budget),
-// conflicts; 102-dict-width-multichar-type D2 removed the walk's side-table fit.
+// Order of the guard stage (research R-5): byte cap, parse, DOCTYPE, element depth, root,
+// entry and reference caps, the merged-graph walk (cycles; the base's own budget, then the
+// overlay's; the base's own expansion depth, then the merged one), conflicts;
+// 102-dict-width-multichar-type D2 removed the walk's side-table fit.
 // Every step is iterative. No step before the walk follows a reference, and the
 // walk runs before the conflict checks, the splice and the build (FR-010).
 
@@ -56,7 +59,17 @@ inline constexpr std::size_t kMaxNewCodeSets = 256;
 // equals its result.
 inline constexpr std::uint64_t kExpansionBudget = std::uint64_t{1} << 20U;
 
-// Step 2: the overlay's parse flags. The base is parsed with `load`'s flags.
+// ── The base graph's own limits (.specify/650-676-677-loader-guards.md, which
+// amends 098's "the base path is not hardened"). Fixed; no configuration knob. Each
+// admits its value and refuses its value + 1. Both are recomputed from the vendored
+// bases by the recipe row in tests/dictionary/test_650_base_loader_guards.cpp:
+//   budget: bit_ceil(2 * (largest total + kExpansionBudget));
+//   depth:  bit_ceil(deepest expansion + 1 + 2 * (kMaxNewComponents - 1) + (kMaxDepth - 4)).
+inline constexpr std::uint64_t kBaseExpansionBudget = std::uint64_t{1} << 22U;
+inline constexpr std::uint32_t kMaxExpansionDepth = 256;
+
+// Step 2: the overlay's parse flags. The base is parsed with `load`'s flags, which keep no
+// DOCTYPE node, so only an overlay's DOCTYPE is refused.
 inline constexpr unsigned kOverlayParseFlags = pugi::parse_default | pugi::parse_doctype;
 
 enum class source_format : std::uint8_t { quickfix_xml, orchestra };
@@ -80,8 +93,48 @@ void check_overlay_size(std::size_t size);
 void check_no_doctype(pugi::xml_document const& overlay);
 void check_depth(pugi::xml_document const& overlay);
 
+// What step 6's walk measures of a document's expansion. `total` is the build's step
+// count. `sections` is the steps of the QuickFIX-XML header plus trailer, each expanded
+// once, whether or not a message reaches them; it is 0 for Orchestra, where both are
+// components and so inside `total`. `depth` is the deepest chain of definitions, each
+// root counted as level 1, the header and trailer included.
+struct graph_figures {
+    std::uint64_t total = 0;
+    std::uint64_t sections = 0;
+    std::uint32_t depth = 0;
+};
+
+// The base check of each format: walks the document's own graph, with no overlay, and
+// returns its figures. Throws the format's parse error (`xml_parse_error`,
+// `orchestra_parse_error`) for a component reference cycle, then for more than
+// `kBaseExpansionBudget` steps in `total` or in `sections`, then for a depth over
+// `kMaxExpansionDepth`. Iterative; expands nothing.
+[[nodiscard]] graph_figures check_xml_base_graph(pugi::xml_document const& base);
+[[nodiscard]] graph_figures check_orchestra_base_graph(pugi::xml_document const& base);
+
+// The limits a build's own counters hold; every load is armed. `load` uses the defaults.
+// An overlay load passes the guard stage's arm value as `steps` and sets `overlay`, which
+// makes a refusal `overlay_limit_error` instead of the format's parse error.
+struct build_limits {
+    std::uint64_t steps = kBaseExpansionBudget;
+    std::uint32_t depth = kMaxExpansionDepth;
+    bool overlay = false;
+};
+
+// The counts a build holds to its `build_limits`: the child nodes `expand_field_list` has
+// met, the levels it is at, and the levels the QuickFIX-XML section walk is at.
+enum class build_count : std::uint8_t { steps, depth, section_depth };
+
+// Refuses a build that passed a limit, with the type `limits.overlay` and `format` select. A
+// function of its own to keep the text's temporaries out of the recursions' stack frames.
+[[noreturn]] void refuse_build(build_count count, build_limits const& limits, source_format format);
+
+// Refuses, with the format's parse error, a name pool of `bytes` bytes when that passes what
+// the handle's 32-bit offsets can address. Both loaders call it before they reserve the pool.
+void check_pool_width(std::size_t bytes, source_format format);
+
 // Which of the guard stage's limit checks, or the build's counter, refused a load.
-enum class refusal_origin : std::uint8_t { none, budget, counter };
+enum class refusal_origin : std::uint8_t { none, budget, depth, counter };
 
 // The guard stage's step totals. `arm_limit` is the value the build's step counter
 // is armed with: the smaller of the merged total and the base's total plus the
@@ -143,7 +196,8 @@ public:
 
     // The guard routine each overlay entry point calls before the splice: research
     // R-5's steps from the DOCTYPE check through the conflict checks, in R-5's order.
-    // Writes the step totals into `trace`, and the origin before a budget refusal.
+    // Writes the step totals into `trace`, and the origin before a refusal of the overlay's
+    // budget or depth. A base at fault is refused with `load`'s error and no origin.
     // Returns the step counter's arm value.
     [[nodiscard]] std::uint64_t guard(overlay_trace& trace);
 

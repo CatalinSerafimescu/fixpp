@@ -538,6 +538,9 @@ lead a later reader to "fix" the code back to it (issue #334's failure mode).
   that follows references (the conflict checks, the splice, the build).
 - **FR-011 (scope of the caps)**: The caps apply to the overlay input. The base load path's behaviour is
   unchanged (its own lack of caps is out of scope, filed as an issue).
+  *(Updated 2026-12-31: superseded by fixpp#650, `.specify/650-676-677-loader-guards.md` D-1. The base load
+  path now refuses a component cycle, an expansion past a fixed budget or depth, and names or codes past a 32-bit
+  offset (`B-650-1`). It still has no byte, element-depth or entry cap.)*
 
 **Surfaces**
 
