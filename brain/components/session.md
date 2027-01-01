@@ -67,6 +67,10 @@ refs:
   - specs/108-inbound-refusal-reasons/research.md
   - specs/108-inbound-refusal-reasons/data-model.md
   - specs/108-inbound-refusal-reasons/contracts/inbound-refusal-reasons-108.md
+  - specs/109-active-refusal-endings/spec.md
+  - specs/109-active-refusal-endings/research.md
+  - specs/109-active-refusal-endings/data-model.md
+  - specs/109-active-refusal-endings/contracts/active-refusal-endings-109.md
   - spec/behaviors-and-limitations.md
 refs_external:
   - research/G19-fix-fpml-iso20022/decisions/2d-threading.md
@@ -1170,6 +1174,54 @@ with this list; the bundles are frozen and carry the old text:
 - `.specify/536-537-538-recovery-liveness.md` (dated, not edited): the rows of its §5 that name a SendingTime(52)
   outside the threshold as their stimulus are witnessed with a 122 later than the 52, because the SendingTime refusal
   writes nothing once Disconnected is recorded.
+
+## Active endings are answered, and when an unreadable MsgSeqNum(34) advances (109)
+
+Source: `specs/109-active-refusal-endings/` (the spec's Precedence table, research D1 to D11, data-model E-1 to E-10,
+contract C-1 to C-11); the code is `on_inbound_active_` (the new steps), `on_inbound_active_refusal_ending_`,
+`send_ending_logout_`, `inbound_seqnum`, and the members `highest_inbound_above_`, `last_new_message_` and
+`resend_position_lost_` in `src/session/session.cpp` and `session.hpp`. Behaviour, the operator table and the QuickFIX
+departures: B&L `B-109-1` to `B-109-5`. Leads to verify against that source.
+
+- **One sub-arm for the new endings, one place that absorbs** (D1, D6). `send_ending_logout_` reads
+  `own_logout_on_the_wire_()` for every frame but a Logout, so a too-low, late-OrigSendingTime or gap-deadline ending is
+  absorbed during `close()`'s Logout as well. A Logout is excepted because `close()` waits for it. Not taken: a read at
+  each arm (one more place to forget); widening it to `closing_or_stopped_()`, because a frame absorbed before any
+  Logout exists would leave nothing to end the session when the close is terminal.
+- **An unreadable 34 is one more refusal of the validate gate's slow path** (D2). The deadline, the persist before the
+  Reject and the withheld Reject are already in order there. Not taken: an arm of its own.
+- **When it advances is a rule about the whole connection, not about the frame** (D3; data-model E-7 is its one
+  statement). Read E-7 before touching any of the three members. `is_awaiting_resend()` is not "a resend is
+  outstanding": it clears when NextNumIn reaches the frame that opened the gap, while the peer goes on resending from
+  there. A rule built on it loses a good message between two unreadable ones. So the rule compares NextNumIn with the
+  highest number received above it, and keeps the number once fixpp has lost count. One scope guard writes the members
+  as the frame ends, because a frame can leave the arm in many places and each forgotten one lost a message in the
+  model. The model and its script are in the parent repo's `research/findings/s3c-109-advance-rule-model-2026-12-31.md`:
+  run it before changing the rule. Not taken: the simpler rules it refuted (D3's list), and moving the flag's end, which
+  drives the gap deadline.
+- **One function answers both callers** (D4). `rejected_seqnum_` gives the number a Reject consumes, and the gap deadline
+  asks the same function whether the frame will advance; two decisions could end a session on a frame that advances.
+  Not taken: setting NextNumIn directly, which skips the gap and mark effects.
+- **An overflowing 34 stands for NextNumIn + 1** (D7), the smallest number above, so one message closes the gap it opens.
+  Not taken: 4294967295 as the gap's end (nothing closes it); widening `seqnum_t` (store format and ABI).
+- **A second Logon with 43=Y gets sequence processing only** (D8), and `is_admin_msgtype` is unchanged: counting the Logon
+  there would send it to `fromAdmin`.
+- **What it leaves open:** a session that ends with its number kept may refuse the peer's next Logon without a word
+  (fixpp#785), and a GapFill that fills part of a gap ends the recovery (fixpp#786).
+
+⚠️ **Superseded by 109** (the spec's "What this replaces"). Read these documents with this list; the bundles are frozen
+and carry the old text:
+- 105's D-d, its last part, and contract C-5.4 ("Only a 112 fixpp never sent on this connection ends the session"), with
+  the window of sent ids, which is removed: no 112 ends a session.
+- 108's S-R14/D-12 (Reject 99 for a second Logon with no Application), and 010's answer to it (`B-010-3`).
+- 092's row D-3, in Active only: a faulted Logon with a usable 34 draws a Logout. LogonReceived keeps the row.
+- 108's "consumes nothing" for an empty 34, and its "keeps its silent ending" without a validator.
+- 103's LO-2 outcome for a frame that is not a Logout: during `close()`'s Logout it is absorbed, where it recorded
+  Disconnected at the frame.
+- `.specify/563-564-callback-send.md` and `.specify/536-537-538-recovery-liveness.md` (dated, not edited): where they, or
+  108's list above, reach a silent ending through MsgSeqNum(34) 0, that frame is answered now. The cells use an ending
+  Logout that does not fit its buffer, or NextNumIn at its maximum. The second note's rule that another 112 ends the
+  session no longer holds either.
 
 ## Runtime flows
 

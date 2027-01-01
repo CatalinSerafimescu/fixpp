@@ -39,6 +39,8 @@ refs:
   - specs/106-logon-guards-write-bounds/contracts/logon-guards-write-bounds-106.md
   - specs/108-inbound-refusal-reasons/research.md
   - specs/108-inbound-refusal-reasons/contracts/inbound-refusal-reasons-108.md
+  - specs/109-active-refusal-endings/research.md
+  - specs/109-active-refusal-endings/contracts/active-refusal-endings-109.md
   - spec/behaviors-and-limitations.md
   - tests/capi/recovery_liveness_capi_witness_test.cpp
   - tools/check_layers.py
@@ -525,6 +527,23 @@ the headers do not state.
   history files are unchanged because no code is minted.
 
 Re-derive: `grep -n '1\.21' include/fix/c_api/*.h`.
+
+## The unreadable-number switch and the answered endings (109, fixpp#752, #753, #754, #781)
+
+One added symbol, `fixpp_session_config_set_advance_on_unreadable_seqnum`; the rest is behaviour, declared BREAKING
+(`[const §X.7]`). The user-facing row is B&L `B-109-5`; `specs/109-active-refusal-endings/` research D10 and contract C-8
+and C-9 hold the decision. What follows is the half the headers do not state.
+
+- **Why this switch has a C setter and its neighbours have none.** `session_status_on_too_low_logout`,
+  `validate_sequence_numbers`, `redeliver_poss_dup` and `check_comp_id` are C++ and TOML only. This one's default changes
+  the numbers of sessions that exist, and no C or Python route reaches `SessionConfig` or TOML, so without a setter a C
+  session would have no way back (research D10). Not taken: an environment variable or an engine-wide setting.
+- **The clauses are repeated, so an amendment is too.** The 1.10 and 1.12 bullets stand in every session call and callback
+  that observes them. Re-derive the sentences a change makes false with contract C-9's two recipes, and read each hit.
+- **What a C session cannot reach:** the no-Application answers, and a session with sequence validation off or possible
+  duplicates redelivered (no C setter).
+
+Re-derive: `grep -n '109' include/fix/c_api/session.h`.
 
 ## ⚠️ What the ABI gate actually checks — and what it does not
 
