@@ -93,9 +93,9 @@ One bad frame in the tail costs the flag reading an extra ResendRequest and lose
 
 ### D5. Telling the classes apart, and the scan's cost (FR-001, FR-003)
 
-**Decision.** `FrameHeader::msg_seq_num_present` replaces the scan's local `seen_34` (F-7). Step 4b reads it. `classify_unusable_seqnum(raw)` runs only when `parse_seqnum` returned 0. `parse_seqnum` is unchanged: it also reads other tags.
+**Decision.** `FrameHeader::msg_seq_num_present` is set beside the scan's local `seen_34` (F-7). *(Amended, S3c-R47: it replaced the local at first; testing the member in its place costs instructions on every frame.)* Step 4b reads it. `classify_unusable_seqnum(raw)` runs only when `parse_seqnum` returned 0. `parse_seqnum` is unchanged: it also reads other tags.
 
-**Cost.** In the scan, one store moves from a local to the header, for frames that carry a 34. The member takes tail padding beside 108's four presence bits, read from the member order; the scan bench confirms it. In the Active arm: one byte test (4b), one MsgType comparison (8b) and E-7's scope guard (two values recorded, then a few comparisons and at most three plain writes) per frame. The guard lives in `on_inbound_active_`'s coroutine frame, which grows by its size; 544's allocation gate must stay green. Everything else is behind `parse_seqnum` returning 0.
+**Cost.** In the scan, one store to the header beside the local's, for a frame that carries a 34. The member takes tail padding beside 108's four presence bits, read from the member order; the scan bench confirms it. In the Active arm: one byte test (4b), one MsgType comparison (8b) and E-7's scope guard (two values recorded, then a few comparisons and at most three plain writes) per frame. The guard lives in `on_inbound_active_`'s coroutine frame, which grows by its size; 544's allocation gate must stay green. Everything else is behind `parse_seqnum` returning 0.
 
 **Rejected.** Testing the view's `data()` for null (true today by construction, and silent if the scan ever gives an empty view an address). A class enum filled in by the scan (work on every frame for a rare case).
 

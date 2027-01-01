@@ -26,8 +26,8 @@
 // I-3 for `msg_type`: it is the frame's FIRST 35, and `msg_type_conflict` records that a
 // later 35's value differs from it. Every other member keeps last-wins.
 //
-// 109-active-refusal-endings (data-model E-2, research D5): `msg_seq_num_present` replaces the
-// scan's local flag for the first 34, and classify_unusable_seqnum names why a 34 is not a number.
+// 109-active-refusal-endings (data-model E-2, research D5): `msg_seq_num_present` tells an absent
+// 34 from an empty one, and classify_unusable_seqnum names why a 34 is not a number.
 #pragma once
 
 #include <cstddef>
@@ -168,6 +168,7 @@ inline constexpr std::string_view kRejectTextLengthDataMismatch =
     fixpp::wire::length_data_carry carry;
     std::uint16_t prev_tag = 0;  // the previous field's tag: a count's Length
     std::uint32_t field_no = 0;  // 1-based position of the field being read
+    bool seen_34 = false;        // fault_ref_seq_num holds the first 34 once set
     bool seen_35 = false;        // msg_type holds the first 35 once set (101 D4)
 
     // Every return names `h`, so the result is constructed in place on every path.
@@ -232,9 +233,10 @@ inline constexpr std::string_view kRejectTextLengthDataMismatch =
                 break;  // T026 ResendRequest
             case 34:
                 h.msg_seq_num = val;
-                if (!h.msg_seq_num_present) {
+                if (!seen_34) {
                     h.fault_ref_seq_num = val;
                     h.msg_seq_num_present = true;  // 109 E-2
+                    seen_34 = true;
                 }
                 break;
             case 35:

@@ -36,7 +36,7 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 ## Phase 2: Foundational — the presence bit and the class of a 34 (plan step 2; D5; data-model E-2)
 
 - [X] T006 Cells for E-2 (suite `SeqNumClass109`, *proposed*): the bit for a 34 that is absent, empty, `X`, repeated, and read before a fault; the class for empty, `X`, `-5`, `+5`, `1.0`, `0`, `00`, and the numbers around 4294967295. They name new symbols, so the base cannot be read; their teeth are T009's.
-- [X] T007 `src/session/scan_frame_header.hpp`: `msg_seq_num_present` replaces the local `seen_34`; `classify_unusable_seqnum`: "`unreadable_empty`, `unreadable_format` (any non-digit byte), `zero` (digits, value 0), `overflow` (digits, value above 4294967295)". No caller yet.
+- [X] T007 `src/session/scan_frame_header.hpp`: `msg_seq_num_present` replaces the local `seen_34` (S3c-R47 brings the local back, beside it); `classify_unusable_seqnum`: "`unreadable_empty`, `unreadable_format` (any non-digit byte), `zero` (digits, value 0), `overflow` (digits, value above 4294967295)". No caller yet.
 - [X] T008 `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`: the invariant "the bit is set exactly when `fault_ref_seq_num` has been written"; build it under `linux-clang-asan` and run the present corpus once.
 - [X] T009 In `$M`: the bit set for a non-empty 34 only; overflow classed as unreadable. Each must fail a cell of T006.
 

@@ -50,7 +50,7 @@ No violation.
 ## Project Structure
 
 ```text
-src/session/scan_frame_header.hpp          # msg_seq_num_present replaces the local flag (D5)
+src/session/scan_frame_header.hpp          # msg_seq_num_present, set beside the local flag (D5)
 src/session/session.cpp                    # on_inbound_active_ (2, 4b, 8b, 10a), the refusal-ending sub-arm,
                                            # send_ending_logout_, rejected_seqnum_ and its four callers,
                                            # out_of_sequence_, too_low_logout_, too_high_, unsupported_,

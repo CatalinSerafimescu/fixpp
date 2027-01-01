@@ -19,7 +19,7 @@ LogonReceived shares one thing: an unreadable 34 on a frame other than a Logout 
 
 ## E-2. The class of an unusable 34
 
-`classify_unusable_seqnum(std::string_view)` (proposed), called only when `parse_seqnum` gave 0: `unreadable_empty`, `unreadable_format` (any non-digit byte), `zero` (digits, value 0), `overflow` (digits, value above 4294967295). Absent is `FrameHeader::msg_seq_num_present` false, which replaces the scan's local `seen_34`. **Invariant:** the bit is set exactly when `fault_ref_seq_num` has been written; the fuzz harness checks it.
+`classify_unusable_seqnum(std::string_view)` (proposed), called only when `parse_seqnum` gave 0: `unreadable_empty`, `unreadable_format` (any non-digit byte), `zero` (digits, value 0), `overflow` (digits, value above 4294967295). Absent is `FrameHeader::msg_seq_num_present` false; the scan tests the first 34 with its local `seen_34`, as before 109, and sets the bit beside it (S3c-R47). **Invariant:** the bit is set exactly when `fault_ref_seq_num` has been written; the fuzz harness checks it.
 
 ## E-3. `inbound_seqnum_(hdr)`
 
