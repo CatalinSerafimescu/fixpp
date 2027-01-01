@@ -837,7 +837,8 @@ TEST(Refusal109, SeqNumZero_AtGapDeadline) {
 // [RED-first] C-1.2a. On the base the session ends silently. The message at NextNumIn afterwards
 // shows the session still works.
 TEST(Refusal109, SeqNumZero_PossDup) {
-    // OrigSendingTime(122), and the 373 of stage 1's Reject, or empty: none.
+    // OrigSendingTime(122), and the 373 of the Reject it draws, or empty: none. An empty 122 is
+    // answered at the empty-value test, ahead of stage 1.
     struct Orig {
         std::string_view name;
         std::string_view field;
@@ -1087,7 +1088,8 @@ TEST(Refusal109, RefusedFrame_NoLogRecord) {
         EXPECT_EQ(s.count(r.draws, mark), 1U) << s.written(mark);
         (void)log.logger->shutdown();
         auto const records = log.sink->records();
-        ASSERT_EQ(records.size(), 1U) << "log records";
+        EXPECT_EQ(records.size(), 1U) << "log records";
+        if (records.empty()) continue;
         EXPECT_EQ(records.front().format_id,
                   FIXPP_FORMAT_ID("inbound garbled frame disregarded: kind={} discarded_bytes={} "
                                   "suppressed_since_last={}"));
@@ -3515,6 +3517,33 @@ TEST(Refusal109GiveUpWindow, PeerLogoutUnusable) {
             EXPECT_EQ(s.sent.size(), mark + 1) << s.written(mark);
             EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
         }
+    }
+}
+
+// C-4.2, "at once" with a Logout of fixpp's own in flight and no close or stop: an overflowing
+// Logout ends the session at the frame. fromAdmin has it once, and nothing is written for it, a
+// Reject after a veto included.
+TEST(Refusal109GiveUpWindow, PeerLogoutOverflow_AtOnce) {
+    for (bool const vetoed : {false, true}) {
+        SCOPED_TRACE(vetoed ? "vetoed" : "accepted");
+        GiveUpHeld h{2000U};
+        if (vetoed) h.app->veto_type = "5";
+        rg::Scene& s = *h.g.s;
+        ASSERT_TRUE(h.hold()) << "setup: the give-up's Logout was not held: " << s.written();
+        auto const mark = s.sent.size();
+        seqnum_t const n = s.next_in();
+        auto const from_admin = h.app->from_admin_types.size();
+        EXPECT_TRUE(s.feed(frame109(s, "5", kOverflows[0])).has_value());
+        EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
+        EXPECT_EQ(s.sent.size(), mark) << "at the frame: " << s.written(mark);
+        EXPECT_EQ(h.app->from_admin_types.size(), from_admin + 1) << "fromAdmin";
+        EXPECT_EQ(s.next_in(), n) << "NextNumIn";
+        EXPECT_EQ(h.g.store_in(), n) << "the store's NextNumIn";
+        h.g.st->release_all();
+        s.drain();
+        EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
+        EXPECT_EQ(s.sent.size(), mark + 1) << s.written(mark);
+        EXPECT_EQ(h.app->logouts, 1) << "onLogout";
     }
 }
 
