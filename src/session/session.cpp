@@ -3158,6 +3158,19 @@ using fixpp::session::detail::scan_frame_header;
            unusable == unusable_seqnum::unreadable_format;
 }
 
+// 109 (data-model E-3): the number a message past Guard (4) is ordered by. An overflowing 34 counts
+// as the one above next_in, or as next_in where that is the largest; a zero or unreadable one is 0.
+[[nodiscard]] seqnum_t inbound_seqnum(std::string_view raw_34, seqnum_t next_in) noexcept {
+    if (seqnum_t const seq = parse_seqnum(raw_34); seq != 0) {
+        return seq;
+    }
+    if (fixpp::session::detail::classify_unusable_seqnum(raw_34) !=
+        fixpp::session::detail::unusable_seqnum::overflow) {
+        return 0;
+    }
+    return next_in == fixpp::session::seqnum_max ? next_in : next_in + 1;
+}
+
 // The class of a received Logout (data-model E-8), read from MsgSeqNum(34) and PossDupFlag(43)
 // only: a 34 missing, unparseable or 0 gets neither fromAdmin nor the reset; a 43=Y frame below
 // NextNumIn gets the reset and no fromAdmin; any other frame gets both.
@@ -5734,7 +5747,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
 
             // ── Guard (4): seqnum check (T035 / 013 T026 AwaitingResend) ─────
             {
-                const seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
+                seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
                 if (seq == 0) {
                     // 109 (FR-002, FR-006; data-model E-1 step 10a) supersedes 105's silent ending
                     // in Active for the peer's Logout whose MsgSeqNum(34) is absent, unreadable or
@@ -5742,7 +5755,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     // validate_sequence_numbers). A 0 with 43=Y goes on as a possible duplicate
                     // below NextNumIn. An unreadable one on another MsgType draws Reject 4 or 6
                     // naming 34 (FR-003), in LogonReceived too, through the validate gate's slow
-                    // path.
+                    // path. An overflowing one (FR-007) goes on in Active, a Logout's too, as the
+                    // number above NextNumIn.
                     using fixpp::session::detail::unusable_seqnum;
                     unusable_seqnum const unusable =
                         fixpp::session::detail::classify_unusable_seqnum(hdr.msg_seq_num);
@@ -5766,11 +5780,13 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                                 .ref_tag_id = 34}};
                         break;
                     }
-                    if (!active || unusable != unusable_seqnum::zero) {
+                    if (!active || (unusable != unusable_seqnum::zero &&
+                                    unusable != unusable_seqnum::overflow)) {
                         // Session-fatal (105: a peer-frame silent ending).
                         end_session_silently_();
                         co_return fixpp::core::expected_t<void>{};
                     }
+                    seq = inbound_seqnum(hdr.msg_seq_num, seqnum_mgr_.next_inbound_unsafe());
                 }
 
                 // 013 T026 FR-009: too-high inbound seqnum → AwaitingResend
@@ -6213,14 +6229,7 @@ Session::inbound_place_note::inbound_place_note(
                    (faulted_ && parse_seqnum(hdr.fault_ref_seq_num) == 0)} {}
 
 seqnum_t Session::inbound_place_note::number_() const noexcept {
-    if (seqnum_t const seq = parse_seqnum(raw_34_); seq != 0) {
-        return seq;
-    }
-    if (fixpp::session::detail::classify_unusable_seqnum(raw_34_) !=
-        fixpp::session::detail::unusable_seqnum::overflow) {
-        return 0;
-    }
-    return next_in_ == seqnum_max ? seqnum_max : next_in_ + 1;
+    return inbound_seqnum(raw_34_, next_in_);
 }
 
 // data-model E-7's frame_end, row by row. Plain writes: nothing here allocates or suspends. When an
@@ -7641,12 +7650,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     }
     // 103 (research D4.1 route (b), D4.2; FR-009, FR-010): a too-high Logout while a resend
     // is outstanding sets the mark, or with T = 0 is acknowledged at once; it sends
-    // no second ResendRequest, and a second one while the mark is set is ignored.
+    // no second ResendRequest, and a second one while the mark is set is ignored. 109 (FR-007):
+    // the mark takes an overflowing number as Guard (4) does.
     if (cfg_.validate_sequence_numbers &&
         chk_error == fixpp::core::error::session_seqnum_too_high && hdr.msg_type == "5") {
-        FIXPP_INBOUND_SPLIT_AWAIT(lo, tic,
-                                  on_inbound_active_too_high_logout_(
-                                      tic, frame, hdr, route, parse_seqnum(hdr.msg_seq_num)));
+        FIXPP_INBOUND_SPLIT_AWAIT(
+            lo, tic,
+            on_inbound_active_too_high_logout_(
+                tic, frame, hdr, route,
+                inbound_seqnum(hdr.msg_seq_num, seqnum_mgr_.next_inbound_unsafe())));
         if (lo) {
             co_return *lo;
         }
@@ -7665,7 +7677,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         // so a 43=Y frame here had its OrigSendingTime(122) validated. Below NextNumIn the Logout
         // stays ignored (row E2-lower).
         if (!cfg_.validate_sequence_numbers && hdr.msg_type == "5" &&
-            parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
+            inbound_seqnum(hdr.msg_seq_num, seqnum_mgr_.next_inbound_unsafe()) >
+                seqnum_mgr_.next_inbound_unsafe()) {
             const auto st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                     cfg_.sending_time_precision)
                                                : SendingTimeStamp{};
@@ -7926,7 +7939,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     if (claim.veto) {
         record_owed_claim_(claim);
     }
-    if (claim.moved && parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
+    if (claim.moved && inbound_seqnum(hdr.msg_seq_num, seqnum_mgr_.next_inbound_unsafe()) >
+                           seqnum_mgr_.next_inbound_unsafe()) {
         from_admin = false;
     }
     // Step 3's state test reads the state before the leaf: a leaf whose store or write fails can
