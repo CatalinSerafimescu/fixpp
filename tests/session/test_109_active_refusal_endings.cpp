@@ -2069,6 +2069,18 @@ TEST(Refusal109, LogonReceived_OnlyTheUnreadableReject) {
         EXPECT_EQ(g.store_in(), c.consumed ? in + 1 : in) << "the store's NextNumIn";
     };
     for (Control const& c : controls) control(c);
+
+    // And a Reset-mode SequenceReset without a 34, which is applied.
+    auto app = std::make_shared<App109>();
+    GateScene g = logon_received_scene(app, false, false);
+    rg::Scene& s = *g.s;
+    ASSERT_TRUE(logon_received(g, *app)) << "setup: " << rg::state_name(s.state());
+    Ending const e{g, *app};
+    EXPECT_TRUE(s.feed(frame109(s, "4", std::nullopt, "36=10\x01")).has_value());
+    EXPECT_EQ(s.state(), fsm_state::LogonReceived) << rg::state_name(s.state());
+    EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
+    EXPECT_EQ(s.next_in(), 10U) << "NextNumIn";
+    EXPECT_EQ(app->from_admin_types.size(), e.from_admin + 1) << "fromAdmin";
 }
 
 namespace {
