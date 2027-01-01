@@ -113,11 +113,11 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 ## Phase 8: User Story 1 — a 34 above 32 bits (plan step 7; FR-007; D7; E-3)
 
-- [ ] T044 [US1] C-4.1 and C-4.3: `SeqNumOverflow_TooHigh_GapCloses` (RED: a silent end), `SeqNumOverflow_EndsWait_Unchanged` (control).
-- [ ] T045 [US1] C-4.2: `SeqNumOverflow_Logout`, its four runs and the 45 of each veto. RED: a silent end.
-- [ ] T046 [US2] `Resend_Live`: the run whose gap an overflowing 34 opened.
-- [ ] T047 [US1] `src/session/session.cpp`: `inbound_seqnum_` at Guard (4), at D7's three sub-arm reads and in `frame_end`. Active only. Repeat census C-2: every other read is recorded as unreachable or unchanged, with the reason.
-- [ ] T048 [US1] Mutants M-11, M-42a, M-42b, M-42c, and M-39, now that every class of the new classification exists: once per class.
+- [X] T044 [US1] C-4.1 and C-4.3: `SeqNumOverflow_TooHigh_GapCloses` (RED: a silent end), `SeqNumOverflow_EndsWait_Unchanged` (control).
+- [X] T045 [US1] C-4.2: `SeqNumOverflow_Logout`, its four runs and the 45 of each veto. RED: a silent end.
+- [X] T046 [US2] `Resend_Live`: the run whose gap an overflowing 34 opened.
+- [X] T047 [US1] `src/session/session.cpp`: `inbound_seqnum_` at Guard (4), at D7's three sub-arm reads and in `frame_end`. Active only. Repeat census C-2: every other read is recorded as unreachable or unchanged, with the reason.
+- [X] T048 [US1] Mutants M-11, M-42a, M-42b, M-42c, and M-39, now that every class of the new classification exists: once per class.
 
 **Exit check**: Phase 7's regex.
 
@@ -125,11 +125,11 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 **Independent test**: a TestRequest pending, a Heartbeat with a 112 never sent, on each of the four routes.
 
-- [ ] T049 [US4] C-6: suite `Refusal109UnknownTestReqId`, one cell per route, and the give-up that names the pending id. RED: a silent end.
-- [ ] T050 [US4] Re-pin the #753 cells of PARENT `research/findings/s3c-752-753-754-2026-12-31.md` section 5.1, row "#753, expectation changes": `tests/session/test_105_heartbeat_knob_off.cpp`, `test_105_connection_close.cpp`, `tests/session/test_537_too_high_heartbeat.cpp`, `tests/session/test_heartbeat_cadence_8cell.cpp`, `tests/capi/recovery_liveness_capi_witness_test.cpp`; and `TestReqId105Direct.UnansweredTr1_ReconnectSendsTr2` (`test_105_heartbeat_knob_off.cpp`), which that row does not list. Rename a cell whose name states the old ending.
-- [ ] T051 [US4] Delete the three `LogoutWait105.Absorbed_TestReqIdMismatch*` cells (`tests/session/test_105_logout_wait.cpp`) and the "earlier id" seam checks (`tests/session/test_105_seams.cpp`), with the reason in the commit.
-- [ ] T052 [US4] `src/session/session.cpp`, `include/fixpp/session/session.hpp`, `src/session/read_first_frame_bounded.hpp`: D9 and E-9's removals; `include/fixpp/core/error.hpp`: the description of `session_testreqid_mismatch`, whose slot stays. In the same commit, since it calls the removed helper, the whole 105 arm of `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`: reference, counter and `atexit` report.
-- [ ] T053 [US4] Mutant M-15. Then re-run the test_108 rows the Test delta lists (a mismatched 112 as second fault) under their 108 mutants (`specs/108-inbound-refusal-reasons/quickstart.md` §4). A row that no longer fails is re-targeted or removed as quickstart §4 says. A row of window B3 whose second fault is absorbed there stays as it is where the same pair outside that window exists and its 108 mutant turns it RED; a row with no such twin gets one (S3c-R29).
+- [X] T049 [US4] C-6: suite `Refusal109UnknownTestReqId`, one cell per route, and the give-up that names the pending id. RED: a silent end.
+- [X] T050 [US4] Re-pin the #753 cells of PARENT `research/findings/s3c-752-753-754-2026-12-31.md` section 5.1, row "#753, expectation changes": `tests/session/test_105_heartbeat_knob_off.cpp`, `test_105_connection_close.cpp`, `tests/session/test_537_too_high_heartbeat.cpp`, `tests/session/test_heartbeat_cadence_8cell.cpp`, `tests/capi/recovery_liveness_capi_witness_test.cpp`; and `TestReqId105Direct.UnansweredTr1_ReconnectSendsTr2` (`test_105_heartbeat_knob_off.cpp`), which that row does not list. Rename a cell whose name states the old ending.
+- [X] T051 [US4] Delete the three `LogoutWait105.Absorbed_TestReqIdMismatch*` cells (`tests/session/test_105_logout_wait.cpp`) and the "earlier id" seam checks (`tests/session/test_105_seams.cpp`), with the reason in the commit.
+- [X] T052 [US4] `src/session/session.cpp`, `include/fixpp/session/session.hpp`, `src/session/read_first_frame_bounded.hpp`: D9 and E-9's removals; `include/fixpp/core/error.hpp`: the description of `session_testreqid_mismatch`, whose slot stays. In the same commit, since it calls the removed helper, the whole 105 arm of `tests/fuzz/fuzz_session_recovery_admin_parse.cpp`: reference, counter and `atexit` report.
+- [X] T053 [US4] Mutant M-15. Then re-run the test_108 rows the Test delta lists (a mismatched 112 as second fault) under their 108 mutants (`specs/108-inbound-refusal-reasons/quickstart.md` §4). A row that no longer fails is re-targeted or removed as quickstart §4 says. A row of window B3 whose second fault is absorbed there stays as it is where the same pair outside that window exists and its 108 mutant turns it RED; a row with no such twin gets one (S3c-R29).
 
 **Exit check**: `^(session_(103|105|106|107|108|109)_tests|session_099_establishment_tests|session_563_564_callback_send|session_validation_compat_toggles|session_544_.*|session_pure_tests|session_unparseable_frame_disposition|msgtype_classifier_019.*|session_537_.*|config_04[45]_tests|session_validation_gate_config|.*alloc_guard.*|session_105_seam_tests|capi_recovery_liveness|error_.*_completeness)$`; the fuzz target builds.
 
