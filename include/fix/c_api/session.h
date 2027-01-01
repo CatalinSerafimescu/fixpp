@@ -902,24 +902,28 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *     answered; a Heartbeat does not answer the session's TestRequest, whose give-up can
  *     then end the session. Which values: the first empty one, MsgSeqNum(34) excepted, on
  *     a session without validation (amended in 109: an empty or malformed MsgSeqNum(34) is
- *     Rejected too, except on a SequenceReset without GapFillFlag(123)=Y, which is handled
- *     as before); the validation setter's 1.21 clause on a validating one.
+ *     Rejected too, except on the Logon and the SequenceReset the 109 clause below
+ *     excepts); the validation setter's 1.21 clause on a validating one.
  * A session that the same setter's clause keeps from establishing reads false, where it
  * read true.
  *
- * BREAKING ([const §X.7]; 109): how an established session answers a frame whose
- * MsgSeqNum(34) it cannot use, and a second Logon.
- *   - A frame, other than a Logout, that has no MsgSeqNum(34), or has 0 there and no
- *     PossDupFlag(43)=Y, draws a Logout whose Text(58) says why. So does a Logon (35=A)
- *     without 43=Y, at any MsgSeqNum(34), unless a validating session Rejects it for one of
- *     its fields. The wait of the 1.18 clause follows: *out_established stays true until it
- *     ends, where it turned false at the frame with nothing written, or, for a Logon and on a
- *     validating session for a frame without MsgSeqNum(34), stayed true after it.
+ * BREAKING ([const §X.7]; 109): how an established session answers a second Logon, and a
+ * frame whose MsgSeqNum(34) it cannot use. The bullets on a MsgSeqNum(34) that is 0, empty,
+ * not a number or above 4294967295 are not about a Logon (35=A) without PossDupFlag(43)=Y,
+ * which the first bullet answers whatever its number, nor about a SequenceReset without
+ * GapFillFlag(123)=Y, which is handled as before.
+ *   - A Logon without 43=Y draws a Logout whose Text(58) says why, unless an earlier check
+ *     answers it: its BeginString(8), one of its fields, a missing or wrong 49 or 56, or its
+ *     SendingTime(52). So does a frame, other than a Logout, that has no MsgSeqNum(34), and
+ *     one that has 0 there and no 43=Y. The wait of the 1.18 clause follows: *out_established
+ *     stays true until it ends, where it turned false at the frame with nothing written, or,
+ *     for a Logon and on a validating session for a frame without MsgSeqNum(34), stayed true
+ *     after it.
  *   - A frame, other than a Logout, whose MsgSeqNum(34) is empty or not a number draws a
  *     Reject with 373=4 or 6, RefTagID(371)=34 and RefSeqNum(45)=0, and the session stays
  *     established, where a session without validation ended.
  *     fixpp_session_config_set_advance_on_unreadable_seqnum says what happens to the expected
- *     number. A SequenceReset without GapFillFlag(123)=Y is handled as before.
+ *     number.
  *   - A MsgSeqNum(34) above 4294967295 is a number above the expected one: the 1.12 clause's
  *     rules for a too-high frame apply and the session stays established, where it ended.
  *   - A Logout whose MsgSeqNum(34) is missing, empty, not a number or 0 draws one Logout in
