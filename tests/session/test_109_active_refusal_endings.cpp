@@ -1195,8 +1195,12 @@ TEST(Refusal109, PossDupLogon_SequenceOnly) {
         if (!r.draws.empty()) {
             std::string const& drawn = s.sent[e.mark];
             EXPECT_EQ(rg::field(drawn, 35), r.draws) << s.written(e.mark);
-            if (r.draws == "2") EXPECT_EQ(rg::field(drawn, 7), std::to_string(e.in));
-            if (r.draws == "3") EXPECT_EQ(rg::field(drawn, 371), "122");
+            if (r.draws == "2") {
+                EXPECT_EQ(rg::field(drawn, 7), std::to_string(e.in));
+            }
+            if (r.draws == "3") {
+                EXPECT_EQ(rg::field(drawn, 371), "122");
+            }
             if (r.draws == "5") {
                 EXPECT_EQ(rg::field(drawn, 58), "ResendRequest unanswered, expecting MsgSeqNum 2");
             }
@@ -1797,7 +1801,9 @@ TEST(Refusal109, Unreadable_AtMaximum) {
         Ending const e{g, *app};
         auto const got = s.feed(r.make(s, e.in));
         EXPECT_EQ(got.has_value(), r.identity);
-        if (!got) EXPECT_EQ(got.error(), fixpp::core::error::store_seqnum_overflow);
+        if (!got) {
+            EXPECT_EQ(got.error(), fixpp::core::error::store_seqnum_overflow);
+        }
         EXPECT_EQ(s.state(), fsm_state::Disconnected) << rg::state_name(s.state());
         EXPECT_EQ(s.sent.size(), e.mark) << s.written(e.mark);
         EXPECT_EQ(s.next_in(), kMaxSeqNum) << "NextNumIn";
@@ -2532,7 +2538,9 @@ void expect_reply(rg::Scene const& s, std::size_t mark, seqnum_t out, bool vetoe
                   std::string_view ref) {
     std::string const logout = "35=5/34=" + std::to_string(out);
     ASSERT_EQ(s.written(mark), vetoed ? logout + " 35=3/34=" + std::to_string(out + 1) : logout);
-    if (vetoed) EXPECT_EQ(rg::field(s.sent[mark + 1], 45), ref);
+    if (vetoed) {
+        EXPECT_EQ(rg::field(s.sent[mark + 1], 45), ref);
+    }
 }
 
 }  // namespace

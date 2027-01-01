@@ -273,7 +273,9 @@ TEST(Capi109, CloseWithLateFrame_AbsorbedOneLogout) {
             if (f && is_type(f->frame, "5")) logouts.push_back(f->frame);
         }
         EXPECT_EQ(logouts.size(), 1U) << "no Logout before close's timeout";
-        if (!logouts.empty()) EXPECT_EQ(field(logouts.front(), 58), "") << "not close's own";
+        if (!logouts.empty()) {
+            EXPECT_EQ(field(logouts.front(), 58), "") << "not close's own";
+        }
         EXPECT_TRUE(s.line.write(s.line.wire.logout(3)));
         EXPECT_TRUE(poll([&] { return close.done(); }, kStepBudget)) << "close did not return";
         while (auto const f = s.line.read_next(steady::now() + kStepBudget)) {
