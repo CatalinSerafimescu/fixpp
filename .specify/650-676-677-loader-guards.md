@@ -222,7 +222,7 @@ A pre-walk cell matches "the base dictionary expands"; a counter cell matches "i
     Each occurrence's members are scanned once per open ancestor.
   - Section side: each kept record of `SectionGroupSink` also holds its canonical form (`make_canonical_group_def`), built once when the record is kept. `record`
     compares a repeat against that form, and `chains_` stores the index of the kept record instead of a delimiter. `flush` looks each ancestor's delimiter up in
-    the canonical members by binary search. The members written to the dictionary are still the record's own, in emission order. The form lives only as
+    the canonical members by binary search. *(Updated 2027-01-01, Gate B round 2: `flush` no longer looks ancestors up. It keeps the enclosing records of the current chain on a stack, since `chains_` is ordered and an enclosing chain is a prefix.)* The members written to the dictionary are still the record's own, in emission order. The form lives only as
     long as the sink, at 4 bytes per kept emission at most (two 16-bit lists), which is small against §4's section rows.
     `record` looks the key up first, then writes `chains_` with the index found or created.
 - **Why the form is kept (read).** Today `record` copies and sorts the first record's whole member vector again for every repeat at its key. Inside the budget,
@@ -278,9 +278,14 @@ occurrence instead of a copied `full_path`, and interned section paths. **Neithe
    is never 0 there: an ancestor emitted at least the nested group's own count tag before the descent, and no field has tag 0. The outermost ancestor whose delimiter is a direct
    member is kept with the capture (its count tag and that delimiter, or none). `flush_group_ctx_delims` reports it where the lookup reported: after the clamp and definition scan, first
    capture in sorted order. Past that scan, captures at one key share one chain and one definition, so the enclosing occurrence and the capture the lookup found hold the same delimiter. The same
-   inputs are refused with the same type and text. `full_path` stays, for the clamp test. The section sink's check (§3) is unchanged.
+   inputs are refused with the same type and text. `full_path` stays, for the clamp test. The section sink's check (§3) is unchanged by this fix; Gate B round 2 changed how it finds the ancestors.
 
 Whatever time or memory remains for an input built to the limits is accepted if it is under or near the triggers (W3-R12).
+
+*(Updated 2027-01-01, Gate B round 2.)* The shapes above left one out: a header nested 250 deep whose innermost group holds 1,447 groups that each reach 1,446 more. The many-paths
+shape's siblings reach empty components, which make no chains. Measured under §4's method, the other lane running: 1,553 s and 3.33 GiB, the time in the sink's ancestor lookup; **49 s** and 3.33 GiB
+once `flush` keeps the enclosing records on a stack (§3). One kind stays unmeasured: the limits count steps, and what one step costs grows with the length of the names and the number of
+attributes, which nothing limits, by decision.
 
 ## 5. Test plan
 

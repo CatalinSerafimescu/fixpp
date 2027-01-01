@@ -1080,26 +1080,36 @@ public:
         if (clash_) {
             return clash_;
         }
-        // W2 D-686-1 (.specify/665-736-group-context.md §4.4): the enclosing record at depth i of a
-        // chain is the record whose chain is its first i + 1 tags. Every record is in by now, so
-        // the order in which the walks record nested groups and their ancestors does not matter.
+        // W2 D-686-1 (.specify/665-736-group-context.md §4.4): an enclosing record's chain is a
+        // proper prefix of the nested one's. `chains_` is in lexicographic order, so the chains
+        // between a prefix and a chain it opens all start with that prefix: `open` holds the
+        // records that enclose the current chain, outermost first, and nothing is looked up.
+        struct open_record {
+            std::size_t length;
+            std::uint16_t delimiter;
+        };
+        std::vector<open_record> open;
+        std::span<std::uint16_t const> previous;
         for (auto const& [chain, index] : chains_) {
             std::span<std::uint16_t const> const c{chain};
-            canonical_group_def const& own = out_[index].canonical;
-            for (std::size_t len = 1; len < c.size(); ++len) {
-                auto const ancestor = chains_.find(c.first(len));
-                if (ancestor == chains_.end()) {
-                    continue;
-                }
-                if (std::uint16_t const delimiter = out_[ancestor->second].canonical.delimiter;
-                    std::ranges::binary_search(own.members, delimiter)) {
-                    return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
-                                           .no_tag = c.back(),
-                                           .delimiter = delimiter,
-                                           .ancestor_no_tag = c[len - 1],
-                                           .ordinary_member = delimiter != own.delimiter};
-                }
+            auto const shared =
+                static_cast<std::size_t>(std::ranges::mismatch(previous, c).in1 - previous.begin());
+            while (!open.empty() && open.back().length > shared) {
+                open.pop_back();
             }
+            canonical_group_def const& own = out_[index].canonical;
+            auto const hit = std::ranges::find_if(open, [&](open_record const& a) {
+                return std::ranges::binary_search(own.members, a.delimiter);
+            });
+            if (hit != open.end()) {
+                return group_ctx_clash{.kind = group_ctx_clash_kind::ancestor_delimiter,
+                                       .no_tag = c.back(),
+                                       .delimiter = hit->delimiter,
+                                       .ancestor_no_tag = c[hit->length - 1],
+                                       .ordinary_member = hit->delimiter != own.delimiter};
+            }
+            open.push_back({.length = c.size(), .delimiter = own.delimiter});
+            previous = c;
         }
         for (auto const& r : out_) {
             h.add_section_group_record(r.key, r.members, r.canonical.required);
@@ -1122,9 +1132,8 @@ private:
         // the kept record again.
         canonical_group_def canonical;
     };
-    // Orders unclamped chains, and finds one by a span without building a vector.
+    // Orders unclamped chains.
     struct chain_less {
-        using is_transparent = void;
         [[nodiscard]] bool operator()(std::span<std::uint16_t const> a,
                                       std::span<std::uint16_t const> b) const noexcept {
             return std::ranges::lexicographical_compare(a, b);
