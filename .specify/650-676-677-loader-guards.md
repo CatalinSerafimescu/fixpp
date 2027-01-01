@@ -302,7 +302,7 @@ O1's base arm runs under the same limit (W3-R8): its excessive-budget part may e
 Each cell has one class. **RED** (fails on the parent of the commit that carries its fix): R1 to R4, R6, R8, R9 at 257, R10, R11, R13 to R17, R18b, R20, R21,
 R23, R24, O1, O2, O4, C1. **Control or pin** (passes on both sides, and names the mutant it kills): R5's build, R7, R9 at 256, R12, R22, O3, C2. **New API**
 (does not compile on the base; not a RED reading): R5's figures, R19, the recipe row, the `depth` origin. **Not run on the base:** R18.
-S1 and S2 are RED cells; K1 and K2 are controls (W3-R8). R25 was added by Gate B round 1, after its fix: its RED reading is its mutant's.
+S1 and S2 are RED cells; K1 and K2 are controls (W3-R8). R25 was added by Gate B round 1, after its fix: its RED reading is its mutant's. So was C1's cell with a clean sibling, by round 3.
 
 New-API assertions land in the fix commit, never in the RED commit: one of them stops the whole binary from compiling. The `depth` enumerator lands earlier,
 with the factoring, where nothing sets it.
@@ -344,7 +344,7 @@ The "Before" column is the reading at `7ad9389b`. Once D-3 and D-4 are in, R14, 
 | O4 | R4's base, with an overlay over its own budget | overlay budget | base's parse error; C 200 (test 2 before 3) |
 | C1 (§3) | NoA {D, NoB {X, D}} in a message (the old `kConformingXml`); the same in the header, **isolated from the message check**: a message-free document in XML, component 1024 referenced by no message in Orchestra; a grandparent-only variant of each | loads. The old `kConformingXml` is the refusal input. The mis-split is recorded once, before the fix, on NoA(600) {D(601), NoB(602) {X(603), D}}: the frame `600=1\|601=a\|602=1\|603=x\|601=b` reads two slices. That reading is evidence, not a committed cell: after the fix the dictionary does not load. | `group_delimiter_collision_error` naming the member |
 | C2 (§3) | outer delimiter is a nested count tag; siblings sharing a member | loads | loads |
-| C2 (§3) | `D763SectionCollisionAfterACleanSiblingNoMessageXml`: the XML header has no message and a nested group holds the shared parent's delimiter after a clean sibling branch | loads | `group_delimiter_collision_error` naming the member |
+| C1 (§3) | `D763SectionCollisionAfterACleanSiblingNoMessageXml`: the XML header has no message and a nested group holds the shared parent's delimiter after a clean sibling branch | loads | `group_delimiter_collision_error` naming the member |
 | C2 (§3) | `D763SectionMembersOfAFinishedBranchLoadNoMessageXml`: the XML header has no message and a nested group holds both delimiters of the finished sibling branch | loads | loads |
 | S1 | `fixpp_dict_load_from_xml` and `fixpp_dict_load_from_xml_with_overlay` (version-only overlay) on C1's message input, each paired with its C++ text | 0 / 0 | 10 / 200 |
 | S2 | a base that loads; the overlay adds D to its nested group | 0 | C 200, `group_delimiter_collision_error` |

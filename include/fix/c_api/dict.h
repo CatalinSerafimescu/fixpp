@@ -173,8 +173,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_dict_load_from_xml(const char*     path,
  *  fixpp_dict_load_from_xml's C-ABI 1.22 note names is refused here too. A base past either
  *  limit by itself returns FIXPP_ERR_DICT_CONFIG. Its number of steps is tested before the
  *  overlay's own budget, so an overlay past that budget over such a base returns
- *  FIXPP_ERR_DICT_CONFIG where it returned FIXPP_ERR_DICT_LIMIT_EXCEEDED; its depth is tested
- *  after that budget. An overlay that makes the expansion pass the depth limit
+ *  FIXPP_ERR_DICT_CONFIG, also where it returned FIXPP_ERR_DICT_LIMIT_EXCEEDED before; its depth
+ *  is tested after that budget. An overlay that makes the expansion pass the depth limit
  *  returns FIXPP_ERR_DICT_LIMIT_EXCEEDED, and the budget for what an overlay adds now also
  *  holds, by itself, for what it adds to a QuickFIX XML header and trailer, whether or not
  *  the base has a message. Names or codes past a 32-bit offset, and, in a message, the header

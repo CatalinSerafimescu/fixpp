@@ -534,10 +534,10 @@ state.
 
 - **Why BREAKING with no surface change.** The two dictionary loads refuse dictionaries they loaded, and return a code for ones that
   ended the process.
-- **The plain load keeps one code for everything it refuses** (`FIXPP_ERR_CAPI_CONFIG_INVALID`); only the overlay load tells a base at
-  fault (200) from an overlay at fault (201). The order of its tests decides which one a load with both faults returns, and the two
-  base limits sit on different sides of the overlay's budget (the note's §2.1 table). A summary that says "the base first" is wrong for
-  depth.
+- **The plain load keeps one code for everything it refuses** (`FIXPP_ERR_CAPI_CONFIG_INVALID`); the overlay load tells a base past a
+  limit (200) from an overlay that passes one (201), and gives 200 for a cycle, a width and a delimiter, whichever document brings them.
+  The order of its tests decides which one a load with both faults returns, and the two base limits sit on different sides of the
+  overlay's budget (the note's §2.1 table). A summary that says "the base first" is wrong for depth.
 - **Python needs no edit:** the binding reads the minor from the header and maps the codes.
 - **Gate files:** `tools/capi_freeze.sha256` is refreshed for `dict.h` and `version.h`; the occupancy and error-code history files are
   unchanged because no code is minted.
