@@ -29,6 +29,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## Constitution v5.0 — 2027-01-02
+
+**Backwards-incompatible.** Article XX §4 major bump. Under v4.4 a PR that settled an accepted P2 with a
+behaviors-and-limitations row and no issue conformed. Under v5.0 the P2 is fixed in the same PR or
+becomes a filed issue with a place in the work plan, unless the row gives one of three reasons, so the
+same PR does not conform. This is the constitution's version: it is not a C-ABI or library version.
+
+Ratified 2027-01-02 (PR #791), after Codex Gate A was closed by the owner's ruling following three rounds
+and a confirming round, Gate B converged at round 2, and the owner signed off.
+
+### Changed
+
+- **Article XVII §5** — an accepted P2 is fixed in the same PR, or its waiver names a filed and planned
+  issue. A behaviors-and-limitations row alone settles it only for a fact of life, a point too minor to
+  plan, or an unrealistic use case. A lane approval covers the `/specify` boundaries inside its lane.
+- **Article XVII §4** — an approved lane authorizes its gates' bounded Codex calls.
+- **Article XVII §7** — in an approved lane, Article XX §5.e replaces the question before a local build.
+- **Appendix A** — in an approved lane, a clean Gate A gives the `/plan` sign-off if no question to the
+  user about the plan is open.
+
+### Added
+
+- **Article XX §5.a–§5.e** — one approval per lane, the points where the orchestrator stops and asks, the
+  decision digest before the merge, no long task close to a usage limit, and the notice before a local build.
+
+---
+
 ## Constitution v4.0 — 2026-10-23
 
 **Backwards-incompatible.** Article XX §4 major bump. Under v3.0 a PR that shipped the gRPC control
