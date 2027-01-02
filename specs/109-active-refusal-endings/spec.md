@@ -252,9 +252,9 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
 - **34 zero past the resend gap deadline**: that deadline's Logout is the one written, as for any frame below NextNumIn.
 - **An advance that cannot be persisted**: Disconnected, no Reject, and the store's error (`store_io_failure`, or `store_cancelled`), as for every rejected message.
 - **A gap opened by an overflowing 34** must be able to close. The recorded end of the gap MUST be a number in-sequence traffic can pass; the plan chooses it.
-- **Two faults in one unreadable frame**: the Reject names the first the gate or step 5b finds; the advance is the same.
+- **Two faults in one unreadable frame**: the Precedence table decides which check answers it.
 - **A `close()` or `Engine::stop()` that has begun but is not yet writing its Logout** (X-7): `claim_ending_` refuses any other ending's Logout there, so a frame of FR-001, FR-002, FR-008 or FR-009 ends the session with nothing written, as a too-low frame does today. A Logout with an unusable 34 still draws its one reply (FR-006), and `close()` then writes none. S3c-R3 names the Logout phase only; this window is left as it is and disclosed in B-109-4.
-- **The next logon after an ending that keeps NextNumIn**: the peer's Logon then carries a higher number, and fixpp refuses it without a word unless 789 is on at both sides (fixpp#785, today's behaviour). See "Choosing the setting".
+- **The next logon after an ending that keeps NextNumIn**: fixpp can refuse a peer Logon above NextNumIn without a word while fixpp's own 789 setting is off (fixpp#785, today's behaviour). See "Choosing the setting".
 - **A frame absorbed under FR-013** is not answered later. The peer's Logout or the bound ends the session.
 
 ## Requirements *(mandatory)*

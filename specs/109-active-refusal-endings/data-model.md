@@ -95,7 +95,7 @@ frame_end(f):                               # whatever sub-arm ran
         return
     if f failed the BeginString check:                                      # then the row below as well
         lost = lost or missed
-    if f has a header fault and no 43=Y was read before it:                 # W-1: new or resent
+    if f has a header fault and f.43 != Y:                                  # W-1: new or resent
         if not moved:
             lost     = lost or missed
             highest  = max(highest, q)
