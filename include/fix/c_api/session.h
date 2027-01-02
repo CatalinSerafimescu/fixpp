@@ -900,8 +900,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *     with GapFillFlag(123)=Y on a session without validation, where it was applied.
  *   - A Logout carrying PossDupFlag(43)=Y and an OrigSendingTime(122) that parses, whose
  *     52 is absent, empty or malformed, draws a Reject with 373=1, 4 or 6 and the session
- *     stays established, where the Logout ended it (amended in C-ABI 1.23, 109: when it
- *     also has a usable MsgSeqNum(34); the 1.23 clause below says what one without draws).
+ *     stays established, where the Logout ended it (amended in C-ABI 1.23, 109: the
+ *     1.23 clause below comes first).
  *   - A frame, other than a Logout, that the session Rejects for one of its values gets no
  *     other processing, where one with an empty value could. So a SequenceReset is not
  *     applied, and the gap it would have closed stays open until the peer sends it again
@@ -936,9 +936,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *     that would advance it, or whose MsgSeqNum(34) is above it and that no check answers
  *     first, ends the session with nothing written.
  *   (d) While a Logout of the session is being written, or the wait of the 1.18 clause is
- *     open, no frame draws another Logout, and a frame other than a Logout draws no Reject
- *     that a bullet names and does not end the session as a bullet says, (c) aside. While
- *     fixpp_session_close waits for the peer's answer, every frame but a Logout is
+ *     open, no frame draws another Logout, or a Reject that a bullet or the 1.21 clause names,
+ *     and a frame other than a Logout does not end the session as a bullet says, (c) aside.
+ *     While fixpp_session_close waits for the peer's answer, every frame but a Logout is
  *     disregarded. The 1.18 clause and fixpp_session_close say which of the peer's Logouts
  *     end the session then.
  *   (e) Where a Logout of the peer above the expected number is not acknowledged yet (the

@@ -458,7 +458,7 @@
  *    an inbound Reject (35=3), and a Logon with such a value no longer establishes it.
  *  - On every session an inbound Reject passes the SendingTime(52) check, a frame with an empty 52
  *    is Rejected with 4 and ends nothing, and a PossDup Logout whose 52 is unusable is Rejected and
- *    not processed (amended in C-ABI 1.23, 109: when it also has a usable MsgSeqNum(34)).
+ *    not processed (amended in C-ABI 1.23, 109: the 1.23 entry comes first).
  *  - The SessionStatus(1409)=9 option of a too-low Logout is C++ and TOML only, unreachable from C:
  *    a C session runs with it off. dictionaries/FIXT11.xml now declares 1409's 9 and 10.
  *  Migration: no code change. A consumer that read fixpp_session_is_established false as "the
