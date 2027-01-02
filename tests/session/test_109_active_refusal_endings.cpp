@@ -2920,6 +2920,14 @@ TEST(Refusal109AdvanceTable, KeptWithoutANumber_Counts) {
     run_trace({2, "n2N:2 r2U:3", "", ""});
 }
 
+// With sequence validation off a live message kept without a usable number keeps nothing after it:
+// the next unreadable live one advances NextNumIn.
+TEST(Refusal109AdvanceTable, KeptWithoutANumber_ValidationOff_Advances) {
+    for (auto const role : kBothRoles) {
+        run_after_789_logon(role, false, "n1N:1 n2U:2 n2:3", "2", "");
+    }
+}
+
 // Resent 3 opens the gap, so the place is lost while the last new message was consumed. A faulted
 // frame, a resent one that is not consumed and a wrong BeginString(8) each leave it lost.
 TEST(Refusal109AdvanceTable, LostPlace_OutlivesEveryRow) {

@@ -57,6 +57,7 @@ Suite `Refusal109AdvanceTable`. Every cell runs on a persistent store and reads 
 | `SecondGap_ResentAdvances` | the same resend finished, live 14 processed, live 16 opens a gap, resent 15 unreadable | +1; resent 16 is processed |
 | `SequenceReset_ThenNew_Advances` | live 16 opens the gap at 10, a Reset-mode SequenceReset to 20, live 20 unreadable | +1; live 21 is in sequence |
 | `KeptWithoutANumber_Counts` | N is 2: live 3 opens the gap, live 4 unreadable and kept, resent 2 and 3, resent 4 unreadable; again with live 2 carrying `34=0` and no 56, then resent 2 unreadable | +1 each time: 5, and 3 |
+| `KeptWithoutANumber_ValidationOff_Advances` | the Logon of `LogonAbove789`, sequence validation off, live 1 carrying `34=0` and no 56, then a live unreadable frame | kept at 1, then +1; live 2 is then processed |
 | `NextConnection_StartsClear` | a gap left open, an unreadable live frame kept and the place lost; a reconnect whose Logon resets both numbers, so N is 2; live 2 unreadable, live 4 opens a gap, resent 3 unreadable | +1 each time; resent 4 is processed |
 
 Where fixpp has lost count, the number is kept (traces: research D3). In `GarbledInOverlap_Kept`, `NewAfterKeptNew_Kept`, `FirstAfterKeptLive_AskedFor` and `LogonAbove789_ThenRequest_Kept` NextNumIn ends the same with the defect in, so each MUST assert that the messages its result names reach `fromApp`, once each:
