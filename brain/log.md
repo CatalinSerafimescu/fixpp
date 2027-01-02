@@ -6,6 +6,7 @@ status: stable
 
 # Log
 
+- **2027-01-02 — 109 (PR #789): `failure-classes.md` class 4 gains a form (owner-approved, S3c-R68).** A public sentence about behaviour is checked against every case the code tells apart, and the rule is stated once, with every other text pointing to it. The parent half is in `.claude/agents/phase-implementer.md`. This lands on `main` after the merge, docs only, outside Gate B's reviewed range.
 - **2027-01-02 — lane W3, PR 1 (PR #788, squash `bc0fe47a`): `failure-classes.md` classes 4 and 10 gain a form each (owner-approved close-out row 15, W3-R25).** Class 4: what two functions did before a change is described per function, never in one sentence. Class 10: a limit on a cost needs a worst case for every part of the code that uses it. The parent half is in `.claude/agents/phase-implementer.md`. This lands on `main` after the merge, docs only, outside Gate B's reviewed range.
 - **2027-01-01 — 109-active-refusal-endings, Phase 11 (tasks.md T060), rides 109's PR.** `components/session.md` gains a 109
   section (one absorbing place, the advance rule and why the resend flag is not it, the rejected rules, and the

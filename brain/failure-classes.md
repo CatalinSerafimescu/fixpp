@@ -474,6 +474,23 @@ the source is amended, and **nothing links the two**. A "verbatim because normat
     deleted the shared past from `version.h`; `dict.h` keeps it, one paragraph per call.
   - **Sibling.** The two forms above lose a surface or an effect; this one has every surface, and a
     subject too wide for its predicate.
+- ⚠️ **A PUBLIC SENTENCE CHECKED ONLY AGAINST THE CASE IT WAS WRITTEN FOR IS FALSE IN ANOTHER THE CODE
+  TELLS APART.** The author has one setting, state or message type in mind, and the sentence reads as a
+  rule for all of them. Each text that restates it carries the same gap to another reader, and a fix that
+  checks one more combination leaves the next one standing.
+  - **Trigger:** you are writing or correcting a sentence that tells a user what the code does: a B&L row,
+    a public header comment, a version entry, a PR body.
+  - **Procedure:**
+    - Before writing, list the cases the code tells apart, from its own conditions: settings, roles,
+      states, message types, PossDupFlag(43)=Y or not. Check the sentence against each. Where one fails,
+      narrow the sentence or delete the promise.
+    - State the rule once, in one place. Every other text points to it instead of restating it.
+  - **Instance (109, PR #789, Gate B rounds 2 to 4).** Sentences about an unusable MsgSeqNum(34) failed
+    first in combinations of frames, then under settings, dictionaries and phases nobody had listed, then
+    for another type of frame. The head of the B&L's section 109 now states once what comes first; its
+    rows and the header comments point there.
+  - **Sibling.** The form above is a subject too wide across functions; this one is too wide across the
+    cases of one behaviour. Class 10 is the same gap in an assessment.
 
 ### 5. A correction can carry the same bias as the claim it corrects
 
