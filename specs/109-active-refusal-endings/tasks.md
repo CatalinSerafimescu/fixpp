@@ -143,7 +143,8 @@ A task gives the file, the condition and the recipe; what a cell asserts is in t
 
 ## Phase 11: Polish, part 1 — records (plan step 10; FR-015, FR-016)
 
-- [ ] T056 **(orchestrator)** Merge `origin/main` if it moved, then read `FIXPP_C_ABI_VERSION_MINOR` there: the next free minor is this feature's (1.22, unless lane W took it). Repeat after every later merge.
+- [X] T056 **(orchestrator)** Merge `origin/main` if it moved, then read `FIXPP_C_ABI_VERSION_MINOR` there: the next free minor is this feature's (1.22, unless lane W took it). Repeat after every later merge.
+  Ticked on the record: S3c-R38 (PARENT `decisions/speckit/109-active-refusal-endings-owner-rulings.md`): PR #788 took 1.22, so this feature's is 1.23; `include/fix/c_api/version.h` has both entries.
 - [X] T057 `include/fix/c_api/version.h`, `include/fix/c_api/session.h`: the BREAKING entry and the clauses of contract C-9, by its recipe; `tools/capi_freeze.sha256`; both pins of `tests/capi/version_test.cpp`; `.specify/api-contract.md`, `.specify/2i-capi.md`.
 - [X] T058 [P] `spec/coverage-index.md`: the entries owed before any row lands (FIX-TV §6.2.2; FIX 4.4 Vol. 2's missing-MsgSeqNum rule) and the corrected title of §4.5.3.
 - [X] T059 `spec/behaviors-and-limitations.md`: the spec's "B&L, catalogue and coverage delta": new rows, amended rows with B-108-1's note on the wrong BeginString, the departures, and the operator table. After T058.
