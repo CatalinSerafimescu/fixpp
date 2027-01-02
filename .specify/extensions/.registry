@@ -2,12 +2,12 @@
   "schema_version": "1.0",
   "extensions": {
     "git": {
-      "version": "1.0.5",
+      "version": "1.0.11",
       "source": {
         "kind": "catalog",
         "catalog": "default"
       },
-      "manifest_hash": "sha256:57082e8d6bafa628f2dc21dd8c5f863c1d2025c86dcd16a9b41e2b53989bf0aa",
+      "manifest_hash": "sha256:0595da122cd95c9947ad2f35adc02e7d26b0871f4af4f672441b7ccc6742b092",
       "enabled": true,
       "priority": 10,
       "registered_commands": {

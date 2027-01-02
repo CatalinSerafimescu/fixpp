@@ -6,6 +6,7 @@ compatibility: "Requires spec-kit project structure with .specify/ directory"
 metadata:
   author: "github-spec-kit"
   source: "templates/commands/specify.md"
+  version: "1.5.1"
   # >>> LOCAL PATCH (Antreprenoriat) — DO NOT regenerate blindly <<<
   # One local patch against upstream: the step that persists
   # `.specify/feature.json` runs common.sh's get_feature_paths instead of

@@ -183,3 +183,7 @@ specs/069-v44-all-families/baseline/
 .specify/integrations/.cache/
 .specify/extensions/.cache/
 .specify/extensions/.backup/
+# speckit-git-feature/SKILL.md carries the feature-number rule (LOCAL PATCH header).
+!.claude/skills/speckit-git-feature/
+.claude/skills/speckit-git-feature/*
+!.claude/skills/speckit-git-feature/SKILL.md

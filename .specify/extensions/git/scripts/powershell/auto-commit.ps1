@@ -31,7 +31,7 @@ if ($MessageFile) {
         Write-Warning "[specify] Error: message file '$MessageFile' not found"
         exit 1
     }
-    $GeneratedMessage = (Get-Content -LiteralPath $MessageFile -Raw)
+    $GeneratedMessage = (Get-Content -LiteralPath $MessageFile -Raw -Encoding UTF8)
     if ($null -ne $GeneratedMessage) {
         $GeneratedMessage = $GeneratedMessage.TrimEnd("`r", "`n")
     }
@@ -84,6 +84,15 @@ if (-not $isRepo) {
     exit 0
 }
 
+# Drop a trailing YAML comment from a scalar value. A "#" inside a quoted value,
+# or not preceded by whitespace, is part of the value.
+function Remove-YamlComment {
+    param([string]$Value)
+    if ($Value -match '^("(?:[^"\\]|\\.)*"|''(?:[^'']|'''')*'')\s+#') { return $matches[1] }
+    if ($Value -match '^["'']') { return $Value }
+    return $Value -replace '(^|\s+)#.*$', ''
+}
+
 # Read per-command config from git-config.yml
 $configFile = Join-Path $repoRoot ".specify/extensions/git/git-config.yml"
 $enabled = $false
@@ -92,7 +101,7 @@ $commitStyle = "fixed"
 
 if (Test-Path -LiteralPath $configFile) {
     # Top-level scalar key: commit_style (fixed | conventional)
-    foreach ($line in Get-Content -LiteralPath $configFile) {
+    foreach ($line in Get-Content -LiteralPath $configFile -Encoding UTF8) {
         if ($line -match '^commit_style:\s*(.+)$') {
             $styleVal = (($matches[1] -replace '\s+#.*$', '').Trim()) -replace '^["'']' -replace '["'']$'
             if ($styleVal) {
@@ -112,7 +121,7 @@ if (Test-Path -LiteralPath $configFile) {
     $inEvent = $false
     $defaultEnabled = $false
 
-    foreach ($line in Get-Content -LiteralPath $configFile) {
+    foreach ($line in Get-Content -LiteralPath $configFile -Encoding UTF8) {
         # Detect auto_commit: section
         if ($line -match '^auto_commit:') {
             $inAutoCommit = $true
@@ -128,7 +137,7 @@ if (Test-Path -LiteralPath $configFile) {
         if ($inAutoCommit) {
             # Check default key
             if ($line -match '^\s+default:\s*(.+)$') {
-                $val = $matches[1].Trim().ToLower()
+                $val = (Remove-YamlComment $matches[1]).Trim().ToLower()
                 if ($val -eq 'true') { $defaultEnabled = $true }
             }
 
@@ -145,13 +154,13 @@ if (Test-Path -LiteralPath $configFile) {
                     $inEvent = $false
                     continue
                 }
-                if ($line -match '\s+enabled:\s*(.+)$') {
-                    $val = $matches[1].Trim().ToLower()
+                if ($line -match '^\s+enabled:\s*(.+)$') {
+                    $val = (Remove-YamlComment $matches[1]).Trim().ToLower()
                     if ($val -eq 'true') { $enabled = $true }
                     if ($val -eq 'false') { $enabled = $false }
                 }
-                if ($line -match '\s+message:\s*(.+)$') {
-                    $commitMsg = $matches[1].Trim() -replace '^["'']' -replace '["'']$'
+                if ($line -match '^\s+message:\s*(.+)$') {
+                    $commitMsg = (Remove-YamlComment $matches[1]).Trim() -replace '^["'']' -replace '["'']$'
                 }
             }
         }
@@ -218,7 +227,16 @@ $ErrorActionPreference = 'Continue'
 try {
     $out = git add . 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "git add failed: $out" }
-    $out = git commit -q -m $commitMsg 2>&1 | Out-String
+    # Pass the message in a file: Windows PowerShell 5.1 does not escape
+    # double quotes in native arguments, so `-m` split a message such as
+    # 'add "remember me" option' into extra pathspecs.
+    $msgFile = [System.IO.Path]::GetTempFileName()
+    try {
+        [System.IO.File]::WriteAllText($msgFile, $commitMsg, (New-Object System.Text.UTF8Encoding($false)))
+        $out = git commit -q -F $msgFile 2>&1 | Out-String
+    } finally {
+        Remove-Item -LiteralPath $msgFile -Force -ErrorAction SilentlyContinue
+    }
     if ($LASTEXITCODE -ne 0) { throw "git commit failed: $out" }
 } catch {
     Write-Warning "[specify] Error: $_"

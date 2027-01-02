@@ -6,6 +6,7 @@ compatibility: "Requires spec-kit project structure with .specify/ directory"
 metadata:
   author: "github-spec-kit"
   source: "templates/commands/implement.md"
+  version: "1.5.1"
   # >>> LOCAL PATCH (Antreprenoriat) — DO NOT regenerate blindly <<<
   # Two local patches against upstream:
   # 1. Step 2 ("Check checklists status") — the trailing "proceed anyway?
