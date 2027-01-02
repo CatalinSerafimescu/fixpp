@@ -1194,7 +1194,8 @@ departures: B&L `B-109-1` to `B-109-5`. Leads to verify against that source.
   statement). Read E-7 before touching any of the three members. `is_awaiting_resend()` is not "a resend is
   outstanding": it clears when NextNumIn reaches the frame that opened the gap, while the peer goes on resending from
   there. A rule built on it loses a good message between two unreadable ones. So the rule compares NextNumIn with the
-  highest number received above it, and keeps the number once fixpp has lost count. One scope guard writes the members
+  highest number it counts (E-7: one received above it, or the one given to a new message kept without a number), and
+  keeps the number once fixpp has lost count. One scope guard writes the members
   as the frame ends, because a frame can leave the arm in many places and each forgotten one lost a message in the
   model. The model and its script are in the parent repo's `research/findings/s3c-109-advance-rule-model-2026-12-31.md`:
   run it before changing the rule. Not taken: the simpler rules it refuted (D3's list), and moving the flag's end, which

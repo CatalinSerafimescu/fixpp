@@ -396,13 +396,13 @@ struct SessionConfig {
     /// 109-active-refusal-endings (FR-004, FR-017; contract C-2, C-8.1; fixpp#752): what an Active
     /// session does with the expected inbound number when it Rejects a message whose
     /// MsgSeqNum(34) is empty or not a number. True, the default: the number advances by one,
-    /// persisted before the Reject is written, when the message can be the expected one; an
-    /// unreadable live message keeps it while any message up to and including the highest number
-    /// seen is still to come and, once one has been kept, until a live message has been processed.
-    /// With validate_sequence_numbers off, every such message without PossDupFlag(43)=Y advances
-    /// the number. The refused message is then not asked for again, and the application never
-    /// receives it. B-109-2 in spec/behaviors-and-limitations.md lists the cases in which this
-    /// passes over a message, and when to choose false.
+    /// persisted before the Reject is written, when the message can be the expected one. Usually
+    /// that is a live message when nothing the peer has to resend is still to come, and one with
+    /// PossDupFlag(43)=Y when something is. With validate_sequence_numbers off, every such message
+    /// without PossDupFlag(43)=Y advances the number. The refused message is then not asked for
+    /// again, and the application never receives it. B-109-2 in spec/behaviors-and-limitations.md
+    /// has the exact rule, the cases in which this passes over a message, and when to choose
+    /// false.
     /// False: the number is kept. With validate_sequence_numbers on, the next message above it
     /// opens a gap, unless one is already open, and the counterparty is asked to send the refused
     /// one again. With it off nothing asks for it on this connection: messages above the number

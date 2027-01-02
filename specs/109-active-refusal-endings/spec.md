@@ -275,7 +275,7 @@ A counterparty's defect produces a frame with no 34, an empty or malformed one, 
   | no resend outstanding | advance | keep: a duplicate |
   | a resend outstanding | keep: a live message, above the gap | advance: the next resent message |
 
-  A resend is outstanding while NextNumIn has not passed the highest number received above it on this connection, the Logon's included. With sequence validation off none is ever outstanding.
+  A resend is outstanding while NextNumIn has not passed the highest number counted on this connection: one received above it, the Logon's included, or the one a new message kept without a usable number is given (data-model E-7). With sequence validation off none is ever outstanding.
 
   Two cases keep NextNumIn where the table advances; the data model's E-7 states the whole rule exactly. A message is *consumed* when NextNumIn moves for it, except one refused for a wrong BeginString, which is not; an unreadable new message that advances NextNumIn leaves the last new message as it was, consumed or not; a SequenceReset counts as resent, whatever its 43.
   - **New messages:** once an unreadable new message has been kept, every further one is, until a readable new message is consumed.
