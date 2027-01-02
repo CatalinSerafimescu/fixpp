@@ -27,8 +27,10 @@ Sync Impact Report — v4.4 → v5.0 (2027-01-02) — PENDING
   Rides: its own PR, titled in Article XX §2 form.
   Review and sign-off: filled in this order before the RATIFIED flip. Gate A: round 1 Codex P1=10 P2=8
     P3=1, Opus judging P1=1 P2=10 P3=13, two Codex findings rejected (module close; docs-only close-out
-    pushes); edits applied; round 2 pending. Gate B: pending. Owner sign-off: given in advance on
-    2026-12-31, on condition that neither gate changes what a rule means; recorded when both have converged.
+    pushes); edits applied; round 2 Codex P1=5 P2=3 P3=1, Opus judging, blocking on this text P1=1, fixed
+    (the other findings are in companion procedures outside this repository); confirming round 3 pending.
+    Gate B: pending. Owner sign-off: given in advance on 2026-12-31, on condition that neither gate changes
+    what a rule means; recorded when both have converged.
 
 Sync Impact Report — v4.3 → v4.4 (2026-11-15) — RATIFIED
   Ratified. Article XX §2 sequence observed in order: Codex Gate A on feature 103 (which reviewed this
@@ -1063,7 +1065,7 @@ Each entry is a CI-enforced rule wherever feasible (Article IX §4 covers static
      4. The lane's scope would change, or a ruling by the user would be reversed or departed from.
      5. A decision is uncertain by a sign that can be checked: the sources disagree and neither item 3 nor a ruling by the user ranks them, a ruling on the same point was already reversed once, or a defect returns after its fix was accepted. Inside a gate, a root cause that returns is handled by the gate's own rounds up to the cap (item 1).
      6. A slowdown exceeds the Article VIII §2 limit. Before any benchmark or timing run, the user is told and confirms that the machine is free.
-     7. The next step is a constitution amendment, a merge that bypasses a required check (except where every required check has succeeded on the exact head commit and only GitHub's record of the runs is out of order, or where the only failure is the wheel job's compiler-cache hit floor and the stale cache version behind it has been deleted first), the deletion of anything the lane did not create (except that cache version), the use of a lock or tree that someone else holds, or paid credit the user has not granted.
+     7. The next step is a constitution amendment, a merge that bypasses a required check (except where every required check has succeeded on the exact head commit and only GitHub's record of the runs is out of order, or where every required check has finished on that commit, the only failure is the wheel job's compiler-cache hit floor, and the stale cache version behind it has been deleted first), the deletion of anything the lane did not create (except that cache version), the use of a lock or tree that someone else holds, or paid credit the user has not granted.
 
      Before asking, the orchestrator checks the question's premise in the source and finishes the report it rests on. It asks its open questions together and carries on with work that does not depend on the answers.
    - **5.c — Decision digest.** Before the merge the orchestrator sends the user one page and keeps it with the lane's records: peer-visible and ABI changes, each with the user ruling or the FIX section that covers it (§5.b item 3); waivers, with their reasons; departures from the spec or the design; and the least certain decisions. An empty heading says "none". The merge waits for the user's answer only when a peer-visible or ABI change has neither.
