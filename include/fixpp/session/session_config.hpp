@@ -396,18 +396,17 @@ struct SessionConfig {
     /// 109-active-refusal-endings (FR-004, FR-017; contract C-2, C-8.1; fixpp#752): what an Active
     /// session does with the expected inbound number when it Rejects a message whose
     /// MsgSeqNum(34) is empty or not a number. True, the default: the number advances by one,
-    /// persisted before the Reject is written, when the message can be the expected one. Usually
+    /// before the Reject is written, when the message can be the expected one. Usually
     /// that is a live message when nothing the peer has to resend is still to come, and one with
     /// PossDupFlag(43)=Y when something is. With validate_sequence_numbers off, every such message
     /// without PossDupFlag(43)=Y advances the number. The refused message is then not asked for
     /// again, and the application never receives it. B-109-2 in spec/behaviors-and-limitations.md
     /// has the exact rule, the cases in which this passes over a message, and when to choose
     /// false.
-    /// False: the number is kept. With validate_sequence_numbers on, the next message above it
-    /// opens a gap, unless one is already open, and the counterparty is asked to send the refused
-    /// one again. With it off nothing asks for it on this connection: messages above the number
-    /// are delivered and leave it where it is. A Logout, a SequenceReset and a Logon never advance
-    /// it this way.
+    /// False: the number is kept. With validate_sequence_numbers on, a later message above it can
+    /// open a gap, and the session then asks the counterparty to send again from the kept number
+    /// on. With it off nothing asks for it on this connection. A Logout, a SequenceReset and a
+    /// Logon never advance it this way.
     /// TOML: the session scalar `advance_on_unreadable_seqnum`.
     bool advance_on_unreadable_seqnum{true};
 
@@ -549,8 +548,10 @@ struct SessionConfig {
     // true = strict = current behaviour: too-high triggers ResendRequest +
     // AwaitingResend; too-low disconnects. false = QuickFIX-compat relaxation:
     // out-of-order frames (too-high or too-low) are delivered without advancing
-    // the counter; no ResendRequest emitted; session stays Active. The seq==0
-    // fatal, too-low-Heartbeat(35=0) silent-drop, PossDup(43) path, and
+    // the counter; no ResendRequest emitted; session stays Active. A
+    // MsgSeqNum(34) that is missing, 0 or unreadable (B-109-1), a second Logon
+    // (B-109-3) and a Logout have their own answers instead. The
+    // too-low-Heartbeat(35=0) silent-drop, PossDup(43) path, and
     // Logon-time sequence checks remain strict. Note inverted polarity vs
     // 021/022/024/026/027 knobs (those default false; this defaults true).
     // No new include: primitive bool, §XV.9 N/A (data-model E1).

@@ -664,8 +664,8 @@ enum class error : std::uint8_t {
     session_testreqid_mismatch = 118,     // FR-006 / US1 AC4 — reserved: fixpp reports it
                                           //   nowhere. It named an inbound Heartbeat(0) whose
                                           //   TestReqID(112) does not match the pending
-                                          //   TestRequest's; 109 (FR-011) leaves such a
-                                          //   Heartbeat without effect. The slot stays.
+                                          //   TestRequest's; since 109 (FR-011) such
+                                          //   a 112 has no effect. The slot stays.
                                           //   → FIXPP_ERR_SESSION_REJECT
     session_invalid_argument = 119,       // FR-033 — runtime rejection of an invalid argument
                                           //   to a public API entry point (currently:

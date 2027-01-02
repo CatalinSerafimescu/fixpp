@@ -490,12 +490,10 @@
  *  fixpp_session_is_established, fixpp_session_send, fixpp_session_register_callback and
  *  fixpp_session_register_send_callback. The sentences of earlier entries and clauses that this
  *  makes false are amended in place, marked "amended in C-ABI 1.23, 109".
- *  Each bullet says what a frame draws when none of the rules ahead of the bullets in
- *  fixpp_session_is_established's clause applies: the order of the checks, the 1.12 gap
- *  deadline, an expected number of 4294967295, the session's own Logout, and a Logout of the
- *  peer not acknowledged yet.
+ *  The rules ahead of the bullets in fixpp_session_is_established's clause come first, and can
+ *  change what a bullet below says.
  *  - A Logon without PossDupFlag(43)=Y draws a Logout with Text(58) and the 1.18 wait for the
- *    peer's Logout; it was delivered to the receive callback.
+ *    peer's Logout; one at the expected number was delivered to the receive callback.
  *  - So does a message, other than a Logout, that has no MsgSeqNum(34), and one that has 0 there
  *    and no 43=Y; the session ended with nothing written, or, when it validates, Rejected the
  *    missing number and stayed up. One that has 0 there and 43=Y is handled as a possible
@@ -507,11 +505,11 @@
  *  - A MsgSeqNum(34) above 4294967295 is a number above the expected one; it ended the session.
  *  - A Logout without a usable MsgSeqNum(34) draws one Logout in reply, where it drew none, and
  *    the connection closes at once.
- *  - A Heartbeat whose TestReqID(112) the session never sent ends nothing.
- *  - While fixpp_session_close's own Logout is written or waits for its answer, a frame other than
- *    a Logout that would draw a Logout ending the session writes none and ends nothing, where it
- *    ended the session. A peer's Logout whose MsgSeqNum(34) is missing, empty, not a number or 0
- *    still ends the session at once (fixpp_session_close's clause has the exceptions).
+ *  - A TestReqID(112) the session never sent, on a Heartbeat, no longer ends the session.
+ *  - While fixpp_session_close's own Logout is being written, a frame other than a Logout that
+ *    would draw a Logout ending the session writes none and ends nothing, where it could end
+ *    the session. A peer's Logout whose MsgSeqNum(34) is missing, empty, not a number or 0 still
+ *    ends the session at once (fixpp_session_close's clause has the exceptions).
  *  Added: fixpp_session_config_set_advance_on_unreadable_seqnum (session.h).
  *  Migration: no code change. A consumer that wants the former numbers on a validating session
  *  calls the added setter with false. One that read a second Logon from its receive callback reads

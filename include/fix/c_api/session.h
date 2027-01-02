@@ -272,14 +272,14 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_validate_inbound_message
  *  expected inbound number when it Rejects a message whose MsgSeqNum(34) is empty or not a
  *  number. (Added in C-ABI 1.23, 109-active-refusal-endings.)
  *
- *  True, the default: the number advances by one, persisted before the Reject is written, when
- *  the message can be the expected one. Usually that is a live message when nothing the peer
+ *  True, the default: the number advances by one, before the Reject is written, when the
+ *  message can be the expected one. Usually that is a live message when nothing the peer
  *  has to resend is still to come, and one with PossDupFlag(43)=Y when something is. The
  *  refused message is then not asked for again, and the application never receives it.
  *  B-109-2 in spec/behaviors-and-limitations.md has the exact rule, the cases in which this
  *  passes over a message, and when to choose false.
- *  False: the number is kept. The next message above it opens a gap, unless one is already
- *  open, and the counterparty is asked to send the refused one again.
+ *  False: the number is kept. A later message above it can open a gap, and the session then
+ *  asks the counterparty to send again from the kept number on.
  *  A Logout, a SequenceReset and a Logon never advance it this way.
  *
  *  The call writes the builder only: it takes effect for a session opened from that builder
@@ -601,12 +601,12 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_open(fixpp_engine_t* engine,
  * FIXPP_ERR_THREAD_SESSION_LIFECYCLE, translated for the consumer's ABI minor
  * (fixpp_engine_create), where it returned FIXPP_ERR_OK.
  *
- * BREAKING (C-ABI 1.23, [const §X.7]; 109): while close's own Logout is being written or
- * waits for the peer's answer, a frame other than a Logout that would draw a Logout ending
- * the session writes none and ends nothing, where it ended the session and close returned
- * without the peer's Logout. Such a frame is one below the expected number without
- * PossDupFlag(43)=Y, one past the gap deadline, one with 43=Y whose OrigSendingTime(122) is
- * later than its SendingTime(52), or one of fixpp_session_is_established's 1.23 clause. So
+ * BREAKING (C-ABI 1.23, [const §X.7]; 109): while close's own Logout is being written, a
+ * frame other than a Logout that would draw a Logout ending the session writes none and ends
+ * nothing, where it could end the session, and close then returned without the peer's Logout.
+ * Such a frame is one below the expected number without PossDupFlag(43)=Y, one past the gap
+ * deadline, one with 43=Y whose OrigSendingTime(122) is later than its SendingTime(52), or
+ * one of fixpp_session_is_established's 1.23 clause. So
  * close can return later than it did: at the peer's Logout or at its timeout. While close
  * waits for the answer, any Logout the session can read is the answer, whatever its
  * MsgSeqNum(34). While close's own Logout is still being written, the peer's Logout ends the
@@ -925,8 +925,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *     Logout; validation, or on a session without it the first empty value other than
  *     MsgSeqNum(34); a missing 49 or 56; SendingTime(52); a wrong 49 or 56; a Logon without
  *     PossDupFlag(43)=Y; a SequenceReset without GapFillFlag(123)=Y, handled as before; then
- *     the values of MsgSeqNum(34) below. These steps do not judge the values or the
- *     SendingTime(52) of a Logout.
+ *     the values of MsgSeqNum(34) below. A Logout skips the empty-value
+ *     test and SendingTime(52), and all of validation but the test for two different
+ *     MsgType(35) values.
  *   (b) Past the gap deadline of the 1.12 clause, a frame that does not advance the expected
  *     number draws that deadline's Logout in place of a Reject for validation, an empty
  *     value, a missing 49 or 56 or an unreadable MsgSeqNum(34), and in place of the Logout
@@ -937,35 +938,38 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *     that would advance it, or whose MsgSeqNum(34) is above it and that no check answers
  *     first, ends the session with nothing written.
  *   (d) While a Logout of the session is being written, or the wait of the 1.18 clause is
- *     open, a frame other than a Logout draws none of these Logouts and Rejects and ends
- *     nothing, (c) aside. While fixpp_session_close waits for the peer's answer, every frame
- *     but a Logout is disregarded. The 1.18 clause and fixpp_session_close say which of the
- *     peer's Logouts end the session then.
+ *     open, no frame draws another Logout, and a frame other than a Logout draws no Reject
+ *     that a bullet names and does not end the session as a bullet says, (c) aside. While
+ *     fixpp_session_close waits for the peer's answer, every frame but a Logout is
+ *     disregarded. The 1.18 clause and fixpp_session_close say which of the peer's Logouts
+ *     end the session then.
  *   (e) Where a Logout of the peer above the expected number is not acknowledged yet (the
  *     1.12 clause), the Logout drawn here acknowledges it too: there is no wait, and
  *     *out_established turns false once that Logout is written.
  * The bullets:
  *   - A Logon without 43=Y draws a Logout whose Text(58) says why. So does a frame, other than
  *     a Logout, that has no MsgSeqNum(34), and one that has 0 there and no 43=Y. The wait of
- *     the 1.18 clause follows: *out_established stays true until it ends, where it turned
- *     false at the frame with nothing written, or, for a Logon and on a validating session
- *     for a frame without MsgSeqNum(34), stayed true after it.
+ *     the 1.18 clause follows: *out_established stays true until it ends, where it could
+ *     turn false at the frame with nothing written, or stay true after it.
  *   - A frame, other than a Logout, that has 0 there and 43=Y is handled as any possible
  *     duplicate below the expected number, where it ended the session.
  *   - A frame, other than a Logout, whose MsgSeqNum(34) is empty or not a number draws a
- *     Reject with 373=4 or 6, RefTagID(371)=34 and RefSeqNum(45)=0, and the session stays
- *     established, where a session without validation ended.
+ *     Reject for reason 4 (empty) or 6, naming tag 34, with RefSeqNum(45)=0, and the session
+ *     stays established, where a session without validation ended. B-101-4 in
+ *     spec/behaviors-and-limitations.md says which of 371, 372 and 373 a Reject carries, by
+ *     the session's dictionary, here and in the 1.21 clause.
  *     fixpp_session_config_set_advance_on_unreadable_seqnum says what happens to the expected
  *     number.
  *   - A MsgSeqNum(34) above 4294967295 is a number above the expected one: the 1.12 clause's
  *     rules for a too-high frame apply, where it ended the session.
  *   - A Logout whose MsgSeqNum(34) is missing, empty, not a number or 0 draws one Logout in
  *     reply, where it drew none, and the connection closes with no wait.
- *   - A Heartbeat whose TestReqID(112) the session never sent leaves the session established
- *     and its TestRequest pending, where it ended the session.
- * The expected number is kept at the Logouts of these bullets, so the peer's next Logon can be
- * above it and be refused until both sides reset their numbers; B-109-1 in
- * spec/behaviors-and-limitations.md says when.
+ *   - A TestReqID(112) the session never sent, on a Heartbeat, neither answers the session's
+ *     TestRequest nor ends the session; it ended the session.
+ * Where the session's CompIDs leave no room in its frame buffer for a bullet's Logout, none is
+ * written and the session ends at the frame. The expected number is kept at these endings, so
+ * the peer's next Logon can be above it and be refused until both sides reset their numbers;
+ * B-109-1 in spec/behaviors-and-limitations.md says when.
  *
  * Reentrancy: thread-safe. O(1) lock-free (atomic reader snapshot).
  */
@@ -1501,8 +1505,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_send(fixpp_session_t* session,
  * Boolean other than Y or N either, which it delivered where the dictionary enumerates no
  * values for the field. A message of another identity, or without SenderCompID(49) or
  * TargetCompID(56), is not delivered, as before (amended in C-ABI 1.23, 109: a message that
- * also has no MsgSeqNum(34) is not delivered either, and draws the 1.23 clause's Logout,
- * not a Reject). During the wait that follows a message of
+ * also has no MsgSeqNum(34) is not delivered either, and unless its BeginString(8) is wrong
+ * draws the 1.23 clause's Logout, not a Reject). During the wait that follows a message of
  * another identity (fixpp_session_is_established's 1.21 clause) `cb` is invoked as the 1.18
  * clause says; where that clause keeps a session established `cb` goes on being invoked, and
  * where it ends one, or keeps one from establishing, it is not.
