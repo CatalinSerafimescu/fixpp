@@ -322,7 +322,7 @@ The default assumes that an answer to a ResendRequest ends at the last message s
 
 Choose `false`, with `validate_sequence_numbers` on, when a missed message costs more than an interrupted session that may need a manual reset. Turning 789 on at both sides goes with `false` and does not replace it: it helps the next logon after a number was kept, and brings back no message the default passed over.
 
-**Until fixpp#785 is fixed, a session that ends with its number kept may not log on again before a reset, unless 789 is on at both sides.** This holds for `false`, for the gap deadline's Logout, and for the endings of FR-001, FR-002, FR-006, FR-008 and FR-009, as it does today for every ending that keeps NextNumIn. fixpp#785 is planned as the next feature after this one; it is not part of it.
+**Until fixpp#785 is fixed, a session that ends with its number kept, and has its own 789 setting off, may not log on again before a reset.** This holds for `false`, for the gap deadline's Logout, and for the endings of FR-001, FR-002, FR-006, FR-008 and FR-009, as it does today for every ending that keeps NextNumIn. fixpp#785 is planned as the next feature after this one; it is not part of it.
 
 ### Key Entities
 
