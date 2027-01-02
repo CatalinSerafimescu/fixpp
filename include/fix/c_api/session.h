@@ -258,8 +258,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_default_appl_ver_id(
  *  MsgSeqNum(34) is empty or not a number, now moves the expected inbound number by one where
  *  fixpp_session_config_set_advance_on_unreadable_seqnum says so, which it does by default;
  *  the number was kept. A message that has no MsgSeqNum(34) and is not a Logout draws a
- *  Logout before any of its fields but BeginString(8) is judged, where it was Rejected with
- *  373=1 and the session stayed up (fixpp_session_is_established's 1.23 clause).
+ *  Logout before any of its fields but BeginString(8) is judged, where it was Rejected and
+ *  the session stayed up (fixpp_session_is_established's 1.23 clause).
  *
  *  Reentrancy: single-thread.
  *  @return FIXPP_ERR_OK
@@ -917,7 +917,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  * read true.
  *
  * BREAKING (C-ABI 1.23, [const §X.7]; 109): how an established session answers a second
- * Logon, and a frame whose MsgSeqNum(34) it cannot use. Five rules come before the bullets:
+ * Logon, and a frame whose MsgSeqNum(34) it cannot use. While it writes the acknowledgement
+ * that ends the bounded recovery of the 1.12 clause, it disregards every frame. Otherwise the
+ * rules (a) to (e) come before the bullets:
  *   (a) The first of these that applies answers the frame: a fault of the header scan (the
  *     1.10 and 1.11 clauses); BeginString(8); a missing MsgSeqNum(34), on a frame other than a
  *     Logout; validation, or on a session without it the first empty value other than

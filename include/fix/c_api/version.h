@@ -490,7 +490,7 @@
  *  fixpp_session_is_established, fixpp_session_send, fixpp_session_register_callback and
  *  fixpp_session_register_send_callback. The sentences of earlier entries and clauses that this
  *  makes false are amended in place, marked "amended in C-ABI 1.23, 109".
- *  Each bullet says what a frame draws when none of the five rules ahead of the bullets in
+ *  Each bullet says what a frame draws when none of the rules ahead of the bullets in
  *  fixpp_session_is_established's clause applies: the order of the checks, the 1.12 gap
  *  deadline, an expected number of 4294967295, the session's own Logout, and a Logout of the
  *  peer not acknowledged yet.
@@ -500,10 +500,10 @@
  *    and no 43=Y; the session ended with nothing written, or, when it validates, Rejected the
  *    missing number and stayed up. One that has 0 there and 43=Y is handled as a possible
  *    duplicate; it ended the session.
- *  - A message, other than a Logout, whose MsgSeqNum(34) is empty or not a number is Rejected with
- *    SessionRejectReason(373)=4 or 6 and the session stays up, where a session without validation
- *    ended. By default the expected inbound number then advances by one when the message can be
- *    the expected one; the added setter keeps it.
+ *  - A message, other than a Logout, whose MsgSeqNum(34) is empty or not a number is Rejected and
+ *    the session stays up, where a session without validation ended. By default the expected
+ *    inbound number then advances by one when the message can be the expected one; the added
+ *    setter keeps it.
  *  - A MsgSeqNum(34) above 4294967295 is a number above the expected one; it ended the session.
  *  - A Logout without a usable MsgSeqNum(34) draws one Logout in reply, where it drew none, and
  *    the connection closes at once.

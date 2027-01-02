@@ -1106,6 +1106,8 @@ forward-boundary now at slot 132; exact-SET ownership of 131 by the 020 complete
   (steady-state-only scope, I-VCT-6, FR-012). Default `true` ⇒ byte-identical no-op.
   QuickFIX-compat: QFJ `ValidateSequenceNumbers=N`. *(FR-004/005/006/013/012;
   data-model I-VCT-3/4/5/10/11; research D-3; contracts C2; `tests/session/test_validation_compat_toggles.cpp`.)*
+  *(Amended 2027-01-02, 109:)* in `Active` the `seq==0` carve-out is now `B-109-1`'s table, with the
+  knob on or off. A Heartbeat with `34=X`, for example, is Rejected and the session stays up.
 
 ### Limitations
 
@@ -4742,6 +4744,12 @@ A dictionary load is now bounded, and what it refuses is named: a component cycl
 
 An Active session could end without a word on a missing, malformed or zero MsgSeqNum(34), ended so on an unknown TestReqID(112), and passed a second Logon to the application. Each now has the answer FIX gives (fixpp#752, #753, #754, #781). Spec: `specs/109-active-refusal-endings/` (the Precedence table, research.md, data-model.md E-1 to E-10, contracts/active-refusal-endings-109.md C-1 to C-11). N is NextNumIn when the frame arrives; "kept" means that the frame leaves NextNumIn at N. "The wait" is the bounded wait for the peer's Logout of `B-105-2`; none follows with `logout_disconnect_timeout_ms` 0, with no clock, or after a Logout that was not transmitted. The cells named are in ctest `session_109_tests` unless another ctest is named.
 
+**Three things hold for every rule and row below:**
+
+- A *wrong* 49 or 56 is one that is present and is not the session's, with `check_comp_id` on. With it off none is wrong. A missing one is a fault either way.
+- "Reject 373=…" and "371=…" give the reason and the tag. `B-101-4` says which of 371, 372 and 373 the Reject carries: none with the shipped FIX 4.0 and 4.1 dictionaries, where Text(58) gives both, as in "Incorrect data format for value (34)".
+- While fixpp writes the acknowledgement that ends `B-103-7`'s recovery of a too-high Logout, it disregards every frame and NextNumIn stays. No rule or row applies then.
+
 **Five rules for an Active session come before every row of this section. The rows do not repeat them.**
 
 1. **The order of the checks.** The first one that applies answers the frame: a garbled frame, or one the header scan cannot read (092's rows; for a Logon, `B-109-3`); a wrong BeginString(8); a missing MsgSeqNum(34), on a frame other than a Logout; validation, or without a validator the first empty value other than 34; a missing SenderCompID(49) or TargetCompID(56); SendingTime(52); a wrong 49 or 56; a Logon without PossDupFlag(43)=Y; a Reset-mode SequenceReset, which is handled as before 109; then a 34 that is unreadable, or 0 without 43=Y, or on a Logout missing, unreadable or 0; a number above N that opens a gap; the OrigSendingTime(122) of a frame with 43=Y, a SequenceReset excepted; and last the number itself. `B-108-1` says which checks a Logout skips.
@@ -4766,7 +4774,7 @@ An Active session could end without a word on a missing, malformed or zero MsgSe
   - **When an earlier check Rejects a frame with an unreadable 34,** that Reject has 45=0 too, and `B-109-2` decides NextNumIn in the same way. A validating session Rejects a Reset-mode SequenceReset whose 34 is empty or not an integer, as before (`34=-5` is not Rejected there).
   - **LogonReceived** gives the unreadable Reject and keeps NextNumIn. Its other answers are unchanged: the silent endings of fixpp#760.
   - **No Logout is written** when it does not fit its buffer, when `toAdmin` throws on it or when no outbound number can be assigned; the session still ends. A Reject that cannot be sent is as before.
-  - **The next logon.** An ending of this table keeps NextNumIn (rule 5's reset aside), while the peer counts the message that caused it as sent, so the peer's next Logon can arrive above NextNumIn. **Until fixpp#785 is fixed fixpp refuses that Logon without a word, unless NextExpectedMsgSeqNum(789) is on at both sides** (`SessionConfig::enable_next_expected_msg_seq_num` here). So: turn 789 on at both sides, or expect to reset the numbers on both sides before the peer can log on again. This is so today for every ending that keeps NextNumIn.
+  - **The next logon.** An ending of this table keeps NextNumIn, unless the numbers are reset after it: by rule 5, by `reset_on_logout` when the peer's Logout answers (`B-104-1`), or by `reset_on_disconnect`. The peer counts the message that caused the ending as sent, so its next Logon can arrive above NextNumIn. **Until fixpp#785 is fixed fixpp refuses that Logon without a word, unless NextExpectedMsgSeqNum(789) is on at both sides** (`SessionConfig::enable_next_expected_msg_seq_num` here). So: turn 789 on at both sides, or expect to reset the numbers on both sides before the peer can log on again. This is so today for every ending that keeps NextNumIn.
 
   **Frames whose answer moved because one of these steps now takes them:**
 
@@ -4792,7 +4800,7 @@ An Active session could end without a word on a missing, malformed or zero MsgSe
     | no resend outstanding | advance | keep: a duplicate |
     | a resend outstanding | keep: a live message, above the gap | advance: the next resent message |
 
-    A resend is outstanding here until NextNumIn has passed the highest number fixpp counts on this connection: the highest 34 of a live message, of the Logon, or of a message that opened a gap. A 34 above 4294967295 counts as NextNumIn + 1. A live message that is refused without a usable number, and does not advance NextNumIn by this table, counts as the one after the highest so far, and as NextNumIn at least. A garbled frame does not count. This lasts longer than the gap itself, because fixpp asks for everything from NextNumIn on. A SequenceReset counts as a resent message here; a message with a header fault counts as a live one, unless its 43=Y was read before the fault. The advance is one, stored before the Reject is written. With `validate_sequence_numbers` off no resend is ever outstanding.
+    A resend is outstanding here until NextNumIn has passed the highest number fixpp counts on this connection: the highest 34 of a live message, of the Logon, or of a message that opened a gap. A 34 above 4294967295 counts as NextNumIn + 1. A live message that is refused without a usable number, and does not advance NextNumIn by this table, counts as the one after the highest so far, and as NextNumIn at least. A garbled frame does not count. This lasts longer than the gap itself, because fixpp asks for everything from NextNumIn on. A SequenceReset counts as a resent message here; a message with a header fault counts as a live one, unless its 43=Y was read before the fault. The advance is one, stored before the Reject is written. With `validate_sequence_numbers` off no resend is ever outstanding and the next point does not apply: the table's first row decides.
   - **When it keeps the number although the table says advance.** Once a live message without a usable number has been kept, every further unreadable live one is kept, until a live message whose header and number fixpp can read moves NextNumIn. And once fixpp can no longer tell which message a resent one is, it keeps the number for every unreadable resent message **for the rest of the connection**. It loses its place when a resent message opens a gap. It also does when the last live message, or the Logon, did not move NextNumIn and then a new gap opens, a resent message or one with a header fault does not move it, a Reset-mode SequenceReset arrives, or a frame has a wrong BeginString. Of the live messages, one that moved NextNumIn although its number or header could not be read does not count as the last one here, and one with a wrong BeginString counts as not having moved it. The next connection starts afresh.
   - **Never advanced this way, under either setting:** a Logout, a SequenceReset, a Logon, and any message in LogonReceived.
 
@@ -4844,7 +4852,7 @@ An Active session could end without a word on a missing, malformed or zero MsgSe
   - `fixpp_session_send` and `fixpp_session_register_send_callback`: a send during those waits is refused with `FIXPP_ERR_SESSION_INVALID_STATE`.
   - `fixpp_session_close`: a late bad frame no longer ends it early (`B-109-4`); its return code does not change.
   - `fixpp_session_config_set_validate_inbound_messages`: a message with an empty or malformed 34, which a validating session Rejected with the number kept, now advances it by default (`B-109-2`).
-  - **Not reachable from C:** the no-Application answers (every C engine installs an Application), and a session with `validate_sequence_numbers` off or `redeliver_poss_dup` on (no C setter).
+  - **Not reachable from C:** the no-Application answers (every C engine installs an Application), and a session with `validate_sequence_numbers` or `check_comp_id` off, or with `redeliver_poss_dup`, `reset_on_logout` or `reset_on_disconnect` on (no C setter).
   - **Python** wraps the C ABI and gains `session_config_set_advance_on_unreadable_seqnum`.
   - **Witnesses through the C ABI:** `Capi109.*` in ctest `capi_109_tests`; `CapiConfigBuilders.AdvanceOnUnreadableSeqnum_DefaultAndBothValues` in ctest `capi_pure_tests`; `Capi537Witness.*OtherTestReqId*` in ctest `capi_recovery_liveness`; for the number, `CapiVersion.CApiVersionIsExactly_1_23_0` in ctest `capi_pure_tests` (renamed from `CApiVersionIsExactly_1_22_0`).
   - **Migration:** a consumer that wants the former number handling on a validating session calls the setter with `false`. One that read a second Logon from its callback reads none. A consumer that read `fixpp_session_is_established` false as a bad frame's effect reads it true until the wait ends, while sends are refused. *(FR-015, FR-018; contract C-8.2, C-9.)*
@@ -4857,7 +4865,7 @@ An Active session could end without a word on a missing, malformed or zero MsgSe
 |---|---|---|
 | 34 absent | Logout with Text | no frame, or a silent disconnect; without a dictionary a Logout, a ResendRequest and a Reset-mode SequenceReset are processed |
 | 34 unreadable | Reject 4 or 6; by default NextNumIn + 1 where `B-109-2`'s table allows it | no Reject for most types, or a silent disconnect; number kept |
-| 34 zero | the too-low Logout, then the wait | disconnects at once; processes a ResendRequest or Logout with 0 |
+| 34 zero, no 43=Y, not a Logout | the too-low Logout, then the wait | disconnects at once; processes a ResendRequest or Logout with 0 |
 | a Logout with an unusable 34 | a reply, not processed, no reset | processes 0 (and, without a dictionary, an absent or a non-digit one) |
 | 34 overflowing | a number above 32 bits is ordered as NextNumIn + 1 | accepted as the number it is, up to 64 bits |
 | 45 on the Reject of a vetoed overflowing Logout | NextNumIn + 1 where that Logout set the mark, else 0, where FIX-SL §4.5.4 asks for the message's | the number received |
