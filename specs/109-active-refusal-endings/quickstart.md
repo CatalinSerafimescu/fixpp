@@ -122,6 +122,7 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-63 | `validate_failed` answers the pending TestRequest when it withholds a Reject | `Refusal109Order.ArmedWait` and `.ClosePhase1`, row `SeqNumUnreadable_PendingTestReqId` |
 | M-64 | step 8b lets a Logon above NextNumIn pass once a close has begun; lets any Logon pass then; the second, and the exit of a Logon at NextNumIn (`on_inbound_active_`, after the ResendRequest step) is taken out too | `Refusal109Order.ClosePhase1`, in turn: row `SecondLogon_AboveNextNumIn` (a ResendRequest at the frame); row `SecondLogon_AtNextNumIn` (NextNumIn); the same row (NextNumIn and `fromApp`) |
 | M-65 | `unreadable_can_be_expected_` tests `last_new_message_` with sequence validation off too | `KeptWithoutANumber_ValidationOff_Advances` (1 where 2 is due) |
+| M-66 | step 8b only with sequence validation on | `SecondLogon_SameLogoutAtAnyNumber` and `SecondLogonReset_NotSupported`, the scene with sequence validation off |
 
 **M-59 without `!opened` stays green.** No frame both moves NextNumIn and opens a gap in an Active session. Only the too-high arm opens one (`grep -n 'enter_awaiting_resend(' src/session/session.cpp`), and it consumes nothing. The test stays because E-7 asks W-2 before W-4.
 

@@ -1114,6 +1114,7 @@ struct LogonScene {
     bool with_app = true;
     bool during_resend = false;
     bool reset_on_logon = false;
+    bool validate_seq = true;
 };
 
 // At NextNumIn, below it and above it; and 0, which a frame that is not a Logon cannot use.
@@ -1127,9 +1128,10 @@ void expect_second_logon_ending(LogonScene const& c, std::string_view fields, st
         SCOPED_TRACE("34=" + std::to_string(seq) + (c.validate ? ", validating" : "") +
                      (c.with_app ? "" : ", no Application") +
                      (c.during_resend ? ", during a resend" : "") +
-                     (c.reset_on_logon ? ", reset_on_logon" : ""));
+                     (c.reset_on_logon ? ", reset_on_logon" : "") +
+                     (c.validate_seq ? "" : ", sequence validation off"));
         auto app = std::make_shared<App109>();
-        GateScene g = ending_scene(app, c.validate);
+        GateScene g = ending_scene(app, c.validate, c.validate_seq);
         rg::Scene& s = *g.s;
         if (!c.with_app) s.engine.application = nullptr;
         s.cfg.reset_on_logon = c.reset_on_logon;
@@ -1162,6 +1164,7 @@ LogonScene const kLogonScenes[] = {
     {.validate = true, .with_app = false},
     {.during_resend = true},
     {.reset_on_logon = true},
+    {.validate_seq = false},
 };
 
 }  // namespace
