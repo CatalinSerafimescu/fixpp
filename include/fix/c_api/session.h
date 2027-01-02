@@ -944,7 +944,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *   (e) Where a Logout of the peer above the expected number is not acknowledged yet (the
  *     1.12 clause), the Logout drawn here acknowledges it too: there is no wait, and
  *     *out_established turns false once that Logout is written.
- * The bullets:
+ * The bullets (the head of section 109 in spec/behaviors-and-limitations.md says which
+ * MsgSeqNum(34) counts when a frame has more than one):
  *   - A Logon without 43=Y draws a Logout whose Text(58) says why. So does a frame, other than
  *     a Logout, that has no MsgSeqNum(34), and one that has 0 there and no 43=Y. The wait of
  *     the 1.18 clause follows: *out_established stays true until it ends, where it could

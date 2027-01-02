@@ -4750,6 +4750,7 @@ Before 109 an Active session could end without a word on a missing, malformed or
 **These hold for every rule and row below:**
 
 - *A second Logon* is a Logon without 43=Y, unless the text says `43=Y` beside it.
+- *The 34* of a frame that has more than one is the last. It is the first after a header fault, and where a validating session refuses the frame as `B-099-1` or `B-099-4` says (its ApplVerID(1128), or two different MsgTypes).
 - An *unusable* 34 is a missing, unreadable or zero one (`B-109-1`), not an overflowing one.
 - A *wrong* 49 or 56 is one that is present and is not the session's, with `check_comp_id` on. With it off none is wrong. A missing one is a fault either way.
 - "Reject 373=…" and "371=…" give the reason and the tag. `B-101-4` says which of 371, 372 and 373 the Reject carries: none with the shipped FIX 4.0 and 4.1 dictionaries, where Text(58) gives both, as in "Incorrect data format for value (34)".
