@@ -169,9 +169,10 @@ TEST(TooHighHeartbeatDuringTheGap, R_SlowReplayWithEveryTestRequestAnswered_Stay
     EXPECT_EQ(s.count("2", g.mark), 0U) << "a second ResendRequest was written";
 }
 
-// Mismatch. During the gap, a Heartbeat above NextNumIn carries a TestReqID(112) other
-// than the pending one: the in-sequence rule, a silent Disconnected at that frame.
-TEST(TooHighHeartbeatDuringTheGap, OtherTestReqId_EndsTheSessionAtThatFrame) {
+// Another TestReqID. During the gap, a Heartbeat above NextNumIn carries a TestReqID(112) other
+// than the pending one: the in-sequence rule. 109 (FR-011) supersedes its ending: the TestRequest
+// stays pending and nothing is written.
+TEST(TooHighHeartbeatDuringTheGap, OtherTestReqId_LeavesTheTestRequestPending) {
     Scene s;
     const Gap g = open_gap(s);
     ASSERT_NE(g.n, 0U);
@@ -181,10 +182,12 @@ TEST(TooHighHeartbeatDuringTheGap, OtherTestReqId_EndsTheSessionAtThatFrame) {
     const auto mark = s.sent.size();
     const auto r = s.feed(s.heartbeat(g.n + kGapWidth + 1, "NOT-" + id));
     EXPECT_TRUE(r.has_value());
-    ASSERT_EQ(s.state(), fsm_state::Disconnected)
+    ASSERT_EQ(s.state(), fsm_state::Active)
         << "a Heartbeat above NextNumIn with another TestReqID left the session "
         << state_name(s.state());
-    EXPECT_EQ(s.sent.size(), mark) << "the ending is silent; the session wrote " << s.written(mark);
+    EXPECT_TRUE(s.test_request_pending()) << "another TestReqID answered the TestRequest";
+    EXPECT_EQ(s.last_test_req_id(), id);
+    EXPECT_EQ(s.sent.size(), mark) << "the session wrote " << s.written(mark);
 }
 
 // Bounds of the rule, first: a Heartbeat below NextNumIn does not clear a pending
@@ -317,10 +320,10 @@ TEST(TooHighHeartbeatOpensTheGap, T2_PeerDoesNotFillTheGap_EndsWithTheDeadlinesL
     EXPECT_TRUE(deadline_logout_written(s, mark, r));
 }
 
-// T3, mismatch. The gap-opening Heartbeat carries a TestReqID(112) other than the pending
-// one: a silent Disconnected at that frame, and nothing is written, no ResendRequest in
-// particular.
-TEST(TooHighHeartbeatOpensTheGap, T3_OtherTestReqId_EndsTheSessionAndNoResendRequest) {
+// T3, another TestReqID. The gap-opening Heartbeat carries a TestReqID(112) other than the pending
+// one. 109 (FR-011) supersedes its ending: the TestRequest stays pending and the gap's
+// ResendRequest goes out.
+TEST(TooHighHeartbeatOpensTheGap, T3_OtherTestReqId_DrawsTheResendRequestAndAnswersNothing) {
     Scene s;
     ASSERT_TRUE(s.open_to_active()) << "setup: the session did not reach Active";
     const seqnum_t n = s.next_in();
@@ -330,11 +333,13 @@ TEST(TooHighHeartbeatOpensTheGap, T3_OtherTestReqId_EndsTheSessionAndNoResendReq
     const auto mark = s.sent.size();
     const auto r = s.feed(s.heartbeat(n + 5, "NOT-" + id));
     EXPECT_TRUE(r.has_value());
-    ASSERT_EQ(s.state(), fsm_state::Disconnected)
+    ASSERT_EQ(s.state(), fsm_state::Active)
         << "a gap-opening Heartbeat with another TestReqID left the session "
         << state_name(s.state()) << "; it wrote " << s.written(mark);
-    EXPECT_EQ(s.sent.size(), mark) << "the ending is silent; the session wrote " << s.written(mark);
-    EXPECT_FALSE(s.resend_outstanding());
+    EXPECT_TRUE(s.test_request_pending()) << "another TestReqID answered the TestRequest";
+    EXPECT_EQ(s.count("2", mark), 1U) << "the session wrote " << s.written(mark);
+    EXPECT_EQ(s.sent.size(), mark + 1) << "the session wrote " << s.written(mark);
+    EXPECT_TRUE(s.resend_outstanding());
 }
 
 // Bounds of the rule, first, a control: a gap-opening Heartbeat that carries a

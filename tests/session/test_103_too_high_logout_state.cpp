@@ -723,6 +723,9 @@ INSTANTIATE_TEST_SUITE_P(BothRoles, TooHighLogoutState103,
 // (sending_time_fatal): refused while phase 1's Logout is in flight, it draws no Reject and records
 // no Disconnected, so phase 1 goes on to LogoutSent and waits; the peer's confirming Logout ends
 // it.
+// 109 (FR-013) supersedes it for every other frame that is not the peer's Logout (arm_d,
+// gap_deadline, too_low): absorbed, with the SendingTime frame's reading. Arm D's Reject 10 is
+// still written (fixpp#758).
 enum class Lo2Frame : std::uint8_t {
     in_sequence_logout,
     sending_time_fatal,
@@ -787,7 +790,8 @@ TEST_P(Lo2, Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s) {
     auto feed_fut = s.feed_spawn(frame);
     s.pump_for(std::chrono::milliseconds{20});
     s.log->release_hold();
-    if (f == Lo2Frame::sending_time_fatal) {
+    bool const peer_logout = f == Lo2Frame::in_sequence_logout || f == Lo2Frame::too_high;
+    if (!peer_logout) {
         (void)s.pump_until(
             [&] {
                 return rg::Scene::ready(feed_fut) &&
@@ -795,7 +799,11 @@ TEST_P(Lo2, Phase1HeldThenAnInboundEnding_ExactlyOneLogoutPhase1s) {
             },
             kAfterReleaseBudget);
         EXPECT_EQ(s.state(), fsm_state::LogoutSent) << "the refused frame ended the session";
-        EXPECT_EQ(s.count("3", mark), 0U) << "a Reject: " << s.written(mark);
+        auto const rejects = s.of_type("3", mark);
+        EXPECT_EQ(rejects.size(), f == Lo2Frame::arm_d ? 1U : 0U) << s.written(mark);
+        if (!rejects.empty()) {
+            EXPECT_EQ(rg::field(rejects.front(), 373), "10") << s.written(mark);
+        }
         EXPECT_FALSE(rg::Scene::ready(close_fut)) << "close() did not wait for the peer's Logout";
         if (s.state() == fsm_state::LogoutSent) (void)s.feed(s.logout(s.next_in()));
         // What else completes close() is its grace: the return must come before it can expire.

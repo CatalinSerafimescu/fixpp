@@ -36,6 +36,7 @@
 #include <fixpp/wire/offset_table.hpp>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -4076,18 +4077,26 @@ TEST(TooHighLogout107,
     return h.s.state() == fsm_state::Active;
 }
 
-// [guard] U-13: a frame with MsgSeqNum(34) 0 while the mark is pending ends the session silently;
-// the numbers are kept, and nothing is owed to connection 2 (a new Session over the same store).
-// 108 (B106, #738) FR-011 answers the CompID mismatch this cell used with Reject 9 and a Logout, so
-// the stimulus is a silent ending 108 keeps (data-model E-1 step 10a), through the same
-// end_session_silently_.
+// An in-sequence Heartbeat with NextNumIn at its maximum: it has no next value (092 FR-019), so the
+// session records Disconnected and writes nothing, and feed() returns store_seqnum_overflow. Only
+// the live number is moved; the store keeps its own. 109 answers a MsgSeqNum(34) of 0, which these
+// cells used, with a Logout (contract C-1.2).
+void end_silently_at_the_maximum(rgs::Scene& s) {
+    auto& mgr = session_test_access::seqnum_mgr(*s.session);
+    fixpp::session::seqnum_manager_test_access::set_counters(
+        mgr, std::numeric_limits<seqnum_t>::max(), mgr.peek_outbound());
+    (void)s.feed(s.heartbeat(std::numeric_limits<seqnum_t>::max()));
+}
+
+// [guard] U-13: a silent ending while the mark is pending keeps the numbers, and nothing is owed to
+// connection 2 (a new Session over the same store).
 TEST(TooHighLogout107, SilentEndingWhilePending_NoOwedResetLater) {
     for (auto const role : kRoles) {
         SCOPED_TRACE(role_name(role));
         High107 h{role, kMarkT};
         ASSERT_TRUE(h.start()) << "setup: Active at NextNumIn 2";
         ASSERT_TRUE(set_mark(h)) << "setup: no pending mark with its ResendRequest";
-        (void)h.s.feed(h.s.heartbeat(0));
+        end_silently_at_the_maximum(h.s);
         auto const got = h.read(t107::ending::eof_at_once, h.s.state() == fsm_state::Disconnected);
         // The ResendRequest at 2 brought NextNumOut to 3; NextNumIn 2 kept.
         t107::expect_o5(got,
@@ -4660,10 +4669,8 @@ TEST(TooHighLogout107, EngineStopWhilePending_Vetoed_NothingWritten) {
 namespace rc103 = fixpp::test_support::t103_reconnect;
 
 // ResendStateReconnect103.ArmD_MarkClearedAcrossAReconnectThroughDisconnected's route on its
-// lifted Rig, the knob on and a GateStore: the mark at 5, a frame with MsgSeqNum(34) 0 ends
-// connection 1 silently (108 (B106, #738) FR-011 answers the CompID mismatch this cell used with
-// Reject 9 and a Logout; data-model E-1 step 10a's ending is kept), then Session::drive_reconnect()
-// on the same Session (the install clears the mark's
+// lifted Rig, the knob on and a GateStore: the mark at 5, end_silently_at_the_maximum ends
+// connection 1, then Session::drive_reconnect() on the same Session (the install clears the mark's
 // phase, not its veto), the peer's 141=Y acknowledgement, and row D1's in-sequence Logout at 2.
 // A veto left over from connection 1's mark would read R kept and a Reject naming its S there.
 void silent_ending_then_reconnect_in_place(bool vetoed) {
@@ -4687,7 +4694,7 @@ void silent_ending_then_reconnect_in_place(bool vetoed) {
     ASSERT_EQ(session_test_access::peer_logout_phase(*r.s.session), 1) << "setup: no pending mark";
     ASSERT_EQ(r.s.count("2", mark), 1U) << "setup: no ResendRequest: " << r.s.written(mark);
     int const lo1 = static_cast<int>(r.app->logout_states.size());
-    (void)r.s.feed(r.s.heartbeat(0));
+    end_silently_at_the_maximum(r.s);
     // Connection 1: the silent ending; the ResendRequest at 2 brought NextNumOut to 3, NextNumIn 2.
     t107::O5 got1;
     got1.R = gate_out_in(*st);
@@ -6533,6 +6540,14 @@ TEST(Parity107, Stage1Refused_SameReadingOnEveryRoute) {
 
 // ── MsgSeqNumInvalid (rows C6, D3; A2, A3 and A7, claim-ok: a ruling id: ruling R13) ───────
 
+// The Text(58) of the reply to a Logout with that MsgSeqNum(34) at NextNumIn 5 (109, contract
+// C-1.3).
+[[nodiscard]] std::string_view invalid_seq_text(std::string_view field) {
+    if (field.empty()) return "Received message without MsgSeqNum";
+    return field == "0" ? "MsgSeqNum too low, expecting 5 but received 0"
+                        : "MsgSeqNum is empty or not a number";
+}
+
 [[nodiscard]] std::vector<PRow> invalid_seq_rows(session_role role, bool knob,
                                                  std::string_view field) {
     std::vector<PRow> rows;
@@ -6550,9 +6565,12 @@ TEST(Parity107, Stage1Refused_SameReadingOnEveryRoute) {
         auto const o = run_engine_at_five(
             [&](Engine107& c) { return parity_cfg(c, role, knob, true); }, accept,
             [f](Engine107& c) { return engine_logout_seq_field(c, f); }, "Parity107SeqZero");
+        // 109 (FR-006) supersedes the silent ending: one reply Logout, still with no event, no
+        // fromAdmin and no reset.
         rows.push_back(prow_of("D3", o, 0U, 0,
-                               ended_with_event(o, 0) && o.run.got.W == t107::written::none,
-                               "the silent ending: EOF at once, nothing written, no event"));
+                               ended_with_event(o, 0) && o.run.got.W == t107::written::text &&
+                                   o.run.got.text == invalid_seq_text(field),
+                               "the reply Logout with its Text: EOF at once, no event"));
     }
     {
         auto const o = run_logout_sent(role, knob, accept, invalid_seq_logout(f));

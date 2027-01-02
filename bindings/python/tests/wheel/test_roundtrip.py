@@ -18,7 +18,9 @@ establishment / lost message FAILS the test, never hangs CI.
 Run: PYTHONPATH=<build>/lib pytest bindings/python/tests/test_roundtrip.py -v
 """
 
+import datetime
 import os
+import socket
 import threading
 import time
 
@@ -585,3 +587,105 @@ def test_raising_callback_no_hang():
         if eng_a2 is not None:
             fixpp.engine_destroy(eng_a2)
         fixpp.dict_destroy(dict_h2)
+
+# ── 109: the switch for a MsgSeqNum(34) that is not a number ─────────────────
+
+class _RawPeer:
+    """The counterparty of one initiator: a raw socket that writes FIX frames as given."""
+
+    def __init__(self):
+        self.listener = socket.create_server((HOST, 0))
+        self.listener.settimeout(ESTABLISH_TIMEOUT)
+        self.port = self.listener.getsockname()[1]
+        self.conn = None
+        self.buf = b""
+
+    def accept(self):
+        self.conn, _ = self.listener.accept()
+
+    def write(self, msg_type, seq, *fields):
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H:%M:%S")
+        body = "".join(f"{f}\x01" for f in (
+            f"35={msg_type}", f"34={seq}", "49=ACCEPTOR", f"52={now}", "56=INITIATOR", *fields))
+        frame = f"8=FIX.4.4\x019={len(body)}\x01{body}"
+        self.conn.sendall(
+            (frame + f"10={sum(frame.encode()) % 256:03d}\x01").encode())
+
+    def read(self):
+        """The next frame as {tag: value}; None at end of stream or at the deadline."""
+        deadline = time.monotonic() + RECV_TIMEOUT
+        while True:
+            end = self.buf.find(b"\x0110=")
+            if end >= 0 and len(self.buf) >= end + 8:
+                frame, self.buf = self.buf[:end + 8], self.buf[end + 8:]
+                return dict(f.split("=", 1) for f in frame.decode().split("\x01") if f)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            self.conn.settimeout(left)
+            try:
+                chunk = self.conn.recv(8192)
+            except socket.timeout:
+                return None
+            if not chunk:
+                return None
+            self.buf += chunk
+
+    def close(self):
+        if self.conn is not None:
+            self.conn.close()
+        self.listener.close()
+
+
+@pytest.mark.parametrize("advance", [True, False])
+def test_advance_on_unreadable_seqnum_roundtrip(advance):
+    """109 (contract C-8.3): the setting reaches the session. An order whose 34 is "X" stands
+    where number 2 belongs, and the next order is at 3: with True it is delivered; with False 2
+    is still expected, so it draws a ResendRequest from 2 and is not."""
+    order = ("21=1", "55=X", "54=1", "60=20240101-00:00:00", "40=1")
+    received = []
+    got = threading.Event()
+
+    def on_message(inbound):
+        received.append(fixpp.msg_get_string(inbound, TAG_CLORDID))
+        got.set()
+
+    dict_h = fixpp.dict_load_from_xml(_dict_path())
+    peer = _RawPeer()
+    eng = None
+    try:
+        ec = fixpp.engine_config_create()
+        fixpp.engine_config_set_realtime_clock(ec)
+        eng = fixpp.engine_create(ec)
+        sc = _make_session_config(
+            dict_h, fixpp.ROLE_INITIATOR, "INITIATOR", "ACCEPTOR", peer.port)
+        fixpp.session_config_set_advance_on_unreadable_seqnum(sc, advance)
+        ini = fixpp.session_open(eng, sc)
+        fixpp.session_register_callback(ini, on_message)
+        fixpp.engine_start(eng)
+
+        peer.accept()
+        logon = peer.read()
+        assert logon is not None and logon["35"] == "A", f"no Logon: {logon}"
+        peer.write("A", 1, "98=0", "108=30", "141=Y")
+        _wait_until(lambda: fixpp.session_is_established(ini),
+                    ESTABLISH_TIMEOUT, "the initiator to establish")
+
+        peer.write("D", "X", "11=UNREADABLE", *order)
+        reject = peer.read()
+        assert reject is not None and (reject["35"], reject["371"], reject["373"]) == (
+            "3", "34", "6"), f"not the Reject of the unreadable 34: {reject}"
+        peer.write("D", 3, "11=C3", *order)
+        if advance:
+            assert got.wait(timeout=RECV_TIMEOUT), "the order at 3 was not delivered"
+            assert received == ["C3"]
+        else:
+            resend = peer.read()
+            assert resend is not None and (resend["35"], resend["7"]) == ("2", "2"), (
+                f"not a ResendRequest from 2: {resend}")
+            assert received == []
+    finally:
+        if eng is not None:
+            fixpp.engine_destroy(eng)
+        peer.close()
+        fixpp.dict_destroy(dict_h)

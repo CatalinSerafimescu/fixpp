@@ -99,9 +99,10 @@
 // are refused, in both roles; the Logon on every profile. The section comment above
 // expect_pre_active_refusal states which cells are pins.
 //
-// D3_* (tasks.md T044; spec SC-004; contract C-2 D-3): a faulty Logon in Active and in
-// LogonReceived, in both fault shapes, ends in a silent Disconnected. The section comment
-// above sent_types states what the LogonReceived cells assert.
+// D3_* (tasks.md T044; spec SC-004; contract C-2 D-3): a faulty Logon in both fault shapes:
+// in LogonReceived a silent Disconnected; in Active a Logout and its wait, by 109 (FR-009,
+// contract C-1.6), which supersedes D-3 there. The section comment above sent_types states
+// what the LogonReceived cells assert.
 //
 // D7_*, D8_* (tasks.md T046, T047; spec SC-005; contract C-2 D-7, D-8): in Active and in
 // LogonReceived, a faulty frame whose 34 was not read or whose field 3 is not 35 draws
@@ -698,8 +699,23 @@ TEST(UnparseableFrameDisposition, Anchor_D7_Active_FaultBefore34_Disregarded) {
     anchor_d7(/*validate=*/true);
 }
 
-// D-3: a faulty Logon in Active (field 3 is 35, 34 read) → silent Disconnected:
-// no Reject, no Logout.
+// 109 (FR-009; contract C-1.6) supersedes D-3 in Active: a faulty Logon whose 34 was read as a
+// number draws one Logout with Text, and the session waits for the peer's.
+void expect_faulty_logon_logout(DispositionFixture& fix, Session& sess, std::string const& row) {
+    auto const logouts = fix.sent_of_type("5");
+    ASSERT_EQ(logouts.size(), 1U) << row << ": the Logout";
+    EXPECT_EQ(fix.transport.sent_frames().size(), 1U)
+        << row << ": Rejects=" << fix.sent_of_type("3").size();
+    EXPECT_EQ(extract_tag(logouts.front(), 58), "Logon received while logged on") << row;
+    fixpp::test_support::expect_r2_wait(
+        fixpp::test_support::read_r2_wait(
+            sess, *fix.clock,
+            std::chrono::milliseconds{fix.make_cfg(true).logout_disconnect_timeout_ms},
+            [&fix] { drain_ready(fix.ioc); }),
+        row.c_str());
+}
+
+// D-3's frame in Active: field 3 is 35, 34 read.
 void anchor_d3(bool validate) {
     ActiveCell c{validate};
     c.fix.open_to_active(*c.sess);
@@ -711,14 +727,11 @@ void anchor_d3(bool validate) {
                                        "98=0\x01"
                                        "108=30\x01"
                                        "9x9=1\x01"));
-    EXPECT_EQ(c.sess->state(), fsm_state::Disconnected) << "D-3: the faulty Logon ends the session";
-    EXPECT_TRUE(c.fix.transport.sent_frames().empty())
-        << "D-3: silent; Rejects=" << c.fix.sent_of_type("3").size()
-        << " Logouts=" << c.fix.sent_of_type("5").size();
+    expect_faulty_logon_logout(c.fix, *c.sess, "D-3");
     EXPECT_EQ(c.app->from_app, 0) << "D-3: the faulty Logon never reaches fromApp";
 }
 
-TEST(UnparseableFrameDisposition, Anchor_D3_Active_FaultyLogon_SilentDisconnect) {
+TEST(UnparseableFrameDisposition, Anchor_D3_Active_FaultyLogon_LogoutThenWait) {
     anchor_d3(/*validate=*/true);
 }
 
@@ -3528,7 +3541,8 @@ TEST(UnparseableFrameDisposition, PreActive_D8Logon_LogonSent_Disregarded) {
 // ── D3_* (tasks.md T044; spec SC-004; contract C-2 D-3) ──────────────────────
 //
 // A faulty Logon at the expected N=2 (field 3 is 35, 34 read before the fault), in both
-// fault shapes, in Active and in LogonReceived: the session ends Disconnected, and
+// fault shapes. In Active: 109's Logout and its wait (expect_faulty_logon_logout). In
+// LogonReceived: the session ends Disconnected, and
 // sends no Reject(35=3) and no Logout(35=5). D-3 is a state transition, not a close(),
 // so is_open() (the Session's lifecycle) is not asserted; since 105-transport-liveness the
 // edge closes the connection (contract C-1). LogonReceived is reached through StateCell's parked
@@ -3560,9 +3574,13 @@ void run_d3_cell(At at, Shape const& shape) {
     int const app_before = c.app->from_app;
 
     c.fix.feed(*c.sess, make_raw_frame("A", 2, kLogonFields + shape.garble));
-    EXPECT_EQ(c.sess->state(), fsm_state::Disconnected) << row << ": the faulty Logon ends it";
-    EXPECT_TRUE(c.fix.transport.sent_frames().empty())
-        << row << ": silent; sent:" << sent_types(c.fix);
+    if (c.held == fsm_state::Active) {
+        expect_faulty_logon_logout(c.fix, *c.sess, row);
+    } else {
+        EXPECT_EQ(c.sess->state(), fsm_state::Disconnected) << row << ": the faulty Logon ends it";
+        EXPECT_TRUE(c.fix.transport.sent_frames().empty())
+            << row << ": silent; sent:" << sent_types(c.fix);
+    }
     EXPECT_EQ(c.app->from_admin, admin_before) << row << ": the faulty Logon reached fromAdmin";
     EXPECT_EQ(c.app->from_app, app_before) << row << ": the faulty Logon reached fromApp";
 
@@ -3580,10 +3598,10 @@ void run_d3_cell(At at, Shape const& shape) {
         << row << ": the released exchange sends no Reject or Logout; sent:" << sent_types(c.fix);
 }
 
-TEST(UnparseableFrameDisposition, D3_Active_FaultyLogon_MalformedTag_SilentDisconnect) {
+TEST(UnparseableFrameDisposition, D3_Active_FaultyLogon_MalformedTag_LogoutThenWait) {
     run_d3_cell(At::active, kTagShape);
 }
-TEST(UnparseableFrameDisposition, D3_Active_FaultyLogon_LengthDataMismatch_SilentDisconnect) {
+TEST(UnparseableFrameDisposition, D3_Active_FaultyLogon_LengthDataMismatch_LogoutThenWait) {
     run_d3_cell(At::active, kCountShape);
 }
 TEST(UnparseableFrameDisposition, D3_LogonReceived_FaultyLogon_MalformedTag_SilentDisconnect) {

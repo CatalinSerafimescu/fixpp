@@ -591,10 +591,10 @@ GapTestRequest read_gap_test_request(GapScene& scene) {
 // E + 3 HB. fixpp_session_is_established is sampled from the answer until E + 2.5 HB,
 // and stays true.
 //
-// With another id (witness (2)), the session ends at that frame, half an interval
-// before the unanswered TestRequest's grace check would end it:
-// fixpp_session_is_established is false when sampled at E + 1.5 HB, counted from the
-// peer's write that opened the gap, which is not later than E.
+// With another id (witness (2)), 109 (FR-011) supersedes the session's ending at that
+// frame: fixpp_session_is_established is still true when sampled at E + 1.5 HB, counted
+// from the peer's write that opened the gap, which is not later than E. That is half an
+// interval before the unanswered TestRequest's grace check.
 void gap_heartbeat_cell(Number number, TestReqId id) {
     GapScene scene;
     auto const tr = read_gap_test_request(scene);
@@ -615,8 +615,8 @@ void gap_heartbeat_cell(Number number, TestReqId id) {
     } else {
         std::this_thread::sleep_until(scene.gap->at.lo + kHb + (kHb / 2));
         watch.sample();
-        EXPECT_TRUE(watch.first_false.has_value())
-            << "fixpp_session_is_established is false one and a half intervals after the gap "
+        EXPECT_FALSE(watch.first_false.has_value())
+            << "fixpp_session_is_established is true one and a half intervals after the gap "
                "opened, the peer's Heartbeat having carried another TestReqID(112)"
             << observed(scene.line, watch, scene.gap->at.lo, kSinceGap);
     }
@@ -626,7 +626,7 @@ TEST(Capi537Witness, GapHeartbeat_AnswersTheTestRequest) {
     gap_heartbeat_cell(Number::above_expected, TestReqId::the_requested);
 }
 
-TEST(Capi537Witness, GapHeartbeat_OtherTestReqId_EndsTheSession) {
+TEST(Capi537Witness, GapHeartbeat_OtherTestReqId_StaysEstablished) {
     gap_heartbeat_cell(Number::above_expected, TestReqId::another);
 }
 
@@ -635,7 +635,7 @@ TEST(Capi537Witness, Control_GapHeartbeatInSequence_AnswersTheTestRequest) {
     gap_heartbeat_cell(Number::in_sequence, TestReqId::the_requested);
 }
 
-TEST(Capi537Witness, Control_GapHeartbeatInSequence_OtherTestReqId_EndsTheSession) {
+TEST(Capi537Witness, Control_GapHeartbeatInSequence_OtherTestReqId_StaysEstablished) {
     gap_heartbeat_cell(Number::in_sequence, TestReqId::another);
 }
 
@@ -687,9 +687,10 @@ constexpr std::uint32_t kHeartbeatAbove = 3;
 // ends at the grace check of the next TestRequest, near T + 2 HB.
 // fixpp_session_is_established is sampled until T + 1.5 HB, and stays true.
 //
-// With another id (witness (2)), the peer reads no ResendRequest, and
-// fixpp_session_is_established is false when sampled at T + 0.5 HB, half an interval
-// before the unanswered TestRequest's grace check.
+// With another id (witness (2)), 109 (FR-011) supersedes the session's ending at that
+// frame: a Heartbeat that opens a gap draws its ResendRequest, one in sequence draws
+// none, and fixpp_session_is_established is still true when sampled at T + 0.5 HB, half
+// an interval before the unanswered TestRequest's grace check.
 void silent_peer_heartbeat_cell(Number number, TestReqId id) {
     SilentPeerScene scene;
     ASSERT_EQ(scene.read_test_request(), "") << "setup";
@@ -728,11 +729,11 @@ void silent_peer_heartbeat_cell(Number number, TestReqId id) {
             line.read_until([](std::string const& f) { return is_type(f, "2"); }, sample_at);
         std::this_thread::sleep_until(sample_at);
         watch.sample();
-        EXPECT_FALSE(rr.has_value())
-            << "the peer reads no ResendRequest"
+        EXPECT_EQ(rr.has_value(), number == Number::above_expected)
+            << "the peer reads a ResendRequest exactly when the Heartbeat opened a gap"
             << observed(line, watch, scene.test_request_at, kSinceTestRequest);
-        EXPECT_TRUE(watch.first_false.has_value())
-            << "fixpp_session_is_established is false half an interval after the "
+        EXPECT_FALSE(watch.first_false.has_value())
+            << "fixpp_session_is_established is true half an interval after the "
                "TestRequest, the peer's Heartbeat having carried another TestReqID(112)"
             << observed(line, watch, scene.test_request_at, kSinceTestRequest);
     }
@@ -742,7 +743,7 @@ TEST(Capi537Witness, GapOpeningHeartbeat_AnswersTheTestRequest) {
     silent_peer_heartbeat_cell(Number::above_expected, TestReqId::the_requested);
 }
 
-TEST(Capi537Witness, GapOpeningHeartbeat_OtherTestReqId_NoResendRequest) {
+TEST(Capi537Witness, GapOpeningHeartbeat_OtherTestReqId_DrawsTheResendRequest) {
     silent_peer_heartbeat_cell(Number::above_expected, TestReqId::another);
 }
 
@@ -751,7 +752,7 @@ TEST(Capi537Witness, Control_HeartbeatInSequence_AnswersTheTestRequest) {
     silent_peer_heartbeat_cell(Number::in_sequence, TestReqId::the_requested);
 }
 
-TEST(Capi537Witness, Control_HeartbeatInSequence_OtherTestReqId_EndsTheSession) {
+TEST(Capi537Witness, Control_HeartbeatInSequence_OtherTestReqId_StaysEstablished) {
     silent_peer_heartbeat_cell(Number::in_sequence, TestReqId::another);
 }
 

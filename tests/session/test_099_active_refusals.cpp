@@ -93,21 +93,23 @@ const KeyedRow kActiveRows[] = {
      .t = "R 0/5999 A 45=2 | stays | k | app=0 adm=0",
      .a = nullptr,
      .l = "R 5/1137 A 45=2 | stays | k | app=0 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=9", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=10", .t = "- | stays | c | app=1 adm=0"},
+    // 109 (FR-008; contract C-1.4) supersedes the delivery of a second Logon that no check refuses:
+    // a Logout, the wait, and NextNumIn kept.
+    {.cell = "AC-e", .input = "Logon 1137=9", .t = "Logout | wait | k | app=0 adm=0"},
+    {.cell = "AC-e", .input = "Logon 1137=10", .t = "Logout | wait | k | app=0 adm=0"},
     // 108 D5 (B106; contract C-9a pair E16): an empty value draws Reject 4; a Logon in Active is
     // not consumed.
     {.cell = "AC-e", .input = "Logon 1137=empty", .t = "R 4/1137 A 45=2 | stays | k | app=0 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=4", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 141=Y 1137=4", .t = "- | stays | c | app=1 adm=0"},
+    {.cell = "AC-e", .input = "Logon 1137=4", .t = "Logout | wait | k | app=0 adm=0"},
+    {.cell = "AC-e", .input = "Logon 141=Y 1137=4", .t = "Logout | wait | k | app=0 adm=0"},
     {.cell = "AC-e",
      .input = "Logon 1137=99",
-     .t = "- | stays | c | app=1 adm=0",
+     .t = "Logout | wait | k | app=0 adm=0",
      .a = nullptr,
      .l = "R 5/1137 A 45=2 | stays | k | app=0 adm=0"},
     {.cell = "AC-e",
      .input = "Logon 1137=abc",
-     .t = "- | stays | c | app=1 adm=0",
+     .t = "Logout | wait | k | app=0 adm=0",
      .a = nullptr,
      .l = "R 5/1137 A 45=2 | stays | k | app=0 adm=0"},
     // 108 (B106, #738) FR-010 and D7 supersede the AC-f rows' silent ending and their validate-gate

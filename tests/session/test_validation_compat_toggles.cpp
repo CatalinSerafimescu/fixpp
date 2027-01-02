@@ -973,23 +973,25 @@ TEST(ValidationCompatToggles, Seq_KnobOff_PossDupRetained) {
 }
 
 // T006 witness 7 — I-VCT-10, C2.5
-// Unparseable MsgSeqNum (seq==0) is still fatal even with validate_sequence_numbers=false.
-// The seq==0 check runs BEFORE the S2 too-high guard; the knob does NOT
-// apply to it.
-// Already GREEN: the seq==0 check is strictly before S2 and is not gated on any knob.
-// We confirm it as a carve-out assertion — it MUST remain green after T008/T009.
+// MsgSeqNum 0 is still fatal even with validate_sequence_numbers=false. The seq==0 check runs
+// BEFORE the S2 too-high guard; the knob does NOT apply to it.
+// 109 (FR-002; contract C-1.2) supersedes the silent ending: the too-low Logout, then the wait.
 TEST(ValidationCompatToggles, Seq_KnobOff_SeqZeroStillFatal) {
     auto fix = make_acceptor_seqval_off();
     ASSERT_EQ(fix->session->state(), fixpp::session::fsm_state::Active);
 
-    // Build a frame with 34=0 (MsgSeqNum=0 → parse_seqnum returns 0 → fatal).
-    // We construct a frame directly with seq=0.
+    fix->clear_capture();
     fix->feed(make_fix_frame("FIX.4.4", "D", 0, "CLI", "SRV"));
 
     // Post-condition (I-VCT-10, C2.5):
     // seq==0 is session-fatal regardless of validate_sequence_numbers.
-    EXPECT_EQ(fix->session->state(), fixpp::session::fsm_state::Disconnected)
-        << "I-VCT-10/C2.5: seq==0 must STILL be fatal even with validate_sequence_numbers=false";
+    fix->expect_ending_logout_then_disconnect();
+    ASSERT_EQ(fix->capture.frames.size(), 1U) << "the ending's Logout alone";
+    auto const& logout = fix->capture.frames.front();
+    EXPECT_NE(std::string_view(reinterpret_cast<const char*>(logout.data()), logout.size())
+                  .find("\x01"
+                        "58=MsgSeqNum too low, expecting 2 but received 0\x01"),
+              std::string_view::npos);
 }
 
 // T006 witness 8 — N3 carve-out, C2.2

@@ -25,6 +25,9 @@
 // 101-inbound-reject-fidelity D4 (FR-004) supersedes 092 data-model E-1 and contract C-3
 // I-3 for `msg_type`: it is the frame's FIRST 35, and `msg_type_conflict` records that a
 // later 35's value differs from it. Every other member keeps last-wins.
+//
+// 109-active-refusal-endings (data-model E-2, research D5): `msg_seq_num_present` tells an absent
+// 34 from an empty one, and classify_unusable_seqnum names why a 34 is not a number.
 #pragma once
 
 #include <cstddef>
@@ -87,8 +90,8 @@ struct FrameHeader {
     // 101 D4: a 35 after the first carries a value that differs from the first's, byte
     // for byte as the scan slices it. Sticky: set by any such later 35.
     bool msg_type_conflict = false;
-    // The value of the FIRST well-formed 34, written once. Read by the disposition
-    // only when `fault` is set; also written on a fault-free frame.
+    // The value of the FIRST well-formed 34, written once, when `msg_seq_num_present` is set. Read
+    // by the disposition only when `fault` is set; also written on a fault-free frame.
     std::string_view fault_ref_seq_num;
     // The third field's value when msg_type_is_third, else empty. Read by the
     // disposition only when `fault` is set; also written on a fault-free frame.
@@ -106,7 +109,34 @@ struct FrameHeader {
     bool orig_sending_time_present = false;
     bool sender_comp_id_present = false;
     bool target_comp_id_present = false;
+    // 109 (data-model E-2): the same for a 34. Set exactly when `fault_ref_seq_num` has been
+    // written, which tells an absent MsgSeqNum(34) from an empty one.
+    bool msg_seq_num_present = false;
 };
+
+// 109 (data-model E-2): why the value of a 34 that is present is not a usable MsgSeqNum.
+enum class unusable_seqnum : std::uint8_t {
+    unreadable_empty,
+    unreadable_format,  // any non-digit byte, wherever it stands
+    zero,               // digits, value 0
+    overflow,           // digits, value above 4294967295
+};
+
+// The class of `raw`. Precondition: session.cpp's parse_seqnum gave 0 for it, so digits that are
+// not all zeros are a value above 4294967295.
+[[nodiscard]] constexpr unusable_seqnum classify_unusable_seqnum(std::string_view raw) noexcept {
+    if (raw.empty()) {
+        return unusable_seqnum::unreadable_empty;
+    }
+    bool all_zeros = true;
+    for (char const c : raw) {
+        if (c < '0' || c > '9') {
+            return unusable_seqnum::unreadable_format;
+        }
+        all_zeros = all_zeros && c == '0';
+    }
+    return all_zeros ? unusable_seqnum::zero : unusable_seqnum::overflow;
+}
 
 // 101-inbound-reject-fidelity D7 (FR-007) retires 092 research R-5's RefMsgType(372) bound:
 // the disposition passes `fault_ref_msg_type` verbatim, and the Reject's echo follows the
@@ -205,6 +235,7 @@ inline constexpr std::string_view kRejectTextLengthDataMismatch =
                 h.msg_seq_num = val;
                 if (!seen_34) {
                     h.fault_ref_seq_num = val;
+                    h.msg_seq_num_present = true;  // 109 E-2
                     seen_34 = true;
                 }
                 break;

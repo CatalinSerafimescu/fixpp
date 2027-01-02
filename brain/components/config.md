@@ -11,6 +11,8 @@ refs:
   - src/config/logger_resolver.cpp
   - specs/099-fixt-appl-version-validation/contracts/surface.md
   - specs/108-inbound-refusal-reasons/research.md
+  - specs/109-active-refusal-endings/research.md
+  - specs/109-active-refusal-endings/contracts/active-refusal-endings-109.md
 refs_external:
   - research/G19-fix-fpml-iso20022/decisions/speckit/099-fixt-appl-version-validation-gatea.md
 codegraph_entry: [toml_config_loader, config_bundle, load_diagnostic]
@@ -83,6 +85,15 @@ A session scalar, boolean, off by default: `SessionConfig::session_status_on_too
 - **C++ and TOML only** (research D12; S-R5, S-R16): there is no C setter and no Python one, so a C session runs with it off. The precedent is `write_timeout_ms`.
 - **Opt-in because the documents and the engines disagree.** FIX-SL §4.8.1 says the too-low Logout "should" carry 1409=9; p. 17 makes 1409 a counterparty agreement; QuickFIX C++'s and J's dictionaries stop at 8 and Reject the Logout.
 - It has no QuickFIX key, so `tests/config/test_quickfix_parity_table.cpp` lists it among the keys the loader accepts with none.
+
+## `advance_on_unreadable_seqnum` (109)
+
+A session scalar, boolean, **on** by default: `SessionConfig::advance_on_unreadable_seqnum`, behaviour and the table for choosing `B-109-2`. The half the code cannot tell you:
+
+- **On by default by the owner's ruling,** so a session that Rejects an unreadable message goes on. What it can lose is in that row, in plain words.
+- **C++, TOML, C and Python,** unlike `session_status_on_too_low_logout`: see [`c-api.md`](./c-api.md) for why.
+- ⚠️ **A value that is not a boolean is ignored without a diagnostic** and the default stays, as for the other boolean session scalars (contract C-8.1; fixpp#787). With a default of `true` a quoted `"false"` leaves the switch on.
+- It has no QuickFIX key, and neither its name nor its description names an engine.
 
 ## Re-derive
 

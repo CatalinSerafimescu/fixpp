@@ -730,7 +730,8 @@ static fixpp_error_t fixpp_py_engine_create(fixpp_engine_config_t* cfg,
  *   session_garbled_frame_count     | hold    | scoped lookup lease + relaxed atomic load; no round-trip
  *   session_register_callback       | hold    | registry write + INCREF (fixpp_py_register_callback)
  *   all *_config_set_* setters      | hold    | in-memory; 099's session_config_set_default_appl_ver_id and
- *                                   |         |   session_config_set_validate_inbound_messages among them
+ *                                   |         |   session_config_set_validate_inbound_messages and 109's
+ *                                   |         |   session_config_set_advance_on_unreadable_seqnum among them
  *   dict_load_from_xml              | hold    | sync file/XML parse; CPU-bound, NO engine round-trip ->
  *                                   |         |   no worker-deadlock class (releasing for throughput = deferred nicety, not a gap)
  *   dict_load_from_xml_with_overlay | hold    | dict_load_from_xml's reason (098 research R-12); the

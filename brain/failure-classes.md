@@ -1488,7 +1488,8 @@ connection's answer, or gives up naming an ID it never sent. Single-connection t
   ```
 
 - **Instance (105-transport-liveness, PR #720 Gate B round 1, RC#1).** `pending_test_req_id_`, reset in
-  `begin_connection_()` with `test_request_id_floor_`; the witnesses are the `TestReqId105Direct` reconnect cells. See
+  `begin_connection_()` with `test_request_id_floor_` (that second member is gone since 109, with the window of sent ids it
+  served; it stays here and in the scan's examples as history); the witnesses are the `TestReqId105Direct` reconnect cells. See
   [components/session-liveness-and-reconnect](./components/session-liveness-and-reconnect.md).
 - **Sibling.** Class 15 (a seam that outlives the window it observes) and class 23 (a reference withdrawn on every exit
   of its window): the same rule, that state must end with its window, for a connection rather than an install or a frame.

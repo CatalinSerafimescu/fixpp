@@ -1301,6 +1301,19 @@ private:
     //   (fixpp#537; .specify/536-537-538-recovery-liveness.md, D-537-5).
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> consume_rejected_seqnum_(
         seqnum_t seq, std::string_view msg_type) noexcept;
+    // 109 (FR-005; data-model E-6): the number a Reject of this frame consumes, for
+    // consume_rejected_seqnum_ and for the resend gap deadline's "will not advance" test, so that
+    // the two agree: `raw_34` as a number; NextNumIn when it is unreadable and the frame, not a
+    // Logout, may advance it (SessionConfig::advance_on_unreadable_seqnum, Active,
+    // unreadable_can_be_expected_); else 0. `raw_34` is the 34 the refusal names, which is not
+    // always hdr's. A caller reads it after its last suspension before the consume.
+    [[nodiscard]] seqnum_t rejected_seqnum_(
+        std::string_view raw_34, fixpp::session::detail::FrameHeader const& hdr) const noexcept;
+    // 109 (FR-017; data-model E-7, `unreadable_can_be_expected_`): whether a frame with an
+    // unreadable 34 can be the message at NextNumIn. It reads what the frames before this one left
+    // in the three members below.
+    [[nodiscard]] bool unreadable_can_be_expected_(
+        fixpp::session::detail::FrameHeader const& hdr) const noexcept;
     void close_filled_resend_gap_() noexcept;
 
     // ── 013 FR-035 — SessionEvent ring-buffer (capacity kSessionEventRingCapacity=16) ──
@@ -1517,6 +1530,17 @@ private:
     // 108 (data-model E-6): which identity check an Active frame failed; a CompID kind is a present
     // value that differs (49 when both differ).
     enum class identity_refusal : std::uint8_t { begin_string, sender_comp_id, target_comp_id };
+    // 109 (data-model E-4): why an Active frame is answered with a Logout and never processed. The
+    // MsgSeqNum(34) is absent; it is 0 without PossDupFlag(43)=Y; the frame is the peer's Logout
+    // and its MsgSeqNum is absent, unreadable or 0; or the frame is a second Logon, with
+    // ResetSeqNumFlag(141)=Y in the last value.
+    enum class refusal_ending : std::uint8_t {
+        seqnum_absent,
+        seqnum_zero,
+        logout_unusable,
+        second_logon,
+        second_logon_reset,
+    };
     // The sub-arm a rarely-taken Active branch selects, with the arm locals it takes by value.
     struct inbound_slow_t {
         enum class kind : std::uint8_t {
@@ -1536,10 +1560,12 @@ private:
             from_app_failed,
             identity_refused,
             identity_wait_end,
+            refusal_ending,
         };
         kind k = kind::none;
         InboundValidation v{};
         identity_refusal identity{};
+        refusal_ending refusal{};
         seqnum_t next_expected = 0;
         seqnum_t seq = 0;
         fixpp::core::error chk_error{};
@@ -1632,6 +1658,12 @@ private:
     // 35=5 frame the reply with no wait. The frame is not processed.
     [[nodiscard]] inbound_result_t on_inbound_active_identity_refused_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, identity_refusal kind) noexcept;
+    // 109 (FR-001, FR-002, FR-006, FR-008, FR-009, FR-012; data-model E-4; contract C-1): the
+    // ending of an Active frame the arm refuses for its MsgSeqNum(34) or as a second Logon, faulty
+    // or not. NextNumIn is kept, no callback sees the frame, and the Logout goes through
+    // send_ending_logout_: the R-2 wait, or for the peer's Logout the reply with no wait.
+    [[nodiscard]] inbound_result_t on_inbound_active_refusal_ending_(
+        bool tic, fixpp::session::detail::FrameHeader const& hdr, refusal_ending why) noexcept;
     // 108 (B106, #738) E-1 step 3a (data-model E-6 "The identity wait's end"; contract C-4.3): the
     // peer's Logout while the identity Logout's wait is armed ends it. With the identity the
     // session checks (BeginString; CompIDs with check_comp_id on) correct, it is processed as
@@ -1649,22 +1681,18 @@ private:
     // fixpp#719; data-model E-4): a caller that passes receipt_route (and the frame) hands the
     // peer's Logout to on_inbound_active_too_low_logout_ past the deadline, with the deadline's
     // Text(58) as its Logout's and receipt_from_admin as its from_admin; with none the deadline's
-    // own ending runs, as before.
+    // own ending runs, as before. 109 (FR-005; data-model E-6): raw_34 is the MsgSeqNum(34) judged,
+    // by default hdr's; a caller whose refusal names another passes that one.
     [[nodiscard]] inbound_continue_t resend_gap_deadline_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr,
         std::span<const std::byte> receipt_frame = {}, inbound_route const* receipt_route = nullptr,
-        bool receipt_from_admin = true) noexcept;
-    // fixpp#537 (D-537-6, D-537-8): the in-sequence TestReqID(112) disposition for a
-    // Heartbeat that does not advance NextNumIn, by classify_test_req_id_ (105, ruling D-d).
-    // False only for a mismatch, and the session is then Disconnected. The caller tests that a
-    // TestRequest is pending.
-    [[nodiscard]] bool answer_pending_test_request_(std::string_view test_req_id) noexcept;
-    // 105 (research D5; ruling D-d; contract C-5.4): the TestReqID(112) rule of every Heartbeat
-    // route, while a TestRequest is pending. An absent or the pending id answers it; the id of an
-    // earlier TestRequest of this connection neither answers nor ends; any other is a mismatch.
-    enum class test_req_id_class : std::uint8_t { answers, earlier, mismatch };
-    [[nodiscard]] test_req_id_class classify_test_req_id_(
-        std::string_view test_req_id) const noexcept;
+        bool receipt_from_admin = true,
+        std::optional<std::string_view> raw_34 = std::nullopt) noexcept;
+    // fixpp#537 (D-537-6, D-537-8): the TestReqID(112) rule of every Heartbeat route, while a
+    // TestRequest is pending: an absent or the pending id answers it. 109 (FR-011; research D9)
+    // supersedes 105 contract C-5.4's ending: any other id, whether or not this connection sent
+    // it, does nothing.
+    void answer_pending_test_request_(std::string_view test_req_id) noexcept;
     // Reply leaves (§2.2 class 2): each owns the buffer its reply frame is built in.
     [[nodiscard]] inbound_result_t inbound_reject_leaf_(
         bool tic, seqnum_t ref_seq, int ref_tag_id, std::string_view ref_msg_type, int reason,
@@ -1784,10 +1812,6 @@ private:
     // on the session strand; wrap-around at UINT32_MAX is acceptable
     // (within-session uniqueness contract per spec.md §Edge Cases / research.md D-3).
     std::uint32_t next_test_request_id_ = 0;
-    // 105 (research D5; data-model E-4): next_test_request_id_ when the current connection
-    // started (open(), install_reconnected_transport, attach_accepted_transport), the floor of
-    // detail::test_req_id_in_window, so a reconnect starts a new set of earlier ids.
-    std::uint32_t test_request_id_floor_ = 0;
 
     // ── US4 / T046 transport surface ─────────────────────────────────────────
     // transport_send_ — two uses:
@@ -1833,6 +1857,45 @@ private:
 
     private:
         Session& s_;
+    };
+    // 109 (FR-017): what unreadable_can_be_expected_ knows of the peer's frames on this connection.
+    // data-model E-7 is the one statement of the rule and of its reasons; its names and rows are
+    // used here. Written by begin_connection_, note_logon_place_ and inbound_place_note only, on
+    // the session strand.
+    enum class new_message_place : std::uint8_t {
+        consumed,
+        not_consumed,
+        unreadable_kept,  // not consumed, an unreadable one kept since the last consumed one
+    };
+    seqnum_t highest_inbound_above_ = 0;
+    new_message_place last_new_message_ = new_message_place::consumed;
+    bool resend_position_lost_ = false;
+    // A Logon that left NextNumIn at or below its own number (tolerated under 789, or an unasked
+    // 141=Y acknowledgement above 1) is a new message that was not consumed. Both Logon arms call
+    // it after every reset and commit, right before they record Active.
+    void note_logon_place_(seqnum_t logon_seq) noexcept;
+    // E-7's frame_start and frame_end, around one frame of the Active arm. Declared after
+    // inbound_depth_holder, so its write precedes the depth's fall, which a reconnect waits for.
+    struct inbound_place_note {
+        inbound_place_note(Session& s, fixpp::session::detail::FrameHeader const& hdr) noexcept;
+        ~inbound_place_note();
+        inbound_place_note(inbound_place_note const&) = delete;
+        inbound_place_note& operator=(inbound_place_note const&) = delete;
+
+        // The frame's refusal names it by its first 34 and its third field, as a faulted frame is
+        // named, and not by the header's 34 and MsgType.
+        void judge_by_fault_ref() noexcept { by_fault_ref_ = true; }
+        void begin_string_failed() noexcept { begin_string_failed_ = true; }
+
+    private:
+        Session& s_;
+        // The arm's, declared before this note and not written after the scan; its views point
+        // into the frame.
+        fixpp::session::detail::FrameHeader const& hdr_;
+        seqnum_t const next_in_;  // at the frame's start
+        bool const gap_open_;     // at the frame's start
+        bool by_fault_ref_ = false;
+        bool begin_string_failed_ = false;
     };
     // The drain of research D1 steps 2 and 3. Returns an error when drive_reconnect must
     // return it: session_already_closed, or dispatch_aborted on the caller's cancellation.
@@ -2365,8 +2428,9 @@ private:
     // read pump (session_engine_access::set_establishment_deadline); empty on a direct Session.
     std::optional<fixpp::core::steady_time_point> establishment_cap_;
     // A connection's start: no ending Logout and no establishment cap (data-model E-3 row 17), no
-    // TestRequest pending and a new set of earlier TestReqIDs from test_request_id_floor_ (research
-    // D5; data-model E-4): a TestRequest is pending only on the connection that issued it.
+    // TestRequest pending (research D5; data-model E-4): a TestRequest is pending only on the
+    // connection that issued it. 109 (data-model E-7): nothing received above NextNumIn, and the
+    // place in a resend known.
     // Synchronous. Its callers: grep -n 'begin_connection_()' src/session/session.cpp
     void begin_connection_() noexcept;
     // The bound's wake, in peer_logout_wake_'s shape.
@@ -2444,6 +2508,9 @@ private:
     // ending_wait_state::identity. It is that arm's claim of the mark (step 0a), whose owed outcome
     // the arm recorded and whose pending receipt it holds: the helper claims nothing, and acts on
     // that record after its Logout as on its own.
+    // 109 (FR-013; data-model E-5): a frame that is not the peer's Logout is absorbed also
+    // while fixpp's own Logout is on the wire (own_logout_on_the_wire_), close()'s phase 1 among
+    // them: it writes nothing, claims nothing and records no Disconnected.
     [[nodiscard]] asio::awaitable<fixpp::core::expected_t<void>> send_ending_logout_(
         bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
         std::string_view text, std::optional<mark_claim> identity = std::nullopt) noexcept;

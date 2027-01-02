@@ -1293,10 +1293,23 @@ TEST(Refusal108, Unsupported_Fix41_TextReject) {
     }
 }
 
-// [RED-first] tasks.md T035 (row 24b; contract C-5.2; spec D-12): a Logon at N in Active with no
-// Application draws a Reject with reason 99: 373=99 and no 58 on FIX.4.4; no 373 and Text "Other"
-// on FIX.4.2 and FIX.4.3. 45=N, 372=A, no 371; the session stays Active.
-TEST(Refusal108, DupLogonNoApplication_Reason99) {
+namespace {
+
+// A second Logon at N in Active draws one Logout with that Text and the wait, and N is kept (109,
+// FR-008; contract C-1.4).
+void expect_second_logon_logout(rg::Scene& s, std::size_t mark, seqnum_t n) {
+    ASSERT_EQ(s.sent.size(), mark + 1) << "the Logon drew " << s.written(mark);
+    EXPECT_EQ(rg::field(s.sent[mark], 35), "5") << s.sent[mark];
+    EXPECT_EQ(rg::field(s.sent[mark], 58), "Logon received while logged on") << s.sent[mark];
+    EXPECT_EQ(s.next_in(), n) << "kept";
+    fixpp::test_support::expect_r2_wait(s.read_r2_wait(), "the second Logon's Logout");
+}
+
+}  // namespace
+
+// tasks.md T035 (row 24b): a Logon at N in Active with no Application. 109 (FR-008) supersedes
+// spec D-12's Reject 99 (contract C-5.2).
+TEST(Refusal108, DupLogonNoApplication_LogoutWithText) {
     for (std::string_view const label : {"FIX44", "FIX43", "FIX42"}) {
         SCOPED_TRACE(label);
         Version const& v = version_named(label);
@@ -1307,36 +1320,21 @@ TEST(Refusal108, DupLogonNoApplication_Reason99) {
         (void)s->feed(vframe(v, *s, "A", n,
                              "98=0\x01"
                              "108=30\x01"));
-        auto const rejects = s->of_type("3", mark);
-        ASSERT_EQ(rejects.size(), 1U) << "the Logon drew " << s->written(mark);
-        std::string const& rj = rejects.front();
-        EXPECT_EQ(rg::field(rj, 45), std::to_string(n)) << rj;
-        EXPECT_EQ(rg::field(rj, 372), "A") << rj;
-        EXPECT_FALSE(has_field(rj, 371)) << rj;
-        if (label == "FIX44") {
-            EXPECT_EQ(rg::field(rj, 373), "99") << "SessionRejectReason(373): " << rj;
-            EXPECT_FALSE(has_field(rj, 58)) << "Text(58): " << rj;
-        } else {
-            EXPECT_FALSE(has_field(rj, 373)) << "SessionRejectReason(373): " << rj;
-            EXPECT_EQ(rg::field(rj, 58), "Other") << "Text(58): " << rj;
-        }
-        EXPECT_EQ(s->state(), fsm_state::Active);
+        expect_second_logon_logout(*s, mark, n);
     }
 }
 
-// [pin] tasks.md T035 (row 24a, OUT; F-3): with an Application registered, a Logon at N in Active
-// is delivered to fromApp once, no Reject is written, N is consumed and the session stays Active.
-TEST(Refusal108, Row24a_DupLogonWithApplication_DeliveredToFromApp) {
+// tasks.md T035 (row 24a): a Logon at N in Active with an Application registered. 109 (FR-008)
+// supersedes its delivery to fromApp.
+TEST(Refusal108, Row24a_DupLogonWithApplication_LogoutNotDelivered) {
     rg::Scene s;
     ASSERT_TRUE(s.open_to_active());
     seqnum_t const n = s.next_in();
     auto const delivered = s.app->delivered.size();
     auto const mark = s.sent.size();
     (void)s.feed(s.logon(n));
-    EXPECT_EQ(s.app->delivered.size(), delivered + 1) << "the Logon did not reach fromApp";
-    EXPECT_TRUE(s.of_type("3", mark).empty()) << "the Logon drew " << s.written(mark);
-    EXPECT_EQ(s.next_in(), n + 1);
-    EXPECT_EQ(s.state(), fsm_state::Active);
+    EXPECT_EQ(s.app->delivered.size(), delivered) << "the Logon reached fromApp";
+    expect_second_logon_logout(s, mark, n);
 }
 
 // ── Phase 4a (tasks.md T044 to T046a): the validating session's value checks ───────────────────
@@ -1773,7 +1771,7 @@ void row_e12(SessionKind108) {
 }
 
 // E12m: a TestRequest pending, a Heartbeat at N whose 112 is neither the pending id nor an
-// earlier one. Today: the silent ending.
+// earlier one. Before 108: the silent ending.
 void row_e12m(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -1859,7 +1857,7 @@ void row_e17(SessionKind108) {
 
 // ── T046: the sequence leaves (10a to 10p) ──────────────────────────────────────────────────────
 
-// E4: MsgSeqNum(34)=0. Today: the silent ending.
+// E4: MsgSeqNum(34)=0. Before 108: the silent ending.
 void row_e4(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -1905,7 +1903,7 @@ void e5a(bool answers) {
 void row_e5a_answers(SessionKind108) { e5a(true); }
 void row_e5a_earlier(SessionKind108) { e5a(false); }
 
-// E5m: the same with a 112 that is neither. Today: the silent ending.
+// E5m: the same with a 112 that is neither. Before 108: the silent ending.
 void row_e5m(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2108,7 +2106,7 @@ void row_e9b(SessionKind108) {
 }
 
 // E9m: a resend outstanding, a TestRequest pending, a Heartbeat above with a mismatched 112.
-// Today: the silent ending.
+// Before 108: the silent ending.
 void row_e9m(SessionKind108) {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -2158,7 +2156,7 @@ void k1(bool answers) {
 void row_k1_answers(SessionKind108) { k1(true); }
 void row_k1_earlier(SessionKind108) { k1(false); }
 
-// K1m: the same with a mismatched 112. Today: the silent ending.
+// K1m: the same with a mismatched 112. Before 108: the silent ending.
 void row_k1m(SessionKind108) {
     auto s = prec_active({.seq_validation = false});
     ASSERT_TRUE(s);
@@ -2371,10 +2369,10 @@ TEST_P(Refusal108Precedence, Precedence_EmptyValue) {
 INSTANTIATE_TEST_SUITE_P(Rows, Refusal108Precedence, ::testing::ValuesIn(prec_cells()),
                          prec_cell_name);
 
-// [RED-first] tasks.md T046a (contract C-2.4; spec Edge Cases "An empty MsgSeqNum"): a validating
-// session, a Heartbeat with 34=: Reject 4 naming 34 with 45=0; nothing consumed, NextNumIn and
-// its persisted value unchanged; Active. The store reports itself persistent, so an advance would
-// reach it as next_seqnum(inbound, increment).
+// tasks.md T046a (contract C-2.4; spec Edge Cases "An empty MsgSeqNum"): a validating session, a
+// Heartbeat with 34=: Reject 4 naming 34 with 45=0; Active. 109 (FR-005) supersedes C-2.4's
+// "nothing consumed": NextNumIn goes up by one, persisted before the Reject. The store reports
+// itself persistent, so the advance reaches it as next_seqnum(inbound, increment).
 TEST(Refusal108, EmptyMsgSeqNum_Validating_Reason4_45Is0) {
     auto s = prec_active({.recording_store = true});
     ASSERT_TRUE(s);
@@ -2385,18 +2383,22 @@ TEST(Refusal108, EmptyMsgSeqNum_Validating_Reason4_45Is0) {
     auto const r = s->feed(pframe(prec_version(), "0", "", "", s->sending_time()));
     EXPECT_TRUE(r.has_value()) << "on_inbound_frame returned an error";
     EXPECT_TRUE(only_reject(*s, mark, "0", 34, "0", 4, kText4));
-    EXPECT_EQ(s->next_in(), n) << "NextNumIn";
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(s->state(), fsm_state::Active);
     using fixpp::test_support::store_op;
     using fixpp::test_support::StoreCall;
-    EXPECT_EQ(s->log->first_after(at,
-                                  [](StoreCall const& c) {
-                                      return c.op == store_op::next_seqnum &&
-                                             c.dir == fixpp::session::direction_t::inbound &&
-                                             c.increment;
-                                  }),
-              nullptr)
-        << "an inbound advance was persisted";
-    EXPECT_EQ(s->state(), fsm_state::Active);
+    auto const* const persist = s->log->first_after(at, [](StoreCall const& c) {
+        return c.op == store_op::next_seqnum && c.dir == fixpp::session::direction_t::inbound &&
+               c.increment;
+    });
+    ASSERT_NE(persist, nullptr) << "the advance was not persisted";
+    EXPECT_TRUE(persist->returned() && !persist->error.has_value()) << "the persist failed";
+    auto const* const reject_store = s->log->first_after(at, [](StoreCall const& c) {
+        return c.op == store_op::store && c.dir == fixpp::session::direction_t::outbound;
+    });
+    ASSERT_NE(reject_store, nullptr) << "the Reject was not stored";
+    EXPECT_LT(persist->called_at, reject_store->called_at)
+        << "the advance must be persisted before the Reject";
 }
 
 // ── Phase 5a (tasks.md T051 to T054a): an empty value on a session without a validator ─────────
@@ -2605,16 +2607,19 @@ TEST(Refusal108, Scan_EmptyLengthAndEmptyData_Reason4) {
     EXPECT_EQ(s->state(), fsm_state::Active);
 }
 
-// [pin] tasks.md T054a (contract C-2.4; F-1): a frame whose only empty field is MsgSeqNum(34), on a
-// session without a validator, keeps row 8's silent ending.
-TEST(Refusal108, EmptyMsgSeqNumOnly_NonValidating_Row8Ending) {
+// tasks.md T054a (contract C-2.4; F-1): a frame whose only empty field is MsgSeqNum(34), on a
+// session without a validator. 109 (FR-003, FR-005) supersedes row 8's silent ending: Reject 4
+// naming 34 with 45=0, NextNumIn up by one, Active.
+TEST(Refusal108, EmptyMsgSeqNumOnly_NonValidating_Reason4) {
     auto s = nv_active();
     ASSERT_TRUE(s);
+    seqnum_t const n = s->next_in();
     auto const mark = s->sent.size();
     auto const r = s->feed(pframe(prec_version(), "0", "", "", s->sending_time()));
     EXPECT_TRUE(r.has_value());
-    EXPECT_EQ(s->sent.size(), mark) << "the frame drew " << s->written(mark);
-    EXPECT_EQ(s->state(), fsm_state::Disconnected);
+    EXPECT_TRUE(only_reject(*s, mark, "0", 34, "0", 4, kText4));
+    EXPECT_EQ(s->next_in(), n + 1) << "NextNumIn";
+    EXPECT_EQ(s->state(), fsm_state::Active);
 }
 
 // [pin] tasks.md T054a (contract C-2.4): an empty BeginString(8), BodyLength(9) or CheckSum(10) is
@@ -3238,7 +3243,7 @@ bool past_gap_deadline(rg::Scene& s, rg::Gap const& g) {
     return true;
 }
 
-// MsgSeqNumZero: 34=0. Today: the silent ending.
+// MsgSeqNumZero: 34=0. Before 108: the silent ending.
 void r1_msg_seq_num_zero() {
     auto s = prec_active({});
     ASSERT_TRUE(s);
@@ -5868,6 +5873,8 @@ struct Site {
     bool suspends = true;
     // In B1 step 8 takes a Logout first.
     bool in_b1 = true;
+    // The frame's number is kept: it is absorbed before its sequence step.
+    bool kept = false;
 };
 const Site kSites[] = {
     // The validate gate (5a): BeginSeqNo(7), an Int field, empty.
@@ -5926,8 +5933,7 @@ const Site kSites[] = {
                            std::to_string(at + 5) + "\x01");
          },
      .veto_type = "4"},
-    // The unsupported arm, no Application: an undefined MsgType, a defined one, and row 24b's
-    // Logon.
+    // The unsupported arm, no Application: an undefined MsgType and a defined one.
     {.name = "UnsupportedUndefined",
      .validating = false,
      .make = [](rg::Scene const& s, seqnum_t at) { return pf(s, "ZZ", at, ""); },
@@ -5936,6 +5942,8 @@ const Site kSites[] = {
      .validating = false,
      .make = [](rg::Scene const& s, seqnum_t at) { return pf(s, "D", at, "11=ORD1\x01"); },
      .with_app = false},
+    // Row 24b's Logon. 109 (FR-008, FR-013): its Logout is absorbed in each window; it makes no
+    // inbound persist, so there is none to hold for a TerminalClose.
     {.name = "DupLogonNoApplication",
      .validating = false,
      .make =
@@ -5944,7 +5952,9 @@ const Site kSites[] = {
                        "98=0\x01"
                        "108=30\x01");
          },
-     .with_app = false},
+     .with_app = false,
+     .suspends = false,
+     .kept = true},
     // Stage 1: an OrigSendingTime(122) that is not a time, and an empty one on a Logout.
     {.name = "PossDupMalformed122",
      .validating = false,
@@ -6024,13 +6034,12 @@ class Refusal108OwnLogoutOnWire : public ::testing::TestWithParam<SiteCell> {};
 // Logout store call held behind it, both released in order: the Reject, then the Logout, and the
 // site's ending is not called (base: it records Disconnected at the frame). tasks.md T112a, T113a
 // and T115 (teeth M-25): the veto sites and the unsupported arm. [RED-first] VetoTestRequest,
-// VetoSequenceReset, UnsupportedUndefined, UnsupportedDefined and DupLogonNoApplication (class row
-// 24b) (base: Reject 3); [control] VetoInboundReject and VetoGapFill (base: no fromAdmin for those
-// frames). With no Application no onLogout runs, so TerminalClose queues the release behind
-// close(terminal)'s first step: that step records Disconnected before it can suspend, and the site
-// resumes next. tasks.md T115a (teeth M-25): stage 1. [RED-first] PossDupMalformed122 and
-// PossDupLogoutEmpty122 (base: Reject 1; B1 not run for the Logout, which step 8 takes first on the
-// base and here).
+// VetoSequenceReset, UnsupportedUndefined and UnsupportedDefined (base: Reject 3); [control]
+// VetoInboundReject and VetoGapFill (base: no fromAdmin for those frames). With no Application no
+// onLogout runs, so TerminalClose queues the release behind close(terminal)'s first step: that step
+// records Disconnected before it can suspend, and the site resumes next. tasks.md T115a (teeth
+// M-25): stage 1. [RED-first] PossDupMalformed122 and PossDupLogoutEmpty122 (base: Reject 1; B1 not
+// run for the Logout, which step 8 takes first on the base and here).
 TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
     SiteCell const& c = GetParam();
     WindowScene w{c.site.validating, /*check_comp_id=*/true, WSetup::none,
@@ -6100,7 +6109,12 @@ TEST_P(Refusal108OwnLogoutOnWire, OwnLogoutOnWire_NoReject) {
     ASSERT_TRUE(w.open(win));
     auto const mark = s.sent.size();
     auto const calls = w.st->calls.size();
-    (void)s.feed(c.site.make(s, s.next_in()));
+    seqnum_t const n = s.next_in();
+    (void)s.feed(c.site.make(s, n));
+    if (c.site.kept) {
+        EXPECT_EQ(s.next_in(), n) << "NextNumIn";
+        EXPECT_NE(s.state(), fsm_state::Disconnected) << "Disconnected at the frame";
+    }
     EXPECT_EQ(s.count("3", mark) + s.count("j", mark), 0U)
         << "a Reject on the transport: " << s.written(mark);
     EXPECT_EQ(gate_calls(*w.st, store_call::store_outbound, calls), 0U)
@@ -6458,9 +6472,10 @@ INSTANTIATE_TEST_SUITE_P(Rows, Refusal108PrecedenceOwnLogoutOnWire, ::testing::V
 // [control] tasks.md T115a (class rows 9 and 11, CONFORMS; teeth M-45): stage 1's other two
 // answers, each on a Heartbeat at NextNumIn with 43=Y in window B3, ARE written while close()'s
 // Logout is in flight: an absent 122 draws Arm C's Reject 1 naming 122 and the session goes on to
-// close()'s own ending; a 122 later than its 52 draws Arm D's Reject 10 naming 122, then
-// Disconnected at the frame. The Logout's store call is held after the store has it, so that the
-// store takes the Reject's number.
+// close()'s own ending; a 122 later than its 52 draws Arm D's Reject 10 naming 122, and 109
+// (FR-013) supersedes its Disconnected at the frame: the session goes on to close()'s own
+// ending too. The Logout's store call is held after the store has it, so that the store takes the
+// Reject's number.
 TEST(Refusal108, OwnLogoutOnWire_Stage1ConformsControls) {
     for (bool const arm_d : {false, true}) {
         SCOPED_TRACE(arm_d ? "Arm D" : "Arm C");
@@ -6474,15 +6489,8 @@ TEST(Refusal108, OwnLogoutOnWire_Stage1ConformsControls) {
         (void)s.feed(pf(s, "0", n, arm_d ? later_122(s) : std::string{"43=Y\x01"}));
         EXPECT_TRUE(only_reject(s, mark, std::to_string(n), 122, "0", arm_d ? 10 : 1, {}));
         EXPECT_EQ(s.next_in(), n + 1) << "NextNumIn";
-        if (!arm_d) {
-            EXPECT_NE(s.state(), fsm_state::Disconnected) << "Disconnected at the frame";
-            w.expect_own_ending(Window::b3, mark);
-            continue;
-        }
-        EXPECT_EQ(s.state(), fsm_state::Disconnected) << "the frame did not end the session";
-        w.st->release_all();
-        EXPECT_TRUE(s.pump_until([&] { return rg::Scene::ready(*w.close_fut); }, kWindowPump))
-            << "close() did not return";
+        EXPECT_NE(s.state(), fsm_state::Disconnected) << "Disconnected at the frame";
+        w.expect_own_ending(Window::b3, mark);
     }
 }
 

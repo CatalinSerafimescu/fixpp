@@ -54,15 +54,17 @@ const KeyedRow kActiveOff[] = {
     {.cell = "AC-d",
      .input = "NOS missing 11 seq+5",
      .t = "ResendRequest 2-0 | stays | k | app=0 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=9", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=10", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137 absent", .t = "- | stays | c | app=1 adm=0"},
+    // 109 (FR-008; contract C-1.4) supersedes the delivery of a second Logon that no check refuses:
+    // a Logout, the wait, and NextNumIn kept.
+    {.cell = "AC-e", .input = "Logon 1137=9", .t = "Logout | wait | k | app=0 adm=0"},
+    {.cell = "AC-e", .input = "Logon 1137=10", .t = "Logout | wait | k | app=0 adm=0"},
+    {.cell = "AC-e", .input = "Logon 1137 absent", .t = "Logout | wait | k | app=0 adm=0"},
     // 108 (B106) FR-004: Reject 4 naming 1137; a Logon in Active is not consumed.
     {.cell = "AC-e", .input = "Logon 1137=empty", .t = "R 4/1137 A 45=2 | stays | k | app=0 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=99", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon undeclared 5999", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=abc", .t = "- | stays | c | app=1 adm=0"},
-    {.cell = "AC-e", .input = "Logon 1137=4", .t = "- | stays | c | app=1 adm=0"},
+    {.cell = "AC-e", .input = "Logon 1137=99", .t = "Logout | wait | k | app=0 adm=0"},
+    {.cell = "AC-e", .input = "Logon undeclared 5999", .t = "Logout | wait | k | app=0 adm=0"},
+    {.cell = "AC-e", .input = "Logon 1137=abc", .t = "Logout | wait | k | app=0 adm=0"},
+    {.cell = "AC-e", .input = "Logon 1137=4", .t = "Logout | wait | k | app=0 adm=0"},
     // 108 (B106, #738) FR-010 supersedes the AC-f rows' silent ending: the identity Logout, the
     // wait, and NextNumIn + 1 whatever the MsgType (a Logon included) (data-model E-6).
     {.cell = "AC-f", .input = "wrongBS Logon 1137=9", .t = "Logout | wait | c | app=0 adm=0"},

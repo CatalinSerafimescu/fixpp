@@ -36,6 +36,10 @@ refs:
   - specs/108-inbound-refusal-reasons/research.md
   - specs/108-inbound-refusal-reasons/data-model.md
   - specs/108-inbound-refusal-reasons/contracts/inbound-refusal-reasons-108.md
+  - specs/109-active-refusal-endings/spec.md
+  - specs/109-active-refusal-endings/research.md
+  - specs/109-active-refusal-endings/data-model.md
+  - specs/109-active-refusal-endings/contracts/active-refusal-endings-109.md
   - spec/behaviors-and-limitations.md
   - tests/session/read_first_frame_bounded_test.cpp
   - tests/alloc_guard/test_544_run_thread_windows.cpp
@@ -314,6 +318,21 @@ carries. Design: `specs/108-inbound-refusal-reasons/` research D6 and D7, data-m
 - **The refusals share one slow path.** The empty value and the absent CompID build the validate gate's own result and
   take `on_inbound_active_validate_failed_`, so the resend gap deadline, the consumed number and the Reject's echo
   policy (`B-101-9`) are the gate's.
+
+## The steps 109 adds to that order, and the scan's 34 bit
+
+The session half is on [`session`](./session.md). Design: `specs/109-active-refusal-endings/`, the spec's Precedence table
+(the one statement of the order) and data-model E-1 to E-3; behaviour: B&L `B-109-1`, `B-109-3`.
+
+- **In Active, a missing 34 is answered right after BeginString(8),** ahead of the validate gate; a second Logon after the
+  CompIDs; an unreadable, zero or overflowing 34 at the sequence check. A faulted Logon with a usable 34 is taken before
+  `dispose_unparseable_`. LogonReceived gains the unreadable Reject alone. ⚠️ **108's order above is amended by this.**
+- **Absent and empty are told apart by the scan** (D5): `FrameHeader::msg_seq_num_present`. `classify_unusable_seqnum`
+  runs only when `parse_seqnum` gave 0, so a good frame pays for one byte test. Not taken: testing the view's `data()`
+  for null, which holds only by construction; a class filled in by the scan (work on every frame for a rare case).
+- **`parse_seqnum` still answers 0 for every unusable value.** A site past the sequence check that parses 34 again reads an
+  overflowing one as 0: take the number from `inbound_seqnum`. Re-derive the sites:
+  `git grep -nE 'msg_seq_num\)' -- src/session/session.cpp`.
 
 ## A timestamp the time type cannot hold (fixpp#509)
 

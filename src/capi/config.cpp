@@ -321,6 +321,15 @@ fixpp_error_t fixpp_session_config_set_validate_inbound_messages(fixpp_session_c
     return FIXPP_ERR_OK;
 }
 
+fixpp_error_t fixpp_session_config_set_advance_on_unreadable_seqnum(fixpp_session_config_t* cfg,
+                                                                    bool advance) {
+    if (cfg == nullptr) {
+        return FIXPP_ERR_NULL_HANDLE;
+    }
+    cfg->cfg.advance_on_unreadable_seqnum = advance;
+    return FIXPP_ERR_OK;
+}
+
 fixpp_error_t fixpp_session_config_set_reset_on_logon(fixpp_session_config_t* cfg,
                                                       bool reset_on_logon) {
     if (cfg == nullptr) {

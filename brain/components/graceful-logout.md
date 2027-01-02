@@ -11,6 +11,9 @@ refs:
   - specs/104-sequence-reset-fidelity/research.md
   - specs/104-sequence-reset-fidelity/data-model.md
   - specs/104-sequence-reset-fidelity/contracts/session-wire-endings-104.md
+  - specs/109-active-refusal-endings/spec.md
+  - specs/109-active-refusal-endings/research.md
+  - specs/109-active-refusal-endings/contracts/active-refusal-endings-109.md
   - spec/behaviors-and-limitations.md
 codegraph_entry: [run_logout_phase1, SeqnumManager, Session]
 ---
@@ -91,6 +94,19 @@ The design is `.specify/536-537-538-recovery-liveness.md` §10 (D-OUT-6, rulings
   could skip the write and the store then counted a Logout it had not written. Whether the close should
   be bounded against a file executor that stalls is batch B41's subject; the host must keep the file
   executor running its jobs until `Engine::stop()` returns (`B-598-2`).
+
+## A bad frame during the close's Logout (109)
+
+Design: `specs/109-active-refusal-endings/` research D6, contract C-7; behaviour: B&L `B-109-4`.
+
+- **While phase 1's Logout is being written or waits, a frame that would draw an ending Logout is absorbed,** unless it
+  is the peer's Logout. `inbound_logout_leaf_` could write nothing there, since the owner is held, and the helper then
+  recorded Disconnected, so `close()` returned without the peer's answer. ⚠️ **Superseded by name:** 103's LO-2 outcome,
+  for a frame that is not a Logout.
+- **`close()` can return later, never with another result.** It discards phase 1's result, and its exchange stays bounded
+  by `logout_disconnect_timeout_ms`.
+- **Between `close()`'s start and that Logout nothing changed:** an ending fixpp starts there writes no Logout and ends
+  the session. The peer's Logout still gets its one reply there.
 
 ## See also
 

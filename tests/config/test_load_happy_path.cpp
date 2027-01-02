@@ -218,6 +218,7 @@ TEST(LoadHappyPath, T011_FieldForFieldEquivalence) {
     EXPECT_TRUE(cfg.enable_next_expected_msg_seq_num);  // default false
     EXPECT_FALSE(cfg.check_comp_id);                    // default TRUE — inverted
     EXPECT_FALSE(cfg.validate_sequence_numbers);        // default TRUE — inverted
+    EXPECT_FALSE(cfg.advance_on_unreadable_seqnum);     // default TRUE — inverted
     EXPECT_FALSE(cfg.validate_inbound_messages);        // false (see above)
 
     // ── Enum knobs (non-default values) ──────────────────────────────────────

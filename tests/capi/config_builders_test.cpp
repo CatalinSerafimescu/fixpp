@@ -82,6 +82,22 @@ TEST(CapiConfigBuilders, SessionConfigSettersRejectNullHandle) {
               FIXPP_ERR_NULL_HANDLE);
     EXPECT_EQ(fixpp_session_config_set_dictionary(nullptr, nullptr), FIXPP_ERR_NULL_HANDLE);
     EXPECT_EQ(fixpp_session_config_set_reset_on_logon(nullptr, true), FIXPP_ERR_NULL_HANDLE);
+    EXPECT_EQ(fixpp_session_config_set_advance_on_unreadable_seqnum(nullptr, true),
+              FIXPP_ERR_NULL_HANDLE);
+}
+
+// 109 (contract C-8.2): on by default, and each call writes the builder.
+TEST(CapiConfigBuilders, AdvanceOnUnreadableSeqnum_DefaultAndBothValues) {
+    fixpp_session_config_t* cfg = nullptr;
+    ASSERT_EQ(fixpp_session_config_create(&cfg), FIXPP_ERR_OK);
+    auto const* internal = reinterpret_cast<fixpp_session_config const*>(cfg);
+    EXPECT_TRUE(internal->cfg.advance_on_unreadable_seqnum) << "the default";
+    for (bool const advance : {false, true}) {
+        EXPECT_EQ(fixpp_session_config_set_advance_on_unreadable_seqnum(cfg, advance),
+                  FIXPP_ERR_OK);
+        EXPECT_EQ(internal->cfg.advance_on_unreadable_seqnum, advance);
+    }
+    fixpp_session_config_destroy(cfg);
 }
 
 TEST(CapiConfigBuilders, CompIdsRejectNullOrEmpty) {

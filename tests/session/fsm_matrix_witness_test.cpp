@@ -819,22 +819,10 @@ TEST_F(FsmMatrixWitness, LR_Transient_FinalStateIsActive_HistoryContainsBoth) {
 // Row S3 — Active
 // ════════════════════════════════════════════════════════════════════════════
 
-// S3×E02: inbound dup-Logon (35=A) while Active → session Reject, stay Active.
-TEST_F(FsmMatrixWitness, Active_InboundDupLogon_SessionReject_StaysActive) {
-    // FR-006: E02 from Active → dup-Logon per [FIX-SL §4.3] (session Reject,
-    // no silent re-establish, session stays Active).
-    //
-    // 010 F4 / W3.3-final fix (codex + QuickFIX-cpp + QuickFIX/J survey 2026-05-23):
-    // 005 spec mandates Reject for dup-Logon-in-Active (data-model row 22 +
-    // FR-017 "never silent no-op"). The pre-010 impl included MsgType="A" in
-    // is_session_admin and silently ignored it. Post-fix: "A" is EXCLUDED from
-    // is_session_admin → falls through to the Reject branch at session.cpp
-    // !is_session_admin → emits Reject(35=3) with SessionRejectReason=3.
-    //
-    // 005's design DELIBERATELY DIVERGES from QuickFIX convention here: QuickFIX-cpp
-    // Session::nextLogon and QuickFIX/J Session.java:2167 treat dup-Logon as a
-    // refresh/reset trigger (process, not Reject). 005's Reject posture is the
-    // defensive choice — require explicit Logout→Disconnect→Logon sequencing.
+// S3×E02: inbound dup-Logon (35=A) while Active → Logout with Text, then the wait.
+TEST_F(FsmMatrixWitness, Active_InboundDupLogon_LogoutThenWait) {
+    // 109 (FR-008; contract C-1.4) supersedes 005's cell (data-model row 22, FR-017's Reject and
+    // stay-Active): a second Logon ends the session with a Logout, as [FIX-SL §4.6.4] has it.
     auto cfg = make_initiator_cfg();
     Session sess(engine, cfg);
     fixpp::test_support::close_before_destroy const closer{sess, ioc};
@@ -845,13 +833,16 @@ TEST_F(FsmMatrixWitness, Active_InboundDupLogon_SessionReject_StaysActive) {
     auto dup_logon = build_logon(kTarget, kSender, kBeginStr, 2);
     (void)feed_sync(sess, dup_logon);
 
-    EXPECT_EQ(sess.state(), fsm_state::Active)
-        << "Dup-Logon in Active must not disconnect (matrix mandates Reject + stay-Active)";
-
-    // W3.3-final — gated-emit contract: matrix row 22 + FR-017 mandate Reject.
-    EXPECT_EQ(count_admin_frames_with_type("3"), 1U)
-        << "Active×DupLogon: exactly 1 Reject(35=3) must be emitted "
-           "(matrix Active row E02 — dup-Logon per [FIX-SL §4.3])";
+    EXPECT_EQ(count_admin_frames_with_type("5"), 1U) << "Active×DupLogon: exactly one Logout";
+    EXPECT_EQ(captured_frames.size(), 1U) << "a frame beside the Logout";
+    fixpp::test_support::expect_r2_wait(
+        fixpp::test_support::read_r2_wait(
+            sess, *clock, std::chrono::milliseconds{cfg.logout_disconnect_timeout_ms},
+            [this] {
+                ioc.run_for(20ms);
+                ioc.restart();
+            }),
+        "Active×DupLogon");
 }
 
 // S3×E04: inbound Heartbeat → advance counter (liveness), stay Active.

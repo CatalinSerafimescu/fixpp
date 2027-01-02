@@ -6,6 +6,14 @@ status: stable
 
 # Log
 
+- **2027-01-01 — 109-active-refusal-endings, Phase 11 (tasks.md T060), rides 109's PR.** `components/session.md` gains a 109
+  section (one absorbing place, the advance rule and why the resend flag is not it, the rejected rules, and the
+  superseded documents flagged in place); `components/inbound-message-path.md` the steps 109 adds to the guard order and
+  the scan's presence bit; `components/graceful-logout.md` the absorption during the close's Logout;
+  `components/session-liveness-and-reconnect.md` flags 105's TestReqID(112) rule; `components/c-api.md`,
+  `components/config.md` and `components/python-api.md` the switch. `failure-classes.md` class 27 marks the member 109
+  removes as history.
+
 - **2026-12-31 — lane W3, PR 1 (fixpp#650, #676, #677, #763, #751), rides that PR.** `components/dictionary.md` gains "Limits on a
   dictionary load" (the decisions, the rejected alternatives, the superseded records flagged in place) and marks what 098 and 102
   left open as closed; `components/wire.md`'s D-667-1 bullet points to `L-751-1`; `components/c-api.md` gains a C-ABI 1.22 section.

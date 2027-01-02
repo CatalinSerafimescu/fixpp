@@ -1051,7 +1051,6 @@ void Session::begin_connection_() noexcept {
            "an ending Logout is in progress at a connection's start");
     ending_wait_.phase = ending_wait_state::phase_t::none;
     establishment_cap_.reset();
-    test_request_id_floor_ = next_test_request_id_;
     pending_test_req_id_.clear();
     // 106 D11 (data-model E-10): the claim is per connection; no decider of the previous one is
     // alive here (its bound was joined, or asserted gone, before this call).
@@ -1063,6 +1062,10 @@ void Session::begin_connection_() noexcept {
     write_in_flight_ = false;
     write_cut_epoch_ = 0;
     connection_bound_.spawned = false;
+    // 109 (data-model E-7): the peer's numbering is per connection.
+    highest_inbound_above_ = 0;
+    last_new_message_ = new_message_place::consumed;
+    resend_position_lost_ = false;
 }
 
 // 103 (research D1 step 3): see session.hpp.
@@ -3145,6 +3148,28 @@ using fixpp::session::detail::scan_frame_header;
     return val;
 }
 
+// 109 (data-model E-2): the 34 is empty or not a number. An absent one reads as empty, so the
+// caller tests FrameHeader::msg_seq_num_present too.
+[[nodiscard]] constexpr bool is_unreadable(
+    fixpp::session::detail::unusable_seqnum unusable) noexcept {
+    using fixpp::session::detail::unusable_seqnum;
+    return unusable == unusable_seqnum::unreadable_empty ||
+           unusable == unusable_seqnum::unreadable_format;
+}
+
+// 109 (data-model E-3): the number a message past Guard (4) is ordered by. An overflowing 34 counts
+// as the one above next_in, or as next_in where that is the largest; a zero or unreadable one is 0.
+[[nodiscard]] seqnum_t inbound_seqnum(std::string_view raw_34, seqnum_t next_in) noexcept {
+    if (seqnum_t const seq = parse_seqnum(raw_34); seq != 0) {
+        return seq;
+    }
+    if (fixpp::session::detail::classify_unusable_seqnum(raw_34) !=
+        fixpp::session::detail::unusable_seqnum::overflow) {
+        return 0;
+    }
+    return next_in == fixpp::session::seqnum_max ? next_in : next_in + 1;
+}
+
 // The class of a received Logout (data-model E-8), read from MsgSeqNum(34) and PossDupFlag(43)
 // only: a 34 missing, unparseable or 0 gets neither fromAdmin nor the reset; a 43=Y frame below
 // NextNumIn gets the reset and no fromAdmin; any other frame gets both.
@@ -4187,7 +4212,8 @@ fixpp::wire::garble_summary header_out_of_order_garble(std::span<const std::byte
 //     close" and its D-3 twin (the close timing of 092 contract C-2 O-1).
 //   D-9 (LogoutSent): disregarded; not the Logout reply, so the logout timeout runs.
 //   D-7 (34 not read): disregarded.
-//   D-3 (a Logon): silent Disconnected; no Reject, no Logout.
+//   D-3 (a Logon): silent Disconnected; no Reject, no Logout. In LogonReceived only: 109
+//     (FR-009) answers it in Active with a Logout, before this disposer is called.
 //   D-4 (a SequenceReset): Reject, no advance; NewSeqNo(36) never read.
 //   D-5/D-6 (any other type): consume_rejected_seqnum_ (fixpp#423's rule: it advances
 //     and persists only at the expected number, and a failed persist returns before
@@ -5392,6 +5418,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_not_connected
     if (effective_clock_) {
         last_inbound_steady_ = effective_clock_->steady_now();
     }
+    note_logon_place_(parse_seqnum(hdr.msg_seq_num));  // 109 (data-model E-7)
     record_state_transition_(fsm_state::Active);
     // 019 T016: if onLogon threw, terminal-close the session.
     if (lifecycle_cb_threw_) {
@@ -5508,6 +5535,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
         // awaits.
         inbound_route const route = select_route_(frame, /*establishment_arm=*/false);
         auto hdr = scan_frame_header(frame, session_hooks(*route.entry.owner));
+        // 109 (FR-017; data-model E-7): every way out of this arm ends here, so no route writes
+        // the members itself.
+        inbound_place_note place{*this, hdr};
         inbound_slow_t slow{};
         do {
             // 093 (contract C-2 step 1): a frame whose third field is not MsgType(35),
@@ -5522,6 +5552,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // rows D-7 … D-6 and nothing below runs. The MaxMessageSize(383) guard
             // above the state switch has already run (C-1 step 1b).
             if (hdr.fault != fixpp::wire::field_fault::none) {
+                // 109 (FR-009; data-model E-1 step 2) supersedes D-3 in Active: a faulty Logon
+                // whose MsgSeqNum(34) was read before the fault as a number is answered as a
+                // second Logon. The first 34 is judged, as dispose_unparseable_ judges it.
+                if (fsm_state_ == fsm_state::Active && hdr.fault_ref_msg_type == "A" &&
+                    parse_seqnum(hdr.fault_ref_seq_num) != 0) {
+                    slow.k = inbound_slow_t::kind::refusal_ending;
+                    slow.refusal = refusal_ending::second_logon;
+                    break;
+                }
                 co_return co_await dispose_unparseable_(hdr, fsm_state_);
             }
 
@@ -5553,6 +5592,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
             // as QuickFIX C++'s Session::verify does. In Active a mismatch goes to the identity
             // sub-arm (FR-010); in LogonReceived it keeps the silent ending (contract C-4.4).
             if (hdr.begin_string != cfg_.begin_string) {
+                place.begin_string_failed();
                 if (fsm_state_ == fsm_state::Active) {
                     slow.k = inbound_slow_t::kind::identity_refused;
                     slow.identity = identity_refusal::begin_string;
@@ -5560,6 +5600,16 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 }
                 end_session_silently_();
                 co_return fixpp::core::expected_t<void>{};
+            }
+
+            // 109 (FR-001; data-model E-1 step 4b): an Active frame without MsgSeqNum(34) that is
+            // not a Logout ends the session with a Logout, ahead of every Reject below and of a
+            // Reset-mode SequenceReset. LogonReceived keeps the answer of the steps below.
+            if (!hdr.msg_seq_num_present && hdr.msg_type != "5" &&
+                fsm_state_ == fsm_state::Active) {
+                slow.k = inbound_slow_t::kind::refusal_ending;
+                slow.refusal = refusal_ending::seqnum_absent;
+                break;
             }
 
             // ── 041-validation-gate-wiring T014: dictionary-driven validate gate ─
@@ -5582,6 +5632,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     v = validate_inbound_(frame, hdr, route);
                 }
                 if (v.outcome != validate_outcome::pass) {
+                    if (v.reject.names_third_field) {
+                        place.judge_by_fault_ref();
+                    }
                     slow.k = inbound_slow_t::kind::validate_failed;
                     slow.v = v;
                     break;
@@ -5669,6 +5722,17 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 break;
             }
 
+            // 109 (FR-008; data-model E-1 step 8b; [FIX-SL §4.6.4]): a second Logon ends the
+            // session with a Logout, at any MsgSeqNum and with or without an Application. It
+            // resets nothing. One with 43=Y goes on: sequence processing only (FR-010).
+            if (fsm_state_ == fsm_state::Active && hdr.msg_type == "A" &&
+                hdr.poss_dup_flag != "Y") {
+                slow.k = inbound_slow_t::kind::refusal_ending;
+                slow.refusal = hdr.reset_seqnum_flag == "Y" ? refusal_ending::second_logon_reset
+                                                            : refusal_ending::second_logon;
+                break;
+            }
+
             // ── Inbound SequenceReset(35=4) — Reset mode (GapFillFlag ≠ Y) ───
             // FIX-SL §4.8.6: a Reset-mode SequenceReset is processed REGARDLESS
             // of its own MsgSeqNum — it bypasses the seqnum gate (its purpose as
@@ -5682,11 +5746,41 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
 
             // ── Guard (4): seqnum check (T035 / 013 T026 AwaitingResend) ─────
             {
-                const seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
+                seqnum_t seq = parse_seqnum(hdr.msg_seq_num);
                 if (seq == 0) {
-                    // Cannot parse seq — session-fatal (105: a peer-frame silent ending).
-                    end_session_silently_();
-                    co_return fixpp::core::expected_t<void>{};
+                    // 109 (FR-002, FR-003, FR-006, FR-007; data-model E-1 step 10a) supersedes
+                    // 105's silent ending in Active. Past this block go a 0 with 43=Y, as a
+                    // possible duplicate, and an overflowing number. LogonReceived shares only the
+                    // unreadable Reject.
+                    using fixpp::session::detail::unusable_seqnum;
+                    unusable_seqnum const unusable =
+                        fixpp::session::detail::classify_unusable_seqnum(hdr.msg_seq_num);
+                    bool const active = fsm_state_ == fsm_state::Active;
+                    if (active && hdr.msg_type == "5" && unusable != unusable_seqnum::overflow) {
+                        slow.k = inbound_slow_t::kind::refusal_ending;
+                        slow.refusal = refusal_ending::logout_unusable;
+                        break;
+                    }
+                    if (active && unusable == unusable_seqnum::zero && hdr.poss_dup_flag != "Y") {
+                        slow.k = inbound_slow_t::kind::refusal_ending;
+                        slow.refusal = refusal_ending::seqnum_zero;
+                        break;
+                    }
+                    if (hdr.msg_seq_num_present && hdr.msg_type != "5" && is_unreadable(unusable)) {
+                        slow.k = inbound_slow_t::kind::validate_failed;
+                        slow.v = InboundValidation{
+                            .outcome = validate_outcome::reject,
+                            .reject = RejectDecision{
+                                .reason = unusable == unusable_seqnum::unreadable_empty ? 4 : 6,
+                                .ref_tag_id = 34}};
+                        break;
+                    }
+                    if (!active) {
+                        // Session-fatal (105: a peer-frame silent ending).
+                        end_session_silently_();
+                        co_return fixpp::core::expected_t<void>{};
+                    }
+                    seq = inbound_seqnum(hdr.msg_seq_num, seqnum_mgr_.next_inbound_unsafe());
                 }
 
                 // 013 T026 FR-009: too-high inbound seqnum → AwaitingResend
@@ -5844,30 +5938,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 }
 
                 // T041 US3 / T018-D: Active row — inbound Heartbeat → liveness.
-                // If we had an outstanding TestRequest:
-                //   - inbound Heartbeat TestReqID matches ours → clear (TR answered)
-                //   - inbound Heartbeat TestReqID does NOT match ours → mismatch →
-                //     session_testreqid_mismatch(118) → Disconnected
-                //     [spec.md FR-006; data-model.md §E-1; T018-D]
+                // An outstanding TestRequest is answered by the TestReqID rule of
+                // answer_pending_test_request_.
                 // Inbound Heartbeat (35=0): per FIX a Heartbeat is NEVER answered
                 // (005 data-model.md's `Active` row → "advance counter (liveness)", no
-                // emit). If it carries a TestReqID matching our outstanding
-                // TestRequest it answers that TR (clear the pending flag); a
-                // mismatched TestReqID is session_testreqid_mismatch(118) →
-                // Disconnected (FR-006). No outbound frame is emitted in response —
-                // the retired "T020-A echo" emitted a Heartbeat here, which storms
-                // at RTT cadence when two fixpp sessions are paired (each echoes
-                // the other's beat). [self-paired heartbeat-storm fix]
+                // emit). No outbound frame is emitted in response — the retired "T020-A echo"
+                // emitted a Heartbeat here, which storms at RTT cadence when two fixpp sessions are
+                // paired (each echoes the other's beat). [self-paired heartbeat-storm fix]
                 if (hdr.msg_type == "0") {  // Heartbeat (35=0)
-                    // With a TestRequest outstanding: 105 (ruling D-d; contract C-5.4)
-                    // supersedes the plain comparison: an earlier TestRequest's id neither
-                    // answers nor ends; an id this connection never sent is
-                    // session_testreqid_mismatch(118), a peer-frame silent ending, after which
-                    // answer_pending_test_request_ returns false [spec.md FR-006; T018-D].
-                    if (!pending_test_req_id_.empty() &&
-                        !answer_pending_test_request_(hdr.test_req_id)) {
-                        co_return fixpp::core::expected_t<void>{};
-                    }
+                    answer_pending_test_request_(hdr.test_req_id);
                     // 029 T010 — PERSIST: inbound Heartbeat (35=0).
                     // check_inbound advanced next_inbound; fromAdmin dispatched above.
                     // [029 tasks T010; contracts C3.1; data-model §Persist matrix Heartbeat]
@@ -5902,6 +5981,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                     break;
                 }
 
+                // 109 (FR-010; research D8): only a Logon with 43=Y gets here, since step 8b
+                // answers every other one: consumed and persisted, and it reaches no callback.
+                if (hdr.msg_type == "A") {
+                    co_return co_await persist_inbound_advance_();
+                }
+
                 // ── Guard (5): message-type-for-state (T056 US5) ─────────────
                 // Session admin types silently passed-through in Active: 0/1/3/5
                 // (Heartbeat / TestRequest / Reject / Logout — handled above OR
@@ -5913,18 +5998,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_(
                 //
                 // 010 F4 / W3.3-final fix (codex + QuickFIX-cpp + QuickFIX/J survey
                 // 2026-05-23). claim-ok: the date names the survey
-                // "A" (dup-Logon) IS NOT in is_session_admin — per 005
-                // data-model row 22 + FR-017 "never silent no-op" it must emit a Reject.
                 // "2" (ResendRequest, 013 Phase 3 T015) and "4" (SequenceReset,
                 // S-023 — both GapFill + Reset arms) are now handled above —
-                // they no longer reach the Reject branch.
-                // The "A" (dup-Logon) cell stays Reject per 005's intentional
-                // defensive divergence from QuickFIX convention.
+                // they no longer reach the Reject branch. 109 (FR-008, FR-010) supersedes 005's
+                // Reject for "A" (data-model row 22): step 8b and the exit above take it.
                 {
                     // 019 T006: use the shared classifier (single source of truth).
-                    // "A" (dup-Logon-in-Active) is deliberately EXCLUDED from
-                    // is_admin_msgtype — it falls through to Reject per 005
-                    // data-model row 22 / FR-017.
                     //
                     // 019 T011: app-accept branch.
                     // When engine_.application is registered, a non-admin MsgType
@@ -6043,6 +6122,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_slow_(
             return on_inbound_active_identity_refused_(tic, hdr, slow.identity);
         case kind::identity_wait_end:
             return on_inbound_identity_wait_end_(tic, frame, hdr, route);
+        case kind::refusal_ending:
+            return on_inbound_active_refusal_ending_(tic, hdr, slow.refusal);
         case kind::none:
             break;
     }
@@ -6075,6 +6156,121 @@ bool Session::inbound_sending_time_ok_(
     return sending_time_ok;
 }
 
+seqnum_t Session::rejected_seqnum_(std::string_view raw_34,
+                                   fixpp::session::detail::FrameHeader const& hdr) const noexcept {
+    if (seqnum_t const seq = parse_seqnum(raw_34); seq != 0) {
+        return seq;
+    }
+    if (hdr.msg_seq_num_present && hdr.msg_type != "5" &&
+        is_unreadable(fixpp::session::detail::classify_unusable_seqnum(raw_34)) &&
+        cfg_.advance_on_unreadable_seqnum && fsm_state_ == fsm_state::Active &&
+        unreadable_can_be_expected_(hdr)) {
+        return seqnum_mgr_.next_inbound_unsafe();
+    }
+    return 0;
+}
+
+bool Session::unreadable_can_be_expected_(
+    fixpp::session::detail::FrameHeader const& hdr) const noexcept {
+    bool const poss_dup = hdr.poss_dup_flag == "Y";
+    if (!cfg_.validate_sequence_numbers) {
+        return !poss_dup;
+    }
+    seqnum_t const next_in = seqnum_mgr_.next_inbound_unsafe();
+    if (poss_dup) {
+        return next_in <= highest_inbound_above_ && !resend_position_lost_;
+    }
+    return next_in > highest_inbound_above_ &&
+           last_new_message_ != new_message_place::unreadable_kept;
+}
+
+void Session::note_logon_place_(seqnum_t logon_seq) noexcept {
+    if (logon_seq >= seqnum_mgr_.next_inbound_unsafe()) {
+        highest_inbound_above_ = logon_seq;
+        last_new_message_ = new_message_place::not_consumed;
+    }
+}
+
+Session::inbound_place_note::inbound_place_note(
+    Session& s, fixpp::session::detail::FrameHeader const& hdr) noexcept
+    : s_{s},
+      hdr_{hdr},
+      next_in_{s.seqnum_mgr_.next_inbound_unsafe()},
+      gap_open_{s.reconnect_fsm_.is_awaiting_resend()} {}
+
+// data-model E-7's frame_end, row by row. Plain writes: nothing here allocates or suspends. When an
+// exception unwinds the arm it writes as for any frame; the arm's handler then records
+// Disconnected, and begin_connection_ clears the members before anything reads them.
+Session::inbound_place_note::~inbound_place_note() {
+    using place = new_message_place;
+    seqnum_t const next_in = s_.seqnum_mgr_.next_inbound_unsafe();
+    bool const moved = next_in != next_in_ && !begin_string_failed_;
+    bool const missed = s_.last_new_message_ != place::consumed;
+    bool const opened = !gap_open_ && s_.reconnect_fsm_.is_awaiting_resend();
+    // A frame that moved NextNumIn, with no gap opened and no new message missed before it: no row
+    // below writes. W-2 needs opened, W-3 and W-4 need missed, the others an unmoved frame.
+    if (moved && !missed && !opened) {
+        return;
+    }
+
+    bool const faulted = hdr_.fault != fixpp::wire::field_fault::none;
+    // A faulted frame is named by its first 34 and its third field, as dispose_unparseable_ names
+    // it.
+    bool const by_fault_ref = faulted || by_fault_ref_;
+    std::string_view const raw_34 = by_fault_ref ? hdr_.fault_ref_seq_num : hdr_.msg_seq_num;
+    std::string_view const msg_type = by_fault_ref ? hdr_.fault_ref_msg_type : hdr_.msg_type;
+    bool const disregarded =
+        !hdr_.msg_type_is_third || (faulted && parse_seqnum(hdr_.fault_ref_seq_num) == 0);
+    bool const poss_dup = hdr_.poss_dup_flag == "Y";  // the last 43 read, before a fault included
+    bool const resent = poss_dup || msg_type == "4";
+    // The frame's number as E-3 orders it; 0 for E-7's "none".
+    auto const number = [&] { return inbound_seqnum(raw_34, next_in_); };
+    auto const raise_highest = [&] {
+        s_.highest_inbound_above_ = std::max(s_.highest_inbound_above_, number());
+    };
+    auto const new_not_consumed = [this] {
+        s_.last_new_message_ = std::max(s_.last_new_message_, place::not_consumed);
+    };
+
+    if (s_.fsm_state_ != fsm_state::Active || disregarded) {  // W-0
+        return;
+    }
+    if (begin_string_failed_) {  // then the row below as well
+        s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
+    }
+    if (faulted && !poss_dup) {  // W-1: new or resent
+        if (!moved) {
+            s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
+            raise_highest();
+            new_not_consumed();
+        }
+    } else if (opened) {  // W-2
+        s_.resend_position_lost_ = s_.resend_position_lost_ || missed || resent;
+        raise_highest();
+        if (!resent) {
+            new_not_consumed();
+        }
+    } else if (resent) {  // W-3
+        if (!moved || (msg_type == "4" && hdr_.gap_fill_flag != "Y")) {
+            s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
+        }
+    } else if (moved) {  // W-4, and missed: otherwise the frame left at the top
+        if (number() != 0) {
+            s_.last_new_message_ = place::consumed;
+        }
+    } else if (number() == 0) {  // W-5
+        if (next_in > s_.highest_inbound_above_) {
+            s_.highest_inbound_above_ = next_in;
+        } else if (s_.highest_inbound_above_ != seqnum_max) {
+            ++s_.highest_inbound_above_;
+        }
+        s_.last_new_message_ = place::unreadable_kept;
+    } else {  // W-6
+        raise_highest();
+        new_not_consumed();
+    }
+}
+
 // fixpp#537 (`.specify/536-537-538-recovery-liveness.md` §4.3, D-537-5; §4.7): the deadline
 // of an unfilled resend gap. Called where a frame can leave the Active arm without ending
 // the session; the three tests are here and not at the call sites, so that a call site
@@ -6100,7 +6296,7 @@ bool Session::inbound_sending_time_ok_(
 asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_gap_deadline_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr,
     std::span<const std::byte> receipt_frame, inbound_route const* receipt_route,
-    bool receipt_from_admin) noexcept {
+    bool receipt_from_admin, std::optional<std::string_view> raw_34) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // 105 (C-2 W-7): while the wait is armed the deadline does not fire; the wait's own ending
     // is already running.
@@ -6109,10 +6305,11 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_ga
     }
     // 1: the frame will not advance NextNumIn. Every call site runs before the frame's
     // consume, so "advances" is consume_rejected_seqnum_'s rule: at NextNumIn, and not a
-    // Logon or a SequenceReset. A MsgSeqNum(34) that does not parse reads as 0.
+    // Logon or a SequenceReset. 109 (FR-005; data-model E-6): the number is rejected_seqnum_'s,
+    // as at the consume, so an unreadable MsgSeqNum(34) that will advance does not fire here.
     const seqnum_t next_expected = seqnum_mgr_.next_inbound_unsafe();
-    if (parse_seqnum(hdr.msg_seq_num) == next_expected && hdr.msg_type != "A" &&
-        hdr.msg_type != "4") {
+    if (rejected_seqnum_(raw_34.value_or(hdr.msg_seq_num), hdr) == next_expected &&
+        hdr.msg_type != "A" && hdr.msg_type != "4") {
         co_return std::nullopt;
     }
     // 2: a resend is outstanding.
@@ -6156,39 +6353,11 @@ asio::awaitable<std::optional<fixpp::core::expected_t<void>>> Session::resend_ga
     co_return r;
 }
 
-// fixpp#537 (D-537-6, D-537-8): the in-sequence TestReqID(112) disposition, for a Heartbeat
-// that does not advance NextNumIn. 105 (ruling D-d) supersedes "another one ends the
-// session": an empty or matching TestReqID answers the pending TestRequest, an earlier one of
-// this connection does neither, and any other ends the session silently, as in sequence, and
-// false is returned. Whether a
-// TestRequest is pending is each caller's test, not this routine's.
-bool Session::answer_pending_test_request_(std::string_view test_req_id) noexcept {
-    switch (classify_test_req_id_(test_req_id)) {
-        case test_req_id_class::mismatch:
-            // 105 (research D2 item 4): a peer-frame silent ending.
-            end_session_silently_();
-            return false;
-        case test_req_id_class::answers:
-            pending_test_req_id_.clear();
-            return true;
-        case test_req_id_class::earlier:
-            // 105 (ruling D-d; contract C-5.4): an earlier TestRequest's id neither answers the
-            // pending one nor ends the session.
-            return true;
-    }
-    return true;
-}
-
-Session::test_req_id_class Session::classify_test_req_id_(
-    std::string_view test_req_id) const noexcept {
+// See session.hpp.
+void Session::answer_pending_test_request_(std::string_view test_req_id) noexcept {
     if (test_req_id.empty() || test_req_id == pending_test_req_id_) {
-        return test_req_id_class::answers;
+        pending_test_req_id_.clear();
     }
-    if (detail::is_earlier_test_req_id(test_req_id, test_request_id_floor_,
-                                       next_test_request_id_)) {
-        return test_req_id_class::earlier;
-    }
-    return test_req_id_class::mismatch;
 }
 
 // fixpp#544 §2.2: the Active arm's sub-arms. Each is a branch of the arm moved verbatim
@@ -6199,6 +6368,8 @@ Session::test_req_id_class Session::classify_test_req_id_(
 // refuse_active_frame_ among them), 5b and 5c writes no Reject once fixpp's own Logout is on the
 // wire or about to be. Its other effects stand, unlike the identity arm's absorb: the resend gap
 // deadline's ending, then the frame's number consumed.
+// 109 (FR-003, FR-005; data-model E-6): step 10a-ii's unreadable MsgSeqNum(34) comes here too. One
+// view of the 34, the one the refusal names, is judged by the deadline, consumed and quoted in 45.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_validate_failed_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, InboundValidation v) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -6211,19 +6382,23 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
         co_return co_await close_on_late_parse_failure_();
     }
     if (v.outcome == validate_outcome::reject) {
+        // 099 (data-model E-7): a refuse_active_frame_ refusal names the frame by its third field
+        // and first 34 (101 D5: on every validating session).
+        bool const named = v.reject.names_third_field;
+        std::string_view const rej_34 = named ? hdr.fault_ref_seq_num : hdr.msg_seq_num;
+        std::string_view const rej_type = named ? hdr.fault_ref_msg_type : hdr.msg_type;
         // fixpp#537 (D-537-5): when the gap's deadline fires here, no consume and no Reject.
         {
-            FIXPP_INBOUND_SPLIT_AWAIT(expired, tic, resend_gap_deadline_(tic, hdr));
+            FIXPP_INBOUND_SPLIT_AWAIT(
+                expired, tic,
+                resend_gap_deadline_(tic, hdr, /*receipt_frame=*/{}, /*receipt_route=*/nullptr,
+                                     /*receipt_from_admin=*/true, rej_34));
             if (expired) {
                 co_return *expired;
             }
         }
-        // 099 (data-model E-7): a refuse_active_frame_ refusal names the frame by its third field
-        // and first 34 (101 D5: on every validating session).
-        bool const named = v.reject.names_third_field;
-        const seqnum_t rej_seq = parse_seqnum(named ? hdr.fault_ref_seq_num : hdr.msg_seq_num);
-        std::string_view const rej_type = named ? hdr.fault_ref_msg_type : hdr.msg_type;
-        if (auto c = co_await consume_rejected_seqnum_(rej_seq, rej_type); !c) {
+        if (auto c = co_await consume_rejected_seqnum_(rejected_seqnum_(rej_34, hdr), rej_type);
+            !c) {
             co_return c;
         }
         // FR-025's read after the consume's persist, this arm's own suspension, and the last
@@ -6232,7 +6407,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
         if (own_logout_at_entry || writes_withheld_()) {
             co_return fixpp::core::expected_t<void>{};
         }
-        co_return co_await emit_session_reject_(rej_seq, rej_type, v.reject.reason,
+        co_return co_await emit_session_reject_(parse_seqnum(rej_34), rej_type, v.reject.reason,
                                                 v.reject.ref_tag_id,
                                                 session_reject_reason_text(v.reject.reason));
     }
@@ -6243,8 +6418,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_valida
 // 108 (B65) FR-025 and spec D-23 (data-model E-15; contract C-3.7): once fixpp's own Logout is on
 // the wire or about to be, or the session has recorded Disconnected, the frame's number is
 // consumed, and neither its Reject nor its ending follows. D-23 supersedes the ending made here
-// during close()'s phase 1, where send_ending_logout_ (which tests ending_in_progress_()) recorded
-// Disconnected at the frame.
+// during close()'s phase 1, where send_ending_logout_ (which then tested ending_in_progress_()
+// alone) recorded Disconnected at the frame.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sending_time_reject_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -6253,8 +6428,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_sendin
     // MsgSeqNum, so a reconnect does not ask for it again.
     // FR-025's entry read, kept as on_inbound_active_validate_failed_ keeps it.
     bool const own_logout_at_entry = own_logout_on_the_wire_();
+    // 109 (FR-005): an unreadable one consumes NextNumIn where rejected_seqnum_ allows it.
     const seqnum_t ref_seq = parse_seqnum(hdr.msg_seq_num);
-    if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
+    if (auto c =
+            co_await consume_rejected_seqnum_(rejected_seqnum_(hdr.msg_seq_num, hdr), hdr.msg_type);
+        !c) {
         co_return c;
     }
     // 108 (fixpp#745): with no clock, as after a refused open() (fixpp#762), the stamp is empty.
@@ -6388,11 +6566,9 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_hi
     inbound_route const& route, seqnum_t next_expected, seqnum_t seq) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
     // fixpp#537 (D-537-8, ruling R-9): a Heartbeat that opens the gap answers a pending
-    // TestRequest first, by the in-sequence TestReqID rule. On a mismatch the session has
-    // ended: AwaitingResend is not entered and no ResendRequest goes out.
-    if (hdr.msg_type == "0" && !pending_test_req_id_.empty() &&
-        !answer_pending_test_request_(hdr.test_req_id)) {
-        co_return fixpp::core::expected_t<void>{};
+    // TestRequest first, by the in-sequence TestReqID rule.
+    if (hdr.msg_type == "0") {
+        answer_pending_test_request_(hdr.test_req_id);
     }
     // 103 (research D4.1 route (a); FR-008, fixpp#577): a too-high ResendRequest is answered
     // as an in-sequence one is, consuming and persisting nothing, and the retransmission goes
@@ -7081,9 +7257,12 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::send_ending_logout_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, std::string_view sending_time,
     std::string_view text, std::optional<mark_claim> identity) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
-    // W-8: a further ending during an ending in progress is absorbed. 108 (data-model E-6 step 0a's
-    // exit rule): a claim handed in then owes nothing.
-    if (ending_in_progress_()) {
+    // W-8: a further ending during an ending in progress is absorbed. 109 (FR-013;
+    // data-model E-5) widens it for a frame that is not the peer's Logout: absorbed also while
+    // fixpp's own Logout is on the wire, close()'s phase 1 among them, so that Logout's writer
+    // makes the ending. The peer's Logout is excepted, since close() waits for it. 108 (data-model
+    // E-6 step 0a's exit rule): a claim handed in then owes nothing.
+    if (ending_in_progress_() || (hdr.msg_type != "5" && own_logout_on_the_wire_())) {
         if (identity) {
             drop_owed_claim_unless_in_flight_();
         }
@@ -7401,13 +7580,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         // fixpp#537 (D-537-6, ruling R-6): while a resend is outstanding, a Heartbeat above
         // NextNumIn answers a pending TestRequest by the in-sequence TestReqID rule. 105
         // (research D5, #582; contract C-5.1) adds the knob-off route: with sequence
-        // validation off any out-of-sequence Heartbeat does too. A mismatch has ended the
-        // session inside the routine.
-        if (!pending_test_req_id_.empty() &&
-            ((chk_error == fixpp::core::error::session_seqnum_too_high &&
-              reconnect_fsm_.is_awaiting_resend()) ||
-             !cfg_.validate_sequence_numbers)) {
-            (void)answer_pending_test_request_(hdr.test_req_id);
+        // validation off any out-of-sequence Heartbeat does too.
+        if ((chk_error == fixpp::core::error::session_seqnum_too_high &&
+             reconnect_fsm_.is_awaiting_resend()) ||
+            !cfg_.validate_sequence_numbers) {
+            answer_pending_test_request_(hdr.test_req_id);
         }
         // No advance, no persist, no fromAdmin, no echo.
         co_return fixpp::core::expected_t<void>{};
@@ -7424,12 +7601,15 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
     }
     // 103 (research D4.1 route (b), D4.2; FR-009, FR-010): a too-high Logout while a resend
     // is outstanding sets the mark, or with T = 0 is acknowledged at once; it sends
-    // no second ResendRequest, and a second one while the mark is set is ignored.
+    // no second ResendRequest, and a second one while the mark is set is ignored. 109 (FR-007):
+    // the mark takes an overflowing number as Guard (4) does.
     if (cfg_.validate_sequence_numbers &&
         chk_error == fixpp::core::error::session_seqnum_too_high && hdr.msg_type == "5") {
-        FIXPP_INBOUND_SPLIT_AWAIT(lo, tic,
-                                  on_inbound_active_too_high_logout_(
-                                      tic, frame, hdr, route, parse_seqnum(hdr.msg_seq_num)));
+        FIXPP_INBOUND_SPLIT_AWAIT(
+            lo, tic,
+            on_inbound_active_too_high_logout_(
+                tic, frame, hdr, route,
+                inbound_seqnum(hdr.msg_seq_num, seqnum_mgr_.next_inbound_unsafe())));
         if (lo) {
             co_return *lo;
         }
@@ -7448,7 +7628,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         // so a 43=Y frame here had its OrigSendingTime(122) validated. Below NextNumIn the Logout
         // stays ignored (row E2-lower).
         if (!cfg_.validate_sequence_numbers && hdr.msg_type == "5" &&
-            parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
+            inbound_seqnum(hdr.msg_seq_num, seqnum_mgr_.next_inbound_unsafe()) >
+                seqnum_mgr_.next_inbound_unsafe()) {
             const auto st52 = effective_clock_ ? stamp_sending_time(*effective_clock_,
                                                                     cfg_.sending_time_precision)
                                                : SendingTimeStamp{};
@@ -7460,8 +7641,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_out_of
         }
         // Admin possdup: always silently ignore (row 6). No seqnum advance
         // (check_inbound already returned false so no increment happened;
-        // INV-1). Session stays Active.
-        if (detail::is_admin_msgtype(hdr.msg_type)) {
+        // INV-1). Session stays Active. 109 (FR-010; research D8): in Active a Logon too,
+        // which is_admin_msgtype leaves out; it is never redelivered.
+        if (detail::is_admin_msgtype(hdr.msg_type) ||
+            (hdr.msg_type == "A" && fsm_state_ == fsm_state::Active)) {
             co_return fixpp::core::expected_t<void>{};
         }
         // App possdup (rows 7/8): disposition governed by redeliver_poss_dup.
@@ -7707,7 +7890,8 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_too_lo
     if (claim.veto) {
         record_owed_claim_(claim);
     }
-    if (claim.moved && parse_seqnum(hdr.msg_seq_num) > seqnum_mgr_.next_inbound_unsafe()) {
+    if (claim.moved && inbound_seqnum(hdr.msg_seq_num, seqnum_mgr_.next_inbound_unsafe()) >
+                           seqnum_mgr_.next_inbound_unsafe()) {
         from_admin = false;
     }
     // Step 3's state test reads the state before the leaf: a leaf whose store or write fails can
@@ -8070,10 +8254,11 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::answer_resend_request_(
 // An application MsgType in Active with no Application registered: persist, then answer.
 // 108 (B65/B106) D10 supersedes 019's "reason=3 unsupported message type" (3 is "Undefined tag"):
 // data-model E-9's table, judged by the frame's route's table (the session dictionary's, or on
-// FIXT the frame's application route). A Logon (35=A) while Active draws Reject 99 (spec D-12). A
-// MsgType the table does not define draws Reject 11, no RefTagID. A defined one draws a
-// BusinessMessageReject 380=3 from FIX.4.2 (FIXT.1.1 included), and below FIX.4.2, where MsgType j
-// is not defined, a Reject with Text "Unsupported message type" in C-1's shape.
+// FIXT the frame's application route). A Logon never reaches it: 109 (FR-008, FR-010) supersedes
+// the Reject 99 of spec D-12. A MsgType the table does not define draws Reject 11, no RefTagID. A
+// defined one draws a BusinessMessageReject 380=3 from FIX.4.2 (FIXT.1.1 included), and below
+// FIX.4.2, where MsgType j is not defined, a Reject with Text "Unsupported message type" in C-1's
+// shape.
 asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_unsupported_(
     bool tic, fixpp::session::detail::FrameHeader const& hdr, inbound_route const& route) noexcept {
     FIXPP_INBOUND_SPLIT_ENTRY(tic);
@@ -8091,9 +8276,6 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_unsupp
         co_return fixpp::core::expected_t<void>{};
     }
     seqnum_t const ref_seq = parse_seqnum(hdr.msg_seq_num);
-    if (hdr.msg_type == "A") {
-        co_return co_await emit_session_reject_(ref_seq, hdr.msg_type, /*reason=*/99);
-    }
     fixpp::dict::table_view const* const table =
         route.entry.owner != nullptr ? route.entry.owner->get() : nullptr;
     if (table == nullptr || !table->valid_tags_for(hdr.msg_type).found()) {
@@ -8153,6 +8335,41 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_from_a
     co_return fixpp::core::expected_t<void>{};
 }
 
+// 109 (data-model E-4; contract C-1.1 to C-1.6). A MsgSeqNum(34) of 0 is below NextNumIn, so it
+// does not advance it and an expired resend gap answers it first, as it answers a too-low frame;
+// the other endings have no deadline call. The Text is composed in this frame, which outlives the
+// Logout's await. A pending too-high mark is claimed by send_ending_logout_, not here.
+asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_refusal_ending_(
+    bool tic, fixpp::session::detail::FrameHeader const& hdr, refusal_ending why) noexcept {
+    FIXPP_INBOUND_SPLIT_ENTRY(tic);
+    if (why == refusal_ending::seqnum_zero) {
+        FIXPP_INBOUND_SPLIT_AWAIT(expired, tic, resend_gap_deadline_(tic, hdr));
+        if (expired) {
+            co_return *expired;
+        }
+    }
+    too_low_text_buffer text_buf{};
+    std::string_view text;
+    if (why == refusal_ending::second_logon) {
+        text = "Logon received while logged on";
+    } else if (why == refusal_ending::second_logon_reset) {
+        text = "Resetting sequence numbers while logged on is not supported";
+    } else if (!hdr.msg_seq_num_present) {
+        text = "Received message without MsgSeqNum";
+    } else if (fixpp::session::detail::classify_unusable_seqnum(hdr.msg_seq_num) ==
+               fixpp::session::detail::unusable_seqnum::zero) {
+        text = {text_buf.data(),
+                write_too_low_text(text_buf, seqnum_mgr_.next_inbound_unsafe(), 0)};
+    } else {
+        text = "MsgSeqNum is empty or not a number";
+    }
+    const auto st52 = effective_clock_
+                          ? stamp_sending_time(*effective_clock_, cfg_.sending_time_precision)
+                          : SendingTimeStamp{};
+    FIXPP_INBOUND_SPLIT_AWAIT(r, tic, send_ending_logout_(tic, hdr, st52.value, text));
+    co_return r;
+}
+
 // 108 (B106, #738) D8 (data-model E-6; contract C-4.1 to C-4.3): the claim, the advance, Reject 9
 // for a CompID, the Logout and its wait. The frame is never processed: no fromAdmin, no fromApp, no
 // reset.
@@ -8188,7 +8405,10 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_active_identi
         // Step 1, a CompID: the frame's number consumed as a Reject consumes it
         // (consume_rejected_seqnum_: at the expected number only, never a SequenceReset's or a
         // Logon's; contract C-4.2). Its overflow has recorded Disconnected: the exit rule, success.
-        if (auto c = co_await consume_rejected_seqnum_(ref_seq, hdr.msg_type); !c) {
+        // 109 (FR-005): an unreadable number consumes NextNumIn where rejected_seqnum_ allows it.
+        if (auto c = co_await consume_rejected_seqnum_(rejected_seqnum_(hdr.msg_seq_num, hdr),
+                                                       hdr.msg_type);
+            !c) {
             drop_owed_claim_unless_in_flight_();
             if (c.error() == fixpp::core::error::store_seqnum_overflow) {
                 co_return fixpp::core::expected_t<void>{};
@@ -9045,6 +9265,7 @@ asio::awaitable<fixpp::core::expected_t<void>> Session::on_inbound_logon_sent_(
         }
     }
 
+    note_logon_place_(seq);  // 109 (data-model E-7)
     // Valid Logon-ack + in-seq → Active (initiator handshake complete).
     record_state_transition_(fsm_state::Active);
     // 019 T016: if onLogon threw, terminal-close the session.

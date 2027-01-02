@@ -2515,7 +2515,7 @@ TEST(PumpWindowMiss, FeedMissDrainsWhileCallerTemporaryAlive) {
     // while this binds its HEAD. The canonical re-derivation recipe, with the reasons
     // every shortcut fails, lives at `kWindowMiss` in tests/support/pump_until_ready.hpp.
     // Read it there rather than reconstructing one here.
-    EXPECT_NONFATAL_FAILURE(fix->feed(make_logon("FIX.4.4", 2, "CLI", "SRV"),
+    EXPECT_NONFATAL_FAILURE(fix->feed(make_fix_frame("FIX.4.4", "0", 2, "CLI", "SRV"),
                                       std::chrono::steady_clock::duration::zero(),
                                       std::chrono::steady_clock::duration::zero()),
                             "was not ready when its preserved window returned");

@@ -64,8 +64,12 @@ on:
     branches: ["main"]
 
   # Fast path, so a PR that closes WITHOUT merging (no push to main follows) does
-  # not squat until the next merge. The sweep it runs is the same one.
-  pull_request_target:
+  # not squat until the next merge. The sweep it runs is the same one. It is only
+  # a fast path: GitHub starts no `pull_request` run for a PR with a merge
+  # conflict, and a PR from a fork gets a token that cannot delete (see
+  # `permissions` below). The other triggers sweep those caches, because the
+  # sweep goes by PR state and not by the event.
+  pull_request:
     types: [closed]
 
   # REQUIRED for the superseded-main sweep to reach a steady state of ONE entry
@@ -95,8 +99,8 @@ on:
   #
   # The failure is at BUILD time, before trigger filters are evaluated, so it
   # produced one "(Unknown event)" startup_failure run per completed workflow —
-  # 15-20 per push to main — while `push`/`pull_request_target` kept working
-  # because they parse no patterns. Net effect: this workflow_run leg, the whole
+  # 15-20 per push to main — while the triggers that hold no such pattern kept
+  # working. Net effect: this workflow_run leg, the whole
   # point of the change, never fired once between a5ae671f and this commit.
   #
   # SINGLE quotes are load-bearing: YAML single-quoted scalars keep backslashes
@@ -115,13 +119,14 @@ on:
 
   workflow_dispatch:
 
-# `pull_request_target` rather than `pull_request`: for a PR from a fork the
-# GITHUB_TOKEN in a `pull_request` run is read-only no matter what this block
-# says, so the delete would silently fail. `pull_request_target` runs in the base
-# repository's context with a writable token. That is normally a supply-chain
-# hazard because the token is exposed to the PR's code — this job checks out
-# NOTHING and executes no repository content, only `gh api` calls, so there is no
-# untrusted code to expose it to.
+# `pull_request` rather than `pull_request_target`: GitHub does not start a
+# `pull_request_target` run in a public repository unless an Actions policy allows
+# that event, and this workflow does not need the policy loosened. The price is a
+# PR from a fork: the GITHUB_TOKEN of its `pull_request` run is read-only no matter
+# what this block says. Listing and the state query still work, each delete is
+# refused, and the job only warns. The next push to `main` or finished tier on
+# `main` deletes those caches. The job checks out NOTHING and executes no
+# repository content, only `gh api` calls.
 permissions:
   actions: write        # required to DELETE /actions/caches/{id}
   pull-requests: read   # to ask whether a PR is still open

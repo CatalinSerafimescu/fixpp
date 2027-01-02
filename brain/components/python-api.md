@@ -6,6 +6,7 @@ status: stable
 refs:
   - .specify/2m-pybind.md
   - specs/099-fixt-appl-version-validation/contracts/surface.md
+  - specs/109-active-refusal-endings/contracts/active-refusal-endings-109.md
   - bindings/python/fixpp.i
   - bindings/python/fixpp_oo.py
   - bindings/python/CMakeLists.txt
@@ -107,6 +108,10 @@ The flat SWIG functions gain the three C-ABI 1.14 setters and `msg_version`, whi
 - **Each new row of the GIL table is `hold`,** because none makes an engine round trip, so `msg_version` may run on the receive callback's thread.
 - **`engine_start` holds the GIL across a FIXT engine's walks** (research R-11), under the reason `dict_load_from_xml`'s row uses: CPU-bound, no worker-deadlock class, releasing for throughput deferred. ⚠️ **Not** "no callback can want the GIL", which is false in a process with a second engine, whose worker waits in `PyGILState_Ensure` for the walks (`B-099-21`). Its row used to say "returns immediately".
 - **A refused config raises `fixpp.SessionError` from `session_open`,** with `.name` `FIXPP_ERR_THREAD_CONFIG`, a misleading name kept because the mapping is frozen (research R-11).
+
+## The unreadable-number switch (109)
+
+`session_config_set_advance_on_unreadable_seqnum` wraps the C setter, with no new SWIG rule; the exact-set import test names it and one round trip drives it (`specs/109-active-refusal-endings/contracts/active-refusal-endings-109.md` C-8.3; `B-109-2`). No OO method is added: the OO layer takes the same flat config handle. Its row of the GIL table is `hold`, as the other setters'. A second Logon no longer reaches the receive callback, because the C callback is not given it.
 
 ## Re-derive (the packaging half)
 

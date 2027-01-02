@@ -43,17 +43,14 @@
 // the first byte of each file under tests/fuzz/corpus/session_recovery_admin_parse/ other than this
 // feature's `seed_099_*`. Its counters are checked at exit, and a zero fails the process.
 //
-// 105-transport-liveness (tasks.md T085; [const §VII.7]): the TestReqID(112) parse. Every 112
-// field of the payload is handed straight to detail::is_earlier_test_req_id over three windows
-// and compared with a reference written another way (std::from_chars, the canonical spelling
-// re-derived by std::to_string, the window as an offset range), so the parse is fuzzed whether or
-// not a TestRequest is pending; a disagreement traps. The seeds are `seed_105_*`. Its counter is
-// checked at exit, and a zero fails the process.
-//
 // 108-inbound-refusal-reasons (tasks.md T207; [const §VII.7]): the scan's `first_empty_tag` and its
 // presence bits (data-model E-3) are compared with the entries of OffsetTable::build, over the
 // whole payload when it has no fault and over the fields before the fault when it has one. The
 // seeds are `seed_108_*`. Its counters are checked at exit, and a zero fails the process.
+//
+// 109-active-refusal-endings (tasks.md T008; data-model E-2): the scan's presence bit for 34 is
+// compared with the same entries and with whether `fault_ref_seq_num` was written. Its counters, a
+// 34 read and none read, are checked at exit, and a zero fails the process.
 //
 // Build: cmake --preset linux-clang-asan -DFIXPP_BUILD_FUZZ=ON
 //   then: build/linux-clang-asan/bin/fuzz_session_recovery_admin_parse
@@ -63,7 +60,6 @@
 #include <asio/co_spawn.hpp>
 #include <asio/io_context.hpp>
 #include <asio/use_future.hpp>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -104,7 +100,6 @@
 #include "session/fixt_route_set.hpp"
 #include "session/logon_msg_type_defaults.hpp"
 #include "session/peek_fixt_route.hpp"
-#include "session/read_first_frame_bounded.hpp"
 #include "session/scan_frame_header.hpp"
 #include "support/session_executor_of.hpp"
 #include "support/session_test_access.hpp"
@@ -294,11 +289,28 @@ void report_108_arms() {
 
 [[maybe_unused]] const int g_108_report_registered = std::atexit(report_108_arms);
 
+// 109 (data-model E-2; tasks T008): the positive controls, registered as the 101 arm's are. Scans
+// that read a 34, and scans that read none.
+std::uint64_t g_109_seqnum_present = 0;
+std::uint64_t g_109_seqnum_absent = 0;
+
+void report_109_arm() {
+    std::cerr << "[109 fuzz arm] 34 read " << g_109_seqnum_present << ", no 34 read "
+              << g_109_seqnum_absent << "\n";
+    if (g_109_seqnum_present == 0 || g_109_seqnum_absent == 0) {
+        std::cerr << "[109 fuzz arm] a counter read zero\n";
+        std::_Exit(1);
+    }
+}
+
+[[maybe_unused]] const int g_109_report_registered = std::atexit(report_109_arm);
+
 // 108 E-3: `entries` are the fields read before any fault. first_empty_tag is the tag of the first
 // of them whose value is empty, 8, 9, 10 and 34 excepted, and 0 when there is none (tag 0 cannot be
 // told from none). Each presence bit is set exactly when one of them carries its tag.
 void check_empty_and_presence(FrameHeader const& h, std::span<const OffsetTable::entry> entries) {
     std::uint32_t first_empty = 0;
+    bool seen_34 = false;
     bool seen_49 = false;
     bool seen_52 = false;
     bool seen_56 = false;
@@ -308,6 +320,7 @@ void check_empty_and_presence(FrameHeader const& h, std::span<const OffsetTable:
         if (first_empty == 0 && e.length == 0 && !excepted) {
             first_empty = e.tag;
         }
+        seen_34 = seen_34 || e.tag == 34;
         seen_49 = seen_49 || e.tag == 49;
         seen_52 = seen_52 || e.tag == 52;
         seen_56 = seen_56 || e.tag == 56;
@@ -320,6 +333,12 @@ void check_empty_and_presence(FrameHeader const& h, std::span<const OffsetTable:
         h.target_comp_id_present != seen_56 || h.orig_sending_time_present != seen_122) {
         __builtin_trap();  // a presence bit differs from the fields read
     }
+    // 109 E-2: 34's bit, and its invariant with the first-34 record.
+    if (h.msg_seq_num_present != seen_34 ||
+        h.msg_seq_num_present != (h.fault_ref_seq_num.data() != nullptr)) {
+        __builtin_trap();
+    }
+    (seen_34 ? g_109_seqnum_present : g_109_seqnum_absent) += 1U;
     g_108_empty_named += first_empty != 0 ? 1U : 0U;
     g_108_presence_set += (seen_49 || seen_52 || seen_56 || seen_122) ? 1U : 0U;
     g_108_faulted_checked += h.fault != field_fault::none ? 1U : 0U;
@@ -644,58 +663,6 @@ void run_fixt_arm(std::uint8_t preamble, std::span<const std::byte> payload) {
 // The io_context + mock_clock are also fresh per call; they are lightweight
 // and the harness is expected to run O(10K) short paths.
 
-// 105 (tasks.md T085): calls of detail::is_earlier_test_req_id compared with the reference.
-std::uint64_t g_105_test_req_id_checked = 0;
-
-void report_105_arm() {
-    std::cerr << "[105 fuzz arm] TestReqID parse checks " << g_105_test_req_id_checked << "\n";
-    if (g_105_test_req_id_checked == 0) {
-        std::cerr << "[105 fuzz arm] a counter read zero\n";
-        std::_Exit(1);
-    }
-}
-
-[[maybe_unused]] const int g_105_report_registered = std::atexit(report_105_arm);
-
-bool reference_earlier_test_req_id(std::string_view id, std::uint32_t floor, std::uint32_t next) {
-    if (id.size() < 3 || id.substr(0, 2) != "TR") return false;
-    std::string_view const d = id.substr(2);
-    std::uint32_t n = 0;
-    auto const [end, ec] = std::from_chars(d.data(), d.data() + d.size(), n);
-    if (ec != std::errc{} || end != d.data() + d.size()) return false;
-    if (std::to_string(n) != d) return false;
-    std::uint64_t const issued =
-        (std::uint64_t{next} + (std::uint64_t{1} << 32) - floor) % (std::uint64_t{1} << 32);
-    std::uint64_t const offset =
-        (std::uint64_t{n} + (std::uint64_t{1} << 32) - floor) % (std::uint64_t{1} << 32);
-    return offset >= 1 && offset <= issued;
-}
-
-void check_test_req_id_parse(std::uint8_t preamble, std::string_view payload) {
-    std::uint32_t const derived = std::uint32_t{preamble} * 0x01010101U;
-    std::array<std::pair<std::uint32_t, std::uint32_t>, 3> const windows{
-        {{0U, 5U},
-         {0xFFFFFFF0U, 5U},
-         {derived, derived + static_cast<std::uint32_t>(payload.size())}}};
-    std::size_t at = 0;
-    while ((at = payload.find("112=", at)) != std::string_view::npos) {
-        if (at == 0 || payload[at - 1] == '\x01') {
-            std::size_t const v = at + 4;
-            std::size_t const stop = payload.find('\x01', v);
-            std::string_view const id =
-                payload.substr(v, stop == std::string_view::npos ? payload.size() - v : stop - v);
-            for (auto const& [floor, next] : windows) {
-                if (fixpp::session::detail::is_earlier_test_req_id(id, floor, next) !=
-                    reference_earlier_test_req_id(id, floor, next)) {
-                    __builtin_trap();
-                }
-                ++g_105_test_req_id_checked;
-            }
-        }
-        at += 4;
-    }
-}
-
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     if (size < 4) return 0;  // Need at least a tag-value pair
 
@@ -710,8 +677,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // before any session code runs.
     check_scan_agrees_with_build(
         std::span<const std::byte>(reinterpret_cast<const std::byte*>(payload), payload_len));
-    check_test_req_id_parse(preamble,
-                            std::string_view{reinterpret_cast<const char*>(payload), payload_len});
 
     if ((preamble & kFixtArmBit) != 0) {
         run_fixt_arm(preamble, std::span<const std::byte>(
