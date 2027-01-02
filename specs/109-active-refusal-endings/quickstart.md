@@ -115,6 +115,9 @@ Each must be green on `$B` with the new stimulus **before** any code change, so 
 | M-56 | Guard (4) opens a gap with sequence validation off; the switch ignored | `SwitchOff_ValidationOff_NothingAsked` (a ResendRequest from 2; 3 where 2 is due) |
 | M-57 | the refusal ending's stamp without its null test | `RefusedOpen_NoClock_EndingsDoNotCrash`, both runs (the child ends by a signal) |
 | M-58 | the identity arm's three reads of "fixpp's own Logout is on the wire" removed (one alone is not enough: the later ones absorb the frame too); LogoutSent takes only a Logout with the right CompIDs; with sequence validation off a 43=Y Logout below NextNumIn ends the session | `PeerLogout_RefusedOrIgnored_CloseWaits`, in turn: the runs with a wrong BeginString, 49 or 56, at the frame; the runs with a wrong or missing 49 or 56, in LogoutSent; 43=Y below NextNumIn with sequence validation off |
+| M-59 | the early return of `inbound_place_note`'s destructor: without its `moved` test; without `!missed`; without `!opened`; and `judge_by_fault_ref()` ignored | in turn: `RejectedAboveN_ThenUnreadable_Kept`, `EndingFrame_StillCounts` and `WrongBeginString_StillMissing`; `SecondGap_ResentAdvances`; **none, see below**; `TwoSeqNums_CountedAsUnreadable` |
+
+**M-59 without `!opened` stays green.** No frame both moves NextNumIn and opens a gap in an Active session. Only the too-high arm opens one (`grep -n 'enter_awaiting_resend(' src/session/session.cpp`), and it consumes nothing. The test stays because E-7 asks W-2 before W-4.
 
 Leaving out W-6's write to `last_new_message_` has no mutant: the model found no loss without it, and it is kept so that the member means what its name says. Nor has W-0's test that the session is Active (once it is not, nothing reads the members before `begin_connection_` clears them), nor `note_logon_place_`'s own test (without it the first gap could lose the place, which only keeps more numbers).
 
