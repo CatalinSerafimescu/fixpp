@@ -460,6 +460,20 @@ the source is amended, and **nothing links the two**. A "verbatim because normat
   - **Sibling.** The narrowing form above derives the surface set from a rule's identifiers; this form
     derives the condition itself, before any surface set exists. Class 10 (ask the question once per
     effect) and class 20's guard-scope form (derive a set from the artifact that defines it).
+- ⚠️ **ONE SENTENCE ABOUT WHAT TWO FUNCTIONS DID BEFORE A CHANGE IS TRUE OF ONE AND FALSE OF THE OTHER.**
+  The change gives two functions the same new behaviour, so its summary puts them in one sentence and
+  gives them one past as well. The past is copied from the function the author read. Rewording the
+  sentence keeps the shared subject, so the next round finds the other function's half false again.
+  - **Trigger:** a version entry, a B&L row or a PR body says what calls did before a change, and its
+    subject is more than one function ("the two loads", "both setters").
+  - **Procedure:** describe each function separately, where it is declared, from its own code at the base
+    commit. Never put two in one sentence. In a summary, state only what is refused or returned now, and
+    leave the past to those descriptions.
+  - **Instance (PR #788, Gate B rounds 1 to 3).** The C-ABI 1.22 entry said of both dictionary loads that
+    a definition that reaches itself overflowed the stack. The overlay load already refused one. The fix
+    deleted the shared past from `version.h`; `dict.h` keeps it, one paragraph per call.
+  - **Sibling.** The two forms above lose a surface or an effect; this one has every surface, and a
+    subject too wide for its predicate.
 
 ### 5. A correction can carry the same bias as the claim it corrects
 
@@ -717,6 +731,21 @@ tier is public and uncontracted, not internal.
   function in `include/fixpp/session/logon_credentials.hpp` with no caller, was removed and recorded as
   "a dead internal helper" touching no Article XVII §1 trigger. The owner ruling it implemented had
   named the installed-header exposure. Fixed in the records and by B-652-1.
+
+⚠️ **A LIMIT ON A COST IS CLEARED BY THE WORST CASES SOMEBODY BUILT, AND THEY MISS A PART OF THE CODE THAT
+USES IT.** The same class, in a measurement. A limit caps a quantity (steps, depth, entries), inputs at
+the limit are timed, and the result is recorded as the cost of an input at the limit. But each part of
+the code that works through that quantity has its own cost per unit, and an input that is worst for one
+part can leave another idle.
+
+- **Trigger:** a limit is justified, or a statement about cost is made, from measured worst-case inputs.
+- **Procedure:** list every part of the code whose work grows with the limited quantity, from the source.
+  Build one worst case for each and show that it reaches that part. A part without one is unmeasured, and
+  the record says so.
+- **Instance (PR #788, Gate B round 2, N-4).** The measured header reached the limits with groups that
+  hold empty components, which cost steps and give the section sink no chains. `SectionGroupSink::flush`
+  looked up every ancestor of every chain, and a header inside both limits whose innermost group reaches
+  many small groups spent its time there. The fix keeps the enclosing groups on a stack. See [components/dictionary](./components/dictionary.md).
 
 **Sibling.** Where class 9 is a justification that lost its SUBJECT, this is a justification that
 kept its subject and lost its SCOPE. Both are recorded on the same site pair (`#384`, `#389`) because
