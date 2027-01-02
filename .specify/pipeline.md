@@ -313,21 +313,22 @@ sound, matches memory. Disposition (user-approved 2026-05-17):
   were "Codex-review + orchestrator-fix with no Step B triage at all".
 - **[M] PENDING (user-directed 2026-12-31; in force once constitution v5.0 is ratified).** An
   approved lane runs steps 1–19 without a pause after a clean step. The rules are Article XX §5.a
-  (lane approval), §5.b (when to stop and ask), §5.c (the decision digest before merge) and §5.d
-  (quota); this note only maps them to the steps. Where a `speckit-*` skill asks the user
+  (lane approval), §5.b (when to stop and ask), §5.c (the decision digest before merge), §5.d
+  (quota) and §5.e (local builds); this note only maps them to the steps. Where a `speckit-*` skill asks the user
   something, this mapping decides who answers in an approved lane:
     * Step 2 (`/speckit-clarify`), and any clarifying question at steps 1, 3, 5 and 7: the
       orchestrator answers from the user's earlier rulings and in the order of §5.b item 3 (the FIX
       documents first, then QuickFIX), and records the source with the answer. What §5.b makes a
       stop goes to the user, in one batch.
-    * Step 4 → 5: a clean Gate A gives the `/plan` sign-off (Appendix A), and `/speckit-tasks`
-      follows.
+    * Step 4 → 5: a clean Gate A gives the `/plan` sign-off if no question to the user about the plan
+      is open (Appendix A), and `/speckit-tasks` follows.
     * Step 6 (`/speckit-analyze`): the orchestrator triages the report, has the accepted findings
       fixed and re-runs the step. It does not ask whether to remediate.
     * Steps 9 → 10: the orchestrator runs `/speckit-checklist-audit` itself where
       `/speckit-implement` says to tell the user to run it.
     * Step 12 → 14: GREEN goes on to `/gate-b`. `/speckit-verify` says what YELLOW and RED do.
-    * Steps 15–18: after a clean Gate B the orchestrator sends the digest, pushes, waits for CI and
+    * Steps 15–18: `/gate-b` has opened the PR and set both gate labels (steps 16 and 17).
+      After a clean Gate B the orchestrator sends the digest, pushes, waits for CI and
       merges. Step 18's "user-driven" then means the lane approval, plus the §5.c wait where it
       applies.
     * Quota (§5.d): before each long task, that is an implementer phase, `/simplify`, `/speckit-verify`

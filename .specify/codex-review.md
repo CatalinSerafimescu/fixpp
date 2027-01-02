@@ -39,7 +39,7 @@ the PR description before merge.
 - When Codex implements (escalation path per `[const §XVI.8]`), the PR review
   for that PR must come from a **separate Codex session**, not the one that
   wrote the code.
-- No Claude agent auto-invokes Codex; gates are user-driven.
+- No Claude agent starts Codex on its own initiative. `[const §XVII.4]` says what authorizes it.
 
 ---
 
@@ -158,7 +158,8 @@ Gate A and Gate B outcomes are recorded under:
 This mirrors the parent repo's `decisions/` convention. Each decision file
 records:
 - Date and Codex model used.
-- Summary verdict (SHIP-AS-IS / SHIP-WITH-FIXES / REWRITE).
+- Summary verdict (SHIP-AS-IS / SHIP-WITH-FIXES / REWRITE). It does not decide convergence:
+  `[const §XX.5.a]` does, and a P0 counts as a P1 there.
 - Full findings list.
 - Resolution notes (which P1/P2 were fixed, which were waived with rationale).
 - Reviewer (Codex session ID or agent name).

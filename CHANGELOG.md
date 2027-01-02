@@ -43,7 +43,8 @@ same PR does not conform. This is the constitution's version: it is not a C-ABI 
   plan, or an unrealistic use case. A lane approval covers the `/specify` boundaries inside its lane.
 - **Article XVII §4** — an approved lane authorizes its gates' bounded Codex calls.
 - **Article XVII §7** — in an approved lane, Article XX §5.e replaces the question before a local build.
-- **Appendix A** — in an approved lane, a clean Gate A gives the `/plan` sign-off.
+- **Appendix A** — in an approved lane, a clean Gate A gives the `/plan` sign-off if no question to the
+  user about the plan is open.
 
 ### Added
 

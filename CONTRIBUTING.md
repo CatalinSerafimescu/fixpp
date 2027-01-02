@@ -62,7 +62,7 @@ Local Conan + CMake + build + sanitizer cycles are resource-heavy (CPU, disk, ti
 - approximate expected runtime,
 - whether sanitizers will rebuild from scratch.
 
-The agent does NOT auto-run `conan install` / `cmake --build` / `ctest` without explicit user approval. A lane the user has approved (constitution Article XX §5.a) follows Article XX §5.e instead: the agent builds by itself overnight, and in the daytime it gives notice and waits 15 minutes for an answer. Benchmarks always need approval. After the build completes, the agent reports the result (green/red, failures if any) and either proceeds to PR-open (green) or fixes the issue and re-asks (red).
+The agent does NOT auto-run `conan install` / `cmake --build` / `ctest` without explicit user approval. After the build completes, the agent reports the result (green/red, failures if any) and either proceeds to PR-open (green) or fixes the issue and re-asks (red). In a lane the user has approved (constitution Article XX §5.a), Article XX §5.e replaces these questions. Benchmarks always need approval.
 
 ## Quick setup (pre-commit hooks)
 
