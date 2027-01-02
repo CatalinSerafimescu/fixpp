@@ -6254,8 +6254,8 @@ Session::inbound_place_note::~inbound_place_note() {
         if (!moved || (msg_type == "4" && hdr_.gap_fill_flag != "Y")) {
             s_.resend_position_lost_ = s_.resend_position_lost_ || missed;
         }
-    } else if (moved) {                 // W-4
-        if (missed && number() != 0) {  // when not missed it already is
+    } else if (moved) {  // W-4, and missed: otherwise the frame left at the top
+        if (number() != 0) {
             s_.last_new_message_ = place::consumed;
         }
     } else if (number() == 0) {  // W-5
