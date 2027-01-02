@@ -475,14 +475,20 @@ void feed_then_release(CloseHeld& c, CloseFrame const& f) {
     auto const mark = s.sent.size();
     ASSERT_TRUE(c.hold()) << "setup: close()'s Logout was not held: " << s.written(mark);
     ASSERT_EQ(s.sent.size(), mark) << "setup: " << s.written(mark);
+    bool const pending = s.test_request_pending();
+    auto const delivered = s.app->delivered.size();
+    std::size_t const written = f.rejects.empty() ? 0U : 1U;
 
     EXPECT_TRUE(s.feed(f.make(s, n)).has_value());
     EXPECT_EQ(s.state(), fsm_state::Active)
         << "at the frame the session is " << rg::state_name(s.state());
     EXPECT_FALSE(c.close_ready()) << "close() returned at the frame";
     EXPECT_EQ(s.count("5", mark), 0U) << "a Logout at the frame: " << s.written(mark);
+    EXPECT_EQ(s.sent.size(), mark + written) << "at the frame: " << s.written(mark);
+    EXPECT_EQ(s.app->delivered.size(), delivered) << "fromApp";
+    EXPECT_EQ(s.test_request_pending(), pending) << "the pending TestRequest";
     auto const rejects = s.of_type("3", mark);
-    EXPECT_EQ(rejects.size(), f.rejects.empty() ? 0U : 1U) << s.written(mark);
+    EXPECT_EQ(rejects.size(), written) << s.written(mark);
     if (!f.rejects.empty() && !rejects.empty()) {
         EXPECT_EQ(rg::field(rejects.front(), 371), f.rejects);
     }
@@ -501,6 +507,7 @@ void feed_then_release(CloseHeld& c, CloseFrame const& f) {
     s.drain();
     EXPECT_FALSE(c.close_ready()) << "close() returned without the peer's Logout";
     EXPECT_EQ(s.count("5", mark), 1U) << s.written(mark);
+    EXPECT_EQ(s.sent.size(), mark + written + 1) << s.written(mark);
 }
 
 constexpr CloseFrame kCloseFrames[] = {kTooLow,       kLateOrigSendingTime, kPastGapDeadline,
@@ -1993,6 +2000,65 @@ TEST(Refusal109, Unreadable_AtGapDeadline) {
     }
 }
 
+// C-2.6, the other side: these answers stay past the resend gap deadline. A Logout with an unusable
+// 34 and no 49 is Rejected before that 34 is looked at, so the deadline's Logout takes its place,
+// with no wait.
+TEST(Refusal109, PastTheGapDeadline_OtherAnswersStay) {
+    struct Row {
+        std::string_view name;
+        std::string_view type;
+        std::optional<std::string_view> seq;
+        Header header;
+        std::string_view text;
+        bool advances = false;  // one is added to NextNumIn with the Logout
+    };
+    Row const rows[] = {
+        {"34 absent", "0", std::nullopt, {}, kAbsentText},
+        {"a wrong BeginString", "0", "1", Header{.begin_string = "FIX.4.9"},
+         "Incorrect BeginString: received FIX.4.9, expected FIX.4.2", true},
+        {"a Logout, 34=X", "5", "X", {}, kUnreadableText},
+        {"a Logout, 34=X, no 49", "5", "X", Header{.has_49 = false}, kDeadlineText},
+    };
+    for (Row const& r : rows) {
+        SCOPED_TRACE(r.name);
+        auto app = std::make_shared<App109>();
+        GateScene g = ending_scene(app, false);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g) && past_gap_deadline(s)) << "setup: " << s.written();
+        Ending const e{g, *app};
+        EXPECT_TRUE(s.feed(frame109(s, r.type, r.seq, {}, r.header)).has_value());
+        EXPECT_EQ(s.state(), r.type == "5" ? fsm_state::Disconnected : fsm_state::Active)
+            << rg::state_name(s.state());
+        ASSERT_NO_FATAL_FAILURE(e.expect_one_logout(r.text, r.advances));
+    }
+    {
+        SCOPED_TRACE("a header fault after a 34 below NextNumIn");
+        auto app = std::make_shared<App109>();
+        GateScene g = ending_scene(app, false);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g) && past_gap_deadline(s)) << "setup: " << s.written();
+        Ending const e{g, *app};
+        EXPECT_TRUE(s.feed(frame109(s, "0", "1", "9x9=1\x01")).has_value());
+        EXPECT_EQ(s.state(), fsm_state::Active) << rg::state_name(s.state());
+        ASSERT_EQ(s.written(e.mark), "35=3/34=" + std::to_string(e.out));
+        EXPECT_EQ(rg::field(s.sent[e.mark], 45), "1");
+        e.expect_kept(e.out + 1);
+    }
+    for (Refused const& r : kRefused) {
+        if (!r.ends) continue;
+        SCOPED_TRACE(r.name);
+        auto app = std::make_shared<App109>();
+        GateScene g = ending_scene(app, r.validate);
+        rg::Scene& s = *g.s;
+        ASSERT_TRUE(active_and_stored(g) && past_gap_deadline(s)) << "setup: " << s.written();
+        Ending const e{g, *app};
+        EXPECT_TRUE(s.feed(r.make(s, e.in)).has_value());
+        ASSERT_NO_FATAL_FAILURE(expect_refusal(e, r));
+        EXPECT_NE(rg::field(s.sent[e.mark + 1], 58), kDeadlineText);
+        e.expect_kept(e.out + 2);
+    }
+}
+
 // [RED-first] C-2.6. The frame's 35 repeats with another value, so its refusal names the first 34;
 // both 34s are given. On the base the deadline judges the last one.
 TEST(Refusal109, TwoSeqNums_DeadlineAndConsumeAgree) {
@@ -2847,6 +2913,13 @@ TEST(Refusal109AdvanceTable, ReadableAboveAfterKeptNew_StillKept) {
     run_trace({1, "n2:1 n3U:1 n4:1 r1:2 r2:3 r3:4 r4:5 n5U:5 n6:5", "1 2 3 4", "1 5"});
 }
 
+// A live message kept without a usable number counts as the one after the highest received, or as
+// NextNumIn when nothing was received above it: its unreadable copy is then the next resent one.
+TEST(Refusal109AdvanceTable, KeptWithoutANumber_Counts) {
+    run_trace({2, "n3:2 n4U:2 r2:3 r3:4 r4U:5", "2 3", "2"});
+    run_trace({2, "n2N:2 r2U:3", "", ""});
+}
+
 // Resent 3 opens the gap, so the place is lost while the last new message was consumed. A faulted
 // frame, a resent one that is not consumed and a wrong BeginString(8) each leave it lost.
 TEST(Refusal109AdvanceTable, LostPlace_OutlivesEveryRow) {
@@ -3472,6 +3545,23 @@ constexpr OrderRow kOrderRows[] = {
      .rejects = "108",
      .reason = "4",
      .ref_seq = "2"},
+    // A second Logon that a check refuses past the resend gap deadline draws that deadline's
+    // Logout, at NextNumIn too, since a refused Logon never advances it.
+    {.name = "SecondLogon_SeqNumUnreadable_Validating_PastTheGapDeadline",
+     .validate = true,
+     .validate_seq = true,
+     .make = second_logon_unreadable,
+     .text = kDeadlineText,
+     .prepare = prepare_past_gap_deadline},
+    {.name = "SecondLogon_No49_PastTheGapDeadline",
+     .validate = false,
+     .validate_seq = true,
+     .make =
+         [](rg::Scene const& s, seqnum_t n) {
+             return frame109(s, "A", std::to_string(n), kLogonFields, Header{.has_49 = false});
+         },
+     .text = kDeadlineText,
+     .prepare = prepare_past_gap_deadline},
     // Moved: step 10a-ii, ahead of PossDup stage 1 and of the Heartbeat's TestReqID(112).
     {.name = "SeqNumUnreadable_PossDupNo122",
      .validate = false,
@@ -3612,8 +3702,10 @@ TEST_P(Refusal109Order, ArmedWait) {
     rg::Scene& s = *g.s;
     ASSERT_TRUE(r.prepare(s) && s.next_in() == 2U && g.store_in() == 2U) << "setup";
     ASSERT_TRUE(arm_wait(s)) << "setup: no wait: " << s.written();
+    ASSERT_EQ(s.test_request_pending(), r.pending) << "setup";
     Ending const e{g, *app};
     EXPECT_TRUE(s.feed(r.make(s, e.in)).has_value());
+    EXPECT_EQ(s.test_request_pending(), r.pending) << "the pending TestRequest";
     EXPECT_EQ(s.sent.size(), e.mark) << "the frame drew " << s.written(e.mark);
     if (r.applied_to != 0) {
         EXPECT_EQ(s.next_in(), r.applied_to) << "NextNumIn";
@@ -3630,6 +3722,7 @@ TEST_P(Refusal109Order, ClosePhase1) {
     OrderRow const& r = GetParam();
     CloseHeld c{kCloseGrace, r.validate, r.validate_seq};
     ASSERT_TRUE(r.prepare(*c.g.s)) << "setup";
+    ASSERT_EQ(c.g.s->test_request_pending(), r.pending) << "setup";
     ASSERT_NO_FATAL_FAILURE(
         feed_then_release(c, CloseFrame{r.name, r.prepare, r.make, r.consumed, "", r.applied_to}));
 }
