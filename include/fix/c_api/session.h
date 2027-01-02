@@ -274,9 +274,10 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_validate_inbound_message
  *  True, the default: the number advances by one, before the Reject is written, when the
  *  message can be the expected one. Usually that is a live message when nothing the peer
  *  has to resend is still to come, and one with PossDupFlag(43)=Y when something is. The
- *  refused message is then not asked for again, and the application never receives it.
- *  B-109-2 in spec/behaviors-and-limitations.md has the exact rule, the cases in which this
- *  passes over a message, and when to choose false.
+ *  session then does not ask again on this connection for the number it passed, so the
+ *  application can miss a message. B-109-2 in spec/behaviors-and-limitations.md has the exact rule,
+ *  the cases in which this passes over a message, and when to choose false. The head of its
+ *  section 109 says which MsgSeqNum(34) counts when a message has more than one.
  *  False: the number is kept. A later message above it can open a gap, and the session then
  *  asks the counterparty to send again from the expected number on.
  *  A Logout, a SequenceReset and a Logon never advance it this way.
