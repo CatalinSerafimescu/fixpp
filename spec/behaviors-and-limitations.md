@@ -4809,22 +4809,22 @@ Before 109 an Active session could end without a word on a missing, malformed or
   - **When it keeps the number although the table says advance.** Once a live message without a usable number has been kept, every further unreadable live one is kept, until a live message whose header and number fixpp can read moves NextNumIn. And once fixpp can no longer tell which message a resent one is, it keeps the number for every unreadable resent message **for the rest of the connection**. It loses its place when a resent message opens a gap. It also does when the last live message, or the Logon, did not move NextNumIn and then a new gap opens, a resent message or one with a header fault does not move it, a Reset-mode SequenceReset arrives, or a frame has a wrong BeginString. Of the live messages, one that moved NextNumIn although its number or header could not be read does not count as the last one here, and one with a wrong BeginString counts as not having moved it. The next connection starts afresh.
   - **Never advanced this way, under either setting:** a Logout, a SequenceReset, a Logon, and any message in LogonReceived.
 
-  **Choosing the setting:**
+  **Choosing the setting.** Where the rules above keep the number under the default too, read the column `false`.
 
   | | `true` (default) | `false` |
   |---|---|---|
-  | The unreadable frame was the expected message | the session goes on at once; the message is lost unless the peer sends it again under a new number | with sequence validation on, a later message above NextNumIn can open a gap, and fixpp then asks again from NextNumIn on. With it off nothing asks for it on this connection |
+  | The unreadable frame was the expected message | the session goes on at once, and fixpp does not ask for the message again on this connection, so it can be lost | with sequence validation on, a later message above NextNumIn can open a gap, and fixpp then asks again from NextNumIn on. With it off nothing asks for it on this connection |
   | It was a duplicate with no resend outstanding, or a live message during a resend | the number is kept; nothing is skipped. After such a live message the next unreadable live one is kept too, and fixpp asks for it when a later message shows the gap | the number is kept |
-  | The message had arrived before, readable but too early (above a gap), and its resent copy is unreadable | it is Rejected with RefSeqNum(45)=0 and never delivered | the number is kept: the answer to a later request can still bring it |
-  | Two faults in a row: one message vanishes (garbled, or skipped by the peer) and the next one is unreadable | the vanished message is lost without notice: the unreadable one uses up its number, and fixpp never asks for it | with sequence validation on the number is kept, and fixpp can still ask for both |
+  | The message had arrived before, readable but too early (above a gap), and its resent copy is unreadable | the copy is Rejected with RefSeqNum(45)=0, and fixpp does not ask again on this connection for the number it used up, so the message can be lost | the number is kept: the answer to a later request can still bring it |
+  | Two faults in a row: one message vanishes (garbled, or skipped by the peer) and the next one is unreadable | the unreadable one uses up the vanished one's number, and fixpp does not ask for that number again on this connection, so the vanished message can be lost without notice | with sequence validation on the number is kept, and fixpp can still ask for both |
   | The peer resends the same bad bytes | each draws one more Reject and is passed over | a loop: the gap can stay open until the gap deadline's Logout (`B-537-2`), and the next logon is then `B-109-1`'s. With HeartBtInt 0 there is no deadline |
   | fixpp lost its place in a resend (two resends overlap, part of one could not be used, or a SequenceReset-Reset came during one), and a resent message is unreadable | as `false`, for the rest of the connection | the loop above |
   | The peer resends without 43=Y (against FIX) | as `false` | the loop above |
   | While a resend is outstanding (as above), an unreadable 43=Y message arrives that is not part of the answer: a new message sent with 43=Y (QuickFIX/J `AllowPosDup`, QuickFIX/Go, fixpp `allow_pos_dup`), or a possible duplicate nobody asked for, which FIX allows | it is taken for the next resent message, and one message can be passed over without notice | the number is kept |
 
   **What the default can lose, in plain words:**
-  1. A message refused because it arrived above a gap, whose resent copy is unreadable, is Rejected with 45=0 and never delivered.
-  2. A message that vanishes directly before an unreadable one is lost without notice.
+  1. A message refused because it arrived above a gap, when its resent copy is unreadable.
+  2. A message that vanishes directly before an unreadable one, without notice.
   3. The default assumes that an answer to a ResendRequest ends at the last message sent before it began, and that a 43=Y message received while a resend is outstanding belongs to that answer. QuickFIX C++ 1.16.0, QuickFIX/J 3.0.2, QuickFIX/Go 0.9.12 and fixpp keep the first. A peer that does not, an application that sets 43=Y on new messages (QuickFIX/J `AllowPosDup`, QuickFIX/Go, fixpp `allow_pos_dup`, `B-022-1`), or a possible duplicate nobody asked for (FIX-SL §4.8.4 allows it) can make fixpp pass over one message without notice for each unreadable 43=Y message.
 
   None of these is possible with the switch off and `validate_sequence_numbers` on.
