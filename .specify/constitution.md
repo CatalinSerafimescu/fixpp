@@ -1,4 +1,30 @@
 <!--
+Sync Impact Report — v4.4 → v5.0 (2027-01-02) — PENDING
+  Ratified: no. PENDING until every Article XX §2 step has happened, in order: Codex Gate A on the
+    amended text, Gate B on the amendment PR (Article XVII §2), and the owner's sign-off recorded below.
+    The owner signed off the draft text in advance on 2026-12-31, on condition that neither gate changes
+    what a rule means. Until then v4.4 is in force, for lanes already running too.
+  Bump: MAJOR, per Article XX §4, with a CHANGELOG.md entry. Under v4.4 a PR that settled an accepted P2
+    with a behaviors-and-limitations row and no issue conformed. Under v5.0 it does not, unless the row
+    gives one of Article XVII §5's three reasons. The reports of v2.0, v3.0 and v4.0 class that as a
+    backwards-incompatible tightening, even when the same amendment also loosens. The rest replaces
+    per-step approvals with one approval per lane, which is permissive. This is the constitution's
+    version: it is not a C-ABI or library version.
+  Added: Article XX §5.a (lane approval), §5.b (stops), §5.c (decision digest), §5.d (quota), §5.e (local builds).
+  Modified: Article XX §5 (its "no such rules" sentence); Article XVII §4 (an approved lane authorizes
+    its gates' Codex calls), §5 (sign-off at `/specify` boundaries; a P2 is fixed or scheduled), §7 (in an approved lane,
+    Article XX §5.e replaces the question before a local build); Appendix A (how an approved lane gives the
+    `/plan` sign-off).
+  Unchanged: Article VIII §2 (who approves a slowdown); Article XVI §8 (the Codex fallback implementer
+    still needs the user's confirmation); Article XVII §3 (independence) and §8 (label evidence);
+    Article XX §2 (amendments). Articles X §6, XI §7 and XII §9 name the `/plan` sign-off and take its
+    meaning from Appendix A.
+  Rationale: the owner (2026-12-31) asked to drop the pauses after a clean gate and to keep the
+    escalations. In the lanes reviewed, no sign-off after a clean gate had changed the work; the owner's
+    changes came at round caps, protocol choices and contested findings, which §5.b keeps as stops.
+  Affected catalogue rows: none. Affected specs: none.
+  Rides: its own PR, titled in Article XX §2 form.
+
 Sync Impact Report — v4.3 → v4.4 (2026-11-15) — RATIFIED
   Ratified. Article XX §2 sequence observed in order: Codex Gate A on feature 103 (which reviewed this
     text in specs/103-resend-logon-reset-fidelity/contracts/constitution-xi3-amendment.md), THEN a scoped
@@ -960,14 +986,14 @@ Each entry is a CI-enforced rule wherever feasible (Article IX §4 covers static
 
 3. **Independence rule.** Codex's review is independent of the implementer. When Codex implements (escalation), Codex's PR review for that PR comes from a separate Codex session.
 
-4. **User invokes Codex.** No Claude agent starts Codex on its own initiative: a user's `/gate-a` or `/gate-b` invocation authorizes that gate's bounded Codex calls, and the §XVI.8 fallback runs only once the user confirms it; the gates are user-driven (`codex:codex-rescue` agent or local Codex CLI). The PR description links to the Gate A outcome and the Gate B outcome.
+4. **The user authorizes Codex.** No Claude agent starts Codex on its own initiative: a user's `/gate-a` or `/gate-b` invocation, or an approved lane (Article XX §5.a), authorizes that gate's bounded Codex calls (`codex:codex-rescue` agent or local Codex CLI), and the §XVI.8 fallback runs only once the user confirms it. The PR description links to the Gate A outcome and the Gate B outcome.
 
-5. **Findings triage:** Opus triages; the active fixer applies accepted items — the non-orchestrator actor the applicable procedure assigns: the implementer sub-agent, Gate A's rewrite agent for design documents, or Codex where §XVI.8 or the Gate B fixer hand-off applies — never the orchestrator (§XVI.6); user signs off feature completion at `/specify` boundaries and at module close.
+5. **Findings triage:** Opus triages; the active fixer applies accepted items — the non-orchestrator actor the applicable procedure assigns: the implementer sub-agent, Gate A's rewrite agent for design documents, or Codex where §XVI.8 or the Gate B fixer hand-off applies — never the orchestrator (§XVI.6); user signs off feature completion at `/specify` boundaries (a lane approval, Article XX §5.a, covers the boundaries inside its lane) and at module close. **An accepted P2 is fixed in the same PR.** Where that is not practical, it becomes a filed issue with a place in the work plan, and its waiver names the issue; a behaviors-and-limitations row may describe it meanwhile and links the issue. A behaviors-and-limitations row without an issue settles a P2 only when the point is a fact of life that fixpp cannot change, is too minor to plan, or is not a realistic use case, and the row says which.
 
 6. **CI enforcement.** The `.github/workflows/gate-a.yml` workflow inspects every PR's changed-file set against the Appendix A trigger paths (path globs are owned by the workflow itself, not the constitution). If any trigger path is touched, the workflow blocks merge unless the PR carries either a `gate-a-done` label (Codex Gate A passed) or a `gate-a-waived` label with mandatory rationale in the PR body. Trivial diffs auto-waive: comment-only edits, doc fixes, single-line whitespace, dependency-pin bumps without code changes.
 
 7. **Local pre-PR build gate (mandatory, all PRs).** Before opening any PR, the contributor MUST run a local Conan install + CMake configure + build + ctest cycle on at least the `linux-clang-debug` preset, and `pytest bindings/python/tests/` if the change touches `bindings/python/`. The PR description must include a one-line confirmation (`local build: green on linux-clang-debug @ <git-sha>`). PRs without that line, or with a known-red local build, are rejected at review.
-   - **Resource gate:** local builds are resource-heavy (Conan fetches + full compile + sanitizer rebuilds). When an AI agent needs to run the local build, it MUST surface an `AskUserQuestion` first; the user approves the build before it runs. The agent never auto-runs `conan install` / `cmake --build` without explicit approval.
+   - **Resource gate:** local builds are resource-heavy (Conan fetches + full compile + sanitizer rebuilds). When an AI agent needs to run the local build, it MUST surface an `AskUserQuestion` first; the user approves the build before it runs. The agent never auto-runs `conan install` / `cmake --build` without explicit approval. In an approved lane (Article XX §5.a), Article XX §5.e takes the place of that question for the lane's builds and tests; benchmarks still need the user's word (Article XX §5.b).
    - **All dev work happens locally.** Contributors do not push speculative commits to remote branches "to see what CI says" as a substitute for local testing. CI is verification of green local work, not a remote test runner.
    - **Local toolchain target: Clang 22** (matches the user's local install and the Conan profile pin per Article II §2 / Article III §3). CI provisions Clang 22 via `apt.llvm.org` so local==CI.
 
@@ -1023,13 +1049,27 @@ Each entry is a CI-enforced rule wherever feasible (Article IX §4 covers static
    - User signs off.
 3. **From v2.0 on, every amendment is recorded in a Sync Impact Report** at the top of this document: its date, the version bump and its §4 classification, the clauses changed, the rationale, the affected catalogue rows and specs, the review and sign-off that ratified it, and the PR or feature it rode. Reports written before v2.0 stay as written. A backwards-incompatible amendment is also entered in `CHANGELOG.md` (§4). Feature-level decisions are recorded in the feature's own spec bundle, not here.
 4. **Backwards-incompatible amendments** (banned-pattern additions, perf-budget tightening) require a v-major bump and an entry in `CHANGELOG.md`.
-5. **Cross-cutting hand-off rules** (e.g., "the implementer asks before every `git push`", "sudo confirmation required") are amendments to this constitution; they live here, not in ad-hoc memory or `CLAUDE.md` carve-outs. *No such rules defined as of v0.1; future rules of this shape are added below as numbered sub-clauses (5.a, 5.b, …) under this article via the standard amendment process (§2).*
+5. **Cross-cutting hand-off rules** (e.g., "the implementer asks before every `git push`", "sudo confirmation required") are amendments to this constitution; they live here, not in ad-hoc memory or `CLAUDE.md` carve-outs. Rules of this shape are the numbered sub-clauses below; new ones are added by the standard amendment process (§2).
+   - **5.a — Lane approval.** The user approves a lane once, by its scope: the features or issues it contains. The approval is recorded with its date and scope in the lane's records. For that lane only, until its close-out is done, it authorizes the orchestrator to run the pipeline without a further go-ahead: both gates with their bounded Codex calls, local builds and tests as §5.e allows, commits, pushes of the lane's branch and of its record commits, the PR, the gate labels on their Article XVII §8 evidence, a normal merge once the required checks are green, and the close-out. A gate converges clean when no P1 and no unwaived P2 is open on the commit that goes forward; the next step then starts at once. The records then cite the lane approval and its date; they never say that the user signed off.
+   - **5.b — Stops.** In an approved lane the orchestrator stops and asks the user when:
+     1. A gate reaches its round cap without converging. Gate A has one exception, once per gate: with no P1 open and the judge's exact edit in hand for every open P2, the rewrite agent applies those edits and one confirming review runs. If that review is not clean, or names a root cause from an earlier round, the orchestrator stops.
+     2. A P1 would be waived, or a P1 or P2 stays disputed: the reviewer raises it again after the judge rejected it with cited evidence, and no source text, run or measurement settles it. A judge's reasoned rejection or downgrade is not in itself a dispute. The judge may set a P2 aside only as Article XVII §5 allows; the digest lists it.
+     3. A choice of peer-visible behaviour or of public API or ABI is not settled by this order. The official FIX documents always decide first. Where they leave a point open, QuickFIX's behaviour is taken unless it has an evident defect. Where QuickFIX differs from the FIX documents, fixpp follows FIX by default and offers the other behaviour through a configuration switch, unless QuickFIX is evidently wrong, in which case there is no switch. The switch is named for what it does, never for QuickFIX.
+     4. The lane's scope would change, or a ruling by the user would be reversed or departed from.
+     5. A decision is uncertain by a sign that can be checked: the sources disagree and no ruling by the user ranks them, a ruling on the same point was already reversed once, or a defect returns after its fix was accepted. Inside a gate, a root cause that returns is handled by the gate's own rounds up to the cap (item 1).
+     6. A slowdown exceeds the Article VIII §2 limit. Before any benchmark or timing run, the user is told and confirms that the machine is free.
+     7. The next step is a constitution amendment, a merge that bypasses a required check (except where every required check has succeeded on the exact head commit and only GitHub's record of the runs is out of order, or where the only failure is a compiler-cache hit floor), the deletion of anything the lane did not create (except the stale compiler-cache version behind such a hit-floor failure), the use of a lock or tree that someone else holds, or paid credit the user has not granted.
+
+     Before asking, the orchestrator checks the question's premise in the source and finishes the report it rests on. It asks its open questions together and carries on with work that does not depend on the answers.
+   - **5.c — Decision digest.** Before the merge the orchestrator sends the user one page and keeps it with the lane's records: peer-visible and ABI changes, each with the user ruling or the FIX section that covers it (§5.b item 3); waivers, with their reasons; departures from the spec or the design; and the least certain decisions. An empty heading says "none". The merge waits for the user's answer only when a peer-visible or ABI change has neither.
+   - **5.d — Quota.** No long task starts close to a provider's usage limit, so that work under way can end with its result saved. Near a limit the orchestrator saves the lane's state, waits for the reset and resumes without asking. It tells the user when a weekly limit will hold up the lane. The limits are the user's to set and are kept in the quota check the gate commands run, not here.
+   - **5.e — Local builds.** In an approved lane the orchestrator starts local builds and tests by itself overnight. In the daytime, and at any hour when the user is active, it first tells the user what will run and for about how long, and starts when the user agrees or has not answered within 15 minutes. One notice covers one block of work: an implementation phase, a verify run or a fix round. The night hours and the number of parallel jobs are the user's to set and are kept in the parent repository's project instructions, not here.
 
 ---
 
 ## Appendix A — Mandatory triggers reference
 
-**This appendix is the canonical mandatory-trigger reference.** Article-level trigger clauses must match it; conflicts are resolved in favour of this table (Article XX). The following features trigger **all four** mandatory controls: `/clarify`, `/analyze`, Codex Gate A, user `/plan` sign-off.
+**This appendix is the canonical mandatory-trigger reference.** Article-level trigger clauses must match it; conflicts are resolved in favour of this table (Article XX). The following features trigger **all four** mandatory controls: `/clarify`, `/analyze`, Codex Gate A, user `/plan` sign-off. In an approved lane (Article XX §5.a) the lane approval gives the `/plan` sign-off once Gate A converges clean and no question to the user about the plan is open; otherwise the user gives it explicitly.
 
 | Trigger | Examples |
 |---|---|
