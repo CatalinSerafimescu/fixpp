@@ -29,12 +29,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## Constitution v5.0 — PENDING
+## Constitution v5.0 — 2027-01-02
 
 **Backwards-incompatible.** Article XX §4 major bump. Under v4.4 a PR that settled an accepted P2 with a
 behaviors-and-limitations row and no issue conformed. Under v5.0 the P2 is fixed in the same PR or
 becomes a filed issue with a place in the work plan, unless the row gives one of three reasons, so the
 same PR does not conform. This is the constitution's version: it is not a C-ABI or library version.
+
+Ratified 2027-01-02 (PR #791), after Codex Gate A was closed by the owner's ruling following three rounds
+and a confirming round, Gate B converged at round 2, and the owner signed off.
 
 ### Changed
 

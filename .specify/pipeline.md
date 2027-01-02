@@ -311,7 +311,7 @@ sound, matches memory. Disposition (user-approved 2026-05-17):
   (Articles XVI §7, XVII §4–§5, XX §5). Rationale: PR #258's Gate B record in the
   research repository (decisions/speckit/pr258-python-fold-gateb.md) — rounds 3-8
   were "Codex-review + orchestrator-fix with no Step B triage at all".
-- **[M] PENDING (user-directed 2026-12-31; in force once constitution v5.0 is ratified).** An
+- **[M] APPLIED (user-directed 2026-12-31; constitution v5.0).** An
   approved lane runs steps 1–19 without a pause after a clean step. The rules are Article XX §5.a
   (lane approval), §5.b (when to stop and ask), §5.c (the decision digest before merge), §5.d
   (quota) and §5.e (local builds); this note only maps them to the steps. Where a `speckit-*` skill asks the user
