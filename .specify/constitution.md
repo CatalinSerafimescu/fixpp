@@ -29,10 +29,12 @@ Sync Impact Report — v4.4 → v5.0 (2027-01-02) — PENDING
     P3=1, Opus judging P1=1 P2=10 P3=13, two Codex findings rejected (module close; docs-only close-out
     pushes); edits applied; round 2 Codex P1=5 P2=3 P3=1, Opus judging, blocking on this text P1=1, fixed
     (the other findings are in companion procedures outside this repository); round 3 Codex P1=1 P2=0 P3=0
-    on this text, Opus judging P1=0 P2=1, fixed; one confirming round pending, under the owner's decision of
-    2026-12-31 that P2s with the judge's exact edits at the cap need no further question.
+    on this text, Opus judging P1=0 P2=1, fixed; confirming round Codex P1=1 (an earlier success could hide
+    a later failed run, §5.b item 7); the owner chose the reviewer's wording and closed Gate A on 2027-01-02,
+    and ruled the same day that a change following QuickFIX where the FIX documents are silent is recorded in
+    the digest and does not hold the merge (§5.c).
     Gate B: pending. Owner sign-off: given in advance on 2026-12-31, on condition that neither gate changes
-    what a rule means; recorded when both have converged.
+    what a rule means, and covers the two rulings of 2027-01-02; recorded when both have converged.
 
 Sync Impact Report — v4.3 → v4.4 (2026-11-15) — RATIFIED
   Ratified. Article XX §2 sequence observed in order: Codex Gate A on feature 103 (which reviewed this
@@ -1067,10 +1069,10 @@ Each entry is a CI-enforced rule wherever feasible (Article IX §4 covers static
      4. The lane's scope would change, or a ruling by the user would be reversed or departed from.
      5. A decision is uncertain by a sign that can be checked: the sources disagree and neither item 3 nor a ruling by the user ranks them, a ruling on the same point was already reversed once, or a defect returns after its fix was accepted. Inside a gate, a root cause that returns is handled by the gate's own rounds up to the cap (item 1).
      6. A slowdown exceeds the Article VIII §2 limit. Before any benchmark or timing run, the user is told and confirms that the machine is free.
-     7. The next step is a constitution amendment, a merge that bypasses a required check (except where every required check has succeeded on the exact head commit and only GitHub's record of the runs is out of order, or where, for every required check that has not succeeded on that commit, the only cause is the wheel job's compiler-cache hit floor, and the stale cache version behind it has been deleted first), the deletion of anything the lane did not create (except that cache version), the use of a lock or tree that someone else holds, or paid credit the user has not granted.
+     7. The next step is a constitution amendment, a merge that bypasses a required check (except where every required check has succeeded on the exact head commit and only GitHub's record of the runs is out of order, or where the latest run of every required check on that commit has succeeded except for the required summary reporting the wheel job's compiler-cache hit floor, the latest run of that summary has finished and failed solely because of that floor, and the stale cache version behind it has been deleted first), the deletion of anything the lane did not create (except that cache version), the use of a lock or tree that someone else holds, or paid credit the user has not granted.
 
      Before asking, the orchestrator checks the question's premise in the source and finishes the report it rests on. It asks its open questions together and carries on with work that does not depend on the answers.
-   - **5.c — Decision digest.** Before the merge the orchestrator sends the user one page and keeps it with the lane's records: peer-visible and ABI changes, each with the user ruling or the FIX section that covers it (§5.b item 3); waivers, with their reasons; departures from the spec or the design; and the least certain decisions. An empty heading says "none". The merge waits for the user's answer only when a peer-visible or ABI change has neither.
+   - **5.c — Decision digest.** Before the merge the orchestrator sends the user one page and keeps it with the lane's records: peer-visible and ABI changes, each with the user ruling or the FIX section that covers it, or with the statement that the FIX documents do not settle the point and QuickFIX's behaviour was followed (§5.b item 3); waivers, with their reasons; departures from the spec or the design; and the least certain decisions. An empty heading says "none". The merge waits for the user's answer only when a peer-visible or ABI change has none of these.
    - **5.d — Quota.** No long task starts close to a provider's usage limit, so that work under way can end with its result saved. Near a limit the orchestrator saves the lane's state, waits for the reset and resumes without asking. It tells the user when a weekly limit will hold up the lane. The limits are the user's to set and are kept in the quota check the gate commands run, not here.
    - **5.e — Local builds.** In an approved lane the orchestrator starts local builds and tests by itself overnight. In the daytime, and at any hour when the user is active, it first tells the user what will run and for about how long, and starts when the user agrees or has not answered within 15 minutes. One notice covers one block of work: an implementation phase, a verify run or a fix round. The night hours and the number of parallel jobs are the user's to set and are kept in the parent repository's project instructions, not here.
 
