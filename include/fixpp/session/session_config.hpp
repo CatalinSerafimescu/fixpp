@@ -404,9 +404,9 @@ struct SessionConfig {
     /// has the exact rule, the cases in which this passes over a message, and when to choose
     /// false.
     /// False: the number is kept. With validate_sequence_numbers on, a later message above it can
-    /// open a gap, and the session then asks the counterparty to send again from the kept number
-    /// on. With it off nothing asks for it on this connection. A Logout, a SequenceReset and a
-    /// Logon never advance it this way.
+    /// open a gap, and the session then asks the counterparty to send again from the expected
+    /// number on. With it off nothing asks for it on this connection. A Logout, a SequenceReset
+    /// and a Logon never advance it this way.
     /// TOML: the session scalar `advance_on_unreadable_seqnum`.
     bool advance_on_unreadable_seqnum{true};
 

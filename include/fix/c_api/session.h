@@ -257,9 +257,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_default_appl_ver_id(
  *  BREAKING (C-ABI 1.23, [const §X.7]; 109): a message a validating session Rejects, and whose
  *  MsgSeqNum(34) is empty or not a number, now moves the expected inbound number by one where
  *  fixpp_session_config_set_advance_on_unreadable_seqnum says so, which it does by default;
- *  the number was kept. A message that has no MsgSeqNum(34) and is not a Logout draws a
- *  Logout before any of its fields but BeginString(8) is judged, where it was Rejected and
- *  the session stayed up (fixpp_session_is_established's 1.23 clause).
+ *  the number was kept. A message that has no MsgSeqNum(34) could be Rejected too;
+ *  fixpp_session_is_established's 1.23 clause says what it draws now.
  *
  *  Reentrancy: single-thread.
  *  @return FIXPP_ERR_OK
@@ -279,7 +278,7 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_config_set_validate_inbound_message
  *  B-109-2 in spec/behaviors-and-limitations.md has the exact rule, the cases in which this
  *  passes over a message, and when to choose false.
  *  False: the number is kept. A later message above it can open a gap, and the session then
- *  asks the counterparty to send again from the kept number on.
+ *  asks the counterparty to send again from the expected number on.
  *  A Logout, a SequenceReset and a Logon never advance it this way.
  *
  *  The call writes the builder only: it takes effect for a session opened from that builder
@@ -655,9 +654,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *     MsgType(35) and whose MsgSeqNum(34) was read before the fault ends the
  *     session, with no Reject and no Logout (amended in C-ABI 1.18, 105: and
  *     the connection closes at once; amended in C-ABI 1.23, 109: when that MsgSeqNum(34)
- *     is a number from 1 to 4294967295 it draws a Logout with Text(58), and
- *     the session ends at the end of that Logout's wait, the 1.18 clause
- *     below; otherwise it is disregarded);
+ *     is a number from 1 to 4294967295 it is answered as a Logon without 43=Y
+ *     that passes the checks ahead of it in fixpp_session_is_established's
+ *     1.23 clause; otherwise it is disregarded);
  *   - on an established session, a faulty frame whose fault comes before its
  *     MsgSeqNum(34), or whose third field is not MsgType(35), and which was
  *     accepted and advanced the expected inbound sequence number, is
@@ -859,7 +858,7 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  * no Logout, and the connection closes. While a TestRequest is pending, a Heartbeat whose
  * TestReqID(112) is that of an earlier TestRequest the session sent on this
  * connection neither answers it nor ends the session (amended in C-ABI 1.23, 109: nor does
- * one whose TestReqID the session never sent). The C ABI has no setter that
+ * a TestReqID the session never sent). The C ABI has no setter that
  * turns sequence validation off, so the rules 105 gives a session without it do not
  * reach a C caller.
  *
@@ -878,9 +877,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  * store returns.
  *
  * BREAKING (C-ABI 1.21, [const §X.7]; 108): how an established session answers a frame
- * it refuses (amended in C-ABI 1.23, 109: a frame that has no MsgSeqNum(34) and is not a
- * Logout draws the Logout of the 1.23 clause below before any of these but the
- * BeginString(8) one).
+ * it refuses (amended in C-ABI 1.23, 109: for a frame that has no MsgSeqNum(34) and is not
+ * a Logout the 1.23 clause below comes before any of these but the BeginString(8) one).
  *   - A frame whose BeginString(8) is not the session's draws a Logout whose Text(58)
  *     names the value received; one whose SenderCompID(49) or TargetCompID(56) is present
  *     but wrong draws a Reject with SessionRejectReason(373)=9, then such a Logout. The
@@ -910,9 +908,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *     or the deadline of the 1.12 clause ends the session; a ResendRequest is not
  *     answered; a Heartbeat does not answer the session's TestRequest, whose give-up can
  *     then end the session. Which values: the first empty one, MsgSeqNum(34) excepted, on
- *     a session without validation (amended in C-ABI 1.23, 109: an empty or malformed
- *     MsgSeqNum(34) is Rejected too, except on the Logon and the SequenceReset the 1.23
- *     clause below answers first); the validation setter's 1.21 clause on a validating one.
+ *     a session without validation (amended in C-ABI 1.23, 109: the 1.23 clause below
+ *     says when an empty or malformed MsgSeqNum(34) is one of them); the validation setter's
+ *     1.21 clause on a validating one.
  * A session that the same setter's clause keeps from establishing reads false, where it
  * read true.
  *
@@ -1069,9 +1067,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_garbled_frame_count(const fixpp_ses
  *     MsgType(35) and whose MsgSeqNum(34) was read before the fault ends the
  *     session, with no Reject and no Logout (amended in C-ABI 1.18, 105: and
  *     the connection closes at once; amended in C-ABI 1.23, 109: when that MsgSeqNum(34)
- *     is a number from 1 to 4294967295 it draws a Logout with Text(58), and
- *     the session ends at the end of that Logout's wait, the 1.18 clause
- *     below; otherwise it is disregarded);
+ *     is a number from 1 to 4294967295 it is answered as a Logon without 43=Y
+ *     that passes the checks ahead of it in fixpp_session_is_established's
+ *     1.23 clause; otherwise it is disregarded);
  *   - on an established session, a faulty frame whose fault comes before its
  *     MsgSeqNum(34), or whose third field is not MsgType(35), and which was
  *     accepted and advanced the expected inbound sequence number, is
@@ -1268,10 +1266,8 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_garbled_frame_count(const fixpp_ses
  *
  * BREAKING (C-ABI 1.23, [const §X.7]; 109): the 1.18 clause's refusal also holds during the
  * wait that follows a Logout of fixpp_session_is_established's 1.23 clause. The code is the
- * one send returned once the session had ended at that frame; after a second Logon, and on a
- * validating session after a message without MsgSeqNum(34), the send was admitted. Where that
- * clause keeps a session established, a send after the frame is admitted, where it was
- * refused.
+ * one send returned where the session had ended at that frame. Where that clause keeps a
+ * session established, the clauses above still decide whether a send is admitted.
  *
  * Reentrancy: thread-safe — callable from any consumer thread (the any-thread
  * Engine::send contract) EXCEPT from inside the receive callback, where the
@@ -1324,9 +1320,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_send(fixpp_session_t* session,
  *     MsgType(35) and whose MsgSeqNum(34) was read before the fault ends the
  *     session, with no Reject and no Logout (amended in C-ABI 1.18, 105: and
  *     the connection closes at once; amended in C-ABI 1.23, 109: when that MsgSeqNum(34)
- *     is a number from 1 to 4294967295 it draws a Logout with Text(58), and
- *     the session ends at the end of that Logout's wait, the 1.18 clause
- *     below; otherwise it is disregarded);
+ *     is a number from 1 to 4294967295 it is answered as a Logon without 43=Y
+ *     that passes the checks ahead of it in fixpp_session_is_established's
+ *     1.23 clause; otherwise it is disregarded);
  *   - on an established session, a faulty frame whose fault comes before its
  *     MsgSeqNum(34), or whose third field is not MsgType(35), and which was
  *     accepted and advanced the expected inbound sequence number, is
@@ -1493,7 +1489,7 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_send(fixpp_session_t* session,
  * number, where none was delivered once the session had ended at its Logout. A
  * Heartbeat carrying the TestReqID(112) of an earlier TestRequest the session sent on
  * this connection ends nothing, so `cb` goes on being invoked after it (amended in C-ABI
- * 1.23, 109: nor does one carrying a TestReqID the session never sent). No callback
+ * 1.23, 109: nor does a TestReqID the session never sent). No callback
  * reports the wait's end or the unanswered TestRequest's ending: a C caller sees the
  * Logout and the end of the connection on the wire, and fixpp_session_is_established
  * turning false.
@@ -1504,9 +1500,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_send(fixpp_session_t* session,
  * the value's datatype is a string or Data one. A validating session does not deliver a
  * Boolean other than Y or N either, which it delivered where the dictionary enumerates no
  * values for the field. A message of another identity, or without SenderCompID(49) or
- * TargetCompID(56), is not delivered, as before (amended in C-ABI 1.23, 109: a message that
- * also has no MsgSeqNum(34) is not delivered either, and unless its BeginString(8) is wrong
- * draws the 1.23 clause's Logout, not a Reject). During the wait that follows a message of
+ * TargetCompID(56), is not delivered, as before (amended in C-ABI 1.23, 109:
+ * fixpp_session_is_established's 1.23 clause says what one that also has no MsgSeqNum(34)
+ * draws). During the wait that follows a message of
  * another identity (fixpp_session_is_established's 1.21 clause) `cb` is invoked as the 1.18
  * clause says; where that clause keeps a session established `cb` goes on being invoked, and
  * where it ends one, or keeps one from establishing, it is not.
@@ -1563,9 +1559,9 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_register_callback(
  *     MsgType(35) and whose MsgSeqNum(34) was read before the fault ends the
  *     session, with no Reject and no Logout (amended in C-ABI 1.18, 105: and
  *     the connection closes at once; amended in C-ABI 1.23, 109: when that MsgSeqNum(34)
- *     is a number from 1 to 4294967295 it draws a Logout with Text(58), and
- *     the session ends at the end of that Logout's wait, the 1.18 clause
- *     below; otherwise it is disregarded);
+ *     is a number from 1 to 4294967295 it is answered as a Logon without 43=Y
+ *     that passes the checks ahead of it in fixpp_session_is_established's
+ *     1.23 clause; otherwise it is disregarded);
  *   - on an established session, a faulty frame whose fault comes before its
  *     MsgSeqNum(34), or whose third field is not MsgType(35), and which was
  *     accepted and advanced the expected inbound sequence number, is
@@ -1733,7 +1729,7 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_register_callback(
  * not surfaced, as before.
  *
  * BREAKING (C-ABI 1.23, [const §X.7]; 109): `cb` follows fixpp_session_send's 1.23 clause:
- * it is not invoked for a send that clause refuses, and is for one it admits.
+ * it is not invoked for a send that clause refuses.
  *
  * Reentrancy: single-thread. THUNK: construction-time. The installed callback
  * runs on the session strand (see fixpp_send_cb typedef; [contracts/toapp-callback.md]).

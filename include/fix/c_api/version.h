@@ -188,8 +188,8 @@
  *    - a Heartbeat above the expected number answers a TestRequest the
  *      session is waiting on, during a resend or as the frame that opens the
  *      gap, and one that carries another TestReqID(112) ends the session at
- *      that frame (amended in C-ABI 1.23, 109: it ends nothing, and the
- *      TestRequest stays pending) (every observer);
+ *      that frame (amended in C-ABI 1.23, 109: that TestReqID ends nothing, and
+ *      the TestRequest stays pending) (every observer);
  *    - a ResendRequest the session cannot build ends the session and closes
  *      the connection (every observer);
  *    - a session's close, and the peer's answer to a close's Logout, no
@@ -440,14 +440,13 @@
  *  signature, type, constant or error code changes. The observers, each with a C-ABI 1.21 clause
  *  in session.h: fixpp_session_config_set_validate_inbound_messages, fixpp_session_close,
  *  fixpp_session_is_established, fixpp_session_send, fixpp_session_register_callback and
- *  fixpp_session_register_send_callback. Amended in C-ABI 1.23, 109: on an established session
- *  a frame that has no MsgSeqNum(34) and is not a Logout draws the 1.23 entry's Logout before
- *  any bullet below but the one on BeginString(8).
+ *  fixpp_session_register_send_callback. Amended in C-ABI 1.23, 109: on an established session,
+ *  for a frame that has no MsgSeqNum(34) and is not a Logout, the 1.23 entry comes before any
+ *  bullet below but the one on BeginString(8).
  *  - A session without inbound validation (the default) no longer delivers a message with an empty
  *    field value: it Rejects it, SessionRejectReason(373)=4 with RefTagID(371) naming the first
  *    empty field. A message whose only empty field is MsgSeqNum(34) keeps its silent ending
- *    (amended in C-ABI 1.23, 109: on an established session it is Rejected too, as the 1.23
- *    entry says).
+ *    (amended in C-ABI 1.23, 109: on an established session the 1.23 entry answers it).
  *  - A frame of another identity (a wrong BeginString(8); a SenderCompID(49) or TargetCompID(56)
  *    present but wrong, after a Reject with 373=9) draws a Logout naming the value received and the
  *    1.18 wait for the peer's Logout, where the session ended at the frame with nothing written:

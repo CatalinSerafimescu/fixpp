@@ -124,12 +124,12 @@ BREAKING. One added symbol (C-8.2); no existing symbol, signature, type or code 
 | Function | What moves |
 |---|---|
 | `fixpp_session_register_callback` | a second Logon is no longer delivered |
-| `fixpp_session_is_established` | true during the wait of C-1.1, C-1.2 and C-1.4 to C-1.6; stays true after an unreadable or overflowing 34 and an unknown 112 |
+| `fixpp_session_is_established` | true during the wait of C-1.1, C-1.2 and C-1.4 to C-1.6; C-2, C-4 and C-6 say what an unreadable or overflowing 34 and an unknown 112 do |
 | `fixpp_session_send`, `fixpp_session_register_send_callback` | refused during those waits |
 | `fixpp_session_close` | C-7.1 and C-7.2 |
 | `fixpp_session_config_set_validate_inbound_messages` | an empty or malformed 34 now advances by default |
 
-Sentences of 1.10, 1.12, 1.18 and 1.21 that become false are amended in place with the version that changed them, in `version.h` and at each repeat in `session.h` (recipe: `git grep -nE 'TestReqID|keeps its silent ending|MsgSeqNum\(34\) excepted|faulty Logon|no Reject and no Logout' -- include/fix/c_api`). The 1.21 clauses are qualified for a frame that has no MsgSeqNum(34) and is not a Logout, which step 4b takes first: the one on a missing 49 or 56, the one on a 49 or 56 that is present but wrong, those on an empty value, and the one on an inbound Reject's SendingTime check, in `session.h` and `version.h` (recipe: `git grep -nF '1.21' -- include/fix/c_api`, each clause read for such a frame). The one on a Logout with 43=Y and a bad 52 gains "and a usable MsgSeqNum(34)". Both version pins in `version_test.cpp` move: `CApiVersionIsExactly_*` and `CompositeMacroValue`. Cells `Capi109.*`: the second Logon (callback not invoked, the peer reads the Logout), an unreadable 34, an unknown 112, a close with a late frame.
+Sentences of 1.10, 1.12, 1.18 and 1.21 that become false are amended in place with the version that changed them, in `version.h` and at each repeat in `session.h` (recipe: `git grep -nE 'TestReqID|keeps its silent ending|MsgSeqNum\(34\) excepted|faulty Logon|no Reject and no Logout' -- include/fix/c_api`). The 1.21 clauses are qualified for a frame that has no MsgSeqNum(34) and is not a Logout, which step 4b takes first: the one on a missing 49 or 56, the one on a 49 or 56 that is present but wrong, those on an empty value, and the one on an inbound Reject's SendingTime check, in `session.h` and `version.h` (recipe: `git grep -nF '1.21' -- include/fix/c_api`, each clause read for such a frame). The one on a Logout with 43=Y and a bad 52 is qualified by its MsgSeqNum(34). Both version pins in `version_test.cpp` move: `CApiVersionIsExactly_*` and `CompositeMacroValue`. Cells `Capi109.*`: the second Logon (callback not invoked, the peer reads the Logout), an unreadable 34, an unknown 112, a close with a late frame.
 
 ## C-10. Precedence
 
