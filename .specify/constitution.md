@@ -7,8 +7,9 @@ Sync Impact Report — v4.4 → v5.0 (2027-01-02) — PENDING
   Bump: MAJOR, per Article XX §4, with a CHANGELOG.md entry. Under v4.4 a PR that settled an accepted P2
     with a behaviors-and-limitations row and no issue conformed. Under v5.0 it does not, unless the row
     gives one of Article XVII §5's three reasons. The reports of v2.0, v3.0 and v4.0 class that as a
-    backwards-incompatible tightening, even when the same amendment also loosens. The rest replaces
-    per-step approvals with one approval per lane, which is permissive. This is the constitution's
+    backwards-incompatible tightening, even when the same amendment also loosens. Replacing
+    per-step approvals with one approval per lane is permissive. The quota rule (§5.d) also binds outside an
+    approved lane. This is the constitution's
     version: it is not a C-ABI or library version.
   Added: Article XX §5.a (lane approval), §5.b (stops), §5.c (decision digest), §5.d (quota), §5.e (local builds).
   Modified: Article XX §5 (its "no such rules" sentence); Article XVII §4 (an approved lane authorizes
@@ -33,8 +34,10 @@ Sync Impact Report — v4.4 → v5.0 (2027-01-02) — PENDING
     a later failed run, §5.b item 7); the owner chose the reviewer's wording and closed Gate A on 2027-01-02,
     and ruled the same day that a change following QuickFIX where the FIX documents are silent is recorded in
     the digest and does not hold the merge (§5.c).
-    Gate B: pending. Owner sign-off: given in advance on 2026-12-31, on condition that neither gate changes
-    what a rule means, and covers the two rulings of 2027-01-02; recorded when both have converged.
+    Gate B: PR #791, round 1 Codex P1=3 P2=2 P3=0, Opus triage P1=1 (the local build of Article XVII §7)
+    P2=0 P3=5, fixed; round 2 pending. Owner sign-off: given in advance on 2026-12-31, on condition that
+    neither gate changes what a rule means, and covers the two rulings of 2027-01-02; recorded when Gate B
+    has converged.
 
 Sync Impact Report — v4.3 → v4.4 (2026-11-15) — RATIFIED
   Ratified. Article XX §2 sequence observed in order: Codex Gate A on feature 103 (which reviewed this
