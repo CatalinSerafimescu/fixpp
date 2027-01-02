@@ -912,43 +912,57 @@ FIXPP_API_EXPORT fixpp_error_t fixpp_session_close(fixpp_session_t* session);
  *     then end the session. Which values: the first empty one, MsgSeqNum(34) excepted, on
  *     a session without validation (amended in C-ABI 1.23, 109: an empty or malformed
  *     MsgSeqNum(34) is Rejected too, except on the Logon and the SequenceReset the 1.23
- *     clause below excepts); the validation setter's 1.21 clause on a validating one.
+ *     clause below answers first); the validation setter's 1.21 clause on a validating one.
  * A session that the same setter's clause keeps from establishing reads false, where it
  * read true.
  *
  * BREAKING (C-ABI 1.23, [const §X.7]; 109): how an established session answers a second
- * Logon, and a frame whose MsgSeqNum(34) it cannot use. The bullets on a MsgSeqNum(34) that
- * is 0, empty, not a number or above 4294967295 are not about a Logon (35=A) without
- * PossDupFlag(43)=Y, which the first bullet answers, nor about a SequenceReset without
- * GapFillFlag(123)=Y, which is handled as before.
- *   - A Logon without 43=Y draws a Logout whose Text(58) says why, unless an earlier check
- *     answers it: its BeginString(8), one of its fields, a missing or wrong 49 or 56, or its
- *     SendingTime(52). So does a frame, other than a Logout, that has no MsgSeqNum(34),
- *     unless its BeginString(8) answers it, and one that has 0 there and no 43=Y, unless one
- *     of those checks does. The wait of the 1.18 clause follows: *out_established stays true
- *     until it ends, where it turned false at the frame with nothing written, or, for a Logon
- *     and on a validating session for a frame without MsgSeqNum(34), stayed true after it.
+ * Logon, and a frame whose MsgSeqNum(34) it cannot use. Five rules come before the bullets:
+ *   (a) The first of these that applies answers the frame: a fault of the header scan (the
+ *     1.10 and 1.11 clauses); BeginString(8); a missing MsgSeqNum(34), on a frame other than a
+ *     Logout; validation, or on a session without it the first empty value other than
+ *     MsgSeqNum(34); a missing 49 or 56; SendingTime(52); a wrong 49 or 56; a Logon without
+ *     PossDupFlag(43)=Y; a SequenceReset without GapFillFlag(123)=Y, handled as before; then
+ *     the values of MsgSeqNum(34) below. These steps do not judge the values or the
+ *     SendingTime(52) of a Logout.
+ *   (b) Past the gap deadline of the 1.12 clause, a frame that does not advance the expected
+ *     number draws that deadline's Logout in place of a Reject for validation, an empty
+ *     value, a missing 49 or 56 or an unreadable MsgSeqNum(34), and in place of the Logout
+ *     for a MsgSeqNum(34) of 0 on a frame other than a Logout. A Logon or a SequenceReset
+ *     that one of those checks would Reject never advances it. The Logouts below for a Logon,
+ *     for a missing MsgSeqNum(34) and for the MsgSeqNum(34) of a Logout stay.
+ *   (c) An expected number of 4294967295 cannot advance, and no number is above it: a frame
+ *     that would advance it, or whose MsgSeqNum(34) is above it and that no check answers
+ *     first, ends the session with nothing written.
+ *   (d) While a Logout of the session is being written, or the wait of the 1.18 clause is
+ *     open, a frame other than a Logout draws none of these Logouts and Rejects and ends
+ *     nothing, (c) aside. While fixpp_session_close waits for the peer's answer, every frame
+ *     but a Logout is disregarded. The 1.18 clause and fixpp_session_close say which of the
+ *     peer's Logouts end the session then.
+ *   (e) Where a Logout of the peer above the expected number is not acknowledged yet (the
+ *     1.12 clause), the Logout drawn here acknowledges it too: there is no wait, and
+ *     *out_established turns false once that Logout is written.
+ * The bullets:
+ *   - A Logon without 43=Y draws a Logout whose Text(58) says why. So does a frame, other than
+ *     a Logout, that has no MsgSeqNum(34), and one that has 0 there and no 43=Y. The wait of
+ *     the 1.18 clause follows: *out_established stays true until it ends, where it turned
+ *     false at the frame with nothing written, or, for a Logon and on a validating session
+ *     for a frame without MsgSeqNum(34), stayed true after it.
+ *   - A frame, other than a Logout, that has 0 there and 43=Y is handled as any possible
+ *     duplicate below the expected number, where it ended the session.
  *   - A frame, other than a Logout, whose MsgSeqNum(34) is empty or not a number draws a
  *     Reject with 373=4 or 6, RefTagID(371)=34 and RefSeqNum(45)=0, and the session stays
- *     established, where a session without validation ended. One of those checks can answer
- *     it first. Past the gap deadline of the 1.12 clause, one that does not advance the
- *     expected number draws that deadline's Logout in place of this Reject, of one for
- *     another field and of one for a missing 49 or 56.
+ *     established, where a session without validation ended.
  *     fixpp_session_config_set_advance_on_unreadable_seqnum says what happens to the expected
  *     number.
  *   - A MsgSeqNum(34) above 4294967295 is a number above the expected one: the 1.12 clause's
  *     rules for a too-high frame apply, where it ended the session.
- *   - When the expected number is 4294967295 it cannot advance and no number is above it: a
- *     frame of the two bullets above ends the session with nothing written when its unreadable
- *     MsgSeqNum(34) would advance that number, or when its MsgSeqNum(34) is above 4294967295
- *     and no check answers it first.
  *   - A Logout whose MsgSeqNum(34) is missing, empty, not a number or 0 draws one Logout in
- *     reply, where it drew none, and the connection closes with no wait. An earlier check,
- *     such as a missing or wrong 49 or 56, can answer it first.
+ *     reply, where it drew none, and the connection closes with no wait.
  *   - A Heartbeat whose TestReqID(112) the session never sent leaves the session established
  *     and its TestRequest pending, where it ended the session.
- * The expected number is kept at those Logouts, so the peer's next Logon can be above it and
- * be refused until both sides reset their numbers; B-109-1 in
+ * The expected number is kept at the Logouts of these bullets, so the peer's next Logon can be
+ * above it and be refused until both sides reset their numbers; B-109-1 in
  * spec/behaviors-and-limitations.md says when.
  *
  * Reentrancy: thread-safe. O(1) lock-free (atomic reader snapshot).

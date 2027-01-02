@@ -130,12 +130,12 @@ For a frame with several faults the first row that matches decides. Step ids are
 | 34 absent on a Reset-mode SequenceReset | applied, or Reject 1 on a validating session | step 4b's Logout: SL §4.5.3 has no exemption, and TC 11 speaks of the number's value |
 | a second Logon with 34 absent | silent end, or Reject 1 | step 4b's Logout |
 | a second Logon above NextNumIn, also during a resend or past the resend gap deadline | ResendRequest; ignored; the deadline's Logout | step 8b's Logout |
-| 34 unreadable, 43=Y, 122 absent or bad | silent end | step 10a-ii's Reject, naming 34 and not 122 |
+| 34 unreadable, 43=Y, 122 absent or malformed | silent end | step 10a-ii's Reject, naming 34 and not 122 |
 | 34 unreadable on a Heartbeat with the pending 112 | silent end | Reject; the TestRequest stays pending |
 | 34 unreadable past the resend gap deadline, at steps 5a to 5c and 10a-ii | silent end, or that deadline's Logout | a frame that advances under FR-005 and FR-017 (43=Y, switch true): the Reject; any other: that deadline's Logout, no Reject |
 | 34 zero, 43 not Y, with sequence validation off | silent end | the too-low Logout; never delivered |
 
-**Pairs that do not move:** a second Logon with a field the gate or step 5b refuses still draws that Reject, is not consumed and leaves the session up (C++ validates before it judges the Logon). So on a validating session a second Logon with `34=X` draws Reject 6, where a session without a validator ends with step 8b's Logout. A Logout with an unusable 34 and no 49 or 56 keeps 108's Reject 1. A Reset-mode SequenceReset with an unreadable 34 is Rejected by a validating session's gate when the 34 is empty or not an integer; `-5` passes the gate and goes on to step 9, as any unreadable 34 does without a validator.
+**Pairs that do not move** (before the resend gap deadline, C-2.6)**:** a second Logon with a field the gate or step 5b refuses still draws that Reject, is not consumed and leaves the session up (C++ validates before it judges the Logon). So on a validating session a second Logon with `34=X` draws Reject 6, where a session without a validator ends with step 8b's Logout. A Logout with an unusable 34 and no 49 or 56 keeps 108's Reject 1. A Reset-mode SequenceReset with an unreadable 34 is Rejected by a validating session's gate when the 34 is empty or not an integer; `-5` passes the gate and goes on to step 9, as any unreadable 34 does without a validator.
 
 ### Exceptions that apply throughout
 
