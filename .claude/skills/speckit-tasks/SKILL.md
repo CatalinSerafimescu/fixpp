@@ -8,11 +8,13 @@ metadata:
   source: "templates/commands/tasks.md"
   version: "1.5.1"
   # >>> LOCAL PATCH (Antreprenoriat) — DO NOT regenerate blindly <<<
-  # One local patch against upstream: the Polish phase MUST always end with
+  # Two local patches against upstream. (1) The Polish phase MUST always end with
   # the two mandatory close-out tasks (catalogue flip + feature-completeness
   # audit) — hard `/gate-b` preconditions per Article XVII §8. Three sites:
   # the Outline "Final Phase" bullet, the Phase Structure "Final Phase"
-  # bullet, and the "Done When" list.
+  # bullet, and the "Done When" list. (2) Test tasks are mandatory, not
+  # optional (Article VII §3-§4): the "Tests" rule and every "if requested"
+  # qualifier, here and in `.specify/templates/tasks-template.md`.
   # If spec-kit is re-vendored or regenerated, this header WILL be
   # clobbered — re-apply (see `git log` of this file).
 user-invocable: true
@@ -26,7 +28,7 @@ disable-model-invocation: false
 $ARGUMENTS
 ```
 
-You **MUST** consider the user input before proceeding (if not empty).
+Take the user input above into account (if not empty).
 
 ## Pre-Execution Checks
 
@@ -91,7 +93,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Phase 1: Setup tasks (project initialization)
    - Phase 2: Foundational tasks (blocking prerequisites for all user stories)
    - Phase 3+: One phase per user story (in priority order from spec.md)
-   - Each phase includes: story goal, independent test criteria, tests (if requested), implementation tasks
+   - Each phase includes: story goal, independent test criteria, tests, implementation tasks
    - Final Phase: Polish & cross-cutting concerns — MUST end with the two mandatory close-out tasks (see below): a catalogue-flip + coverage-index task, then a feature-completeness audit task as the FINAL task. ALWAYS emit both, for every feature, regardless of type — they are hard `/gate-b` preconditions (Article XVII §8).
    - All tasks must follow the strict checklist format (see Task Generation Rules below)
    - Clear file paths for each task
@@ -152,7 +154,7 @@ The tasks.md should be immediately executable - each task must be specific enoug
 
 **CRITICAL**: Tasks MUST be organized by user story to enable independent implementation and testing.
 
-**Tests are OPTIONAL**: Only generate test tasks if explicitly requested in the feature specification or if user requests TDD approach.
+**Tests are required**: the constitution mandates TDD (Article VII §3-§4), so generate a test task ahead of the implementation task it covers, for every requirement.
 
 ### Checklist Format (REQUIRED)
 
@@ -194,12 +196,12 @@ Every task MUST strictly follow this format:
      - Models needed for that story
      - Services needed for that story
      - Interfaces/UI needed for that story
-     - If tests requested: Tests specific to that story
+     - Tests specific to that story
    - Mark story dependencies (most stories should be independent)
 
 2. **From Contracts**:
    - Map each interface contract → to the user story it serves
-   - If tests requested: Each interface contract → contract test task [P] before implementation in that story's phase
+   - Each interface contract → contract test task [P] before implementation in that story's phase
 
 3. **From Data Model**:
    - Map each entity to the user story(ies) that need it
@@ -220,7 +222,7 @@ Every task MUST strictly follow this format:
 - **Phase 1**: Setup (project initialization)
 - **Phase 2**: Foundational (blocking prerequisites - MUST complete before user stories)
 - **Phase 3+**: User Stories in priority order (P1, P2, P3...)
-  - Within each story: Tests (if requested) → Models → Services → Endpoints → Integration
+  - Within each story: Tests → Models → Services → Endpoints → Integration
   - Each phase should be a complete, independently testable increment
 - **Final Phase**: Polish & Cross-Cutting Concerns
   - MUST always end with two mandatory, feature-agnostic close-out tasks (Gate-B preconditions per Article XVII §8): (1) catalogue close-out — flip every feature-owned OFFICIAL `feature-catalogue.md` row to `done` + `coverage-index.md` entry; (2) feature-completeness audit (the FINAL task) — tasks ↔ FR/SC ↔ catalogue all map to landed test + impl, verdict 100%-or-waived recorded in `.specify/decisions/<feature>-verify.md` (`## Completeness`) or `<feature>-completeness.md`. `/gate-b` 4d HARD-BLOCKS without the audit record. Never omit these.

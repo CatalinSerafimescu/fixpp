@@ -9,9 +9,7 @@
 - **Behaviours & limitations (operator-facing):** `spec/behaviors-and-limitations.md` (B-* / L-* rows).
 - **Cross-session state + lessons:** project memory `project_*` / `feedback_*` (index `MEMORY.md`; older close-outs `MEMORY-archive.md`).
 
-**Last merged FEATURE: `109-active-refusal-endings`** (PR #789, squash `2a8efd56`, 2027-01-02) — lane S3c; closes fixpp#752, #753, #754 and #781. In an established session a missing or zero MsgSeqNum(34) draws a Logout with Text and the bounded wait; an unreadable one draws Reject 373=4 or 6, and the session stays up (B-109-1). The new switch `advance_on_unreadable_seqnum`, default `true`, then moves NextNumIn by one where the message can be the expected one (B-109-2). A second Logon draws a Logout and never reaches the application (B-109-3). A Heartbeat with an unknown TestReqID ends nothing, and a bad frame during fixpp's own Logout does not cut the close short (B-109-4). C-ABI **1.23**, BREAKING, one function added (B-109-5); C++ layout changes. Gate B closed at its round cap with two waivers by the owner. Full entry: [`CLAUDE-history.md`](./CLAUDE-history.md); records `decisions/speckit/109-active-refusal-endings-*` in the parent repo.
-
-**Last non-feature merge: lane W3, PR 1** (PR #788, squash `bc0fe47a`, 2027-01-01, issue mode) — B86 + B99; closes fixpp#650, #676, #677, #751 and #763. A dictionary load refuses a component cycle, an expansion past a fixed number of steps or depth, and names, code texts or codes past a 32-bit offset (B-650-1). A nested group that holds an enclosing group's delimiter as any direct member is refused at load (B-763-1). Shipped dictionaries load as before. C-ABI **1.22**, BREAKING, behaviour only. Entry: [`CLAUDE-history.md`](./CLAUDE-history.md), Non-feature merges; records `decisions/speckit/pr788-650-676-677-751-763-loader-guards-gateb.md` and its siblings in the parent repo.
+**Last merged:** feature `109-active-refusal-endings` (PR #789); non-feature lane W3 PR 1 (PR #788).
 
 **Earlier features:** [`CLAUDE-history.md`](./CLAUDE-history.md), newest first. Shipped behaviour: `spec/behaviors-and-limitations.md`.
 

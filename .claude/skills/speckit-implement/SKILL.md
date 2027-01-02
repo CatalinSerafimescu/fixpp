@@ -163,7 +163,8 @@ Take the user input above into account (if not empty).
    The agent encodes the stable persona (anchor citation, TDD ordering,
    scope discipline, constitutional bindings, anti-pattern library,
    reporting contract) so the orchestrator passes ONLY the per-call
-   delta: task IDs in scope, feature directory, design-doc anchor
+   delta: task IDs in scope, the library tree that owns the feature
+   (absolute path), feature directory, design-doc anchor
    path(s), and any phase-specific anchors the orchestrator decided
    matter.
 

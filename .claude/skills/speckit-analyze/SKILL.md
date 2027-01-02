@@ -25,7 +25,7 @@ disable-model-invocation: false
 $ARGUMENTS
 ```
 
-You **MUST** consider the user input before proceeding (if not empty).
+Take the user input above into account (if not empty).
 
 ## Pre-Execution Checks
 
@@ -75,7 +75,7 @@ Per pipeline.md **[I]** (2026-05-22), the canonical executor for this step is th
 Agent(
   subagent_type="spec-analyzer",
   description="Step-6 cross-artifact analysis for <feature-id>",
-  prompt=<per-call delta: feature id, any focus areas, optional waiver context>
+  prompt=<per-call delta: feature id, the library tree that owns the feature (absolute path), any focus areas, optional waiver context>
 )
 ```
 
