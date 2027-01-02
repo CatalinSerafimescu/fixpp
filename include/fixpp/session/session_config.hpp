@@ -483,9 +483,8 @@ struct SessionConfig {
     // when true (QuickFIX-cpp parity), it is redelivered to fromApp (the replayed
     // frame carries 43=Y, so the callback sees it flagged possible-duplicate).
     // ADMINISTRATIVE duplicates are ALWAYS ignored regardless of this knob.
-    // Neither setting advances the inbound seqnum or disconnects. This is a
-    // protocol duplicate-discard (the message was already processed once;
-    // MsgSeqNum < expected proves it) — NOT a [const §XV.15] backpressure drop.
+    // Neither setting advances the inbound seqnum. The drop is NOT a
+    // [const §XV.15] backpressure drop.
     // Additive, default-valued public-header field ⇒ no ABI/behavior break.
     bool redeliver_poss_dup = false;
 

@@ -746,9 +746,8 @@ forward-boundary now at slot 132; exact-SET ownership of 131 by the 020 complete
   drops it (no `Application::fromApp`); `true` redelivers it to `fromApp` (the replayed frame
   carries `43=Y`, so the callback sees it flagged possible-duplicate). ADMINISTRATIVE duplicates
   are ignored unconditionally, even when the knob is `true` — this asymmetry is operator-visible.
-  Neither disposition advances the seqnum or disconnects. This is a PROTOCOL duplicate-discard
-  (the message was already processed once; `MsgSeqNum < expected` proves it) — NOT a
-  `[const §XV.15]` backpressure/queue drop; the sequence contract is exactly preserved.
+  Neither disposition advances the seqnum. The drop is NOT a `[const §XV.15]` backpressure/queue
+  drop.
   **Status: shipped** (021, FR-010). *(data-model.md §2; research.md D2; distinguish from
   [const §XV.15].)*
 
